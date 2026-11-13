@@ -1,0 +1,89 @@
+@@meta
+title=Runs: every run, newest first
+height=1560
+tab=runs
+@@head
+[Automation](Main) · [Workflows](Workflows) · Runs | Runs | Every run of every workflow on this site. The newest are first, and running ones move while you watch. Press a run to open its record.
+@@actions
+<button type="button" class="mk-b2" onClick="{{exportRuns}}" style="$btn2; height: 40px"><ic n="download" s="14"/>Export</button><a class="mk-btn" href="Workflows.dc.html" style="$btn"><ic n="flow" s="14"/>All workflows</a>
+@@main
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{tiles}}" as="k" hint-placeholder-count="5"><button type="button" class="mk-card" onClick="{{k.pick}}" aria-pressed="{{k.on}}" style="text-align: left; $card; border-color: {{k.bd}}; padding: 14px 16px; cursor: pointer; color: #1b1a18">
+<div style="display: flex; align-items: center; gap: 7px; $lbl"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{k.dot}}; animation: {{k.an}}"></span>{{k.k}}</div>
+<div style="margin-top: 6px; height: 26px; overflow: hidden; $num; font-size: 24px; line-height: 26px"><tick v="k.v" e="k.even" o="k.odd"/></div>
+<div style="margin-top: 3px; $sub; font-size: 11.5px">{{k.n}}</div></button></sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end">
+<div><div style="margin-bottom: 6px; $lbl">Search</div><div style="position: relative"><input type="text" class="mk-in" value="{{q}}" onChange="{{setQ}}" placeholder="A workflow name or a run number…" aria-label="Search runs" style="$in; padding-left: 36px"><span style="position: absolute; left: 12px; top: 13px; color: #6f6d68; display: flex"><ic n="search" s="15"/></span></div></div>
+<sc-for list="{{selects}}" as="f" hint-placeholder-count="2"><div><div style="margin-bottom: 6px; $lbl">{{f.k}}</div><select class="mk-in" value="{{f.v}}" onChange="{{f.set}}" aria-label="{{f.k}}" style="$in; padding: 0 10px; font-weight: 600; cursor: pointer"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></div></sc-for>
+<div><div style="margin-bottom: 6px; $lbl">Time</div><seg x="range"/></div>
+</div>
+
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">{{title}}</h2><div style="margin-top: 3px; $sub">{{sub}}</div></div>
+<sc-if value="{{anyFilter}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{clear}}" style="border: none; background: transparent; padding: 0 4px; font-size: 12px; font-weight: 800; color: #4f4bcc; cursor: pointer">Clear the filters</button></sc-if></div>
+<div style="overflow-x: auto"><div style="min-width: 1000px">
+<div style="display: grid; grid-template-columns: {{grid}}; gap: 12px; $th"><span>Run</span><span>Workflow</span><span>State</span><span>Progress</span><span>Started by</span><span>Started</span><span style="text-align: right">Time</span><span style="text-align: right">Cost</span></div>
+<sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skeleton}}" as="k" hint-placeholder-count="5"><div style="display: grid; grid-template-columns: {{grid}}; gap: 12px; $tr"><span style="height: 14px; $skel"></span><span style="height: 28px; width: {{k.a}}; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span><span style="height: 8px; $skel"></span><span style="height: 14px; width: {{k.b}}; $skel"></span><span style="height: 14px; $skel"></span><span style="height: 14px; $skel"></span><span style="height: 14px; $skel"></span></div></sc-for></div></sc-if>
+<sc-if value="{{showRows}}" hint-placeholder-val="{{true}}"><div>
+<sc-for list="{{runs}}" as="r" hint-placeholder-count="10">
+<a class="mk-row" href="Run.dc.html" onClick="{{r.go}}" style="display: grid; grid-template-columns: {{grid}}; gap: 12px; $tr; padding: 11px 20px; text-decoration: none; color: inherit; animation: {{r.rowAn}}">
+<span style="$mono; font-weight: 600; color: #17161a">#{{r.no}}</span>
+<span style="min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span><span style="display: block; font-size: 11px; font-weight: 500; color: #6f6d68">{{r.project}}</span></span>
+<span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{r.dot}}; animation: {{r.an}}"></span>{{r.state}}</span></span>
+<span style="min-width: 0"><span style="display: flex; gap: 3px"><sc-for list="{{r.pipe}}" as="p" hint-placeholder-count="6"><span style="height: 7px; flex: 1 1 0; max-width: 26px; border-radius: 4px; background-color: {{p.bg}}; background-image: {{p.img}}; background-size: 20px 20px; animation: {{p.an}}; transition: background-color .4s"></span></sc-for></span><span style="display: block; margin-top: 4px; font-size: 11px; font-weight: 600; color: {{r.nowFg}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.now}}</span></span>
+<span style="$sub; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.by}}</span><span style="$sub">{{r.when}}</span><span style="text-align: right; $mono">{{r.dur}}</span><span style="text-align: right; $mono">{{r.cost}}</span>
+</a>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="20"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">No run matches</div><div style="$sub; max-width: 420px">{{emptyText}}</div><button type="button" class="mk-b2" onClick="{{clear}}" style="$btn2; margin-top: 6px">Clear the filters</button></div></sc-if>
+</div></sc-if>
+</div></div>
+<sc-if value="{{moreErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 20px 0; border-radius: 12px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 10px 14px; animation: mk-in .2s"><span style="width: 8px; height: 8px; border-radius: 50%; background: #c8546d"></span><span style="flex: 1 1 auto; font-size: 12.5px; font-weight: 600; color: #a23a52">Older runs could not be loaded: the server took too long. What you see is still correct.</span><button type="button" class="mk-b2" onClick="{{retryMore}}" style="$btn2; height: 30px; border-color: #f0d5dc; color: #a23a52">Try again</button></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px"><span style="$sub">{{foot}}</span><sc-if value="{{canMore}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{more}}" style="$btn2; height: 32px; opacity: {{moreOp}}">{{moreText}}</button></sc-if></div>
+</section>
+@@js
+    var sim = H.sim; var S = H.S; var RS = D.RUNST;
+    var filter = H.pick('filter', 'filter', 'all'); var q = H.pick('q', 'q', ''); var project = H.val('project', 'all'); var by = H.val('by', 'all'); var range = H.val('range', 'today'); var extra = H.val('extra', 0);
+    var all = D.allRuns(sim, S, H);
+    for (var e = 0; e < 40; e++) { var gw = D.gen(e + 3); all.push({ wf: gw.id, name: gw.name, project: gw.project, n: gw.steps.length, no: 47900 - e * 7, state: e % 9 === 4 ? 'fail' : 'ok', done: gw.steps.length, moving: false, prog: 0, by: e % 3 ? 'the schedule' : 'a CMS event', when: (2 + Math.floor(e / 4)) + ' h ago', dur: (9 + e % 40) + ' s', cost: gw.cost, step: '', key: String(47900 - e * 7), runState: e % 9 === 4 ? 'fail' : 'ok' }); }
+    [['welcome-email', 48122, 'a CMS event', '38 min ago', '1 min 12 s', '$0.01'], ['share-post', 48087, 'a CMS event', '1 h ago', '24 s', '$0.02']].forEach(function (x, xi) { var sw = D.wf(x[0]); var sd = Math.min(2, sw.steps.length - 1);
+      all.splice(9 + xi * 6, 0, { wf: sw.id, name: sw.name, project: sw.project, n: sw.steps.length, no: x[1], state: 'stopped', done: sd, moving: false, prog: 0, by: x[2], when: x[3], dur: x[4], cost: x[5], step: sw.steps[sd].name, key: String(x[1]), runState: 'stopped' }); });
+    var KEY = { running: 'run', waiting: 'wait', failed: 'fail', finished: 'ok', sandbox: 'sandbox', stopped: 'stopped' };
+    var fits = function (r) {
+      if (filter !== 'all') { var k = KEY[filter] || filter; if (k === 'ok' ? (r.state !== 'ok' && r.state !== 'asked') : r.state !== k) { return false; } }
+      if (q && (r.name + ' #' + r.no + ' ' + H.num(r.no)).toLowerCase().indexOf(q.toLowerCase().replace(',', '')) < 0 && (r.name + ' ' + H.num(r.no)).toLowerCase().indexOf(q.toLowerCase()) < 0) { return false; }
+      if (project !== 'all' && r.project !== project) { return false; }
+      if (by !== 'all' && r.by.indexOf(by) < 0) { return false; }
+      return true; };
+    var hits = all.filter(fits); var rows = hits.slice(0, 14 + extra * 8);
+    var anyFilter = filter !== 'all' || !!q || project !== 'all' || by !== 'all';
+    var TOT = D.RUNTOTAL[range]; if (sim.sites === 3) { var TX = { today: [1543, 1527, 4, 12], week: [10210, 10108, 31, 71], month: [42540, 42110, 139, 291] }[range]; TOT = TOT.map(function (v, k) { return v + TX[k]; }); } var liveN = range === 'today' ? Math.floor(H.T / 3) : 0;
+    var tile = function (key, k, v, n, dot, an) { var on = filter === key; var f = H.flip(v); return { k: k, v: H.num(v), n: n, dot: dot, an: an || 'none', on: on, bd: on ? '#5b57d6' : '#ecebe6', even: f.even, odd: f.odd, pick: function () { H.set({ filter: on ? 'all' : key }); H.load('list', 380); } }; };
+    var NOW = D.NOWFG;
+    var made = rows.map(function (r) { var s = RS[r.state] || RS.ok; var cur = r.state === 'fail' ? H.R : (r.state === 'wait' ? H.A : H.I); var allDone = r.state === 'ok' || r.state === 'asked' || r.state === 'sandbox';
+      return { no: H.num(r.no), name: r.name, project: r.project, state: s[0], bg: s[1], fg: s[2], dot: s[3], an: r.state === 'run' ? 'mk-pulse-i 1.6s infinite' : (r.state === 'wait' ? 'mk-pulse-a 2.2s infinite' : 'none'),
+        pipe: H.pipeX(allDone ? r.n : r.done, r.n, cur, r.moving), now: allDone ? 'ran to the end' : (r.state === 'run' ? 'at "' + r.step + '"' : (r.state === 'wait' ? 'waits at "' + r.step + '"' : (r.state === 'stopped' ? 'stopped at "' + r.step + '"' : 'failed at "' + r.step + '"'))), nowFg: allDone ? '#6f6d68' : (NOW[r.state] || '#6f6d68'),
+        by: r.by, when: r.when, dur: r.dur, cost: r.cost, rowAn: r.fresh || r.mine ? 'mk-new 2.4s ease-out' : 'none', go: H.go({ wf: r.wf, run: r.key, runState: r.runState }) }; });
+    var sel = function (k, key, val, opts) { return { k: k, v: val, opts: opts.map(function (o) { return { v: o[0], label: o[1] }; }), set: function (e) { var o = {}; o[key] = e.target.value; H.set(o); H.load('list', 380); } }; };
+    H.forms.exportRuns = { title: 'Export runs', sub: 'A file with one line for each run.', icon: 'download', w: 600, submit: 'Make the file', busy: 'Making it…',
+      fields: [{ k: 'range', label: 'Which runs', kind: 'select', val: range, opts: [['today', 'Today'], ['week', 'The last 7 days'], ['month', 'The last 30 days']] }, { k: 'format', label: 'Format', kind: 'seg', val: 'csv', opts: [['csv', 'CSV'], ['json', 'JSON lines']] },
+        { k: 'what', label: 'With', kind: 'multi', val: ['Steps', 'Cost'], opts: ['Steps', 'Cost', 'Who started it', 'Inputs and outputs'] }, { k: 'i', kind: 'info', tone: 'warn', when: { k: 'range', is: 'month' }, text: 'A month is about 118,000 runs. The file is made in the background and a link is sent to you when it is ready.' }],
+      done: function (v) { H.toast(v.range === 'month' ? 'The export was started. You get a link when it is ready.' : 'The file with ' + H.num(D.RUNTOTAL[v.range][0]) + ' runs is ready.', { tone: 'ok' }); } };
+    var tries = H.val('tries', 0); var moreErr = H.val('moreErr', false); var loadingMore = H.ld('more');
+    var loadMore = function () { if (loadingMore) { return; } H.set({ moreErr: false }); H.load('more', 900); var fail = tries === 1; setTimeout(function () { if (fail) { H.set({ moreErr: true, tries: tries + 1 }); } else { H.set({ extra: extra + 1, tries: tries + 1 }); } }, 900); };
+    return {
+      exportRuns: H.form('exportRuns'),
+      tiles: [tile('running', 'Running now', sim.running, 'they move while you watch', H.I, 'mk-pulse-i 1.8s infinite'), tile('waiting', 'Waiting for a person', sim.waiting, sim.waiting ? 'the oldest has ' + H.left(sim.cards[0].leftNow) + ' left' : 'nothing waits', H.A, sim.waiting ? 'mk-pulse-a 2.4s infinite' : 'none'),
+        tile('failed', 'Failed', TOT[2], range === 'today' ? 'in ' + sim.counts.fail + ' workflows' : 'in the range', H.R), tile('finished', 'Finished well', TOT[1] + liveN, '98.9% of all', H.G), tile('sandbox', 'Sandbox runs', TOT[3], 'nothing left the site', '#3d55b8')],
+      q: q, setQ: function (e) { H.set({ q: e.target.value }); },
+      selects: [sel('State', 'filter', filter, [['all', 'Every state'], ['running', 'Running'], ['waiting', 'Waiting for a person'], ['failed', 'Failed'], ['finished', 'Finished well'], ['stopped', 'Stopped by a person'], ['sandbox', 'Sandbox']]), sel('Project', 'project', project, [['all', 'All 6 projects']].concat(D.projects.map(function (p) { return [p[0], p[0]]; }))), sel('Started by', 'by', by, [['all', 'Anything'], ['hand', 'A person, by hand'], ['schedule', 'A schedule'], ['CMS event', 'A CMS event'], ['Telegram', 'A chat message'], ['help desk', 'A webhook'], ['GitHub', 'A signal']])],
+      range: H.seg('range', [['today', 'Today'], ['week', '7 days'], ['month', '30 days']], 'today', function () { H.load('list', 420); }),
+      title: anyFilter ? hits.length + ' runs match' : 'All runs', sub: H.num(TOT[0] + liveN) + ' ' + (range === 'today' ? 'today' : (range === 'week' ? 'in the last 7 days' : 'in the last 30 days')) + ' across ' + H.num(sim.total) + ' workflows',
+      anyFilter: anyFilter, clear: function () { H.set({ filter: 'all', q: '', project: 'all', by: 'all' }); H.load('list', 380); },
+      grid: '96px minmax(0, 1.7fr) 190px minmax(0, 1.3fr) minmax(0, 1fr) 96px 76px 66px',
+      loading: H.ld('list'), showRows: !H.ld('list'), skeleton: [{ a: '70%', b: '80%' }, { a: '84%', b: '60%' }, { a: '58%', b: '72%' }, { a: '76%', b: '66%' }, { a: '64%', b: '84%' }],
+      runs: made, empty: made.length === 0, emptyText: q ? 'Nothing fits "' + q + '". Try a workflow name, or a run number such as 48214.' : 'No run has this mix of state, project and starter in this time range.',
+      moreErr: moreErr, retryMore: loadMore, canMore: !anyFilter || made.length > 0, more: loadMore, moreText: loadingMore ? 'Loading…' : 'Load older runs', moreOp: loadingMore ? '0.6' : '1',
+      foot: 'Showing the newest ' + made.length + ' of ' + (anyFilter ? H.num(hits.length) + ' that match' : H.num(TOT[0] + liveN) + (range === 'today' ? ' today' : (range === 'week' ? ' in the last 7 days' : ' in the last 30 days'))) + '. Run records are kept for 90 days.'
+    };

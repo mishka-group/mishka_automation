@@ -1,0 +1,141 @@
+@@meta
+title=Opens from People: one person
+height=1180
+tab=people
+@@head
+[Automation](Main) · [People](People) · {{p.project}} | {{p.name}} | {{p.sub}}
+@@h1
+<sc-if value="{{p.live}}" hint-placeholder-val="{{false}}"><span style="$pill; background: #edf7f1; color: #177a53"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1f9d6b; animation: mk-pulse 2.4s infinite"></span>active now</span></sc-if><sc-for list="{{p.tags}}" as="c" hint-placeholder-count="2"><span style="$chip">{{c}}</span></sc-for>
+@@actions
+<button type="button" class="mk-b2" onClick="{{a.budget}}" style="$btn2; height: 40px"><ic n="coin" s="14"/>Change the budget</button>
+<button type="button" class="mk-btn" onClick="{{a.addRole}}" style="$btn"><ic n="plus" s="14" w="2.2"/>Add a role</button>
+<div style="position: relative"><button type="button" class="mk-b2" onClick="{{a.more}}" aria-label="More actions" aria-expanded="{{a.moreOpen}}" style="$btn2; width: 40px; height: 40px; padding: 0"><ic n="more" s="16" w="2.4"/></button>
+<sc-if value="{{a.moreOpen}}" hint-placeholder-val="{{false}}"><div style="position: absolute; right: 0; top: 46px; z-index: 7; width: 240px; border-radius: 14px; border: 1px solid #ecebe6; background: #ffffff; padding: 8px; box-shadow: 0 14px 34px rgba(30,28,24,0.14); animation: mk-pop .16s"><sc-for list="{{a.menu}}" as="m" hint-placeholder-count="2"><button type="button" class="mk-row" onClick="{{m.run}}" style="display: block; width: 100%; box-sizing: border-box; border: none; border-radius: 10px; padding: 8px 10px; background: transparent; font-size: 12.5px; font-weight: 700; color: {{m.fg}}; text-align: left; cursor: pointer">{{m.label}}</button></sc-for></div></sc-if></div>
+@@main
+<sc-if value="{{gone}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 12px 18px; animation: mk-in .25s"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: #c8546d"></span><span style="flex: 1 1 320px; font-size: 12.5px; font-weight: 600; color: #3a382f">{{p.name}} has no role in Automation any more. What they made stays, and it now belongs to the owner of each project.</span><button type="button" class="mk-b2" onClick="{{restore}}" style="$btn2; height: 32px"><ic n="undo" s="13"/>Give the roles back</button></section>
+</sc-if>
+
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="5"><div style="border-radius: 14px; background: {{s.bg}}; padding: 12px 14px"><div style="font-size: 10.5px; font-weight: 700; color: {{s.fg}}">{{s.k}}</div><div style="margin-top: 3px; $num; font-size: 20px">{{s.v}}</div><div style="$sub; font-size: 11px">{{s.n}}</div></div></sc-for>
+</div>
+
+<utabs x="tabs"/>
+
+<sc-if value="{{is.overview}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">What {{p.first}} may do</h2><div style="margin-top: 3px; $sub">A role is given for one project and takes effect at once.</div></div><button type="button" class="mk-b2" onClick="{{a.addRole}}" style="$btn2; height: 32px"><ic n="plus" s="13" w="2.2"/>Add a role</button></div>
+<div style="display: grid; grid-template-columns: minmax(0, 0.9fr) 100px minmax(0, 2fr) 70px; gap: 12px; $th"><span>Project</span><span>Role</span><span>It allows</span><span></span></div>
+<sc-for list="{{roles}}" as="r" hint-placeholder-count="2"><div class="mk-row" style="display: grid; grid-template-columns: minmax(0, 0.9fr) 100px minmax(0, 2fr) 70px; gap: 12px; $tr; padding: 10px 20px"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{r.project}}</span><span><span style="$pill; padding: 2px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.role}}</span></span><span style="$sub">{{r.text}}</span><span style="display: flex; justify-content: flex-end"><button type="button" class="mk-b2" onClick="{{r.edit}}" style="$btn2; height: 28px; padding: 0 10px; font-size: 11.5px">Edit</button></span></div></sc-for>
+<sc-if value="{{noRoles}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 26px 20px"><div style="font-size: 13.5px; font-weight: 700; color: #17161a">No role</div><div style="$sub">This person cannot open Automation.</div></div></sc-if>
+<div style="padding: 12px 20px"><div style="$lbl">On top of the roles</div><div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{extra}}" as="m" hint-placeholder-count="3"><span style="$chip">{{m}}</span></sc-for><sc-if value="{{noExtra}}" hint-placeholder-val="{{false}}"><span style="$sub">Nothing more.</span></sc-if></div></div>
+</section>
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Has to answer</h2><div style="margin-top: 3px; $sub">{{cardsSub}}</div></div><a href="Decisions.dc.html" style="$more">Open the deck</a></div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 7px">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="2"><a class="mk-card" href="Decisions.dc.html" onClick="{{c.go}}" style="$lnk; display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #f0e1b8; background: #fffaf0; padding: 9px 12px; animation: mk-in .25s"><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{c.t}}</span><span style="display: block; $sub; font-size: 11.5px">{{c.from}}</span></span><span style="$mono; font-weight: 600; color: #8a5a00; white-space: nowrap">{{c.left}} left</span></a></sc-for>
+<sc-if value="{{noCards}}" hint-placeholder-val="{{false}}"><div style="$sub; padding: 4px 0">{{noCardsText}}</div></sc-if>
+</div>
+</section>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><h2 style="$h2">Usage this month</h2><button type="button" class="mk-b2" onClick="{{a.budget}}" style="$btn2; height: 32px">Change</button></div>
+<div style="margin-top: 12px; display: flex; align-items: baseline; gap: 8px"><span style="$num; font-size: 26px">{{use.spent}}</span><span style="font-size: 13px; font-weight: 600; color: #5c5a54">{{use.of}}</span></div>
+<div style="margin-top: 10px; height: 8px; border-radius: 4px; background: #f0efea; overflow: hidden"><div style="width: {{use.pct}}; height: 100%; border-radius: 4px; background: {{use.bar}}"></div></div>
+<div style="margin-top: 7px; $sub; font-size: 11.5px">{{use.limit}}</div>
+<div style="margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{use.tiles}}" as="u" hint-placeholder-count="3"><div style="$soft; padding: 9px 11px"><div style="$num; font-size: 16px">{{u.v}}</div><div style="$sub; font-size: 11px">{{u.k}}</div></div></sc-for></div>
+<div style="margin-top: 12px; display: flex; align-items: flex-end; gap: 4px; height: 52px; border-bottom: 1px solid #ecebe6"><sc-for list="{{use.days}}" as="d" hint-placeholder-count="14"><span style="flex: 1 1 0; height: {{d.h}}; border-radius: 3px 3px 0 0; background: {{d.bg}}"></span></sc-for></div>
+<div style="margin-top: 5px; display: flex; justify-content: space-between; $mono; font-size: 10px; color: #6f6d68"><span>30 Oct</span><span>today</span></div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">Own agent</h2>
+<sc-if value="{{agent.has}}" hint-placeholder-val="{{true}}"><a class="mk-card" href="Machine.dc.html" onClick="{{agent.go}}" style="margin-top: 10px; $lnk; display: flex; align-items: center; gap: 11px; $soft; padding: 10px 12px"><span style="width: 34px; height: 34px; $tile; background: #eeedfb; color: #4f4bcc"><ic n="laptop" s="16"/></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{agent.name}}</span><span style="display: block; $sub; font-size: 11.5px">A paired machine. Steps set to "my own agent" run there, under this person’s plan.</span></span><span style="color: #4f4bcc; display: flex"><ic n="chevr" s="13" w="2"/></span></a></sc-if>
+<sc-if value="{{agent.none}}" hint-placeholder-val="{{false}}"><div style="margin-top: 8px; $sub">No machine is paired. Every AI step of their runs uses the models of the site.</div><a href="Agents.dc.html" style="display: inline-block; margin-top: 8px; $more">How a machine is paired</a></sc-if>
+</section>
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><h2 style="$h2">Bots they answer for</h2><a href="Bots.dc.html" style="$more">All bots</a></div>
+<div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{bots}}" as="b" hint-placeholder-count="2"><a class="mk-card" href="Bot.dc.html" onClick="{{b.go}}" style="$lnk; display: flex; align-items: center; gap: 10px; $soft; padding: 8px 11px"><span style="width: 28px; height: 28px; $tile; border-radius: 9px; background: {{b.tile}}; color: {{b.ink}}; font-size: 9.5px; font-weight: 800">{{b.i}}</span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{b.name}}</span><span style="display: block; $sub; font-size: 11.5px">{{b.team}}</span></span><span style="$mono">{{b.spend}}</span></a></sc-for>
+<sc-if value="{{noBots}}" hint-placeholder-val="{{false}}"><div style="$sub; padding: 4px 0">No bot. A bot gets an owner when it is made.</div></sc-if>
+</div>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.made}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">Made by {{p.first}}</h2><div style="margin-top: 3px; $sub">{{madeSub}}</div></div><a class="mk-b2" href="Workflows.dc.html" onClick="{{goAllWf}}" style="$btn2">All their workflows</a></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.8fr) 120px 64px 150px minmax(0, 1fr) 80px; gap: 12px; $th"><span>What</span><span>Kind</span><span>Level</span><span>State</span><span>Now</span><span style="text-align: right">Runs</span></div>
+<sc-for list="{{made}}" as="w" hint-placeholder-count="4"><a class="mk-row" href="{{w.href}}" onClick="{{w.go}}" style="display: grid; grid-template-columns: minmax(0, 1.8fr) 120px 64px 150px minmax(0, 1fr) 80px; gap: 12px; $tr; padding: 11px 20px; text-decoration: none; color: inherit"><span style="min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a">{{w.name}}</span><span style="display: block; $sub; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.sub}}</span></span><span><span style="$chip">{{w.kind}}</span></span><span style="$mono; font-weight: 600">{{w.lv}}</span><span><span style="$pill; padding: 3px 9px; background: {{w.bg}}; color: {{w.fg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{w.dot}}; animation: {{w.an}}"></span>{{w.state}}</span></span><span style="$sub; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.now}}</span><span style="text-align: right; $mono">{{w.runs}}</span></a></sc-for>
+<sc-if value="{{noMade}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">Nothing made yet</div><div style="$sub">{{noMadeText}}</div></div></sc-if>
+<div style="padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><span style="$sub">{{madeFoot}}</span><sc-if value="{{hasNotes}}" hint-placeholder-val="{{true}}"><a class="mk-b2" href="Knowledge.dc.html" onClick="{{goNotes}}" style="$chip; text-decoration: none"><ic n="book" s="11"/>{{notesText}}</a></sc-if></div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.activity}}" hint-placeholder-val="{{false}}">
+<section style="$card; padding: 20px; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">What {{p.first}} did</h2><div style="margin-top: 3px; $sub">From the activity log of the site. Only what touches Automation.</div></div><seg x="actSeg"/></div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{actSkel}}" as="k" hint-placeholder-count="0"><div style="display: flex; align-items: center; gap: 10px; $soft; padding: 12px"><span style="width: 8px; height: 8px; flex: none; $skel; border-radius: 50%"></span><span style="height: 13px; width: {{k}}; $skel"></span><span style="flex: 1 1 auto"></span><span style="height: 13px; width: 70px; $skel"></span></div></sc-for>
+<sc-for list="{{acts}}" as="e" hint-placeholder-count="4"><button type="button" class="mk-card" onClick="{{e.open}}" style="display: flex; align-items: flex-start; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; $soft; padding: 10px 12px; cursor: pointer; color: #1b1a18"><span style="width: 8px; height: 8px; flex: none; margin-top: 5px; border-radius: 50%; background: {{e.dot}}"></span><span style="flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 700; color: #17161a">{{e.t}}</span><span style="$chip; flex: none; padding: 1px 7px; font-size: 10px">{{e.kind}}</span><span style="$mono; font-size: 10.5px; white-space: nowrap">{{e.when}}</span></button></sc-for>
+<sc-if value="{{noActs}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 26px 20px"><div style="font-size: 13.5px; font-weight: 700; color: #17161a">Nothing of this kind</div><div style="$sub">This person has no such entry in the last 30 days.</div></div></sc-if>
+</div>
+</section>
+</sc-if>
+@@js
+    var sim = H.sim; var S = H.S; var T = H.T; var P = H.P; var G = H.G, A = H.A, R = H.R, I = H.I;
+    var p = D.personAny(H.sel('person', 'lena'), S); var a = H.av(p.name); var more = D.personMore(p); var first = p.name.split(' ')[0];
+    var gone = !!(S.b_pgone || {})[p.id];
+    var roles = (S.b_roles || {})[p.id] || more.roles; var cap = (S.b_pcap || {})[p.id] === undefined ? p.spend[1] : (S.b_pcap || {})[p.id];
+    var pct = cap ? Math.min(100, Math.round(p.spend[0] / cap * 100)) : 0; var tab = H.pick('tab', 'tab', 'overview');
+    H.forms.budget = D.BF.personBudget(H, p); H.forms.addRole = D.BF.roles(H, p, null);
+    var RT = {}; D.PROLES.forEach(function (r) { RT[r[0]] = r[1]; }); RT.Owner = 'Everything in the project, and it may raise budgets and levels.';
+    var RC = { Viewer: ['#f2f1ec', '#5c5a54'], Runner: ['#eef1fb', '#3d55b8'], Editor: ['#f2f1fc', '#4f4bcc'], Publisher: ['#edf7f1', '#177a53'], Owner: ['#17161a', '#ffffff'] };
+    var roleRows = gone ? [] : roles.map(function (r, i) { var c = RC[r[1]] || RC.Viewer; H.forms['role' + i] = D.BF.roles(H, p, r); return { project: r[0], role: r[1], text: RT[r[1]] || '', bg: c[0], fg: c[1], edit: r[1] === 'Owner' ? H.say('The owner of the site has every role. It cannot be lowered here.', { tone: 'info' }) : H.form('role' + i) }; });
+    var myCards = sim.cards.filter(function (c) { return c.who.indexOf(p.id) >= 0; });
+    var TT = D.BTONE; var myBots = D.botsAll(S).filter(function (b) { return D.botOwner(b) === p.id; });
+    var made = more.wfs.map(function (w) { var r = D.row(w, sim, H); return { name: w.name, sub: w.project + ' · ' + w.trig.text, kind: 'Workflow', lv: 'L' + w.level, state: r.state, bg: r.stBg, fg: r.stFg, dot: r.dot, an: r.dotAn, now: r.now, runs: H.num(w.runsAll), href: 'Workflow.dc.html', go: r.go }; })
+      .concat(myBots.map(function (b) { var bs = D.botState(b, S); var t = D.teamAny(b.team, S); return { name: b.name, sub: (t.solo ? 'On its own' : t.name) + ' · ' + b.job, kind: 'Bot', lv: 'L' + b.level, state: bs.label, bg: bs.bg, fg: bs.fg, dot: bs.dot, an: 'none', now: b.wakes + ' wakes today', runs: String(b.wakes), href: 'Bot.dc.html', go: H.go({ bot: b.id, team: b.team }) }; }));
+    var wfCount = parseInt((p.made[0] || '0').split(' ')[0], 10) || 0; var notes = (p.made.filter(function (m) { return m.indexOf('note') >= 0; })[0]) || '';
+    var af = H.val('act', 'all'); var KINDS = { card: 'decision', change: 'change', run: 'run' };
+    var TONE = { ok: G, warn: A, info: I, mute: '#a8a5a0', bad: R };
+    var acts = more.acts.filter(function (e) { return af === 'all' || e[3] === af; }).map(function (e) { return { t: e[0], when: e[1], dot: TONE[e[2]], kind: KINDS[e[3]],
+      open: H.drawer({ title: e[0], sub: p.name + ' · ' + e[1], icon: e[3] === 'card' ? 'checkc' : (e[3] === 'run' ? 'play' : 'edit'), tone: e[2] === 'mute' ? 'mute' : e[2], chips: [[KINDS[e[3]], 'mute']],
+        sections: [{ t: 'The entry', rows: [['Who', p.name], ['When', e[1]], ['Kind', KINDS[e[3]]], ['From', 'the admin, signed in'], ['Entry', 'act_' + (e[0].length * 6151 % 99991), 'mono']] }, { note: 'Entries of the activity log cannot be changed or removed.', tone: 'mute' }],
+        actions: [{ label: 'Close', kind: 'primary' }] }) }; });
+    var is = {}; ['overview', 'made', 'activity'].forEach(function (k) { is[k] = tab === k; });
+    return {
+      p: { name: p.name, first: first, project: p.project, sub: p.role + ' · last seen ' + p.seen, live: p.seen === 'active now' && !gone, tags: (p.maker ? ['Maker'] : []).concat(p.approver ? ['Approver'] : []).concat(!p.maker && !p.approver ? ['No work of their own yet'] : []) },
+      gone: gone, restore: function () { var o = {}; o[p.id] = false; H.put({ b_pgone: o }); H.toast(p.name + ' has the roles back.'); },
+      a: { budget: H.form('budget'), addRole: gone ? H.say(p.name + ' has no role any more. Give the roles back first.', { tone: 'warn' }) : H.form('addRole'), more: function () { H.set({ pop: st.pop === 'more' ? null : 'more' }); }, moreOpen: st.pop === 'more',
+        menu: [{ label: 'Open their decisions', fg: '#17161a', run: function () { H.set({ pop: null, tab: 'overview' }); H.toast(myCards.length ? myCards.length + ' cards wait for ' + first + '. They are listed under "Has to answer".' : 'Nothing waits for ' + first + '.', { tone: 'info' }); } },
+          { label: 'Remove from Automation', fg: '#a23a52', run: function () { H.set({ pop: null }); if (p.id === 'alex') { H.toast('The owner of the site cannot be removed.', { tone: 'warn' }); return; }
+            H.ask({ title: 'Remove ' + p.name + ' from Automation?', text: 'They lose every role here and cannot open Automation. What they made stays and goes to the owner of each project. Cards that only they could answer go to the owner too. Their account of the CMS is not touched.', ok: 'Remove them', tone: 'danger', reason: { label: 'Why', ph: 'They left the team', req: true },
+              then: function () { var o = {}; o[p.id] = true; H.put({ b_pgone: o }); H.toast(p.name + ' has no role in Automation any more.', { undo: function () { var u = {}; u[p.id] = false; H.put({ b_pgone: u }); } }); } })(); } }] },
+      stats: [
+        { k: 'Runs started', v: H.num(p.runs), n: 'this month', bg: '#f2f1fc', fg: '#4f4bcc' },
+        { k: 'Workflows made', v: String(wfCount), n: myBots.length ? 'and ' + myBots.length + (myBots.length === 1 ? ' bot' : ' bots') : 'no bot', bg: '#eef1fb', fg: '#3d55b8' },
+        { k: 'Cards answered', v: p.approver ? String(p.answered) : 'n/a', n: p.approver ? myCards.length + ' wait now' : 'cannot answer cards', bg: '#fbf1df', fg: '#8a5a00' },
+        { k: 'Usual answer time', v: more.answerTime, n: 'last 30 days', bg: '#edf7f1', fg: '#177a53' },
+        { k: 'Spend this month', v: H.money(p.spend[0]), n: 'of ' + H.money(cap), bg: '#f2f1ec', fg: '#5c5a54' }
+      ],
+      tabs: H.seg('tab', [['overview', 'Overview'], ['made', 'Made by them', (wfCount + myBots.length) || ''], ['activity', 'Activity', more.acts.length]], tab), is: is,
+      roles: roleRows, noRoles: roleRows.length === 0, extra: gone ? [] : p.may.slice(1), noExtra: gone || p.may.length < 2,
+      cardsSub: p.approver ? (myCards.length ? 'Nothing runs while a card waits. The first answer counts.' : 'Usual answer time: ' + more.answerTime + '.') : 'This person may not answer decision cards.',
+      cards: myCards.map(function (c) { return { t: c.title, from: D.cardFrom(c, S) + ' · asked by ' + c.by, left: H.left(c.leftNow), go: H.go({ card: c.id }) }; }),
+      noCards: myCards.length === 0, noCardsText: p.approver ? 'Nothing waits for ' + first + '.' : 'Cards are never sent to ' + first + '. Turn it on in a role.',
+      use: { spent: H.money(p.spend[0]), of: 'of ' + H.money(cap) + ' this month', pct: pct + '%', bar: pct >= 75 ? A : '#5b57d6', limit: 'When it is reached: ' + ({ ask: 'their runs wait and the owner is asked', stop: 'their runs stop', cheap: 'the cheaper model first, then their runs stop' })[(S.b_plim || {})[p.id] || 'ask'] + '.',
+        tiles: [{ v: H.num(p.runs), k: 'runs started' }, { v: more.machine ? H.num(Math.round(p.runs * 0.3)) : '0', k: 'steps on their own agent' }, { v: p.approver ? String(p.answered) : '0', k: 'cards answered' }],
+        days: [4, 6, 3, 7, 9, 5, 2, 3, 8, 10, 6, 7, 11, 8].map(function (v, i) { return { h: (p.runs ? Math.round(v * 4.2) : 2) + 'px', bg: i === 13 ? '#6d69e6' : '#b9b6f2' }; }) },
+      agent: { has: !!more.machine, none: !more.machine, name: more.machine, go: H.go({ machine: more.machine }) },
+      bots: myBots.map(function (b) { var t = D.teamAny(b.team, S); return { name: b.name, i: b.i, tile: TT[b.tone][0], ink: TT[b.tone][1], team: t.solo ? 'On its own' : b.role + ' of ' + t.name, spend: H.money(b.spend), go: H.go({ bot: b.id, team: b.team }) }; }), noBots: myBots.length === 0,
+      made: made, noMade: made.length === 0, noMadeText: p.maker ? first + ' made workflows that are not in this sample.' : first + ' has not made a workflow or a bot.', madeSub: wfCount ? 'Workflows and bots. Press one to open it.' : 'Nothing yet.',
+      madeFoot: wfCount > more.wfs.length ? more.wfs.length + ' of ' + wfCount + ' workflows are shown here.' : (made.length ? 'Everything they made is shown.' : ''), goAllWf: H.go({}, { owner: p.id }),
+      hasNotes: !!notes, notesText: notes, goNotes: H.go({}, { scope: 'Yours alone', person: p.id }),
+      actSeg: H.seg('act', [['all', 'All', more.acts.length], ['card', 'Decisions'], ['change', 'Changes'], ['run', 'Runs']], 'all', function () { H.load('act', 280); }),
+      actSkel: H.ld('act') ? ['52%', '44%', '58%'] : [], acts: H.ld('act') ? [] : acts, noActs: !H.ld('act') && acts.length === 0
+    };

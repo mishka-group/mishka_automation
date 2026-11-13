@@ -1,0 +1,254 @@
+@@meta
+title=Overview: a live floor for a thousand workflows
+height=2180
+tab=overview
+@@head
+Automation | Everything that is working for you | {{headSub}}
+@@actions
+<a class="mk-b2" href="Control.dc.html" style="$btn2; height: 40px; font-size: 13px"><ic n="route" s="15"/>Control room</a>
+<a class="mk-b2" href="Templates.dc.html" style="$btn2; height: 40px; font-size: 13px"><ic n="grid" s="15"/>Templates</a>
+<button type="button" class="mk-btn" onClick="{{newWf}}" style="$btn"><ic n="plus" s="14" w="2.2"/>New workflow</button>
+@@main
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-radius: 18px; background: #17161a; overflow: hidden">
+<sc-for list="{{band}}" as="b" hint-placeholder-count="6">
+<a href="{{b.href}}" onClick="{{b.go}}" class="mk-btn" style="display: block; text-decoration: none; padding: 20px 20px 18px; border-left: 1px solid {{b.line}}">
+<div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #a8a5a0">{{b.label}}</div>
+<div style="margin-top: 9px; height: 31px; overflow: hidden; font-family: 'Space Grotesk', sans-serif; font-size: 31px; font-weight: 600; line-height: 1; letter-spacing: -0.03em; color: #ffffff"><tick v="b.value" e="b.even" o="b.odd"/></div>
+<div style="margin-top: 11px; display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: {{b.fg}}"><span style="width: 6px; height: 6px; flex: none; border-radius: 50%; background: {{b.fg}}; animation: {{b.an}}"></span>{{b.note}}</div>
+</a>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: stretch">
+
+<section style="display: flex; flex-direction: column; $card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+<div style="display: flex; align-items: center; gap: 11px">
+<span style="width: 34px; height: 34px; $tile; background: #f2f1fc; color: #5b57d6"><ic n="grid" s="17"/></span>
+<div><h2 style="$h2">The floor</h2><div style="$sub">One square for each workflow. Press a state to light only those, press a group to open it.</div></div>
+</div>
+<seg x="floorSeg"/>
+</div>
+
+<div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="7">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid {{f.bd}}; background: {{f.bg}}; color: {{f.fg}}; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background .15s"><span style="width: 8px; height: 8px; border-radius: 2px; background: {{f.dot}}"></span>{{f.label}}<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 500; opacity: 0.75">{{f.count}}</span></button>
+</sc-for>
+</div>
+
+<div style="margin-top: 12px; display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px">
+<sc-for list="{{share}}" as="p" hint-placeholder-count="6"><span style="flex: {{p.n}} 1 0; min-width: 3px; background: {{p.bg}}"></span></sc-for>
+</div>
+
+<div style="margin-top: 16px; display: grid; grid-template-columns: repeat({{floorCols}}, minmax(0, 1fr)); gap: 14px 16px; align-items: start">
+<sc-for list="{{floorSkel}}" as="k" hint-placeholder-count="0"><div><div style="height: 12px; width: {{k.w}}; $skel; margin-bottom: 9px"></div><div style="height: {{k.h}}; $skel"></div></div></sc-for>
+<sc-for list="{{areas}}" as="a" hint-placeholder-count="6">
+<a href="Workflows.dc.html" onClick="{{a.go}}" class="mk-card" style="display: block; text-decoration: none; color: inherit; border-radius: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 7px"><span style="font-size: 12px; font-weight: 800; color: #17161a">{{a.name}} <span style="$mono; font-size: 10.5px; font-weight: 500; color: #6f6d68">{{a.total}}</span></span><span style="font-size: 10.5px; font-weight: 700; color: {{a.flagFg}}">{{a.flag}}</span></div>
+<div style="display: grid; grid-template-columns: repeat({{a.cols}}, minmax(0, 1fr)); gap: 2px">
+<sc-for list="{{a.cells}}" as="c" hint-placeholder-count="120"><span style="height: 9px; border-radius: 2px; background: {{c.bg}}; animation: {{c.an}}; transition: background .6s"></span></sc-for>
+</div>
+</a>
+</sc-for>
+</div>
+
+<div style="flex: 1 1 16px; min-height: 16px"></div>
+<a href="Workflow.dc.html" onClick="{{openFix}}" class="mk-card" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 12px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 11px 14px; text-decoration: none; color: #1b1a18">
+<span style="width: 10px; height: 10px; flex: none; border-radius: 2px; background: #c8546d; box-shadow: 0 0 0 3px rgba(200,84,109,0.2)"></span>
+<span style="flex: 1 1 240px; min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a">Fix an issue · Engineering</span><span style="display: block; font-size: 12px; font-weight: 500; color: #5c5a54">Failing since 09:12. Three runs in a row stopped at "Check the code". It dropped from level 2 to level 1 by itself.</span></span>
+<span style="font-size: 12px; font-weight: 700; color: #a23a52">Open the workflow →</span>
+</a>
+<div style="margin-top: 8px; display: flex; justify-content: flex-end"><a href="Workflows.dc.html" onClick="{{moreFailing}}" style="font-size: 12px; font-weight: 700; color: #a23a52; text-decoration: none">8 more are failing. See them all</a></div>
+</section>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+<div style="display: flex; align-items: center; gap: 11px"><span style="width: 34px; height: 34px; $tile; background: #e9f6ef; color: #1f9d6b"><ic n="pulse" s="17"/></span><div><h2 style="$h2">Pulse</h2><div style="$sub">{{pulseSub}}</div></div></div>
+<div style="display: flex; align-items: center; gap: 8px"><seg x="pulseSeg"/><span style="$pill; background: {{liveBg}}; color: {{liveFg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{liveDot}}; animation: {{liveAnim}}"></span>{{liveText}}</span></div>
+</div>
+<sc-if value="{{pulseLoading}}" hint-placeholder-val="{{false}}"><div style="margin-top: 16px; height: 112px; $skel"></div></sc-if>
+<sc-if value="{{pulseErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 16px; height: 112px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 10px 14px; text-align: center; animation: mk-in .2s"><span style="font-size: 12.5px; font-weight: 700; color: #a23a52">The last 7 days could not be read: the server took too long.</span><span style="font-size: 11.5px; font-weight: 500; color: #5c5a54">The rest of the page is still correct.</span><button type="button" class="mk-b2" onClick="{{pulseRetry}}" style="$btn2; height: 30px; border-color: #f0d5dc; color: #a23a52">Try again</button></div></sc-if>
+<sc-if value="{{pulseShown}}" hint-placeholder-val="{{true}}"><div>
+<div style="margin-top: 16px; display: flex; align-items: flex-end; gap: 4px; height: 112px; padding: 0 2px; border-bottom: 1px solid #ecebe6">
+<sc-for list="{{pulse}}" as="h" hint-placeholder-count="24"><span title="{{h.tip}}" style="flex: 1 1 0; display: flex; flex-direction: column-reverse; gap: 1px"><span style="height: {{h.ok}}; border-radius: 2px 2px 0 0; background: {{h.okBg}}; transition: height .6s; animation: {{h.an}}"></span><span style="height: {{h.ask}}; background: #e0a23a"></span><span style="height: {{h.bad}}; border-radius: 2px 2px 0 0; background: #c8546d"></span></span></sc-for>
+</div>
+<div style="margin-top: 6px; display: flex; justify-content: space-between; $mono; font-size: 10px; color: #6f6d68"><sc-for list="{{pulseAxis}}" as="x" hint-placeholder-count="5"><span>{{x}}</span></sc-for></div>
+</div></sc-if>
+<div style="margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<a href="Runs.dc.html" onClick="{{runsOk}}" class="mk-card" style="display: block; text-decoration: none; border-radius: 12px; background: #edf7f1; padding: 10px 12px"><div style="font-size: 10.5px; font-weight: 700; color: #177a53">Finished well</div><div style="margin-top: 3px; $num; font-size: 20px">{{okPct}}</div></a>
+<a href="Decisions.dc.html" class="mk-card" style="display: block; text-decoration: none; border-radius: 12px; background: #fbf1df; padding: 10px 12px"><div style="font-size: 10.5px; font-weight: 700; color: #8a5a00">Asked a person</div><div style="margin-top: 3px; $num; font-size: 20px">{{asked}}</div></a>
+<a href="Runs.dc.html" onClick="{{runsBad}}" class="mk-card" style="display: block; text-decoration: none; border-radius: 12px; background: #fbeef1; padding: 10px 12px"><div style="font-size: 10.5px; font-weight: 700; color: #a23a52">Failed</div><div style="margin-top: 3px; $num; font-size: 20px">{{failed}}</div></a>
+</div>
+</section>
+
+<section style="border-radius: 16px; border: 1px solid #f0e1b8; background: #fffdf6; padding: 20px; box-shadow: 0 1px 2px rgba(30,28,24,0.04)">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+<div style="display: flex; align-items: center; gap: 11px"><span style="width: 34px; height: 34px; $tile; background: #fbf0e3; color: #8a5a00"><ic n="user" s="17"/></span><div><h2 style="$h2">Waiting for you</h2><div style="$sub">{{waitSub}}</div></div></div>
+<a href="Decisions.dc.html" style="$more">Open the deck</a>
+</div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{waiting}}" as="w" hint-placeholder-count="3">
+<a href="Decisions.dc.html" onClick="{{w.go}}" class="mk-card" style="display: flex; align-items: center; gap: 11px; border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px; text-decoration: none; color: #1b1a18; animation: mk-in .25s">
+<span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{w.title}}</span><span style="display: block; font-size: 11.5px; font-weight: 500; color: #5c5a54">{{w.from}}</span></span>
+<span style="flex: none; border-radius: 20px; padding: 3px 9px; background: {{w.bg}}; color: {{w.fg}}; $mono; font-size: 10.5px; font-weight: 600; white-space: nowrap">{{w.left}}</span>
+</a>
+</sc-for>
+<sc-if value="{{noWaiting}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 22px 12px"><span style="width: 36px; height: 36px; $tile; background: #edf7f1; color: #177a53"><ic n="check" s="17" w="2.2"/></span><div style="font-size: 13px; font-weight: 700; color: #17161a">Nothing waits for you</div><div style="$sub">Every card is answered. Runs that need a person will show here.</div></div></sc-if>
+</div>
+</section>
+
+</div>
+</div>
+
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 14px">
+<div><h2 style="$h2">Lanes that need you first</h2><div style="$sub">Sorted by what needs attention. Each lane shows its level, its latest run and its last 20 runs. Press one to open it.</div></div>
+<a class="mk-b2" href="Workflows.dc.html" style="$btn2; height: 34px">All {{CN.all}} workflows</a>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 900px">
+<div style="display: grid; grid-template-columns: minmax(0, 2.2fr) 92px minmax(0, 1.5fr) 168px 74px 74px; gap: 14px; $th">
+<span>Workflow</span><span>Level</span><span>Latest run</span><span>Last 20 runs</span><span style="text-align: right">Finished well</span><span style="text-align: right">Cost a run</span>
+</div>
+<sc-for list="{{lanes}}" as="w" hint-placeholder-count="6">
+<a href="Workflow.dc.html" onClick="{{w.go}}" class="mk-row" style="display: grid; grid-template-columns: minmax(0, 2.2fr) 92px minmax(0, 1.5fr) 168px 74px 74px; gap: 14px; $tr; text-decoration: none; color: #1b1a18">
+<span style="display: flex; align-items: center; gap: 11px; min-width: 0">
+<span style="width: 10px; height: 10px; flex: none; border-radius: 3px; background: {{w.dot}}; animation: {{w.dotAn}}"></span>
+<span style="min-width: 0"><span style="display: block; font-size: 13.5px; font-weight: 700; color: #17161a">{{w.name}}</span><span style="display: block; font-size: 11.5px; font-weight: 500; color: #6f6d68">{{w.where}}</span></span>
+</span>
+<span style="display: flex; align-items: center; gap: 7px"><span style="display: flex; gap: 2px"><sc-for list="{{w.lv}}" as="l" hint-placeholder-count="4"><span style="width: 9px; height: 14px; border-radius: 2px; background: {{l}}"></span></sc-for></span><span style="$mono; font-weight: 600; color: #3a382f">{{w.lvText}}</span></span>
+<span style="min-width: 0"><span style="display: flex; align-items: center; gap: 3px"><sc-for list="{{w.pipe}}" as="p" hint-placeholder-count="7"><span style="height: 7px; flex: 1 1 0; max-width: 26px; border-radius: 4px; background-color: {{p.bg}}; background-image: {{p.img}}; background-size: 20px 20px; animation: {{p.an}}; transition: background-color .4s"></span></sc-for></span><span style="display: block; margin-top: 5px; font-size: 11.5px; font-weight: 600; color: {{w.nowFg}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.now}}</span></span>
+<span style="display: flex; align-items: flex-end; gap: 2px"><sc-for list="{{w.hist}}" as="h" hint-placeholder-count="20"><span style="width: 6px; height: 18px; border-radius: 2px; background: {{h}}"></span></sc-for></span>
+<span style="text-align: right; $num; font-size: 14px; color: {{w.okFg}}">{{w.ok}}</span>
+<span style="text-align: right; $mono; font-size: 11.5px; color: #3a382f">{{w.cost}}</span>
+</a>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; $sub"><span>Showing 6 of {{CN.all}}</span><span>Squares: green finished well · amber asked a person · rose failed · grey did not run</span></div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start">
+
+<section style="$card; padding: 20px">
+<h2 style="$h2">The trust ladder</h2>
+<div style="margin-top: 3px; $sub">How many workflows stand on each level</div>
+<div style="margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: end">
+<sc-for list="{{ladder}}" as="l" hint-placeholder-count="4">
+<a href="Workflows.dc.html" onClick="{{l.go}}" class="mk-card" style="display: block; text-decoration: none; color: inherit; border-radius: 10px"><div style="margin-bottom: 6px; $num; font-size: 18px">{{l.count}}</div><div style="height: {{l.h}}; border-radius: 10px 10px 4px 4px; background: {{l.bg}}; display: flex; align-items: flex-end; padding: 8px"><span style="font-size: 10.5px; font-weight: 800; color: {{l.fg}}">{{l.name}}</span></div><div style="margin-top: 6px; font-size: 10.5px; font-weight: 600; line-height: 1.35; color: #6f6d68">{{l.rule}}</div></a>
+</sc-for>
+</div>
+<a href="Trust.dc.html" class="mk-card" style="display: block; text-decoration: none; margin-top: 14px; border-radius: 11px; background: #faf9f6; padding: 9px 12px; font-size: 12px; font-weight: 500; color: #3a382f"><span style="font-weight: 800; color: #4f4bcc">4 ask to move up</span> with their evidence. <span style="font-weight: 800; color: #a23a52">1 dropped</span> by itself today after failed checks.</a>
+</section>
+
+<section style="$card; padding: 20px">
+<h2 style="$h2">Fuel for November</h2>
+<div style="margin-top: 3px; $sub">Model and tool spend. Calls stop at the limit.</div>
+<div style="margin-top: 14px; display: flex; align-items: baseline; gap: 8px"><span style="$num; font-size: 30px">{{spend}}</span><span style="font-size: 13px; font-weight: 600; color: #5c5a54">of $600.00</span></div>
+<div style="margin-top: 12px; position: relative; height: 14px; border-radius: 7px; background: #f0efea; overflow: hidden"><div style="width: {{spendPct}}; height: 14px; border-radius: 7px; background: linear-gradient(90deg,#8b87ea,#4f4bcc); transition: width .6s"></div><div style="position: absolute; left: 95%; top: 0; width: 2px; height: 14px; background: #17161a"></div></div>
+<div style="margin-top: 5px; display: flex; justify-content: space-between; $mono; font-size: 10px; color: #6f6d68"><span>1 Nov</span><span>today, day 12</span><span>projected $571</span></div>
+<div style="margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{fuel}}" as="f" hint-placeholder-count="3"><div style="$soft; padding: 9px 11px"><div style="$lbl">{{f.k}}</div><div style="margin-top: 2px; $num; font-size: 16px">{{f.v}}</div></div></sc-for>
+</div>
+<a href="Trust.dc.html" style="display: inline-block; margin-top: 12px; $more">Open budgets</a>
+</section>
+
+<section style="$card; padding: 20px">
+<h2 style="$h2">Bots on duty</h2>
+<div style="margin-top: 3px; $sub">4 teams · 12 role bots · 8 awake now</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column">
+<sc-for list="{{bots}}" as="b" hint-placeholder-count="4">
+<a href="Team.dc.html" onClick="{{b.go}}" class="mk-row" style="display: flex; align-items: center; gap: 11px; padding: 9px 6px; border-top: 1px solid #f0efea; border-radius: 8px; text-decoration: none; color: inherit">
+<span style="position: relative; width: 34px; height: 34px; $tile; background: {{b.avBg}}; color: {{b.avFg}}"><ic n="bot" s="17"/><span style="position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #ffffff; background: {{b.live}}"></span></span>
+<div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 13px; font-weight: 700; color: #17161a">{{b.name}}</div><div style="font-size: 11.5px; font-weight: 500; color: #6f6d68">{{b.job}}</div></div>
+<div style="width: 78px; flex: none"><div style="height: 5px; border-radius: 3px; background: #f0efea"><div style="width: {{b.pct}}; height: 5px; border-radius: 3px; background: {{b.bar}}"></div></div><div style="margin-top: 4px; $mono; font-size: 10px; text-align: right">{{b.spend}}</div></div>
+</a>
+</sc-for>
+</div>
+<a href="Bots.dc.html" style="display: inline-block; margin-top: 8px; $more">All teams</a>
+</section>
+
+</div>
+@@js
+    var sim = H.sim; var T = H.T; var G = H.G, A = H.A, R = H.R, I = H.I;
+    H.forms.newWorkflow = D.F.newWorkflow(H);
+    var f = H.val('f', 'all');
+    var filt = function (key, label, count, dot) { var on = key === f;
+      return { label: label, count: count, dot: dot, on: on, bg: on ? '#17161a' : '#ffffff', fg: on ? '#ffffff' : '#3a382f', bd: on ? '#17161a' : '#ecebe6', pick: function () { H.set({ f: key }); } }; };
+    var C = { healthy: '#cfe9db', running: '#6d69e6', waiting: '#e0a23a', failing: '#c8546d', paused: '#a8a5a0', draft: '#e4e2dc' };
+    var cells = function (total, counts, seed) {
+      var arr = []; var i;
+      for (i = 0; i < total; i++) { arr.push('healthy'); }
+      var place = function (k, s) { var left = counts[k] || 0; var tries = 0; var next = function () { s = (s * 48271) % 2147483647; return s; };
+        while (left > 0 && tries < 20000) { tries++; var p = next() % total; if (arr[p] === 'healthy') { arr[p] = k; left--; } } };
+      ['waiting', 'failing', 'paused', 'draft'].forEach(function (k, n) { place(k, seed + n * 7919); });
+      place('running', seed + 104729 + Math.floor(T / 6) * 31);
+      return arr.map(function (k) { var lit = f === 'all' || f === k; return { bg: lit ? C[k] : '#efeeea', an: lit && k === 'running' ? 'mk-blink 1.8s ease-in-out infinite' : 'none' }; });
+    };
+    var allSites = H.S.site === 'all'; var SC = sim.counts; var CT = { all: sim.total, ok: SC.ok, fail: SC.fail, pause: SC.pause, draft: SC.draft, wait: SC.wait, runX: 0, runsX: 0, failX: 0, spendX: sim.spendX, cap: sim.cap };
+    var view = H.val('floor', 'project'); if (view === 'site' && H.S.site !== 'all') { view = 'project'; }
+    var area = function (name, total, c, seed, cols, sel, site) { var bad = c.failing || 0; var wait = c.waiting || 0; var goHint = H.go({}, sel); var goSite = function () { H.put({ site: site }); goHint(); };
+      return { name: name, total: H.num(total), cols: cols, cells: cells(total, c, seed), flag: bad ? bad + ' failing' : (wait ? wait + ' waiting' : 'all well'), flagFg: bad ? '#a23a52' : (wait ? '#8a5a00' : '#177a53'), go: site ? goSite : goHint }; };
+    // The floor is counted over every workflow, so its groups agree with the lists they open.
+    var goneW = H.S.archived || {}; var NMS = { run: 'running', wait: 'waiting', fail: 'failing', pause: 'paused', draft: 'draft' };
+    var tally = function (keyOf) { var o = {}; D.workflows.concat(D.genAll()).concat(D.made(H.S)).concat(allSites ? D.genOther() : []).forEach(function (w) { if (goneW[w.id]) { return; } var k = keyOf(w); var c = o[k] || (o[k] = { total: 0, running: 0, waiting: 0, failing: 0, paused: 0, draft: 0 }); c.total++; var nm = NMS[D.live(w, sim).state]; if (nm) { c[nm]++; } }); return o; };
+    var none = { total: 0, running: 0, waiting: 0, failing: 0, paused: 0, draft: 0 };
+    var byP = view === 'project' ? tally(function (w) { return w.project; }) : {}; var byL = view === 'level' ? tally(function (w) { return 'L' + w.level; }) : {}; var bySite = view === 'site' ? tally(function (w) { return w.site || 'mishka.tools'; }) : {};
+    var areas = view === 'project' ? [['Content', 11], ['Commerce', 23], ['Support', 37], ['Engineering', 41], ['Marketing', 59], ['Operations', 71]].map(function (x) { var c = byP[x[0]] || none; return area(x[0], c.total, c, x[1], 20, { project: x[0] }); })
+      : (view === 'level' ? [['Level 1 · asks every time', 13], ['Level 2 · asks before outside actions', 29], ['Level 3 · asks only when unsure', 43], ['Level 4 · runs alone, reports after', 61]].map(function (x, xi) { var c = byL['L' + (xi + 1)] || none; return area(x[0], c.total, c, x[1], 32, { level: xi + 1 }); })
+      : [['mishka.tools', 17, 'mishka'], ['shop.mishka.tools', 31, 'shop'], ['docs.mishka.tools', 47, 'docs']].map(function (x) { var c = bySite[x[0]] || none; return area(x[0], c.total, c, x[1], 52, {}, x[2]); }));
+    var week = H.val('pr', '24h') === '7d'; var days = [30, 62, 84, 58, 26, 48, 60, 40, 18, 34, 44, 30, 34, 70, 90, 64, 32, 66, 88, 60, 30, 68, 92, 66, 34, 72, 86, 20 + Math.min(40, Math.floor(T / 6))];
+    var hours = [22, 18, 14, 11, 9, 8, 7, 9, 12, 20, 34, 52, 66, 74, 81, 78, 70, 64, 72, 86, 92, 80, 61, 38 + Math.min(40, Math.floor(T / 6))];
+    var NOW = { fail: '#a23a52', wait: '#8a5a00', run: '#4f4bcc', ok: '#177a53', pause: '#6f6d68', draft: '#6f6d68' };
+    var lanes = ['fix-an-issue', 'publish-post', 'refund-helper', 'comment-moderation', 'nightly-cve', 'order-confirmation'].map(function (id) {
+      var w = D.wf(id); var L = D.live(w, sim); var s = D.STATE[L.state];
+      return { name: w.name, where: w.project + ' · ' + w.trig.text.charAt(0).toLowerCase() + w.trig.text.slice(1), dot: s.dot, dotAn: L.moving ? 'mk-pulse-i 1.8s infinite' : 'none', lv: H.lv(w.level), lvText: 'L' + w.level,
+        pipe: H.pipeX(L.done, w.steps.length, L.state === 'fail' ? R : (L.state === 'wait' ? A : I), L.moving), now: L.now, nowFg: NOW[L.state], hist: H.hist(w.hist), ok: w.ok, okFg: L.state === 'fail' ? '#a23a52' : '#17161a', cost: w.cost, go: H.go({ wf: id }) }; });
+    var spend = sim.spend;
+    return {
+      newWf: H.form('newWorkflow'),
+      band: [
+        Object.assign({ href: 'Workflows.dc.html', label: 'Workflows', value: H.num(CT.all), note: H.num(CT.ok) + ' healthy', fg: '#4fd39f', line: 'transparent', an: 'none', go: H.go({}, {}) }, { even: true, odd: false }),
+        Object.assign({ href: 'Runs.dc.html', label: 'Running now', value: String(sim.running + CT.runX), note: 'Live', fg: '#a5a1ff', line: 'rgba(255,255,255,0.08)', an: 'mk-blink 1.6s infinite', go: H.go({}, { filter: 'running' }) }, H.flip(sim.running)),
+        Object.assign({ href: 'Decisions.dc.html', label: 'Waiting for you', value: String(sim.waiting), note: sim.waiting ? 'Oldest: ' + H.left(sim.cards[0].leftNow) + ' left' : 'All answered', fg: '#f0b453', line: 'rgba(255,255,255,0.08)', an: sim.waiting ? 'mk-blink 2.4s infinite' : 'none', go: H.go({}) }, H.flip(sim.waiting)),
+        Object.assign({ href: 'Runs.dc.html', label: 'Runs today', value: H.num(sim.runsToday + CT.runsX), note: '98.9% finished well', fg: '#4fd39f', line: 'rgba(255,255,255,0.08)', an: 'none', go: H.go({}, { filter: 'all' }) }, H.flip(sim.runsToday)),
+        Object.assign({ href: 'Runs.dc.html', label: 'Failed today', value: String(sim.failedToday + CT.failX), note: 'In ' + CT.fail + ' workflows', fg: '#f08aa0', line: 'rgba(255,255,255,0.08)', an: 'none', go: H.go({}, { filter: 'failed' }) }, { even: true, odd: false }),
+        Object.assign({ href: 'Trust.dc.html', label: 'Spend this month', value: '$' + Math.floor(spend + CT.spendX), note: 'of $' + CT.cap + ' · stops at the limit', fg: '#a5a1ff', line: 'rgba(255,255,255,0.08)', an: 'none', go: H.go({}) }, H.flip(Math.floor(spend)))
+      ],
+      floorSeg: H.seg('floor', [['project', 'By project'], ['level', 'By level']].concat(H.S.site === 'all' ? [['site', 'By site']] : []), 'project', function () { H.load('floor', 380); }),
+      floorSkel: H.ld('floor') ? [['38%', '74px'], ['52%', '58px'], ['44%', '66px'], ['36%', '50px'], ['48%', '62px'], ['40%', '54px']].slice(0, view === 'site' ? 3 : (view === 'level' ? 4 : 6)).map(function (k) { return { w: k[0], h: k[1] }; }) : [], floorCols: view === 'project' ? 3 : (view === 'level' ? 2 : 1),
+      filters: [filt('all', 'All', H.num(CT.all), '#17161a'), filt('healthy', 'Healthy', H.num(CT.ok), '#8fcfab'), filt('running', 'Running', String(sim.running + CT.runX), I), filt('waiting', 'Waiting', String(CT.wait), A), filt('failing', 'Failing', String(CT.fail), R), filt('paused', 'Paused', String(CT.pause), '#a8a5a0'), filt('draft', 'Draft', String(CT.draft), '#d6d3cb')],
+      share: [{ n: CT.ok, bg: '#8fcfab' }, { n: sim.running + CT.runX, bg: I }, { n: CT.wait, bg: A }, { n: CT.fail, bg: R }, { n: CT.pause, bg: '#a8a5a0' }, { n: CT.draft, bg: '#d6d3cb' }],
+      CN: { all: H.num(CT.all) }, headSub: allSites ? H.num(CT.all) + ' workflows on 3 sites. You decide what may run on its own.' : H.num(CT.all) + ' workflows across 6 projects. You decide what may run on its own.',
+      moreFailing: H.go({}, { state: 'fail' }),
+      areas: H.ld('floor') ? [] : areas, openFix: H.go({ wf: 'fix-an-issue' }), runsOk: H.go({}, { filter: 'all' }), runsBad: H.go({}, { filter: 'failed' }),
+      liveBg: H.st.frozen ? '#fdf3dc' : '#edf7f1', liveFg: H.st.frozen ? '#8a5a00' : '#177a53', liveDot: H.st.frozen ? A : G, liveAnim: H.st.frozen ? 'none' : 'mk-pulse 2s infinite', liveText: H.st.frozen ? 'Paused' : 'Live',
+      pulseSeg: H.seg('pr', [['24h', '24 h'], ['7d', '7 d']], '24h', function (id) { if (id === '7d' && !H.val('weekOk', false)) { H.load('pulse', 700); setTimeout(function () { H.set({ pulseErr: true }); }, 700); } else { H.set({ pulseErr: false }); H.load('pulse', 320); } }),
+      pulseSub: week ? 'Runs each 6 hours, last 7 days' : 'Runs each hour, last 24 hours', pulseLoading: H.ld('pulse'), pulseErr: week && H.val('pulseErr', false) && !H.ld('pulse'), pulseShown: !H.ld('pulse') && !(week && H.val('pulseErr', false)),
+      pulseRetry: function () { H.set({ pulseErr: false, weekOk: true }); H.load('pulse', 600); },
+      pulseAxis: week ? ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'today'] : ['15:00', '21:00', '03:00', '09:00', 'now'],
+      pulse: (week ? days : hours).map(function (v, i, arr) { var last = i === arr.length - 1;
+        return { ok: v + 'px', okBg: last ? '#6d69e6' : '#8fcfab', an: last && !H.st.frozen ? 'mk-blink 1.6s infinite' : 'none', ask: (i % 5 === 2 ? 5 : (i % 7 === 3 ? 3 : 0)) + 'px', bad: (i === 18 ? 7 : (i === 12 || i === 20 ? 3 : 0)) + 'px', tip: last ? (week ? 'These 6 hours, so far' : 'This hour, so far') : (week ? ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'][Math.floor(i / 4)] + ' ' + ['00', '06', '12', '18'][i % 4] + ':00' : ((15 + i) % 24) + ':00') }; }),
+      okPct: '98.9%', asked: week && H.val('weekOk', false) ? '268' : String(sim.asked), failed: week && H.val('weekOk', false) ? '96' : String(sim.failedToday),
+      waitSub: sim.waiting ? sim.waiting + ' decisions only a person can make' : 'No decision is open',
+      waiting: sim.cards.slice(0, 3).map(function (c) { var hot = c.leftNow < 3600; var w = c.wf ? D.wf(c.wf) : null;
+        return { title: c.title, from: (w ? w.name + ' · ' + w.project : c.by) + (w && w.level === 1 ? ' · level 1' : ''), left: H.left(c.leftNow), bg: hot ? '#fdf3dc' : '#f2f1ec', fg: hot ? '#8a5a00' : '#3a382f', go: H.go({ card: c.id }) }; }),
+      noWaiting: sim.waiting === 0,
+      lanes: lanes,
+      ladder: [
+        { count: H.num(sim.levels[0]), name: 'Level 1', rule: 'Asks every time', h: '46px', bg: '#e9e7e1', fg: '#3a382f', go: H.go({}, { level: 1 }) },
+        { count: H.num(sim.levels[1]), name: 'Level 2', rule: 'Asks before outside actions', h: '74px', bg: '#dcdbf5', fg: '#3b37a8', go: H.go({}, { level: 2 }) },
+        { count: H.num(sim.levels[2]), name: 'Level 3', rule: 'Asks only when unsure', h: '102px', bg: '#8b87ea', fg: '#ffffff', go: H.go({}, { level: 3 }) },
+        { count: H.num(sim.levels[3]), name: 'Level 4', rule: 'Runs alone, reports after', h: '130px', bg: '#17161a', fg: '#ffffff', go: H.go({}, { level: 4 }) }
+      ],
+      spend: H.money(spend), spendPct: Math.min(100, spend / 6).toFixed(1) + '%',
+      fuel: [{ k: 'Models', v: H.money(298.10 + (spend - 412.60) * 0.8) }, { k: 'Tools', v: H.money(84.30 + (spend - 412.60) * 0.2) }, { k: 'Coding agents', v: '$30.20' }],
+      bots: [
+        { name: 'Newsroom', job: '4 bots · from a link to a published post · L2', pct: '37%', bar: '#5b57d6', spend: '$14.60 / $40', avBg: '#f2f1fc', avFg: '#4f4bcc', live: G, go: H.go({ team: 'newsroom' }) },
+        { name: 'Support desk', job: '4 bots · answers what the docs answer · L1', pct: '26%', bar: '#5b57d6', spend: '$5.20 / $20', avBg: '#e9f6ef', avFg: '#177a53', live: G, go: H.go({ team: 'support' }) },
+        { name: 'Release crew', job: 'Held: the budget is reached · 3 bots · L3', pct: '100%', bar: A, spend: '$13.00 / $13', avBg: '#fbf0e3', avFg: '#8a5a00', live: A, go: H.go({ team: 'release' }) },
+        { name: 'On its own', job: '1 bot · the morning digest · L4', pct: '10%', bar: '#5b57d6', spend: '$0.20 / $2', avBg: '#f2f1ec', avFg: '#5c5a54', live: G, go: H.go({ team: 'solo' }) }
+      ]
+    };

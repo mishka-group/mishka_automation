@@ -1,0 +1,217 @@
+@@meta
+title=Opens from Runs and from a workflow: one run
+height=1400
+tab=runs
+@@head
+[Automation](Main) · [Workflows](Workflows) · [{{w.name}}](Workflow) · Run | Run #{{r.no}} | {{r.sub}}
+@@h1
+<span style="$pill; background: {{r.stBg}}; color: {{r.stFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{r.dot}}; animation: {{r.dotAn}}"></span>{{r.state}}</span><sc-if value="{{r.sandbox}}" hint-placeholder-val="{{false}}"><span style="$pill; background: #eef1fb; color: #3d55b8"><ic n="sandbox" s="12"/>Sandbox</span></sc-if><sc-if value="{{r.following}}" hint-placeholder-val="{{false}}"><span style="$chip">follows the newest run</span></sc-if>
+@@actions
+<sc-if value="{{a.canStop}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.stop}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52"><ic n="stop" s="14"/>Stop the run</button></sc-if>
+<sc-if value="{{a.canAgain}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.again}}" style="$btn2; height: 40px"><ic n="refresh" s="14"/>Run again</button></sc-if>
+<sc-if value="{{a.loop}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.follow}}" aria-pressed="{{r.following}}" style="$btn2; height: 40px">{{a.followText}}</button></sc-if>
+<a class="mk-btn" href="Workflow.dc.html" style="$btn"><ic n="flow" s="14"/>Open the workflow</a>
+@@main
+<section style="$card; overflow: hidden">
+<div style="padding: 22px 22px 18px">
+<div style="display: flex; align-items: flex-start">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="6">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center">
+<div style="display: flex; align-items: center; width: 100%"><span style="height: 3px; flex: 1 1 0; background-color: {{s.left}}; background-image: {{s.leftImg}}; background-size: 20px 20px; animation: {{s.leftAn}}; transition: background-color .5s"></span><button type="button" onClick="{{s.pick}}" aria-label="Show the record of this step" aria-pressed="{{s.on}}" style="position: relative; width: 44px; height: 44px; $tile; border-radius: 50%; background: {{s.bg}}; color: {{s.fg}}; border: 2px solid {{s.bd}}; box-shadow: {{s.sh}}; padding: 0; cursor: pointer; animation: {{s.an}}; transition: background .5s, border-color .5s"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{s.icon}}"></path></svg><sc-if value="{{s.spin}}" hint-placeholder-val="{{false}}"><span style="position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent; border-top-color: #6d69e6; animation: mk-spin 1s linear infinite"></span></sc-if></button><span style="height: 3px; flex: 1 1 0; background: {{s.right}}; transition: background .5s"></span></div>
+<div style="margin-top: 9px; padding: 0 4px; font-size: 12px; font-weight: 700; color: #17161a">{{s.name}}</div>
+<div style="margin-top: 5px"><span style="$pill; padding: 3px 9px; background: {{s.pBg}}; color: {{s.pFg}}">{{s.state}}</span></div>
+<div style="margin-top: 5px; $mono; font-size: 10.5px">{{s.meta}}</div>
+</div>
+</sc-for>
+</div>
+
+<sc-if value="{{p.run}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; border-radius: 14px; border: 1px solid #dcdaf7; background: #faf9ff; padding: 14px 16px">
+<span style="width: 38px; height: 38px; $tile; background: #eeedfb; color: #4f4bcc; animation: mk-glow 2s infinite"><ic n="pulse" s="18"/></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-size: 13.5px; font-weight: 800; color: #3b37a8">{{p.title}}</div><div style="margin-top: 7px; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{p.pct}}; height: 100%; border-radius: 4px; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div></div>
+<sc-for list="{{p.nums}}" as="k" hint-placeholder-count="3"><div style="text-align: right"><div style="$lbl">{{k.k}}</div><div style="$mono; font-size: 13px; font-weight: 600; color: #17161a">{{k.v}}</div></div></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{p.wait}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; border-radius: 14px; border: 1px solid #f0e1b8; background: #fdf8ea; padding: 14px 16px; animation: mk-in .25s">
+<span style="width: 38px; height: 38px; $tile; background: #fbf0e3; color: #8a5a00; animation: mk-pulse-a 2.2s infinite"><ic n="user" s="18"/></span>
+<div style="flex: 1 1 280px; min-width: 0"><div style="font-size: 13.5px; font-weight: 800; color: #7a5200">{{p.title}}</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 500; color: #3a382f">{{p.text}}</div></div>
+<a class="mk-b2" href="Decisions.dc.html" onClick="{{p.goCard}}" style="$btn2; height: 38px">Open the card</a><button type="button" class="mk-b2" onClick="{{p.reject}}" style="$btn2; height: 38px; border-color: #f0dcd8; background: #fdf3f1; color: #c0473d">Reject</button><button type="button" class="mk-btn" onClick="{{p.approve}}" style="$btn; height: 38px">{{p.okText}}</button>
+</div>
+</sc-if>
+<sc-if value="{{p.fail}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 20px; border-radius: 14px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 14px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px"><span style="width: 38px; height: 38px; $tile; background: #fbe3e8; color: #a23a52"><ic n="warn" s="18"/></span>
+<div style="flex: 1 1 280px; min-width: 0"><div style="font-size: 13.5px; font-weight: 800; color: #a23a52">{{p.title}}</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 500; color: #3a382f">{{p.text}}</div></div>
+<a class="mk-b2" href="Editor.dc.html" onClick="{{p.goStep}}" style="$btn2; height: 38px">Open the step in the builder</a><button type="button" class="mk-btn" onClick="{{p.retry}}" style="$btn; height: 38px">Run again from this step</button></div>
+<div style="margin-top: 12px; border-radius: 12px; background: #17161a; padding: 11px 13px; $mono; font-size: 11.5px; line-height: 1.6; color: #e8e6f0; white-space: pre-wrap; overflow-wrap: anywhere">{{p.code}}</div>
+</div>
+</sc-if>
+<sc-if value="{{p.ok}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 20px; border-radius: 14px; border: 1px solid {{p.bd}}; background: {{p.bg}}; padding: 14px 16px; animation: mk-in .3s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px"><span style="width: 38px; height: 38px; $tile; background: {{p.tile}}; color: {{p.ink}}"><ic n="checkc" s="19"/></span>
+<div style="flex: 1 1 280px; min-width: 0"><div style="font-size: 13.5px; font-weight: 800; color: {{p.ink}}">{{p.title}}</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 500; color: #3a382f">{{p.text}}</div></div></div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{p.made}}" as="m" hint-placeholder-count="2"><div style="display: flex; align-items: center; gap: 10px; border-radius: 10px; border: 1px solid #ecebe6; background: #ffffff; padding: 8px 11px"><span style="width: 18px; height: 18px; flex: none; border-radius: 50%; background: {{p.mark}}; color: #ffffff; display: flex; align-items: center; justify-content: center"><ic n="check" s="10" w="3"/></span><span style="flex: 1 1 auto; font-size: 12.5px; font-weight: 700; color: #17161a">{{m.t}}</span><span style="$mono">{{m.n}}</span></div></sc-for></div>
+</div>
+</sc-if>
+<sc-if value="{{p.stopped}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; border-radius: 14px; border: 1px solid #e4e2dc; background: #f7f6f3; padding: 14px 16px"><span style="width: 38px; height: 38px; $tile; background: #eceae4; color: #5c5a54"><ic n="stop" s="16"/></span><div style="flex: 1 1 280px; min-width: 0"><div style="font-size: 13.5px; font-weight: 800; color: #3a382f">{{p.title}}</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 500; color: #5c5a54">{{p.text}}</div></div><button type="button" class="mk-b2" onClick="{{a.again}}" style="$btn2; height: 38px">Run again</button></div>
+</sc-if>
+</div>
+</section>
+
+<section id="step" style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px 20px 14px">
+<span style="width: 42px; height: 42px; $tile; border-radius: 12px; background: {{cur.tile}}; color: {{cur.ink}}"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{cur.icon}}"></path></svg></span>
+<div style="flex: 1 1 260px; min-width: 0"><div style="$cap">{{cur.cap}}</div><div style="margin-top: 3px; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; color: #17161a">{{cur.name}} <span style="$mono; font-weight: 600">{{cur.key}}</span></div></div>
+<span style="$pill; background: {{cur.pBg}}; color: {{cur.pFg}}">{{cur.state}}</span><span style="$chip">{{cur.time}}</span><span style="$chip">{{cur.cost}}</span>
+<sc-if value="{{cur.pinned}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{cur.unpin}}" style="$btn2; height: 32px">Follow the current step</button></sc-if>
+<a class="mk-b2" href="Editor.dc.html" onClick="{{goStep}}" style="$btn2; border-color: #c3c1f0; background: #f2f1fc; color: #4f4bcc">Change this step in the builder</a>
+</div>
+<div style="display: flex; padding: 6px 18px; background: #f2f1ec; border-top: 1px solid #ecebe6; border-bottom: 1px solid #ecebe6"><seg x="stepTabs"/></div>
+<sc-if value="{{tabLog}}" hint-placeholder-val="{{true}}">
+<div style="padding: 6px 20px 14px">
+<sc-for list="{{cur.log}}" as="l" hint-placeholder-count="6"><div style="display: grid; grid-template-columns: 66px 8px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #f4f3ef; animation: mk-in .25s"><span style="$mono">{{l.t}}</span><span style="width: 8px; height: 8px; border-radius: 50%; background: {{l.dot}}"></span><span style="font-size: 12.5px; font-weight: 600; color: {{l.fg}}">{{l.m}}</span><span style="$mono; font-size: 10.5px">{{l.meta}}</span></div></sc-for>
+<sc-if value="{{cur.typing}}" hint-placeholder-val="{{false}}"><div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; $sub"><span style="width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; border: 2px solid #dcdaf7; border-top-color: #6d69e6; animation: mk-spin .8s linear infinite"></span>{{cur.typingText}}<span style="width: 7px; height: 14px; background: #6d69e6; animation: mk-caret 1s steps(1) infinite"></span></div></sc-if>
+<sc-if value="{{cur.noLog}}" hint-placeholder-val="{{false}}"><div style="padding: 18px 0; $sub">Not reached yet. Its log starts when the run gets here.</div></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{tabIo}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px 20px 18px; animation: mk-fade .2s">
+<div><div style="$lbl">What it received</div><div style="margin-top: 6px; border-radius: 12px; background: #17161a; padding: 12px 14px; $mono; font-size: 11.5px; line-height: 1.65; color: #c9c7d1; white-space: pre-wrap">{{cur.input}}</div></div>
+<div><div style="$lbl">What it handed on</div><div style="margin-top: 6px; border-radius: 12px; background: #17161a; padding: 12px 14px; $mono; font-size: 11.5px; line-height: 1.65; color: #c9c7d1; white-space: pre-wrap">{{cur.output}}</div></div>
+</div>
+</sc-if>
+<sc-if value="{{tabConfig}}" hint-placeholder-val="{{false}}">
+<div style="padding: 16px 20px 18px; animation: mk-fade .2s">
+<div style="$sub">{{cur.cfgNote}}</div>
+<sc-if value="{{cur.hasPrompt}}" hint-placeholder-val="{{false}}"><div style="margin-top: 12px"><div style="$lbl">Prompt</div><div style="margin-top: 6px; border-radius: 11px; border: 1px solid #c3c1f0; background: #ffffff; padding: 11px 13px; font-size: 12.5px; font-weight: 500; line-height: 1.6; color: #1b1a18; white-space: pre-line">{{cur.prompt}}</div></div></sc-if>
+<div style="margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{cur.config}}" as="c" hint-placeholder-count="6"><div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; box-sizing: border-box; $soft; padding: 6px 12px"><span style="font-size: 12px; font-weight: 500; color: #6f6d68">{{c.k}}</span><span style="font-size: 12.5px; font-weight: 700; color: #17161a; text-align: right">{{c.v}}</span></div></sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{tabCost}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 16px 20px 18px; animation: mk-fade .2s">
+<sc-for list="{{cur.costs}}" as="c" hint-placeholder-count="4"><div style="$soft; padding: 12px"><div style="$lbl">{{c.k}}</div><div style="margin-top: 3px; $num; font-size: 18px">{{c.v}}</div><div style="$sub; font-size: 11px">{{c.n}}</div></div></sc-for>
+</div>
+</sc-if>
+</section>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start">
+<section style="$card; overflow: hidden">
+<div style="padding: 18px 20px 12px"><h2 style="$h2">What each step did</h2><div style="margin-top: 3px; $sub">A new attempt is a new line. Nothing is overwritten. Press a row to see its record above.</div></div>
+<div style="display: grid; grid-template-columns: minmax(0, 2fr) 110px 70px 70px minmax(0, 1.5fr); gap: 12px; $th"><span>Step</span><span>Kind</span><span style="text-align: right">Time</span><span style="text-align: right">Cost</span><span>Result</span></div>
+<sc-for list="{{rows}}" as="x" hint-placeholder-count="6">
+<a class="mk-row" href="#step" onClick="{{x.pick}}" style="display: grid; grid-template-columns: minmax(0, 2fr) 110px 70px 70px minmax(0, 1.5fr); gap: 12px; $tr; padding: 11px 20px; text-decoration: none; color: inherit; background: {{x.bg}}">
+<span style="display: flex; align-items: center; gap: 9px; min-width: 0"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{x.dot}}; animation: {{x.an}}"></span><span style="font-size: 13px; font-weight: 700; color: #17161a">{{x.name}}</span><sc-if value="{{x.again}}" hint-placeholder-val="{{false}}"><span style="$chip; border-color: #f0e1b8; background: #fdf8ea; color: #7a5200">round 2</span></sc-if></span>
+<span style="font-size: 12px; font-weight: 600; color: #5c5a54">{{x.kind}}</span>
+<span style="text-align: right; $mono">{{x.time}}</span><span style="text-align: right; $mono">{{x.cost}}</span>
+<span style="font-size: 12px; font-weight: 500; color: {{x.outFg}}">{{x.out}}</span>
+</a>
+</sc-for>
+</section>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Facts</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 9px">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px"><span style="font-weight: 500; color: #6f6d68">{{f.k}}</span><span style="font-weight: 700; color: #17161a; text-align: right">{{f.v}}</span></div></sc-for>
+</div>
+<div style="margin-top: 14px; $lbl">Budget for this run</div>
+<div style="margin-top: 6px; height: 8px; border-radius: 4px; background: #f0efea; overflow: hidden"><div style="width: {{budPct}}; height: 8px; border-radius: 4px; background: #5b57d6; transition: width .8s"></div></div>
+<div style="margin-top: 5px; display: flex; justify-content: space-between; $mono"><span>{{budSpent}} spent</span><span>stops at $0.50</span></div>
+<div style="margin-top: 13px; padding-top: 12px; border-top: 1px solid #f0efea; display: flex; flex-wrap: wrap; gap: 14px"><a href="Workflow.dc.html" onClick="{{goTrust}}" style="$more">Level and budget</a><a href="Workflow.dc.html" onClick="{{goChecks}}" style="$more">Its checks</a><a href="Knowledge.dc.html" style="$more">What it read</a></div>
+</section>
+<section style="$dark; padding: 18px 20px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700"><span style="$mono; color: #b3b0a8">&gt;_</span>Journal<span style="flex: 1 1 auto"></span><button type="button" onClick="{{copyLog}}" style="border: 1px solid rgba(255,255,255,0.18); border-radius: 7px; padding: 2px 9px; background: transparent; color: #ffffff; font-size: 10.5px; font-weight: 700; cursor: pointer">Copy</button></div>
+<div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px; $mono; font-size: 11px; line-height: 1.5; color: #c9c7d1">
+<sc-for list="{{log}}" as="l" hint-placeholder-count="6"><div style="animation: mk-in .25s"><span style="color: #8a877f">{{l.t}}</span> <span style="color: {{l.fg}}">{{l.m}}</span></div></sc-for>
+<sc-if value="{{moving}}" hint-placeholder-val="{{false}}"><div><span style="display: inline-block; width: 7px; height: 13px; background: #a5a1ff; animation: mk-caret 1s steps(1) infinite"></span></div></sc-if>
+</div>
+</section>
+</div>
+</div>
+@@js
+    var sim = H.sim; var S = H.S; var P = H.P; var G = H.G, A = H.A, R = H.R, N = H.N, I = H.I;
+    var w = D.wfAny(H.sel('wf', 'share-post'), S); var n = w.steps.length;
+    var selRun = S.sel || {};
+    if (!selRun.run && !selRun.runState && w.id === 'share-post') { S = Object.assign({}, S, { sel: Object.assign({}, S.sel || {}, { runState: 'run' }) }); }
+    var follow = H.val('follow', true);
+    var V = D.runView(w, sim, S);
+    if (V.loop && !follow) { var pin = st.pinN; if (pin !== undefined && V.loopN !== pin) { V = Object.assign({}, V, { state: 'ok', done: n, moving: false, over: 3, no: V.no - (V.loopN - pin), newer: V.loopN - pin }); } }
+    var RS = D.RUNST; var rs = V.state === 'ok' ? (V.sandbox ? RS.sandbox : (V.asked ? RS.asked : RS.ok)) : RS[V.state];
+    H.forms.runNow = D.F.runNow(H, w);
+    var card = V.card; var docs = w.steps.map(function (s, i) { return D.stepDoc(w, i); });
+    var costOf = function (i) { var c = (docs[i].costs || [])[3]; return c ? parseFloat(String(c.v).replace('$', '')) || 0 : 0; };
+    var skips = (D.SKIPS[w.id] || {})[H.sel('runState', '')] || {};
+    var status = function (i) { if (skips[i] && (i < V.done || (V.state === 'ok' && V.done >= n))) { return 'skip'; } if (i < V.from) { return 'reused'; } if (i < V.done || (V.state === 'ok' && V.done >= n)) { return 'done'; } if (i === V.done) { return V.state === 'run' ? 'run' : (V.state === 'wait' ? 'wait' : (V.state === 'fail' ? 'fail' : (V.state === 'stopped' ? 'stop' : 'todo'))); } return 'todo'; };
+    var SL = { done: ['Done', '#edf7f1', '#177a53', G], reused: ['Kept from before', '#f2f1ec', '#5c5a54', '#a8a5a0'], run: ['Running', '#f2f1fc', '#4f4bcc', I], wait: ['Waiting', '#fdf3dc', '#8a5a00', A], fail: ['Failed', '#fbeef1', '#a23a52', R], stop: ['Stopped here', '#f2f1ec', '#5c5a54', '#a8a5a0'], todo: ['Not reached', '#f2f1ec', '#5c5a54', '#e4e2dc'], skip: ['Skipped', '#f7f6f3', '#8a877f', '#cfcdc6'] };
+    var auto = Math.min(n - 1, V.done); var stp = H.pick('step', 'stepIx', undefined); var pinned = stp !== undefined && stp !== null && stp < n; var cur = pinned ? stp : auto;
+    var spent = 0; var i; for (i = 0; i < n; i++) { var s0 = status(i); if (s0 === 'done' || s0 === 'fail') { spent += costOf(i); } else if (s0 === 'run') { spent += costOf(i) * V.prog; } }
+    var dursText = function (i) { var d = w.loop && !V.mine ? w.loop.durs[i] : D.DUR[w.steps[i].kind]; var known = D.RUNDOC[w.id] && D.RUNDOC[w.id][i]; return known && known.time ? known.time : d + ' s'; };
+    var steps = w.steps.map(function (s, i) {
+      var k = status(i); var L = SL[k]; var on = i === cur;
+      return { name: s.name, icon: P[D.KIND[s.kind][3]], state: L[0], on: on, pBg: L[1], pFg: L[2],
+        meta: k === 'done' ? dursText(i) : (k === 'run' ? Math.round(V.prog * 100) + '%' : (k === 'wait' ? 'a person' : (k === 'fail' ? 'stopped' : (k === 'reused' ? 'not run again' : (k === 'skip' ? 'condition was false' : ''))))),
+        bg: k === 'done' ? G : (k === 'fail' ? R : (k === 'wait' ? '#fdf3dc' : (k === 'run' ? '#f2f1fc' : (k === 'reused' ? '#cfe9db' : '#ffffff')))), fg: k === 'done' || k === 'fail' ? '#ffffff' : (k === 'wait' ? '#8a5a00' : (k === 'run' ? '#4f4bcc' : (k === 'reused' ? '#177a53' : '#a8a5a0'))),
+        bd: on ? '#5b57d6' : (k === 'done' ? G : (k === 'fail' ? R : (k === 'wait' ? A : (k === 'run' ? I : (k === 'reused' ? '#cfe9db' : '#e4e2dc'))))), sh: on ? '0 0 0 4px rgba(109,105,230,0.26)' : (k === 'wait' ? '0 0 0 5px rgba(224,162,58,0.18)' : 'none'),
+        an: k === 'wait' ? 'mk-pulse-a 2.2s infinite' : 'none', spin: k === 'run',
+        left: i === 0 ? 'transparent' : (k === 'todo' ? '#e4e2dc' : (k === 'run' ? I : (k === 'reused' ? '#cfe9db' : G))), leftImg: k === 'run' ? 'repeating-linear-gradient(45deg, rgba(255,255,255,0.5) 0, rgba(255,255,255,0.5) 5px, transparent 5px, transparent 10px)' : 'none', leftAn: k === 'run' ? 'mk-stripes .8s linear infinite' : 'none',
+        right: i === n - 1 ? 'transparent' : (k === 'done' ? G : (k === 'reused' ? '#cfe9db' : '#e4e2dc')), pick: function () { H.set({ step: i }); } }; });
+    var d = docs[cur]; var ck = status(cur); var cl = SL[ck]; var KT = D.KIND[w.steps[cur].kind];
+    var lines = (d.log || []).slice(); var shown = ck === 'todo' ? [] : (ck === 'run' ? lines.slice(0, Math.max(1, Math.ceil(V.prog * (lines.length - 1)))) : lines);
+    if (ck === 'fail' && w.error) { shown = lines.slice(0, Math.max(1, lines.length - 2)).concat([{ t: shown.length ? shown[shown.length - 1].t : '', m: w.error.text, meta: 'stopped the run', dot: R, fg: '#a23a52' }]); }
+    if (ck === 'wait') { shown = shown.concat([{ t: '', m: 'Still waiting for an answer', meta: card ? H.left(card.leftNow) + ' left' : 'no end time', dot: A, fg: '#8a5a00' }]); }
+    if (ck === 'skip') { shown = [{ t: '', m: 'Skipped. ' + skips[cur] + ' The step did not run and cost nothing.', meta: 'not run', dot: '#a8a5a0', fg: '#5c5a54' }]; }
+    if (ck === 'stop') { shown = lines.slice(0, 1).concat([{ t: '', m: V.why + '. Nothing after this point ran.', meta: '', dot: '#a8a5a0', fg: '#5c5a54' }]); }
+    var secOf = function (t) { var m = /(\d+)m\s*(\d+)s/.exec(t); if (m) { return Number(m[1]) * 60 + Number(m[2]); } var x = /([\d.]+)\s*s/.exec(t); return x ? Number(x[1]) : 0; };
+    var tookSec = D.RUNDOC[w.id] && !V.mine ? Math.round(w.steps.reduce(function (a, x, xi) { return a + (status(xi) === 'done' ? secOf(dursText(xi)) : 0); }, 0)) : V.elapsed;
+    var tab = H.val('rtab', 'log');
+    var p = { run: V.state === 'run', wait: V.state === 'wait', fail: V.state === 'fail', ok: V.state === 'ok', stopped: V.state === 'stopped' };
+    var answer = function (how, text) { return function () { if (V.mine) { H.put({ startedAns: { how: how, at: H.T } }); } else if (card) { var o = {}; o[card.id] = { how: how, at: H.T, by: 'you' }; H.put({ answered: o }); } H.toast(text); }; };
+    if (p.run) { p.title = 'Step ' + (V.done + 1) + ' of ' + n + ': ' + w.steps[V.done].name; p.pct = Math.round((V.done - V.from + V.prog) / Math.max(1, n - V.from) * 100) + '%';
+      p.nums = [{ k: 'Elapsed', v: H.dur(V.elapsed) }, { k: 'Cost so far', v: H.money(spent, 3) }, { k: 'Tokens so far', v: H.num(spent * 61000) }]; }
+    if (p.wait) { p.title = 'Waiting for a person: ' + w.steps[V.done].name.charAt(0).toLowerCase() + w.steps[V.done].name.slice(1); p.text = card ? card.title + '. ' + card.risk + ' ' + H.left(card.leftNow) + ' left.' : 'The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes.';
+      p.goCard = H.go({ card: card ? card.id : 'c1' }); p.okText = w.id === 'publish-post' ? 'Approve and publish' : 'Approve';
+      var risky = card && /refund|payment/i.test(card.title + ' ' + card.risk); var askFirst = card && (risky || /public/i.test(card.risk));
+      p.approve = askFirst ? H.ask({ title: risky ? 'Approve this risky action?' : 'Approve and make it public?', text: card.risk + ' This cannot be undone from here.', ok: risky ? 'Yes, do it' : 'Yes, publish', then: answer('approve', 'Approved. The run goes on.') }) : answer('approve', 'Approved. The run goes on.'); p.reject = H.ask({ title: 'Reject and stop this run?', text: 'The run stops here. Nothing after this step happens. The reason goes to the lessons of the workflow.', ok: 'Reject', tone: 'danger', reason: { label: 'Why', ph: 'The title promises too much', req: true }, then: answer('reject', 'Rejected. The run was stopped.') }); }
+    if (p.fail) { p.goStep = H.go({ wf: w.id }, { step: w.steps[V.done].name }); p.title = 'Failed at "' + w.steps[V.done].name + '"'; p.text = (w.error ? w.error.text : 'The step reported an error') + '. The steps before it are kept, so a new run can start from here.'; p.code = w.error ? w.error.code : 'No details were kept.';
+      p.retry = H.ask({ title: 'Run again from "' + w.steps[V.done].name + '"?', text: 'A new run starts with the same input. The ' + V.done + ' steps before it are not run again: their results are reused.', ok: 'Start it', then: function () { H.put({ sel: { wf: w.id, run: 'latest', runState: '' }, started: { wf: w.id, at: H.T, sandbox: false, from: V.done } }); H.set({ step: undefined }); H.toast('A new run started from "' + w.steps[V.done].name + '".'); } }); }
+    if (p.ok) { var hideWord = Object.keys(skips).length ? 'Shared' : null; var made = (D.PRODUCED[w.id] || [['The last step handed on its result', '']]).filter(function (m) { return !hideWord || m[0].indexOf(hideWord) !== 0; }).map(function (m) { return { t: V.sandbox ? m[0].replace(/ was | were | is /, ' would be ').replace(/^A /, 'A ').replace('was sent', 'would be sent') : m[0], n: m[1] }; });
+      p.title = V.sandbox ? 'Sandbox run finished. Nothing left the site.' : (V.newer ? 'Finished well. ' + V.newer + ' newer runs started since.' : 'Finished well' + (V.over < 4 ? ' just now' : ' ' + H.ago(V.over)));
+      p.text = V.sandbox ? 'Every read was real. Every outside action was only written down, so you can see what it would have done.' : 'It took ' + H.dur(tookSec) + ' and cost ' + H.money(spent, 3) + (V.asked ? '. A person approved one step.' : '. Nobody had to be asked.');
+      p.made = made; p.bd = V.sandbox ? '#d5dcf3' : '#cfe9dc'; p.bg = V.sandbox ? '#f5f7fd' : '#f3f8f4'; p.tile = V.sandbox ? '#e3e8f8' : '#e1f1e8'; p.ink = V.sandbox ? '#3d55b8' : '#177a53'; p.mark = V.sandbox ? '#3d55b8' : G; }
+    if (p.stopped) { p.title = 'Stopped at "' + w.steps[Math.min(n - 1, V.done)].name + '"'; p.text = V.why + ' ' + H.ago(V.over) + '. What ran before is kept, and nothing after it happened.'; }
+    var base = 14 * 3600 + 120; var jl = [{ t: D.clock(base, 0), m: 'Run started by ' + V.by + (V.sandbox ? ' in the sandbox' : ''), fg: '#c9c7d1' }]; var off = 0;
+    for (i = 0; i < n; i++) { var k2 = status(i); if (k2 === 'todo') { break; } if (k2 === 'reused') { jl.push({ t: D.clock(base, off), m: w.steps[i].name + ': kept from the run before', fg: '#8a877f' }); continue; }
+      jl.push({ t: D.clock(base, off), m: w.steps[i].name + ': started', fg: '#c9c7d1' }); off += D.DUR[w.steps[i].kind];
+      if (k2 === 'done') { jl.push({ t: D.clock(base, off), m: w.steps[i].name + ': done', fg: '#4fd39f' }); }
+      if (k2 === 'fail') { jl.push({ t: D.clock(base, off), m: w.steps[i].name + ': failed, the run stopped', fg: '#f08aa0' }); }
+      if (k2 === 'wait') { jl.push({ t: D.clock(base, off), m: 'A card was sent. The run is parked.', fg: '#f0b453' }); }
+      if (k2 === 'stop') { jl.push({ t: D.clock(base, off), m: V.why + '. The run stopped.', fg: '#b3b0a8' }); } }
+    if (V.state === 'ok') { jl.push({ t: D.clock(base, off + 1), m: 'Run finished well', fg: '#4fd39f' }); }
+    var canStop = V.state === 'run' || V.state === 'wait';
+    return { goStep: H.go({ wf: w.id }, { step: w.steps[cur].name }),
+      w: { name: w.name },
+      r: { no: H.num(V.no), sub: w.name + ' · started ' + V.when + ' by ' + V.by + ' · version ' + (w.version || 1) + ' · level ' + w.level + ' at the start', state: rs[0], stBg: rs[1], stFg: rs[2], dot: rs[3], dotAn: V.state === 'run' ? 'mk-pulse-i 1.6s infinite' : (V.state === 'wait' ? 'mk-pulse-a 2.2s infinite' : 'none'), sandbox: V.sandbox, following: V.loop && follow },
+      a: { canStop: canStop, canAgain: !canStop, again: H.form('runNow'), loop: V.loop, followText: follow ? 'Stay on this run' : 'Follow the newest run',
+        follow: function () { H.set(follow ? { follow: false, pinN: V.loopN } : { follow: true, pinN: undefined }); H.toast(follow ? 'Staying on run #' + H.num(V.no) + '. Newer runs are not shown here.' : 'Following the newest run of this workflow.', { tone: 'info' }); },
+        stop: H.ask({ title: 'Stop run #' + H.num(V.no) + '?', text: 'The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you.', ok: 'Stop the run', tone: 'danger', reason: { label: 'Why (kept with the run)', ph: 'It was started with the wrong link', req: false },
+          then: function () { var o = {}; o[w.id] = { at: H.T, n: V.loopN, done: V.done }; H.put({ stopped: o }); if (V.loop) { H.set({ follow: false, pinN: V.loopN }); } H.toast('Run #' + H.num(V.no) + ' was stopped.'); } }) },
+      steps: steps, p: p, moving: V.moving,
+      cur: { name: d.name, key: d.key || '', icon: P[KT[3]], tile: KT[1], ink: KT[2], cap: 'Step ' + (cur + 1) + ' of ' + n + (pinned ? ' · you picked this step' : ' · follows the run'), state: cl[0], pBg: cl[1], pFg: cl[2], pinned: pinned, unpin: function () { H.set({ step: undefined }); },
+        time: ck === 'done' ? dursText(cur) : (ck === 'run' ? 'running' : (ck === 'todo' ? 'not started' : (ck === 'wait' ? 'waits' : (ck === 'skip' ? 'not run' : 'stopped')))), cost: ck === 'todo' ? 'no cost yet' : (ck === 'skip' ? '$0.000' : H.money(costOf(cur) * (ck === 'run' ? V.prog : 1), 3)),
+        log: shown, typing: ck === 'run', typingText: 'working on "' + d.name + '"', noLog: ck === 'todo',
+        input: ck === 'todo' ? 'It has not received anything yet.' : d.input, output: ck === 'done' || ck === 'reused' ? d.output : (ck === 'run' ? 'Still working. The result comes here when the step is done.' : (ck === 'fail' ? 'Nothing. The step failed before it could hand anything on.' : 'Nothing yet.')),
+        cfgNote: 'The config this run used: version ' + (w.version || 1) + ' of the workflow. A later edit does not change what a finished run shows.', hasPrompt: !!d.prompt, prompt: d.prompt || '', config: d.config || [], costs: d.costs || [] },
+      stepTabs: H.seg('rtab', [['log', 'Log'], ['io', 'Input and output'], ['config', 'Config'], ['cost', 'Cost']], 'log'), tabLog: tab === 'log', tabIo: tab === 'io', tabConfig: tab === 'config', tabCost: tab === 'cost',
+      rows: w.steps.map(function (s, i) { var k = status(i); var L = SL[k];
+        return { name: s.name, kind: D.KIND[s.kind][0], time: k === 'done' ? dursText(i) : (k === 'run' ? 'running' : ''), cost: k === 'done' || k === 'fail' ? H.money(costOf(i), 2) : '', dot: L[3], an: k === 'run' ? 'mk-pulse-i 1.6s infinite' : 'none', again: !!(D.RUNDOC[w.id] && D.RUNDOC[w.id][i] && /2 attempts/.test(D.RUNDOC[w.id][i].attempts || '')) && k === 'done',
+          out: k === 'done' ? 'Handed on its result' : (k === 'reused' ? 'Kept from the run before' : (k === 'run' ? 'Working…' : (k === 'wait' ? 'Waits for a person' : (k === 'fail' ? (w.error ? w.error.text : 'Failed') : (k === 'stop' ? V.why : 'Not reached'))))), outFg: k === 'fail' ? '#a23a52' : (k === 'wait' ? '#8a5a00' : (k === 'run' ? '#4f4bcc' : '#3a382f')),
+          bg: i === cur ? '#faf9ff' : '#ffffff', pick: function () { H.set({ step: i }); } }; }),
+      facts: [['Run', '#' + H.num(V.no)], ['Workflow', w.name], ['Version', 'v' + (w.version || 1)], ['Level at the start', 'Level ' + w.level], ['Started by', V.by], ['Trigger', V.mine ? 'By hand' : D.TRIGGER[w.trig.kind][0]], ['Site', 'mishka.tools'], ['Kept until', '10 Feb, 90 days']].map(function (f) { return { k: f[0], v: f[1] }; }),
+      budPct: Math.min(100, Math.round(spent / 0.5 * 100)) + '%', budSpent: H.money(spent, 3),
+      goTrust: H.go({ wf: w.id }, { tab: 'trust' }), goChecks: H.go({ wf: w.id }, { tab: 'checks' }),
+      log: jl.slice(-9), copyLog: H.say('The journal was copied.', { tone: 'info', ms: 1800 })
+    };

@@ -1,0 +1,164 @@
+@@meta
+title=Opens from Settings: one model provider
+height=980
+tab=settings
+@@head
+[Automation](Main) · [Settings](Settings) · Provider | {{p.name}} | {{p.sub}}
+@@h1
+<span style="$pill; background: {{p.pBg}}; color: {{p.pFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{p.dot}}; animation: {{p.dotAn}}"></span>{{p.state}}</span><sc-if value="{{p.isDefault}}" hint-placeholder-val="{{false}}"><span style="$chip">the default</span></sc-if>
+@@actions
+<a class="mk-b2" href="Settings.dc.html" onClick="{{a.all}}" style="$btn2; height: 40px"><ic n="back" s="14"/>All providers</a>
+<sc-if value="{{a.on}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.test}}" style="$btn2; height: 40px; opacity: {{a.testOp}}"><ic n="pulse" s="14"/>{{a.testText}}</button><button type="button" class="mk-b2" onClick="{{a.key}}" style="$btn2; height: 40px"><ic n="key" s="14"/>Replace the key</button><button type="button" class="mk-b2" onClick="{{a.off}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52"><ic n="pause" s="14"/>Turn it off</button></sc-if>
+<sc-if value="{{a.canAdd}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.add}}" style="$btn"><ic n="plus" s="14" w="2.2"/>{{a.addText}}</button></sc-if>
+<sc-if value="{{a.canOn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.turnOn}}" style="$btn"><ic n="play" s="14"/>Turn it on</button></sc-if>
+@@main
+<sc-if value="{{b.on}}" hint-placeholder-val="{{false}}">
+<section style="border-radius: 16px; border: 1px {{b.line}} {{b.bd}}; background: {{b.bg}}; padding: 13px 18px; animation: mk-in .25s"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><span style="width: 36px; height: 36px; $tile; background: {{b.tile}}; color: {{b.ink}}"><ic d="{{b.icon}}" s="18"/></span><div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div><sc-if value="{{b.hasBtn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{b.btn}}" style="$btn; height: 36px; font-size: 12.5px">{{b.btnText}}</button></sc-if></div>
+<sc-if value="{{testing}}" hint-placeholder-val="{{false}}"><div style="margin-top: 12px"><div style="height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{testPct}}; height: 100%; border-radius: 4px; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div><div style="margin-top: 6px; $sub">{{testNow}}</div></div></sc-if></section>
+</sc-if>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4"><div style="$card; padding: 14px 16px"><div style="$lbl">{{s.k}}</div><div style="margin-top: 5px; $num; font-size: 24px">{{s.v}}</div><div style="margin-top: 2px; $sub; font-size: 11.5px">{{s.n}}</div></div></sc-for>
+</div>
+
+<utabs x="tabs"/>
+<sc-if value="{{tabLd}}" hint-placeholder-val="{{false}}"><section aria-busy="true" style="$card; padding: 20px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{tabSkel}}" as="k" hint-placeholder-count="5"><span style="display: block; height: 16px; width: {{k}}; $skel"></span></sc-for></section></sc-if>
+<div style="display: {{tabDisp}}">
+
+<sc-if value="{{is.overview}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Facts</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="5"><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid #f0efea"><span style="flex: none; $sub">{{f.k}}</span><span style="min-width: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: #17161a; font-family: {{f.ff}}; overflow-wrap: anywhere">{{f.v}}</span></div></sc-for>
+</div>
+<sc-if value="{{hasConn}}" hint-placeholder-val="{{true}}"><div style="margin-top: 12px"><a class="mk-b2" href="Connection.dc.html" onClick="{{goConn}}" style="$btn2; height: 32px"><ic n="key" s="13"/>Open its connection</a></div></sc-if>
+</section>
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Jobs that use it</h2><div style="margin-top: 3px; $sub">A step names a job. The job names a model. Change it in Settings.</div></div><a href="Settings.dc.html" onClick="{{a.all}}" style="$more">Which model does which job</a></div>
+<sc-for list="{{jobs}}" as="j" hint-placeholder-count="3"><div style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 90px 80px; gap: 12px; $tr; padding: 11px 20px"><span><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a">{{j.name}}</span><span style="display: block; $sub; font-size: 11.5px">{{j.sub}}</span></span><span style="$mono; color: #17161a; font-weight: 600">{{j.model}}</span><span style="$sub">{{j.eff}}</span><span style="text-align: right; $num; font-size: 13px">{{j.calls}}</span></div></sc-for>
+<sc-if value="{{noJobs}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 28px 20px"><div style="font-size: 14px; font-weight: 700; color: #17161a">{{noJobsTitle}}</div><div style="$sub; max-width: 380px">{{noJobsText}}</div></div></sc-if>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{is.models}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Its models</h2><div style="margin-top: 3px; $sub">Switch one off and no step can pick it. Press a row to see what it can do.</div></div><sc-if value="{{a.on}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{addModel}}" style="$btn2"><ic n="plus" s="13" w="2.2"/>Add a model by its id</button></sc-if></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) 150px 90px 150px 46px; gap: 12px; $th"><span>Model</span><span>Used for</span><span>Price for 1M tokens</span><span style="text-align: right">Calls today</span><span style="text-align: right">Actions</span><span></span></div>
+<sc-for list="{{models}}" as="m" hint-placeholder-count="4"><div class="mk-row" style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) 150px 90px 150px 46px; gap: 12px; $tr; background: {{m.rowBg}}; animation: {{m.an}}"><button type="button" onClick="{{m.open}}" style="display: block; min-width: 0; border: none; background: transparent; padding: 0; text-align: left; cursor: pointer"><span style="display: block; font-size: 13px; font-weight: 700; color: {{m.fg}}">{{m.name}}</span><span style="display: block; $mono; font-size: 10.5px">{{m.id}} · {{m.good}}</span></button><span style="$sub">{{m.jobs}}</span><span style="$mono; color: #17161a">{{m.price}}</span><span style="text-align: right; $num; font-size: 13px">{{m.calls}}</span><span style="display: flex; justify-content: flex-end"><button type="button" class="mk-b2" onClick="{{m.use}}" style="$btn2; height: 30px; padding: 0 10px; font-size: 11.5px">Use it for a job</button></span><span style="display: flex; justify-content: flex-end"><button type="button" onClick="{{m.flip}}" aria-pressed="{{m.on}}" aria-label="{{m.flipLabel}}" style="position: relative; width: 38px; height: 22px; flex: none; padding: 0; border: none; border-radius: 12px; background: {{m.track}}; cursor: pointer; transition: background .18s"><span style="position: absolute; top: 2px; left: {{m.knob}}; width: 18px; height: 18px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(30,28,24,0.25); transition: left .18s"></span></button></span></div></sc-for>
+<sc-if value="{{noModels}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #f2f1ec; color: #5c5a54"><ic n="spark" s="20"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">No model yet</div><div style="$sub; max-width: 400px">{{noModelsText}}</div><sc-if value="{{a.canAdd}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.add}}" style="$btn; height: 36px; font-size: 12.5px; margin-top: 6px">{{a.addText}}</button></sc-if></div></sc-if>
+<div style="padding: 12px 20px; $sub; font-size: 11.5px">Prices come from the provider plugin and can be corrected here. The numbers in this design are sample data. The price is used for budgets and the ledger.</div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.keys}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Keys</h2><div style="margin-top: 3px; $sub">A key is a connection of this site. With two keys, the second takes over when the first is refused.</div></div><sc-if value="{{a.on}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{addKey}}" style="$btn2"><ic n="plus" s="13" w="2.2"/>Add a second key</button></sc-if></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 110px 150px; gap: 12px; $th"><span>Key</span><span>Used for</span><span>Secret</span><span>Last used</span><span>Health</span></div>
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="1"><a class="mk-row" href="Connection.dc.html" onClick="{{k.go}}" style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 110px 150px; gap: 12px; $tr; text-decoration: none; color: inherit; animation: {{k.an}}"><span style="display: flex; align-items: center; gap: 10px"><span style="width: 30px; height: 30px; $tile; border-radius: 9px; background: #fbf0e3; color: #8a5a00"><ic n="key" s="15"/></span><span style="font-size: 13px; font-weight: 700; color: #17161a">{{k.name}}</span></span><span style="$sub">{{k.use}}</span><span style="$mono; white-space: nowrap">sealed ••••••••</span><span style="$mono">{{k.last}}</span><span><span style="$pill; padding: 3px 9px; background: #edf7f1; color: #177a53"><span style="width: 6px; height: 6px; border-radius: 50%; background: #1f9d6b"></span>Healthy</span></span></a></sc-for>
+<sc-if value="{{noKeys}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">No key yet</div><div style="$sub">{{noKeysText}}</div><sc-if value="{{a.canAdd}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.add}}" style="$btn; height: 36px; font-size: 12.5px; margin-top: 6px">{{a.addText}}</button></sc-if></div></sc-if>
+<div style="padding: 12px 20px; $sub; font-size: 11.5px">Runs that start by themselves use API keys only. A subscription login is used only by a person who starts their own agent.</div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.limits}}" hint-placeholder-val="{{false}}">
+<section style="$card; padding: 20px; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Limits of this provider</h2><div style="margin-top: 3px; $sub">They sit on top of the budgets. A call over a limit waits, falls back or stops, as you set here.</div></div><sc-if value="{{cfgDirty}}" hint-placeholder-val="{{false}}"><span style="$pill; background: #fdf3dc; color: #8a5a00; animation: mk-in .2s">Changes not saved</span></sc-if></div>
+<div style="margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px">
+<sc-for list="{{cfg}}" as="f" hint-placeholder-count="6"><div style="min-width: 0"><div style="margin-bottom: 5px; font-size: 12px; font-weight: 700; color: #3a382f">{{f.label}}</div>
+<sc-if value="{{f.isNum}}" hint-placeholder-val="{{true}}"><input type="number" class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; border-color: {{f.bd}}; font-family: 'JetBrains Mono', monospace"></sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{false}}"><select class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; padding: 0 10px; font-weight: 600; cursor: pointer"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></sc-if>
+<sc-if value="{{f.hasErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52">{{f.err}}</div></sc-if>
+<div style="margin-top: 5px; $sub; font-size: 11.5px">{{f.help}}</div></div></sc-for>
+</div>
+<div style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" class="mk-b2" onClick="{{cfgReset}}" style="$btn2; height: 40px">Discard</button><button type="button" class="mk-btn" onClick="{{cfgSave}}" style="$btn">{{cfgSaveText}}</button></div>
+</section>
+</sc-if>
+</div>
+
+@@js
+    var P = H.P; var S = H.S; var sim = H.sim; var T = H.T; var G = H.G, A = H.A, R = H.R, I = H.I;
+    var PL = D.PILL5;
+    var p = D.provider(H.sel('provider', 'anthropic'), S);
+    var tab = H.pick('tab', 'tab', 'overview'); var tabLd = H.ld('tab');
+    var jobsSaved = S.jobs || {}; var modelOff = (S.modelOff || {})[p.id] || {}; var extra = (S.moreModels || {})[p.id] || []; var keys2 = (S.moreKeys || {})[p.id] || [];
+    var models = p.models.concat(extra);
+    var jobNow = D.JOBS.map(function (j) { var cur = Object.assign({ model: j[5], eff: j[6], fall: j[7] }, jobsSaved[j[0]] || {}); return { id: j[0], name: j[1], sub: j[2], model: cur.model, eff: cur.eff, fall: cur.fall, calls: j[8] }; });
+    var mine = jobNow.filter(function (j) { return models.some(function (m) { return m[0] === j.model; }); });
+    var mineT = st.testFor === p.id; var since = mineT && st.testAt !== undefined ? T - st.testAt : -1; var testing = since >= 0 && since < 3;
+    if (mineT && since >= 3 && !st.testTold) { setTimeout(function () { H.set({ testTold: true }); H.toast(p.name + ' answered. ' + models.length + ' models passed the conformance test.'); }, 0); }
+    var need = p.need === 'address' ? 'address' : 'key';
+    H.forms.addKey = { title: p.on ? 'Replace the key of ' + p.name : (need === 'address' ? 'Add the address of your model' : 'Add a key for ' + p.name), sub: 'It is sealed when it is saved and never shown again.', icon: 'key', w: 640, submit: 'Seal it and test', busy: 'Testing…',
+      note: 'One small call checks the key. Then its models are listed and tested.',
+      fields: [
+        { k: 'address', label: 'Address', kind: 'text', req: true, span: 2, when: { k: '_need', is: 'address' }, ph: 'https://models.internal.example/v1', help: 'It must start with https://. A plain http address is allowed only for localhost.', check: function (v) { return /^https:\/\/\S+$|^http:\/\/localhost(:\d+)?(\/\S*)?$/.test(String(v).trim()) ? '' : 'An address that starts with https://'; } },
+        { k: 'model', label: 'Model name at that address', kind: 'text', req: true, span: 2, when: { k: '_need', is: 'address' }, ph: 'qwen-coder-32b' },
+        { k: 'key', label: need === 'address' ? 'Key, if the address needs one' : 'API key', kind: 'secret', req: need !== 'address', span: 2, ph: 'paste the key', check: function (v) { return String(v).trim().length < 12 ? 'This looks too short for a key.' : ''; } },
+        { k: 'why', label: 'Why (kept in the history)', kind: 'text', span: 2, req: p.on, when: { k: '_on', is: true }, ph: 'Rotated after a year' },
+        { k: 'unattended', label: 'Runs that start by themselves may use it', kind: 'toggle', val: true, note: 'When it is off, only a run that a person started may call this provider.' }],
+      done: function (v) { if (!p.on) { var o = {}; o[p.id] = { model: v.model || '', address: v.address || '' }; var f = {}; f[p.id] = false; H.put({ provOn: o, provOff: f }); } H.set({ testAt: H.T, testFor: p.id, testTold: false }); H.toast(p.on ? 'The key was replaced. Testing it now.' : p.name + ' is connected. Testing its models now.'); } };
+    H.forms.key2 = { title: 'Add a second key for ' + p.name, sub: 'It takes over when the first key is refused or over its limit.', icon: 'key', w: 620, submit: 'Seal the key',
+      fields: [{ k: 'name', label: 'Name', kind: 'text', req: true, len: 40, val: p.name + ' key 2', check: function (v) { return D.connList(S).some(function (c) { return c.name.toLowerCase() === String(v).trim().toLowerCase(); }) || keys2.some(function (k) { return k.name.toLowerCase() === String(v).trim().toLowerCase(); }) ? 'A key with this name exists.' : ''; } },
+        { k: 'use', label: 'Use it for', kind: 'select', val: 'spare', opts: [['spare', 'A spare: only when the first is refused'], ['auto', 'Only runs that start by themselves'], ['people', 'Only runs that a person started']] },
+        { k: 'key', label: 'API key', kind: 'secret', req: true, span: 2, ph: 'paste the key', check: function (v) { return String(v).trim().length < 12 ? 'This looks too short for a key.' : ''; } }],
+      done: function (v) { var o = {}; o[p.id] = keys2.concat([{ name: String(v.name).trim(), use: { spare: 'A spare', auto: 'Runs that start by themselves', people: 'Runs a person started' }[v.use] }]); H.put({ moreKeys: o }); H.toast('"' + String(v.name).trim() + '" was sealed and its test passed.'); } };
+    H.forms.model = { title: 'Add a model of ' + p.name + ' by its id', sub: 'For a model the plugin does not list yet. It must pass the conformance test before a job may use it.', icon: 'spark', w: 620, submit: 'Add and test it', busy: 'Running the test…',
+      fields: [{ k: 'id', label: 'Model id', kind: 'text', req: true, ph: 'the id the provider documents', help: 'Exactly as the provider writes it.', check: function (v) { var x = String(v).trim(); if (!/^[a-zA-Z0-9._:\/-]{3,80}$/.test(x)) { return 'Letters, digits, dots and dashes only.'; } return models.some(function (m) { return m[0] === x; }) ? 'This model is already listed.' : ''; } },
+        { k: 'name', label: 'Name shown to people', kind: 'text', req: true, len: 40, ph: 'The new large model' },
+        { k: 'pin', label: 'Price for 1M tokens in', kind: 'num', unit: 'USD', val: 1, min: 0, max: 1000 }, { k: 'pout', label: 'Price for 1M tokens out', kind: 'num', unit: 'USD', val: 5, min: 0, max: 1000 }],
+      done: function (v) { var o = {}; o[p.id] = extra.concat([[String(v.id).trim(), String(v.name).trim(), 'Added by hand', 'no job yet', Number(v.pin), Number(v.pout), 0, true, true]]); H.put({ moreModels: o }); H.toast('"' + String(v.name).trim() + '" passed the conformance test. A job can use it now.'); } };
+    H.forms.useFor = { title: 'Use "' + ((st.form && st.form.init && st.form.init._name) || 'this model') + '" for a job', sub: 'Every step with that job follows from its next run.', icon: 'spark', w: 620, submit: 'Use it',
+      fields: [{ k: 'job', label: 'Job', kind: 'cards', cols: 2, val: 'default', opts: D.JOBS.map(function (j) { return [j[0], j[1], j[2]]; }),
+          check: function (v, vals) { var w = jobNow.filter(function (j) { return j.id === 'writing'; })[0]; var jd = jobNow.filter(function (j) { return j.id === 'judge'; })[0];
+            if (v === 'judge' && w.model === vals._id) { return 'The job Writing uses this model. The judge must use another one.'; }
+            if (v === 'writing' && jd.model === vals._id) { return 'The judge uses this model. The writer must use another one.'; } return ''; } }, { k: 'eff', label: 'Effort', kind: 'seg', val: 2, opts: [[1, 'low'], [2, 'medium'], [3, 'high'], [4, 'max']], help: 'How long it may think. Low is fast and cheap.' },
+        { k: 'i', kind: 'info', tone: 'warn', when: { k: 'job', is: 'judge' }, text: 'The judge must use another model than the job Writing. A model that grades its own work passes too much.' }],
+      done: function (v, init) { var o = {}; o[v.job] = { model: init._id, eff: v.eff }; H.put({ jobs: o }); H.toast('The job "' + D.JOBS.filter(function (j) { return j[0] === v.job; })[0][1] + '" uses ' + init._name + ' now.'); } };
+    var turnOff = H.ask({ title: 'Turn ' + p.name + ' off?', text: (mine.length ? mine.length + (mine.length === 1 ? ' job uses' : ' jobs use') + ' its models: ' + mine.map(function (j) { return j.name; }).join(', ') + '. Each one uses its fallback from the next call, and a job with no other model stops. ' : 'No job uses its models. ') + 'The key stays sealed and nothing is deleted.', ok: 'Turn it off', tone: 'danger', reason: { label: 'Why', ph: 'The contract ended', req: true },
+      then: function () { var o = {}; o[p.id] = true; H.put({ provOff: o }); H.toast(p.name + ' is off. Its jobs use their fallback.', { tone: 'warn', undo: function () { var u = {}; u[p.id] = false; H.put({ provOff: u }); } }); } });
+    var turnOn = function () { var u = {}; u[p.id] = false; H.put({ provOff: u }); H.toast(p.name + ' is on again.'); };
+    var b = { on: false };
+    var setB = function (title, text, icon, tone, btnText, btn, dashed) { var t = { info: ['#eeedfb', '#4f4bcc', '#c3c1f0', '#faf9ff'], mute: ['#eceae4', '#5c5a54', '#e4e2dc', '#f7f6f3'], ok: ['#e9f6ef', '#177a53', '#cfe9dc', '#f3f8f4'] }[tone];
+      b = { on: true, title: title, text: text, icon: P[icon], tile: t[0], ink: t[1], bd: t[2], bg: t[3], line: dashed ? 'dashed' : 'solid', hasBtn: !!btnText, btnText: btnText || '', btn: btn || function () {} }; };
+    if (p.paused) { setB(p.name + ' is turned off', 'No step can call its models. Jobs that used them run on their fallback. The key is still sealed here.', 'pause', 'mute', 'Turn it on', turnOn); }
+    else if (!p.on) { setB(need === 'address' ? 'No address yet' : 'No key yet', need === 'address' ? 'Give the address of a model you host. It must speak the OpenAI API. Then it can be chosen for a job like any other model.' : 'Add an API key of ' + p.name + '. Its models are listed and tested, and then a job can use them.', 'key', 'info', need === 'address' ? 'Add an address' : 'Add a key', H.form('addKey', { _need: need, _on: false }), true); }
+    else if (testing) { setB('Testing ' + p.name, 'One small call for each model: typed output, a tool call, a long input.', 'pulse', 'info', '', null); }
+    else if (mineT && since >= 3 && since < 12) { setB('All its models passed', models.length + ' models answered and passed the conformance test just now.', 'check', 'ok', '', null); }
+    else if (p.isNew) { setB('Connected just now', 'Its models are listed below. Choose one for a job in Settings, or with "Use it for a job".', 'check', 'ok', '', null); }
+    var limSaved = (S.provLim || {})[p.id] || {}; var base = { rpm: '600', tpm: '400000', cap: p.id === 'anthropic' ? '450' : '50', atCap: 'fallback', timeout: '120', retries: '2' };
+    var cfgV = Object.assign({}, base, limSaved, st.cfg || {}); var cfgErr = st.cfgErr || {}; var dirty = !!st.cfg && Object.keys(st.cfg).length > 0;
+    var RULE = { rpm: [1, 100000, 'requests'], tpm: [1000, 100000000, 'tokens'], cap: [0, 100000, 'USD'], timeout: [5, 900, 'seconds'], retries: [0, 5, 'tries'] };
+    var cf = function (k, label, kind, help, opts) { return { label: label, isNum: kind === 'num', isSelect: kind === 'select', value: cfgV[k], help: help, bd: cfgErr[k] ? '#d98a9a' : '#ecebe6', err: cfgErr[k] || '', hasErr: !!cfgErr[k], opts: (opts || []).map(function (o) { return { v: o[0], label: o[1] }; }),
+      set: function (e) { var o = Object.assign({}, st.cfg || {}); o[k] = e.target.value; var er = Object.assign({}, cfgErr); delete er[k]; H.set({ cfg: o, cfgErr: er }); } }; };
+    var is = {}; ['overview', 'models', 'keys', 'limits'].forEach(function (k) { is[k] = tab === k; });
+    var pl = p.on ? (testing ? PL.info : PL.ok) : (p.paused ? PL.mute : PL.info);
+    var liveCalls = p.calls + (p.on && p.calls > 1000 ? Math.floor(T / 2) : (p.on && p.calls ? Math.floor(T / 30) : 0));
+    return {
+      p: { name: p.name, sub: (p.on ? models.length + (models.length === 1 ? ' model' : ' models') + ' · ' + (p.address || 'your own address') : (p.paused ? 'Turned off by you' : 'Not connected yet')) + '. A model provider of this site: its models, its keys and its limits.', state: p.on ? (testing ? 'Testing…' : 'Connected') : (p.paused ? 'Turned off' : 'Not connected'), pBg: pl[0], pFg: pl[1], dot: pl[2], dotAn: p.on && !testing ? 'mk-pulse 2.4s infinite' : (testing ? 'mk-pulse-i 1.4s infinite' : 'none'), isDefault: p.id === 'anthropic' && p.on },
+      a: { all: H.go({}, { section: 'models' }), on: p.on, test: function () { if (testing) { H.toast('The test is still running. It takes a few seconds.', { tone: 'info', ms: 2200 }); return; } H.set({ testAt: T, testFor: p.id, testTold: false }); }, testText: testing ? 'Testing…' : 'Test it', testOp: testing ? '0.6' : '1', key: H.form('addKey', { _need: 'key', _on: true }), off: turnOff, canAdd: !p.on && !p.paused, add: H.form('addKey', { _need: need, _on: false }), addText: need === 'address' ? 'Add an address' : 'Add a key', canOn: !!p.paused, turnOn: turnOn },
+      b: b, testing: testing, testPct: ['20%', '55%', '90%'][Math.max(0, Math.min(2, since))], testNow: ['Checking the key…', 'Listing its models…', 'Running the conformance test…'][Math.max(0, Math.min(2, since))],
+      stats: [{ k: 'Spend this month', v: H.money(p.spend + (p.on && p.spend ? T * 0.002 : 0)), n: p.on ? 'of ' + H.money(D.providers.reduce(function (acc, x) { return acc + x.spend + (x.on && x.spend ? T * 0.002 : 0); }, 0)) + ' for all models' : 'nothing yet' }, { k: 'Calls today', v: H.num(liveCalls), n: p.on ? (p.calls > 1000 ? 'most of the AI steps' : 'chosen on a few steps') : 'it is not connected' }, { k: 'Refused this week', v: String(p.refusals), n: p.refusals ? 'all fell back and finished' : 'none' }, { k: 'Prompt cache hits', v: p.cache, n: p.on ? 'of the input tokens' : 'n/a' }],
+      tabs: H.seg('tab', [['overview', 'Overview'], ['models', 'Models', models.length || ''], ['keys', 'Keys', p.on ? 1 + keys2.length : ''], ['limits', 'Limits']], tab, function () { H.load('tab', 240); }), is: is, tabLd: tabLd, tabDisp: tabLd ? 'none' : 'contents', tabSkel: ['38%', '72%', '64%', '81%', '52%'],
+      facts: [['Address', p.address || 'not set', "'JetBrains Mono', monospace"], ['Its key', p.conn || 'none yet', 'inherit'], ['Runs that start by themselves', p.on ? 'May use it, with the API key' : 'n/a', 'inherit'], ['Conformance test', p.on ? (mineT && since >= 3 ? 'Passed just now' : 'Passed on 11 Nov') : 'Runs when it is connected', 'inherit'], ['Comes from the plugin', 'AI steps and budgets', 'inherit']].map(function (f) { return { k: f[0], v: f[1], ff: f[2] }; }),
+      hasConn: !!p.conn && p.id === 'anthropic', goConn: H.go({ conn: p.conn }),
+      jobs: mine.map(function (j) { return { name: j.name, sub: j.sub, model: j.model, eff: 'effort ' + D.EFFORT[j.eff - 1], calls: H.num(j.calls) }; }), noJobs: mine.length === 0, noJobsTitle: p.on ? 'No job uses its models' : 'Not connected', noJobsText: p.on ? 'Its models are chosen on single steps, or not at all. Give one a job with "Use it for a job" on the Models tab.' : 'Connect it first. Then its models can do a job.',
+      models: models.map(function (m) { var off = !!modelOff[m[0]]; var usedBy = jobNow.filter(function (j) { return j.model === m[0]; });
+        return { name: m[1], id: m[0], good: m[2], jobs: usedBy.length ? usedBy.map(function (j) { return j.name; }).join(', ') : m[3].replace(/^Default, Judge$|^Writing$|^Fast and cheap$|^Hardest work$/, 'no job now'), price: m[4] || m[5] ? '$' + m[4] + ' in · $' + m[5] + ' out' : 'your own hardware', calls: H.num(m[6] + (m[6] > 5000 ? Math.floor(T / 2) : 0)), on: !off, track: off ? '#d6d3cb' : '#1f9d6b', knob: off ? '2px' : '18px', fg: off ? '#8a877f' : '#17161a', rowBg: off ? '#faf9f6' : '#ffffff', an: m[8] ? 'mk-new 2.4s ease-out' : 'none', flipLabel: (off ? 'Turn on ' : 'Turn off ') + m[1],
+          use: off ? H.say('Turn the model on first.', { tone: 'warn' }) : H.form('useFor', { _id: m[0], _name: m[1] }),
+          flip: off ? function () { var o = {}; var x = Object.assign({}, modelOff); x[m[0]] = false; o[p.id] = x; H.put({ modelOff: o }); H.toast(m[1] + ' can be picked again.'); }
+            : H.ask({ title: 'Turn off ' + m[1] + '?', text: (usedBy.length ? 'The job ' + usedBy.map(function (j) { return '"' + j.name + '"'; }).join(' and ') + ' uses it. From the next call it uses its fallback. ' : 'No job uses it. ') + 'No step can pick it until you turn it on again.', ok: 'Turn it off', tone: usedBy.length ? 'danger' : 'primary', then: function () { var o = {}; var x = Object.assign({}, modelOff); x[m[0]] = true; o[p.id] = x; H.put({ modelOff: o }); H.toast(m[1] + ' is off.', { tone: 'warn', undo: function () { var u = {}; var y = Object.assign({}, modelOff); y[m[0]] = false; u[p.id] = y; H.put({ modelOff: u }); } }); } }),
+          open: H.drawer({ title: m[1], sub: m[0] + ' · ' + p.name, icon: 'spark', tone: off ? 'mute' : 'info', chips: [[off ? 'Off' : 'On', off ? 'mute' : 'ok'], [m[2], 'mute']],
+            sections: [{ t: 'What it can do', chips: ['Tool calls', 'Typed output', 'Long inputs', 'Thinking set by effort', 'Prompt cache'] }, { t: 'On this site', rows: [['Does the job', usedBy.length ? usedBy.map(function (j) { return j.name; }).join(', ') : 'none'], ['Calls today', H.num(m[6])], ['Price for 1M tokens in', m[4] ? '$' + m[4] : 'none'], ['Price for 1M tokens out', m[5] ? '$' + m[5] : 'none'], ['Conformance test', 'Passed on 11 Nov']] }, { note: 'The prices here are sample data. They come from the provider plugin and can be corrected.', tone: 'mute' }],
+            actions: [{ label: 'Close' }, { label: 'Use it for a job', kind: 'primary', do: function () { H.form('useFor', { _id: m[0], _name: m[1] })(); } }] }) }; }),
+      noModels: models.length === 0, noModelsText: p.on ? 'The first check lists its models here.' : 'Its models are listed here after it is connected and tested.', addModel: H.form('model'),
+      keys: (p.on ? [{ name: p.conn, use: 'Everything', last: p.calls > 1000 ? '2 min ago' : 'today', an: 'none', go: H.go({ conn: p.conn }) }] : []).concat(keys2.map(function (k) { return { name: k.name, use: k.use, last: 'never', an: 'mk-new 2.4s ease-out', go: H.go({ conn: k.name }) }; })),
+      noKeys: !p.on, noKeysText: need === 'address' ? 'A model on your own server may need no key. Add its address first.' : 'Add an API key to connect ' + p.name + '.', addKey: H.form('key2'),
+      cfg: [cf('rpm', 'Requests a minute', 'num', 'More than this wait in a queue.'), cf('tpm', 'Tokens a minute', 'num', 'In and out together.'), cf('cap', 'At most, a month (USD)', 'num', '0 means no cap of its own.'),
+        cf('atCap', 'When the cap is reached', 'select', 'The budgets of workflows still apply first.', [['fallback', 'Use the fallback of the job'], ['stop', 'Stop the step and tell its owner'], ['ask', 'Ask the site owner with a card']]), cf('timeout', 'A call may take (seconds)', 'num', 'Then it counts as failed.'), cf('retries', 'Tries after a failure', 'num', 'Waiting longer each time. 0 to 5.')],
+      cfgDirty: dirty, cfgSaveText: st.cfgBusy ? 'Saving…' : 'Save the limits',
+      cfgReset: function () { H.set({ cfg: null, cfgErr: {} }); H.toast(dirty ? 'Your changes were discarded.' : 'There is nothing to discard.', { tone: 'info' }); },
+      cfgSave: function () { var er = {}; Object.keys(RULE).forEach(function (k) { var n = Number(cfgV[k]); var r = RULE[k]; if (String(cfgV[k]).trim() === '' || isNaN(n) || Math.floor(n) !== n) { er[k] = 'A whole number is needed.'; } else if (n < r[0] || n > r[1]) { er[k] = 'Between ' + H.num(r[0]) + ' and ' + H.num(r[1]) + ' ' + r[2] + '.'; } });
+        if (Object.keys(er).length) { H.set({ cfgErr: er }); return; } if (!dirty) { H.toast('Nothing changed.', { tone: 'info' }); return; }
+        H.set({ cfgBusy: true }); setTimeout(function () { var o = {}; o[p.id] = Object.assign({}, limSaved, st.cfg); H.put({ provLim: o }); H.set({ cfg: null, cfgBusy: false }); H.toast('The limits of ' + p.name + ' are saved.'); }, 600); }
+    };

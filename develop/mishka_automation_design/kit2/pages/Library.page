@@ -1,0 +1,132 @@
+@@meta
+title=Library: steps, tools and skills, what a workflow is made of
+height=2670
+tab=library
+eval=1
+@@head
+[Automation](Main) · Library | Steps, tools and skills | The shelves every workflow and bot picks from. Set once here what a tool may do alone. A step or a bot can be stricter, never looser.
+@@actions
+<button type="button" class="mk-b2" onClick="{{newSkill}}" style="$btn2; height: 40px"><ic n="plus" s="14" w="2.2"/>New skill</button><a class="mk-btn" href="Hub.dc.html" style="$btn"><ic n="plug" s="14"/>Connect a tool server</a>
+@@main
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div style="position: relative; flex: 1 1 360px; max-width: 520px"><input type="text" class="mk-in" value="{{q}}" onChange="{{setQ}}" placeholder="Search steps, tools and skills…" aria-label="Search the library" style="$in; padding-left: 36px"><span style="position: absolute; left: 12px; top: 13px; color: #6f6d68; display: flex"><ic n="search" s="15"/></span></div>
+<sc-for list="{{counts}}" as="c" hint-placeholder-count="3"><a href="{{c.href}}" style="$chip; text-decoration: none; padding: 5px 10px">{{c.t}} <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #4f4bcc">{{c.n}}</span></a></sc-for>
+<sc-if value="{{hasQ}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{clearQ}}" style="border: none; background: transparent; padding: 0 4px; font-size: 12px; font-weight: 800; color: #4f4bcc; cursor: pointer">Clear the search</button></sc-if>
+</div>
+
+<section style="border-radius: 16px; border: 1px solid #dcdbf5; background: #faf9ff; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><div style="$cap; color: #4f4bcc">How one step is put together</div><div style="margin-top: 4px; font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; color: #17161a">Draft the post <span style="$mono; font-weight: 600">ai.agent</span></div></div><span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="$sub">In the builder you drag these onto a step. Here you manage the shelves they come from.</span><a href="Editor.dc.html" onClick="{{goBuilder}}" style="$more">Open the builder</a></span></div>
+<div style="margin-top: 14px; display: flex; align-items: stretch; gap: 8px">
+<sc-for list="{{anatomy}}" as="a" hint-placeholder-count="5"><div style="flex: 1 1 0; display: flex; align-items: center; gap: 8px; min-width: 0"><a class="mk-card" href="{{a.href}}" onClick="{{a.go}}" style="$lnk; display: block; flex: 1 1 auto; min-width: 0; border-radius: 13px; border: 1px solid #e4e2f7; background: #ffffff; padding: 12px"><div style="display: flex; align-items: center; gap: 8px"><span style="width: 28px; height: 28px; $tile; border-radius: 8px; background: {{a.tile}}; color: {{a.ink}}"><ic d="{{a.icon}}" s="14"/></span><span style="$lbl">{{a.k}}</span></div><div style="margin-top: 8px; font-size: 12.5px; font-weight: 700; color: #17161a">{{a.v}}</div><div style="margin-top: 2px; $sub; font-size: 11px">{{a.n}}</div></a><span style="flex: none; font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #8b87ea">{{a.plus}}</span></div></sc-for>
+</div>
+</section>
+
+<div id="steps" style="display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 16px; align-items: start">
+<section style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Step types</h2><div style="margin-top: 3px; $sub">{{stepSub}}</div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{legend}}" as="l" hint-placeholder-count="6"><button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 9px; border: 1px solid {{l.bd}}; background: {{l.bg}}; color: {{l.fg}}; font-size: 11px; font-weight: 700; cursor: pointer; transition: background .15s"><span style="width: 4px; height: 12px; border-radius: 2px; background: {{l.c}}"></span>{{l.t}}</button></sc-for></div></div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="8"><div style="display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: start"><div style="display: flex; align-items: center; gap: 8px; padding-top: 4px"><span style="width: 28px; height: 28px; $tile; border-radius: 8px; background: {{g.tile}}; color: {{g.ink}}"><ic d="{{g.icon}}" s="14"/></span><span style="min-width: 0"><span style="display: block; font-size: 12px; font-weight: 700; color: #17161a">{{g.name}}</span><span style="display: block; $sub; font-size: 10.5px">{{g.n}}</span></span></div><div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{g.items}}" as="t" hint-placeholder-count="5"><a class="mk-card" href="StepType.dc.html" onClick="{{t.go}}" title="{{t.tip}}" style="position: relative; display: block; text-decoration: none; border-radius: 10px; border: 1px {{t.line}} {{t.bd}}; background: {{t.bg}}; padding: 8px 8px 8px 12px; min-height: 56px; box-sizing: border-box; overflow: hidden; opacity: {{t.op}}"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: {{t.risk}}"></span><span style="display: block; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 600; color: {{t.ink}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.key}}</span><span style="display: block; margin-top: 3px; font-size: 11.5px; font-weight: 700; line-height: 1.25; color: {{t.fg}}">{{t.title}}</span></a></sc-for>
+</div></div></sc-for>
+<sc-if value="{{noSteps}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><span style="width: 40px; height: 40px; $tile; border-radius: 12px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="18"/></span><div style="font-size: 14px; font-weight: 700; color: #17161a">No step type matches</div><div style="$sub; max-width: 420px">{{noStepsText}}</div><button type="button" class="mk-b2" onClick="{{clearSteps}}" style="$btn2; margin-top: 6px">Show all 36</button></div></sc-if>
+</div>
+</section>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; overflow: hidden">
+<div style="padding: 18px 18px 10px"><h2 style="$h2">Used the most</h2><div style="margin-top: 3px; $sub">Step types by the workflows that hold one. Press one to open it.</div></div>
+<sc-for list="{{top}}" as="t" hint-placeholder-count="6"><a class="mk-row" href="StepType.dc.html" onClick="{{t.go}}" style="display: block; padding: 9px 18px; border-top: 1px solid #f0efea; text-decoration: none; color: inherit"><span style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{t.title}}</span><span style="$mono; font-size: 10.5px">{{t.used}}</span></span><span style="display: block; margin-top: 6px; height: 5px; border-radius: 3px; background: #f0efea"><span style="display: block; width: {{t.pct}}; height: 5px; border-radius: 3px; background: {{t.bar}}"></span></span></a></sc-for>
+</section>
+<a class="mk-card" href="StepType.dc.html" onClick="{{goMissing}}" style="display: block; text-decoration: none; border-radius: 16px; border: 1px dashed #e8b9c4; background: #fdf8f8; padding: 16px 18px; color: inherit">
+<div style="display: flex; align-items: center; gap: 9px"><span style="width: 30px; height: 30px; $tile; border-radius: 9px; background: #fbeef1; color: #a23a52"><ic n="warn" s="15"/></span><span style="font-size: 13px; font-weight: 700; color: #17161a">1 step type is missing</span></div>
+<div style="margin-top: 8px; font-size: 12px; font-weight: 500; line-height: 1.55; color: #5c5a54"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 600; color: #a23a52">x.send_dm</span> comes from a plugin that is not installed. 1 workflow cannot publish a new version. Nothing crashes.</div>
+<div style="margin-top: 8px; font-size: 12px; font-weight: 800; color: #a23a52">Open it →</div>
+</a>
+</div>
+</div>
+
+<section id="tools" style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">Tools</h2><div style="margin-top: 3px; $sub">What an AI step or a bot may call. 62 tools from the CMS, your plugins and outside servers. Press a name to open it.</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><seg x="polSeg"/><select class="mk-in" value="{{srvVal}}" onChange="{{setSrv}}" aria-label="Server" style="height: 36px; border-radius: 10px; border: 1px solid #ecebe6; background: #ffffff; padding: 0 8px; font-size: 12px; font-weight: 700; color: #3a382f; outline: none; cursor: pointer"><sc-for list="{{srvOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></div></div>
+<div style="display: grid; grid-template-columns: {{tgrid}}; gap: 12px; $th"><span>Tool</span><span>From</span><span>Risk</span><span>What it may do by default</span><span>Used by</span><span style="text-align: right">Calls today</span></div>
+<sc-if value="{{toolsLoading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skeleton}}" as="k" hint-placeholder-count="5"><div style="display: grid; grid-template-columns: {{tgrid}}; gap: 12px; $tr; padding: 10px 20px"><span style="height: 30px; width: {{k}}; $skel"></span><span style="height: 20px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span><span style="height: 30px; $skel"></span><span style="height: 14px; $skel"></span><span style="height: 14px; $skel"></span></div></sc-for></div></sc-if>
+<sc-if value="{{toolsShown}}" hint-placeholder-val="{{true}}"><div>
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="8"><div class="mk-row" style="display: grid; grid-template-columns: {{tgrid}}; gap: 12px; $tr; padding: 10px 20px"><span style="min-width: 0"><a href="Tool.dc.html" onClick="{{t.go}}" style="display: block; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; color: #17161a; text-decoration: none">{{t.name}}</a><span style="display: block; $sub; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.desc}}</span></span><span><a class="mk-b2" href="Server.dc.html" onClick="{{t.goSrv}}" style="$chip; text-decoration: none">{{t.from}}</a></span><span><span style="$pill; padding: 3px 9px; background: {{t.rBg}}; color: {{t.rFg}}">{{t.risk}}</span></span><span style="$seg; opacity: {{t.op}}"><sc-for list="{{t.pol}}" as="p" hint-placeholder-count="3"><button type="button" onClick="{{p.pick}}" aria-pressed="{{p.on}}" style="flex: 1 1 0; border: none; border-radius: 7px; height: 26px; padding: 0 6px; background: {{p.bg}}; color: {{p.fg}}; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .15s">{{p.name}}</button></sc-for></span><span style="font-size: 12px; font-weight: 600; color: #5c5a54">{{t.used}}</span><span style="text-align: right; $num; font-size: 13.5px">{{t.calls}}</span></div></sc-for>
+<sc-if value="{{noTools}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><span style="width: 40px; height: 40px; $tile; border-radius: 12px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="18"/></span><div style="font-size: 14px; font-weight: 700; color: #17161a">No tool matches</div><div style="$sub; max-width: 420px">{{noToolsText}}</div><button type="button" class="mk-b2" onClick="{{clearTools}}" style="$btn2; margin-top: 6px">Show all 62</button></div></sc-if>
+</div></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 20px"><span style="$sub; font-size: 11.5px">{{toolFoot}}</span><span style="display: flex; align-items: center; gap: 5px"><sc-for list="{{pages}}" as="p" hint-placeholder-count="5"><button type="button" class="mk-b2" onClick="{{p.go}}" aria-current="{{p.on}}" style="min-width: 30px; height: 30px; box-sizing: border-box; padding: 0 8px; border-radius: 8px; border: 1px solid {{p.bd}}; background: {{p.bg}}; color: {{p.fg}}; font-size: 12px; font-weight: 700; cursor: {{p.cur}}">{{p.n}}</button></sc-for></span></div>
+</section>
+
+<section id="skills" style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Skills</h2><div style="margin-top: 3px; $sub">A skill is a folder with a SKILL.md: instructions a step or a bot loads only when the work calls for them. Press one to open it.</div></div><seg x="catSeg"/></div>
+<div style="margin-top: 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{skills}}" as="s" hint-placeholder-count="7"><a class="mk-card" href="Skill.dc.html" onClick="{{s.go}}" style="$lnk; display: block; border-radius: 14px; border: 1px solid {{s.bd}}; background: #ffffff; padding: 14px; animation: {{s.an}}">
+<div style="display: flex; align-items: center; gap: 9px"><span style="width: 32px; height: 32px; $tile; border-radius: 9px; background: {{s.tile}}; color: {{s.ink}}"><ic n="book" s="15"/></span><div style="min-width: 0"><div style="font-size: 12.5px; font-weight: 700; color: #17161a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.title}}</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #6f6d68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.id}}</div></div></div>
+<div style="margin-top: 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px"><span style="$lbl">Loads when</span><span style="$sub; font-size: 10.5px">{{s.meta}}</span></div>
+<div style="margin-top: 3px; min-height: 54px; font-size: 12px; font-weight: 500; line-height: 1.5; color: #3a382f">{{s.when}}</div>
+<div style="margin-top: 9px; display: flex; align-items: center; gap: 8px"><span style="flex: 1 1 auto; height: 6px; border-radius: 3px; background: #f0efea"><span style="display: block; width: {{s.pct}}; height: 6px; border-radius: 3px; background: #8b87ea"></span></span><span style="$mono; font-size: 10.5px; white-space: nowrap">{{s.share}}</span></div>
+<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #f0efea; display: flex; flex-wrap: wrap; gap: 5px"><span style="$chip">{{s.steps}}</span><span style="$chip">{{s.bots}}</span><sc-if value="{{s.off}}" hint-placeholder-val="{{false}}"><span style="$chip; border-color: #e4e2dc; background: #f2f1ec; color: #5c5a54">off</span></sc-if></div>
+</a></sc-for>
+<sc-if value="{{showAdd}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-card" onClick="{{newSkill}}" style="border-radius: 14px; border: 1px dashed #c3c1f0; background: #faf9ff; padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; min-height: 190px; cursor: pointer; color: #1b1a18"><span style="width: 38px; height: 38px; $tile; border-radius: 50%; background: #eeedfb; color: #4f4bcc"><ic n="plus" s="18" w="2"/></span><span style="font-size: 13px; font-weight: 700; color: #17161a">New skill</span><span style="$sub; font-size: 11.5px; max-width: 200px">Write its rules here, or drop a folder with a SKILL.md. Its description decides when it loads.</span></button></sc-if>
+</div>
+<sc-if value="{{noSkills}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><div style="font-size: 14px; font-weight: 700; color: #17161a">No skill matches</div><div style="$sub">{{noSkillsText}}</div><button type="button" class="mk-b2" onClick="{{clearSkills}}" style="$btn2; margin-top: 6px">Show all skills</button></div></sc-if>
+<sc-if value="{{hasMore}}" hint-placeholder-val="{{true}}"><div style="margin-top: 14px; text-align: center"><button type="button" class="mk-b2" onClick="{{moreSkills}}" style="$btn2">{{moreText}}</button></div></sc-if>
+</section>
+@@js
+    var S = H.S; var P = H.P; var T = H.T; var TT = D.TONE;
+    H.forms.newSkill = D.F.newSkill(H);
+    var q = H.val('q', ''); var ql = q.toLowerCase(); var hit = function (text) { return !ql || String(text).toLowerCase().indexOf(ql) >= 0; };
+    // step types
+    var rf = H.val('risk', 'all'); var stepOff = S.stepOff || {};
+    var LEG = [['all', 'All', '#17161a'], ['flow', 'No side effect', '#cfcdc6'], ['read', 'Read', '#1f9d6b'], ['change', 'Change', '#5a7be0'], ['outside', 'Outside', '#6d69e6'], ['missing', 'Missing', '#c8546d']];
+    var shownSteps = 0;
+    var groups = D.STEPGROUPS.map(function (g) {
+      var items = D.stepTypes.filter(function (t) { return t.group === g[0] && (rf === 'all' || t.risk === rf) && hit(t.key + ' ' + t.title + ' ' + t.desc); }).map(function (t) { var R = D.RISK[t.risk]; var off = !!stepOff[t.key];
+        return { key: t.key, title: t.title, risk: R[1], tip: t.desc, ink: t.missing ? '#a23a52' : TT[g[3]][1], fg: t.missing ? '#a23a52' : '#17161a', line: t.missing ? 'dashed' : 'solid', bd: t.missing ? '#e8b9c4' : '#ecebe6', bg: t.missing ? '#fdf8f8' : '#ffffff', op: off ? '0.45' : '1', go: H.go({ stepType: t.key }) }; });
+      shownSteps += items.length;
+      return { name: g[0], n: g[1], icon: P[g[2]], tile: TT[g[3]][0], ink: TT[g[3]][1], items: items, any: items.length > 0 }; }).filter(function (g) { return g.any; });
+    var topMax = 611;
+    var top = D.stepTypes.slice().sort(function (a, b) { return b.used - a.used; }).slice(0, 6).map(function (t) { return { title: t.title, used: H.num(t.used) + ' workflows', pct: Math.round(t.used / topMax * 100) + '%', bar: D.RISK[t.risk][1] === '#cfcdc6' ? '#8b87ea' : D.RISK[t.risk][1], go: H.go({ stepType: t.key }) }; });
+    // tools
+    var pf = H.val('pol', 'all'); var sf = H.val('srv', 'all'); var page = H.val('page', 1); var per = 10;
+    var reload = function (o) { H.set(o); H.load('tools', 380); };
+    var all = D.TOOLS.filter(function (t) { var p = D.polOf(t, S); return (pf === 'all' || (pf === 'ask' ? p === 1 : p === 2)) && (sf === 'all' || t.server === sf) && hit(t.name + ' ' + t.desc + ' ' + t.from); });
+    var pagesN = Math.max(1, Math.ceil(all.length / per)); if (page > pagesN) { page = pagesN; }
+    var RP = { read: ['Read', '#edf7f1', '#177a53'], change: ['Change', '#eef1fb', '#3d55b8'], outside: ['Outside', '#f2f1fc', '#4f4bcc'], risky: ['Always a person', '#fbeef1', '#a23a52'] };
+    var tools = all.slice((page - 1) * per, page * per).map(function (t) { var p = D.polOf(t, S); var off = D.toolOff(t, S); var busy = t.calls > 250 && !off;
+      return { name: t.name, desc: t.desc + (off ? ' · turned off' : ''), from: t.from, risk: RP[t.risk][0], rBg: RP[t.risk][1], rFg: RP[t.risk][2], used: D.usedText(t), calls: H.num(off ? t.calls : t.calls + D.toolLive(t, T)), op: t.locked ? '0.6' : '1', go: H.go({ tool: t.name }), goSrv: H.go({ server: t.server }),
+        pol: D.POLICY.map(function (c, k) { var on = k === p; return { name: c[0], on: on, bg: on ? c[1] : 'transparent', fg: on ? c[2] : '#6f6d68', pick: function () { D.askPolicy(H, t, k); } }; }) }; });
+    var nAsk = D.TOOLS.filter(function (t) { return D.polOf(t, S) === 1; }).length; var nNever = D.TOOLS.filter(function (t) { return D.polOf(t, S) === 2; }).length;
+    var pg = []; var add = function (label, target, on, dead) { pg.push({ n: label, on: !!on, bg: on ? '#17161a' : '#ffffff', fg: on ? '#ffffff' : (dead ? '#b8b5ae' : '#3a382f'), bd: on ? '#17161a' : '#ecebe6', cur: dead ? 'default' : 'pointer', go: function () { if (dead) { H.toast(target < 1 ? 'This is the first page.' : 'This is the last page.', { tone: 'info', ms: 1600 }); return; } if (!on) { reload({ page: target }); } } }); };
+    add('Previous', page - 1, false, page === 1); for (var i = 1; i <= pagesN; i++) { add(String(i), i, i === page); } add('Next', page + 1, false, page === pagesN);
+    // skills
+    var cat = H.val('cat', 'all'); var showAll = H.val('allSkills', false); var skillOff = S.skillOff || {};
+    var made = (S.skillsMade || []).map(function (m) { return { id: m.id, title: m.title, cat: m.cat, files: 1, tokens: 180, when: m.when, pct: 0, where: 'runs', steps: 0, bots: 0, tone: 'l', fresh: true }; });
+    var allSkills = made.concat(D.SKILLS).filter(function (s) { return (cat === 'all' || s.cat === cat) && hit(s.id + ' ' + s.title + ' ' + s.when + ' ' + s.cat); });
+    var cap = showAll || cat !== 'all' || ql ? allSkills.length : 7;
+    var skills = allSkills.slice(0, cap).map(function (s) { return { id: s.id, title: s.title, meta: s.files + (s.files === 1 ? ' file · ' : ' files · ') + H.num(s.tokens) + ' tokens', when: s.when, pct: s.pct + '%', share: s.fresh ? 'a draft, not used yet' : 'in ' + s.pct + '% of ' + s.where, steps: s.steps + (s.steps === 1 ? ' step' : ' steps'), bots: s.bots ? s.bots + (s.bots === 1 ? ' bot' : ' bots') : 'no bot', tile: TT[s.tone][0], ink: TT[s.tone][1], off: !!skillOff[s.id], bd: s.fresh ? '#c3c1f0' : '#ecebe6', an: s.fresh ? 'mk-new 2.4s ease-out' : 'none', go: H.go({ skill: s.fresh ? s.title : s.id }) }; });
+    var nc = function (c) { return made.concat(D.SKILLS).filter(function (s) { return s.cat === c; }).length; };
+    return {
+      newSkill: H.form('newSkill'), evalText: '58 of 62 pass', evalBd: '#f0e1b8', evalBg: '#fdf8ea', evalFg: '#7a5200', goBuilder: H.go({ wf: 'publish-post' }),
+      q: q, setQ: function (e) { H.set({ q: e.target.value, page: 1 }); }, hasQ: !!q, clearQ: function () { H.set({ q: '', page: 1 }); },
+      counts: [{ t: 'Step types', n: ql ? shownSteps + ' of 36' : '36', href: '#steps' }, { t: 'Tools', n: ql ? all.length + ' of 62' : '62', href: '#tools' }, { t: 'Skills', n: ql ? allSkills.length + ' of ' + (18 + made.length) : String(18 + made.length), href: '#skills' }],
+      anatomy: [
+        { href: 'Settings.dc.html', go: H.go({}, { section: 'models' }), k: 'Model', v: 'Claude Sonnet 5.5', n: 'effort medium · falls back to Opus', icon: P.spark, tile: '#eeedfb', ink: '#4f4bcc', plus: '+' },
+        { href: '#tools', go: function () {}, k: 'Tools', v: '3 tools', n: '2 run alone · 1 asks first', icon: P.plug, tile: '#eef1fb', ink: '#3d55b8', plus: '+' },
+        { href: '#skills', go: function () {}, k: 'Skills', v: '2 skills', n: 'House style, Humanizer', icon: P.book, tile: '#e9f6ef', ink: '#177a53', plus: '+' },
+        { href: 'Checks.dc.html', go: H.go({}), k: 'Checks', v: 'Content, standard', n: 'links, grammar, a rubric judge', icon: P.beaker, tile: '#fbf0e3', ink: '#8a5a00', plus: '+' },
+        { href: 'Trust.dc.html', go: H.go({}), k: 'Guard', v: 'Level 2 · $0.40 a run', n: 'at most 12 rounds, 2 fix rounds', icon: P.shield, tile: '#fbeef1', ink: '#a23a52', plus: '' }
+      ],
+      stepSub: shownSteps === 36 ? '36 kinds of step from 8 plugins. The strip on the left of each tile is its risk class. Press one to open it.' : 'Showing ' + shownSteps + ' of 36.',
+      legend: LEG.map(function (l) { var on = rf === l[0]; return { t: l[1], c: l[2], on: on, bd: on ? '#17161a' : '#ecebe6', bg: on ? '#17161a' : '#ffffff', fg: on ? '#ffffff' : '#3a382f', pick: function () { H.set({ risk: l[0] }); } }; }),
+      groups: groups, noSteps: shownSteps === 0, noStepsText: ql ? 'Nothing fits "' + q + '"' + (rf === 'all' ? '.' : ' in this risk class.') : 'No step type has this risk class.', clearSteps: function () { H.set({ risk: 'all', q: '' }); },
+      top: top, goMissing: H.go({ stepType: 'x.send_dm' }),
+      polSeg: H.seg('pol', [['all', 'All', 62], ['ask', 'Asks first', nAsk], ['never', 'Never', nNever]], 'all', function () { reload({ page: 1 }); }),
+      srvVal: sf, setSrv: function (e) { reload({ srv: e.target.value, page: 1 }); }, srvOpts: [{ v: 'all', label: 'All 6 servers' }].concat(D.SERVERS.map(function (s) { return { v: s.id, label: s.name + ' · ' + D.toolsOf(s.id).length }; })),
+      tgrid: 'minmax(0, 1.7fr) 150px 120px 290px 150px 84px', toolsLoading: H.ld('tools'), toolsShown: !H.ld('tools'), skeleton: ['80%', '64%', '72%', '58%', '76%'],
+      tools: tools, noTools: all.length === 0, noToolsText: ql ? 'Nothing fits "' + q + '" with these filters.' : 'No tool on this server has this default.', clearTools: function () { reload({ pol: 'all', srv: 'all', q: '', page: 1 }); },
+      toolFoot: all.length ? 'Showing ' + ((page - 1) * per + 1) + ' to ' + Math.min(all.length, page * per) + ' of ' + all.length + '. Payments, sign-in, settings, production and delete stay with a person, at every level.' : 'Nothing to show.', pages: pg,
+      catSeg: H.seg('cat', [['all', 'All', 18 + made.length], ['Writing', 'Writing', nc('Writing')], ['Engineering', 'Engineering', nc('Engineering')], ['Support', 'Support', nc('Support')]], 'all'),
+      skills: skills, showAdd: !ql, noSkills: allSkills.length === 0, noSkillsText: 'Nothing fits "' + q + '" in this category.', clearSkills: function () { H.set({ cat: 'all', q: '' }); },
+      hasMore: allSkills.length > 7 && cat === 'all' && !ql, moreText: showAll ? 'Show fewer' : 'Show all ' + allSkills.length + ' skills', moreSkills: function () { H.set({ allSkills: !showAll }); }
+    };

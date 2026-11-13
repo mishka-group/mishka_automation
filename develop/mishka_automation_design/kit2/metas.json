@@ -1,0 +1,208 @@
+{
+ "Agents": {
+  "title": "Coding agents: the software factory",
+  "height": "2940",
+  "tab": "agents",
+  "eval": "1"
+ },
+ "Bot": {
+  "title": "Opens from a team: one bot",
+  "height": "1180",
+  "tab": "bots"
+ },
+ "Bots": {
+  "title": "Bots: teams of role bots with one mailbox",
+  "height": "2110",
+  "tab": "bots",
+  "eval": "1"
+ },
+ "Channel": {
+  "title": "Opens from Bots: one social channel",
+  "height": "1540",
+  "tab": "bots"
+ },
+ "Checks": {
+  "title": "Checks and learning: proof first, then lessons",
+  "height": "2150",
+  "tab": "checks",
+  "eval": "1"
+ },
+ "Client": {
+  "title": "Opens from the MCP hub: one client of the hub",
+  "height": "1180",
+  "tab": "hub"
+ },
+ "Connect": {
+  "title": "Opens from Bots: connect a platform",
+  "height": "1470",
+  "tab": "bots"
+ },
+ "Connection": {
+  "title": "Opens from Settings: one connection",
+  "height": "980",
+  "tab": "settings"
+ },
+ "Control": {
+  "title": "Control room: the live map and the trace explorer",
+  "height": "2900",
+  "tab": "control"
+ },
+ "Decisions": {
+  "title": "Decisions: the deck only people answer",
+  "height": "1480",
+  "tab": "decisions"
+ },
+ "Editor": {
+  "title": "Opens from a workflow: the builder",
+  "height": "1400",
+  "tab": "workflows",
+  "shell": "builder"
+ },
+ "Evals": {
+  "title": "Evals: proof that every AI part still works",
+  "height": "1980",
+  "tab": "evals"
+ },
+ "Hub": {
+  "title": "MCP hub: one address for every agent",
+  "height": "2240",
+  "tab": "hub",
+  "eval": "1"
+ },
+ "Knowledge": {
+  "title": "Knowledge: the second brain every run can read",
+  "height": "2780",
+  "tab": "knowledge",
+  "eval": "1"
+ },
+ "Library": {
+  "title": "Library: steps, tools and skills, what a workflow is made of",
+  "height": "2670",
+  "tab": "library",
+  "eval": "1"
+ },
+ "Machine": {
+  "title": "Opens from Coding agents: one paired machine",
+  "height": "1080",
+  "tab": "agents"
+ },
+ "Main": {
+  "title": "Overview: a live floor for a thousand workflows",
+  "height": "2180",
+  "tab": "overview"
+ },
+ "Map": {
+  "title": "Map: how the pages connect",
+  "height": "1990",
+  "tab": "overview",
+  "shell": "bare"
+ },
+ "Mobile": {
+  "title": "On a phone: the menu and the main pages",
+  "height": "1110",
+  "tab": "overview",
+  "shell": "bare"
+ },
+ "Note": {
+  "title": "Opens from Knowledge: one note",
+  "height": "1180",
+  "tab": "knowledge"
+ },
+ "Patterns": {
+  "title": "How things behave: the shared patterns",
+  "height": "1600",
+  "tab": "overview",
+  "shell": "bare"
+ },
+ "People": {
+  "title": "People: who made what, who must answer, how much each uses",
+  "height": "1620",
+  "tab": "people"
+ },
+ "Person": {
+  "title": "Opens from People: one person",
+  "height": "1180",
+  "tab": "people"
+ },
+ "Plugin": {
+  "title": "Opens from Settings: one plugin",
+  "height": "980",
+  "tab": "settings"
+ },
+ "Provider": {
+  "title": "Opens from Settings: one model provider",
+  "height": "980",
+  "tab": "settings"
+ },
+ "Run": {
+  "title": "Opens from Runs and from a workflow: one run",
+  "height": "1400",
+  "tab": "runs"
+ },
+ "Runs": {
+  "title": "Runs: every run, newest first",
+  "height": "1560",
+  "tab": "runs"
+ },
+ "Server": {
+  "title": "Opens from the MCP hub: one server behind the hub",
+  "height": "1200",
+  "tab": "hub"
+ },
+ "Settings": {
+  "title": "Settings: models, connections, triggers, plugins and limits",
+  "height": "980",
+  "tab": "settings"
+ },
+ "Skill": {
+  "title": "Opens from the Library: one skill",
+  "height": "1180",
+  "tab": "library"
+ },
+ "StepType": {
+  "title": "Opens from the Library: one step type",
+  "height": "1180",
+  "tab": "library"
+ },
+ "Suite": {
+  "title": "Opens from Evals: one suite",
+  "height": "1100",
+  "tab": "evals"
+ },
+ "Task": {
+  "title": "Opens from Coding agents: one task",
+  "height": "1380",
+  "tab": "agents"
+ },
+ "Team": {
+  "title": "Opens from Bots: one team",
+  "height": "1180",
+  "tab": "bots"
+ },
+ "Templates": {
+  "title": "Templates: start without knowing how",
+  "height": "1260",
+  "tab": "templates"
+ },
+ "Tool": {
+  "title": "Opens from the Library: one tool",
+  "height": "1180",
+  "tab": "library"
+ },
+ "Trust": {
+  "title": "Trust and budgets: freedom is earned from evidence",
+  "height": "2355",
+  "tab": "trust"
+ },
+ "Workflow": {
+  "title": "Opens from Workflows: one workflow",
+  "height": "1700",
+  "tab": "workflows"
+ },
+ "Workflows": {
+  "title": "Workflows: manage a thousand lanes",
+  "height": "1880",
+  "tab": "workflows",
+  "eval": "1"
+ }
+}

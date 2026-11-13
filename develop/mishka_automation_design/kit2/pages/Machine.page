@@ -1,0 +1,200 @@
+@@meta
+title=Opens from Coding agents: one paired machine
+height=1080
+tab=agents
+@@head
+[Automation](Main) · [Coding agents](Agents) · Machine | {{m.name}} | {{m.sub}}
+@@h1
+<span style="$pill; background: {{m.pBg}}; color: {{m.pFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{m.dot}}; animation: {{m.dotAn}}"></span>{{m.state}}</span><span style="$chip">{{m.kind}}</span>
+@@actions
+<sc-if value="{{a.canPair}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.pair}}" style="$btn"><ic n="plug" s="14"/>Pair it</button></sc-if>
+<sc-if value="{{a.paired}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.rename}}" style="$btn2; height: 40px"><ic n="edit" s="14"/>Rename</button><button type="button" class="mk-b2" onClick="{{a.limits}}" style="$btn2; height: 40px"><ic n="sliders" s="14"/>Limits</button><button type="button" class="mk-b2" onClick="{{a.pause}}" style="$btn2; height: 40px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{a.pauseIcon}}"></path></svg>{{a.pauseText}}</button></sc-if>
+<sc-if value="{{a.canUnpair}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.unpair}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52"><ic n="x" s="14" w="2"/>Unpair</button></sc-if>
+<sc-if value="{{a.canRestart}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.restart}}" style="$btn2; height: 40px"><ic n="refresh" s="14"/>Restart the runner</button></sc-if>
+@@main
+<sc-if value="{{b.on}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px {{b.line}} {{b.bd}}; background: {{b.bg}}; padding: 13px 18px; animation: mk-in .25s"><span style="width: 36px; height: 36px; $tile; background: {{b.tile}}; color: {{b.ink}}"><ic d="{{b.icon}}" s="18"/></span><div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div><sc-if value="{{b.hasBtn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{b.btn}}" style="$btn2">{{b.btnText}}</button></sc-if></section>
+</sc-if>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4"><div style="$card; padding: 14px 16px"><div style="$lbl">{{s.k}}</div><div style="margin-top: 5px; $num; font-size: 24px">{{s.v}}</div><div style="margin-top: 2px; $sub; font-size: 11.5px">{{s.n}}</div></div></sc-for>
+</div>
+
+<utabs x="tabs"/>
+<sc-if value="{{tabLd}}" hint-placeholder-val="{{false}}"><section aria-busy="true" style="$card; padding: 20px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{tabSkel}}" as="k" hint-placeholder-count="5"><span style="display: block; height: 16px; width: {{k}}; $skel"></span></sc-for></section></sc-if>
+<div style="display: {{tabDisp}}">
+
+<sc-if value="{{is.overview}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Facts</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6"><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid #f0efea"><span style="flex: none; $sub">{{f.k}}</span><span style="min-width: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: #17161a">{{f.v}}</span></div></sc-for>
+</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px"><sc-if value="{{hasOwner}}" hint-placeholder-val="{{true}}"><a class="mk-b2" href="Person.dc.html" onClick="{{goOwner}}" style="$btn2; height: 32px"><ic n="user" s="13"/>{{ownerText}}</a></sc-if><a class="mk-b2" href="Hub.dc.html" style="$btn2; height: 32px"><ic n="server" s="13"/>The hub address it uses</a><sc-if value="{{canRunner}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{addRunner}}" style="$btn2; height: 32px"><ic n="plug" s="13"/>Add the runner</button></sc-if></div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">What it may do</h2><div style="margin-top: 3px; $sub">The machine is only a place to work. The rules stay on the server.</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{rules}}" as="r" hint-placeholder-count="4"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; $soft; padding: 8px 11px"><span style="font-size: 12.5px; font-weight: 600; color: #17161a">{{r.t}}</span><span style="$pill; padding: 2px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.v}}</span></div></sc-for></div>
+</section>
+</div>
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">On it now</h2><div style="margin-top: 3px; $sub">{{nowSub}}</div></div><span style="$pill; background: {{liveBg}}; color: {{liveFg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{liveDot}}; animation: {{liveAn}}"></span>{{liveText}}</span></div>
+<sc-for list="{{nowRows}}" as="r" hint-placeholder-count="3"><a class="mk-row" href="{{r.href}}" onClick="{{r.go}}" style="display: flex; align-items: center; gap: 12px; border-top: 1px solid #f0efea; padding: 12px 20px; text-decoration: none; color: inherit"><span style="width: 32px; height: 32px; $tile; border-radius: 10px; background: #eeedfb; color: #4f4bcc"><ic n="git" s="15"/></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a">{{r.t}}</span><span style="display: block; $sub; font-size: 11.5px">{{r.from}}</span><span style="display: block; margin-top: 7px; height: 4px; border-radius: 3px; background: #e4e2f7; overflow: hidden"><span style="display: block; width: {{r.pct}}; height: 100%; border-radius: 3px; background-color: #6d69e6; background-image: {{r.img}}; background-size: 24px 24px; animation: {{r.an}}; transition: width .9s linear"></span></span></span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.res}}</span></a></sc-for>
+<sc-if value="{{noNow}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><span style="width: 40px; height: 40px; $tile; border-radius: 12px; background: #f2f1ec; color: #5c5a54"><ic n="pause" s="18"/></span><div style="font-size: 14px; font-weight: 700; color: #17161a">{{noNowTitle}}</div><div style="$sub; max-width: 380px">{{noNowText}}</div></div></sc-if>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{is.tasks}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Tasks it took</h2><div style="margin-top: 3px; $sub">Only the server's checks pass a task, whoever did the work. Press a row to open it.</div></div><seg x="taskSeg"/></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) 130px 90px 170px; gap: 12px; $th"><span>Task</span><span>From</span><span>Kind</span><span>When</span><span>Server checks</span></div>
+<sc-if value="{{tasksLd}}" hint-placeholder-val="{{false}}"><div aria-busy="true" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px"><sc-for list="{{tabSkel}}" as="k" hint-placeholder-count="5"><span style="display: block; height: 16px; width: {{k}}; $skel"></span></sc-for></div></sc-if><div style="display: {{tasksDisp}}"><sc-for list="{{tasks}}" as="r" hint-placeholder-count="4"><a class="mk-row" href="{{r.href}}" onClick="{{r.go}}" style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) 130px 90px 170px; gap: 12px; $tr; text-decoration: none; color: inherit"><span style="font-size: 13px; font-weight: 700; color: #17161a">{{r.t}}</span><span style="$sub; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.from}}</span><span><span style="$chip">{{r.kind}}</span></span><span style="$mono">{{r.when}}</span><span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.res}}</span></span></a></sc-for></div>
+<sc-if value="{{noTasks}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">{{noTasksTitle}}</div><div style="$sub">{{noTasksText}}</div></div></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{is.steps}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">Steps set to run here</h2><div style="margin-top: 3px; $sub">In the builder, "Who does the work" of these steps names this machine. Press a row to open its workflow.</div></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 120px minmax(0, 1.2fr) 150px; gap: 12px; $th"><span>Step</span><span>Workflow</span><span>Project</span><span>When this machine is off</span><span style="text-align: right">Actions</span></div>
+<sc-for list="{{steps}}" as="r" hint-placeholder-count="4"><div class="mk-row" style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 120px minmax(0, 1.2fr) 150px; gap: 12px; $tr"><span style="font-size: 13px; font-weight: 700; color: #17161a">{{r.step}}</span><a href="Workflow.dc.html" onClick="{{r.go}}" style="font-size: 12.5px; font-weight: 700; color: #4f4bcc; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.wfName}}</a><span><span style="$chip">{{r.project}}</span></span><span style="$sub">{{r.fall}}</span><span style="display: flex; justify-content: flex-end"><button type="button" class="mk-b2" onClick="{{r.move}}" style="$btn2; height: 30px; padding: 0 10px; font-size: 11.5px">{{r.moveText}}</button></span></div></sc-for>
+<sc-if value="{{noSteps}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">No step runs here yet</div><div style="$sub">Open a workflow in the builder, pick an AI step and set "Who does the work" to this machine.</div><a class="mk-b2" href="Workflows.dc.html" style="$btn2; margin-top: 6px">Open Workflows</a></div></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{is.activity}}" hint-placeholder-val="{{false}}">
+<section style="$dark; padding: 18px 20px; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><span style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700"><ic n="pulse" s="15"/>What its agent did</span><div style="display: flex; gap: 6px"><sc-for list="{{logSeg}}" as="s" hint-placeholder-count="2"><button type="button" onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="border: none; height: 28px; padding: 0 12px; border-radius: 8px; background: {{s.dbg}}; color: {{s.dfg}}; font-size: 12px; font-weight: 700; cursor: pointer">{{s.label}}</button></sc-for></div></div>
+<div style="margin-top: 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: #b3b0a8">Every call of the agent goes through the hub, so it is all here, whoever owns the machine.</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 3px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5"><sc-for list="{{log}}" as="l" hint-placeholder-count="5"><button type="button" class="mk-btn" onClick="{{l.open}}" style="display: flex; gap: 10px; width: 100%; box-sizing: border-box; border: none; border-radius: 7px; background: transparent; padding: 4px 6px; text-align: left; cursor: pointer; font-family: inherit; font-size: inherit; animation: {{l.an}}"><span style="width: 44px; color: #8a877f; flex: none">{{l.t}}</span><span style="flex: 1 1 auto; min-width: 0; color: #c9c7d1">{{l.m}}</span><span style="flex: none; color: {{l.fg}}">{{l.out}}</span></button></sc-for></div>
+<sc-if value="{{noLog}}" hint-placeholder-val="{{false}}"><div style="margin-top: 12px; border-radius: 10px; border: 1px dashed #3a3842; padding: 14px; text-align: center; font-size: 12px; font-weight: 600; color: #8a877f">{{noLogText}}</div></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{is.settings}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Settings of this machine</h2><div style="margin-top: 3px; $sub">They are kept on the server. The machine itself holds only its key.</div></div><sc-if value="{{cfgDirty}}" hint-placeholder-val="{{false}}"><span style="$pill; background: #fdf3dc; color: #8a5a00; animation: mk-in .2s">Changes not saved</span></sc-if></div>
+<div style="margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px">
+<sc-for list="{{cfg}}" as="f" hint-placeholder-count="6"><div style="grid-column: {{f.col}}; min-width: 0"><div style="margin-bottom: 5px; font-size: 12px; font-weight: 700; color: #3a382f">{{f.label}}</div>
+<sc-if value="{{f.isText}}" hint-placeholder-val="{{true}}"><input type="text" class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; border-color: {{f.bd}}"></sc-if>
+<sc-if value="{{f.isNum}}" hint-placeholder-val="{{false}}"><input type="number" class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; border-color: {{f.bd}}; font-family: 'JetBrains Mono', monospace"></sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{false}}"><select class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; padding: 0 10px; font-weight: 600; cursor: pointer"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></sc-if>
+<sc-if value="{{f.hasErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52">{{f.err}}</div></sc-if>
+<div style="margin-top: 5px; $sub; font-size: 11.5px">{{f.help}}</div></div></sc-for>
+<div style="grid-column: span 2"><div style="margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #3a382f">Projects that may send it work</div><div style="display: flex; flex-wrap: wrap; gap: 7px"><sc-for list="{{projects}}" as="p" hint-placeholder-count="6"><button type="button" onClick="{{p.pick}}" aria-pressed="{{p.on}}" style="border-radius: 9px; border: 1px solid {{p.bd}}; background: {{p.bg}}; color: {{p.fg}}; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer">{{p.mark}}{{p.label}}</button></sc-for></div><sc-if value="{{projErrOn}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52">Pick at least one project, or pause the machine.</div></sc-if></div>
+</div>
+<div style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" class="mk-b2" onClick="{{cfgReset}}" style="$btn2; height: 40px">Discard</button><button type="button" class="mk-btn" onClick="{{cfgSave}}" style="$btn">{{cfgSaveText}}</button></div>
+</section>
+<section style="$card; padding: 20px; border-color: #f0d5dc">
+<h2 style="$h2">Danger zone</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 12px; $soft; padding: 11px 12px"><span style="flex: 1 1 auto"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">Make a new key</span><span style="display: block; $sub; font-size: 11.5px">The old key stops at once. The machine must be paired again with a new code.</span></span><button type="button" class="mk-b2" onClick="{{rekey}}" style="$btn2; flex: none; white-space: nowrap; border-color: #f0d5dc; color: #a23a52">New key</button></div>
+<div style="display: flex; align-items: center; gap: 12px; $soft; padding: 11px 12px"><span style="flex: 1 1 auto"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{dangerTitle}}</span><span style="display: block; $sub; font-size: 11.5px">{{dangerText}}</span></span><button type="button" class="mk-b2" onClick="{{danger}}" style="$btn2; flex: none; white-space: nowrap; border-color: #f0d5dc; color: #a23a52; opacity: {{dangerOp}}">{{dangerBtn}}</button></div>
+</div>
+</section>
+</div>
+</sc-if>
+</div>
+
+@@js
+    var P = H.P; var S = H.S; var sim = H.sim; var T = H.T; var G = H.G, A = H.A, R = H.R, I = H.I;
+    var PL = D.PILL5; var TN = D.TONE6;
+    var id = H.sel('machine', 'lena'); var m = D.machine(id, S);
+    var gone = !!(S.unpaired || {})[m.id] || m.state === 'gone'; var isServer = m.kind === 'server'; var notPaired = m.state === 'off';
+    var s5 = D.MACHST[gone ? 'gone' : m.state] || D.MACHST.idle;
+    var tab = H.pick('tab', 'tab', 'overview'); var tabLd = H.ld('tab');
+    var owner = m.owner ? D.person(m.owner) : null;
+    H.forms.pair = D.AF.pair(H);
+    H.forms.rename = { title: 'Rename this machine', sub: 'The name shows on steps, tasks and in the activity log.', icon: 'edit', w: 520, submit: 'Save the name',
+      fields: [{ k: 'name', label: 'Name', kind: 'text', span: 2, req: true, len: 40, val: m.name, check: function (v) { return D.machineList(S).some(function (x) { return x.id !== m.id && x.name.toLowerCase() === String(v).trim().toLowerCase(); }) ? 'Another machine has this name.' : ''; } }],
+      done: function (v) { var o = {}; o[m.id] = String(v.name).trim(); H.put({ mnames: o }); H.toast('It is called "' + String(v.name).trim() + '" now.'); } };
+    var cfgSaved = (S.mcfg || {})[m.id] || {};
+    var base = { name: m.name, owner: m.owner || '', atOnce: String(m.cap || 1), hours: 'any', wait: '2', fallback: 'api' };
+    H.forms.limits = { title: 'Limits of "' + m.name + '"', sub: 'How much work it may take, and what happens when it is off.', icon: 'sliders', w: 640, submit: 'Save the limits',
+      fields: [{ k: 'atOnce', label: 'Tasks at once', kind: 'num', unit: 'tasks', req: true, val: Number(cfgSaved.atOnce || base.atOnce), min: 1, max: isServer ? 32 : 8 }, { k: 'hours', label: 'When it may work', kind: 'select', val: cfgSaved.hours || 'any', opts: [['any', 'Any time'], ['day', 'Working hours, 08:00 to 18:00'], ['night', 'Nights only, 20:00 to 06:00']] },
+        { k: 'wait', label: 'When it is off, a step waits', kind: 'num', unit: 'hours', val: Number(cfgSaved.wait || 2), min: 0, max: 72, help: '0 means it does not wait at all.' }, { k: 'fallback', label: 'Then', kind: 'select', val: cfgSaved.fallback || 'api', opts: [['api', 'Use the API model'], ['stop', 'Stop the step and tell its owner']] }],
+      done: function (v) { var o = {}; o[m.id] = Object.assign({}, cfgSaved, { atOnce: String(v.atOnce), hours: v.hours, wait: String(v.wait), fallback: v.fallback }); H.put({ mcfg: o }); H.toast('The limits of "' + m.name + '" are saved.'); } };
+    var paused = m.state === 'paused';
+    var pause = paused ? function () { var o = {}; o[m.id] = false; H.put({ mpause: o }); H.toast('"' + m.name + '" takes work again.'); }
+      : H.ask({ title: 'Pause "' + m.name + '"?', text: 'It takes no new task. A task it holds now goes on. Steps that are set to run here wait, then use the API model if you allowed that.', ok: 'Pause it', then: function () { var o = {}; o[m.id] = true; H.put({ mpause: o }); H.toast('"' + m.name + '" is paused.', { undo: function () { var u = {}; u[m.id] = false; H.put({ mpause: u }); } }); } });
+    var steps = D.machineSteps(m); var moved = st.moved || {};
+    var unpair = H.ask({ title: 'Unpair "' + m.name + '"?', text: 'Its key stops at once and it leaves the list. ' + (steps.length ? steps.length + ' steps are set to run here: they use the API model from now on. ' : '') + 'A task it holds goes back to "Ready". To use the machine again, pair it with a new code.', ok: 'Unpair it', tone: 'danger', reason: { label: 'Why', ph: 'The laptop was replaced', req: true },
+      then: function () { var o = {}; o[m.id] = true; H.put({ unpaired: o }); H.toast('"' + m.name + '" was unpaired.', { href: 'Agents.dc.html', linkText: 'Back to Coding agents', undo: function () { var u = {}; u[m.id] = false; H.put({ unpaired: u }); } }); } });
+    var pairDrawer = function (title) { var code = '7K2-94Q'; var cmd = m.kind === 'runner' ? 'mishka-runner pair --site https://mishka.tools --code ' + code : 'claude mcp add --transport http mishka https://mishka.tools/mcp/dev\n# then tell the agent: pair with code ' + code;
+      return H.drawer({ title: title, sub: 'Run this on the machine. The code works once and ends in 10 minutes.', icon: 'laptop', tone: 'info', chips: [['Code ' + code, 'info'], ['ends in 10 min', 'warn']],
+        sections: [{ t: 'On the machine', code: cmd, codeTitle: m.kind === 'runner' ? 'Install the runner first, then:' : 'In a terminal:' }, { t: 'What happens next', list: [{ t: 'The machine calls this site with the code', n: 'Only outbound. Nothing has to be opened on its network.', tone: 'info' }, { t: 'It gets its own key, sealed', n: 'The code is thrown away. The key can be revoked here at any time.', tone: 'info' }, { t: 'It shows as "Connected"', n: 'Then it can take work again.', tone: 'ok' }] }],
+        actions: [{ label: 'Close' }, { label: 'Copy the command', kind: 'primary', keep: true, do: function () { H.toast('Copied.', { tone: 'info', ms: 1800 }); } }] }); };
+    var runnerDrawer = H.drawer({ title: 'Add the runner to "' + m.name + '"', sub: 'With the runner, steps can run here when nobody is there.', icon: 'plug', tone: 'info',
+      sections: [{ t: 'Install it', code: 'curl -fsSL https://mishka.tools/runner/install.sh | sh\nmishka-runner pair --site https://mishka.tools --code 4WN-73K', codeTitle: 'On the machine, in a terminal:' }, { t: 'What changes', list: [{ t: 'It signs in with a key or a local model on that machine', n: 'A subscription login cannot be used by the runner.', tone: 'warn' }, { t: 'Work is pushed to it as signed tasks', n: 'The runner calls out. Nothing is opened on its network.', tone: 'info' }, { t: 'The same rules apply', n: 'Tools go through the hub, and only the server checks pass a task.', tone: 'ok' }] }],
+      actions: [{ label: 'Close' }, { label: 'Copy the commands', kind: 'primary', keep: true, do: function () { H.toast('Copied.', { tone: 'info', ms: 1800 }); } }] });
+    // banner
+    var b = { on: false };
+    var setB = function (title, text, icon, tone, btnText, btn, dashed) { var t = { ok: ['#e9f6ef', '#177a53', '#cfe9dc', '#f3f8f4'], warn: ['#fbf0e3', '#8a5a00', '#f0e1b8', '#fffdf6'], bad: ['#fbe3e8', '#a23a52', '#f0d5dc', '#fdf4f6'], info: ['#eeedfb', '#4f4bcc', '#dcdaf7', '#faf9ff'], mute: ['#eceae4', '#5c5a54', '#e4e2dc', '#f7f6f3'] }[tone];
+      b = { on: true, title: title, text: text, icon: P[icon], tile: t[0], ink: t[1], bd: t[2], bg: t[3], line: dashed ? 'dashed' : 'solid', hasBtn: !!btnText, btnText: btnText || '', btn: btn || function () {} }; };
+    if (gone) { setB('This machine was unpaired', 'Its key no longer works. Steps that were set to run here use the API model. Pair it again to use it.', 'x', 'bad', 'Undo', function () { var u = {}; u[m.id] = false; H.put({ unpaired: u }); H.toast('"' + m.name + '" is paired again.'); }); }
+    else if (notPaired) { setB('Not paired yet', 'A runner on your own hardware. It calls out to this site, and every task it takes is signed. Pair it to send work there.', 'plug', 'info', 'Pair it', H.form('pair', { name: m.name, mode: 'runner', owner: '' }), true); }
+    else if (m.state === 'new') { setB('Waiting for its first call', 'The pairing code ends in 10 minutes. Run the command on the machine. Until then nothing can be sent to it.', 'clock', 'warn', 'Show the command', pairDrawer('Pair "' + m.name + '"')); }
+    else if (paused) { setB('Paused by you', 'It takes no new task. Steps that are set to run here wait, then use the API model if you allowed that.', 'pause', 'mute', 'Take work again', pause); }
+    else if (m.state === 'idle') { setB('The agent is closed since ' + m.seen, 'Steps that are set to run here wait 2 hours, then use the API model. The task it claimed does not move until the agent opens again.', 'clock', 'mute', '', null); }
+    // tabs data
+    var tasksAll = D.machineTasks(m, S, sim); var tf = H.val('tasks', 'all');
+    var taskRows = tasksAll.filter(function (r) { return tf === 'all' || r.kind === tf; }).map(function (r) { var c = PL[r.tone] || PL.mute; return { t: r.t, from: r.from, kind: r.kind === 'task' ? 'Factory task' : 'Workflow step', when: r.when, res: r.res, bg: c[0], fg: c[1], href: r.file + '.dc.html', go: H.go(r.sel) }; });
+    var nowRows = (m.state === 'ok' ? tasksAll.filter(function (r) { return r.moving || r.res === 'Claimed'; }).slice(0, 4) : []).map(function (r, i) { var c = PL[r.tone] || PL.info; var pct = r.moving ? 20 + ((T * (3 + i)) % 70) : 8;
+      return { t: r.t, from: r.from, res: r.res, bg: c[0], fg: c[1], href: r.file + '.dc.html', go: H.go(r.sel), pct: pct + '%', img: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.28) 0, rgba(255,255,255,0.28) 6px, transparent 6px, transparent 12px)', an: 'mk-stripes .9s linear infinite' }; });
+    var logAll = D.machineLog(m, T); var lf = H.val('log', 'all');
+    var LOGFG = { ok: '#4fd39f', bad: '#f08aa0', warn: '#f0b453', mute: '#8a877f' };
+    var log = logAll.filter(function (l) { return lf === 'all' || l[3] === 'bad' || l[3] === 'warn'; }).map(function (l) { return { t: l[0], m: l[1], out: l[2], fg: LOGFG[l[3]] || '#8a877f', an: l[4] ? 'mk-in .3s' : 'none',
+      open: H.drawer({ title: l[1], sub: m.name + ' · ' + l[0], icon: 'pulse', tone: l[3] === 'bad' ? 'bad' : (l[3] === 'warn' ? 'warn' : 'ok'), chips: [[l[2], l[3] === 'bad' ? 'bad' : (l[3] === 'warn' ? 'warn' : 'ok')]],
+        sections: [{ t: 'The call', rows: [['Caller', (m.agents[0] || 'The agent') + (owner ? ', as ' + owner.name : '')], ['Through', 'The hub'], ['When', l[0]], ['Result', l[2]]] }, { note: l[3] === 'bad' ? 'The hub refused this call. The tool policy of the site decides, not the machine.' : 'Every call is kept for 90 days with who made it and what came back.', tone: l[3] === 'bad' ? 'bad' : 'mute' }],
+        actions: [{ label: 'Close' }, { label: 'Open the hub', kind: 'primary', file: 'Hub' }] }) }; });
+    // settings form
+    var cfgV = Object.assign({}, base, cfgSaved, st.cfg || {}); var cfgErr = st.cfgErr || {}; var dirty = !!st.cfg && Object.keys(st.cfg).length > 0;
+    var cf = function (k, label, kind, help, opts, span) { return { label: label, isText: kind === 'text', isNum: kind === 'num', isSelect: kind === 'select', value: cfgV[k], help: help, col: 'span ' + (span || 1), bd: cfgErr[k] ? '#d98a9a' : '#ecebe6', err: cfgErr[k] || '', hasErr: !!cfgErr[k], opts: (opts || []).map(function (o) { return { v: o[0], label: o[1] }; }),
+      set: function (e) { var o = Object.assign({}, st.cfg || {}); o[k] = e.target.value; var er = Object.assign({}, cfgErr); delete er[k]; H.set({ cfg: o, cfgErr: er }); } }; };
+    var projNow = cfgV.projects || (isServer ? D.projects.map(function (p) { return p[0]; }) : [owner ? owner.project : 'Engineering']);
+    var is = {}; ['overview', 'tasks', 'steps', 'activity', 'settings'].forEach(function (k) { is[k] = tab === k; });
+    var ruleTone = { ok: PL.ok, some: PL.info, ask: PL.warn, no: PL.bad, n: PL.mute };
+    return {
+      m: { name: m.name, sub: m.sub + (m.paired ? ' · ' + m.paired : '') + '. What it took, what it did, and which steps run on it.', state: gone ? 'Unpaired' : m.stateText, pBg: s5[0], pFg: s5[1], dot: s5[2], dotAn: m.state === 'ok' && !gone ? 'mk-pulse 2.4s infinite' : 'none', kind: isServer ? 'The server runner' : (m.kind === 'runner' ? 'A runner, unattended' : 'MCP mode, its agent pulls') },
+      a: { canPair: notPaired && !gone, pair: H.form('pair', { name: m.name, mode: 'runner', owner: '' }), paired: !notPaired && !gone, rename: H.form('rename'), limits: H.form('limits'), pause: pause, pauseText: paused ? 'Take work again' : 'Pause it', pauseIcon: paused ? P.play : P.pause,
+        canUnpair: !notPaired && !gone && !isServer, unpair: unpair, canRestart: isServer && !gone,
+        restart: H.ask({ title: 'Restart the runner?', text: 'The 3 open sessions are stopped and rebuilt from our own log and the session id of the provider. Nothing is lost, and each task goes on at its last turn.', ok: 'Restart it', then: function () { H.toast('The runner restarts. Its sessions come back in a few seconds.', { tone: 'info' }); } }) },
+      b: b, stats: m.stats.map(function (s, i) { if (i === 1 && m.id === 'server' && tasksAll.length) { var cnt = function (list) { return tasksAll.filter(function (r) { return list.indexOf(r.st) >= 0; }).length; };
+        var dn = cnt(['done']); var fl = cnt(['failed']); var sp = cnt(['stopped']); var op = tasksAll.length - dn - fl - sp;
+        return { k: s[0], v: String(tasksAll.length), n: [dn + ' done', op + ' open'].concat(fl ? [fl + ' failed'] : []).concat(sp ? [sp + ' stopped'] : []).join(', ') }; }
+        return { k: s[0], v: s[1], n: s[2] }; }),
+      tabs: H.seg('tab', [['overview', 'Overview'], ['tasks', 'Tasks', tasksAll.length || ''], ['steps', 'Steps here', steps.length || ''], ['activity', 'Activity'], ['settings', 'Settings']], tab, function () { H.load('tab', 240); }), is: is, tabLd: tabLd, tabDisp: tabLd ? 'none' : 'contents', tabSkel: ['38%', '72%', '64%', '81%', '52%'],
+      facts: m.facts.map(function (f) { return { k: f[0], v: f[1] }; }), hasOwner: !!owner, goOwner: H.go({ person: owner ? owner.id : '' }), ownerText: owner ? 'Profile of ' + owner.name : '', canRunner: m.kind === 'mcp' && !gone, addRunner: runnerDrawer,
+      rules: m.rules.map(function (r) { var c = ruleTone[r[2]] || PL.mute; return { t: r[0], v: r[1], bg: c[0], fg: c[1] }; }),
+      nowSub: m.state === 'ok' ? (isServer ? 'The sessions that are open on the runner.' : 'What its agent holds right now.') : 'Nothing moves on it right now.',
+      liveBg: m.state === 'ok' ? '#edf7f1' : '#f2f1ec', liveFg: m.state === 'ok' ? '#177a53' : '#5c5a54', liveDot: m.state === 'ok' ? G : '#a8a5a0', liveAn: m.state === 'ok' ? 'mk-pulse 2s infinite' : 'none', liveText: m.state === 'ok' ? 'Live' : 'Not connected',
+      nowRows: nowRows, noNow: nowRows.length === 0, noNowTitle: m.state === 'ok' ? 'It holds nothing right now' : (notPaired ? 'It is not paired' : 'Its agent is closed'), noNowText: m.state === 'ok' ? 'A task shows here as soon as its agent claims one.' : (notPaired ? 'Pair it first. Then work can be sent to it.' : 'Work shows here when the agent opens again and claims a task.'),
+      taskSeg: H.seg('tasks', [['all', 'All', tasksAll.length], ['task', 'Factory tasks', tasksAll.filter(function (r) { return r.kind === 'task'; }).length], ['step', 'Workflow steps', tasksAll.filter(function (r) { return r.kind === 'step'; }).length]], 'all', function () { H.load('tasks', 280); }), tasksLd: H.ld('tasks'), tasksDisp: H.ld('tasks') ? 'none' : 'contents',
+      tasks: taskRows, noTasks: taskRows.length === 0 && !H.ld('tasks'), noTasksTitle: tasksAll.length ? 'Nothing of this kind' : 'It took no task yet', noTasksText: tasksAll.length ? 'It took other kinds of work. Choose "All".' : 'A task shows here when its agent claims one, or when a step that is set to run here starts.',
+      steps: steps.map(function (r, i) { var back = !!moved[i]; return { step: r.step, wfName: r.wfName, project: r.project, fall: back ? 'Moved to the API model by you' : r.fall, go: H.go({ wf: r.wf }), moveText: back ? 'Run it here again' : 'Use the API model',
+        move: back ? function () { var o = Object.assign({}, moved); delete o[i]; H.set({ moved: o }); H.toast('"' + r.step + '" runs on "' + m.name + '" again.'); }
+          : H.ask({ title: 'Run "' + r.step + '" on the API model?', text: 'From the next run, this step of "' + r.wfName + '" uses the model of the site and its cost goes to the budget of the workflow. It makes a new draft version of the workflow.', ok: 'Use the API model', then: function () { var o = Object.assign({}, moved); o[i] = true; H.set({ moved: o }); H.toast('"' + r.step + '" uses the API model from the next run.', { undo: function () { var u = Object.assign({}, moved); delete u[i]; H.set({ moved: u }); } }); } }) }; }), noSteps: steps.length === 0,
+      logSeg: [['all', 'All'], ['bad', 'Refused or sent back']].map(function (x) { var on = lf === x[0]; return { label: x[1], on: on, dbg: on ? '#2c2a31' : 'transparent', dfg: on ? '#ffffff' : '#a8a5a0', pick: function () { H.set({ log: x[0] }); } }; }),
+      log: log, noLog: log.length === 0, noLogText: logAll.length ? 'Nothing was refused or sent back.' : 'It did nothing yet.',
+      cfg: [cf('name', 'Name', 'text', 'Shown on steps, tasks and in the activity log.', null, 1), cf('owner', 'Owner', 'select', 'May unpair it and sees its tasks first.', [['', 'Nobody: a shared machine']].concat(D.people.filter(function (p) { return p.maker; }).map(function (p) { return [p.id, p.name]; }))),
+        cf('atOnce', 'Tasks at once', 'num', 'Between 1 and ' + (isServer ? 32 : 8) + '.'), cf('hours', 'When it may work', 'select', 'Outside these hours its steps wait.', [['any', 'Any time'], ['day', 'Working hours, 08:00 to 18:00'], ['night', 'Nights only, 20:00 to 06:00']]),
+        cf('wait', 'When it is off, a step waits (hours)', 'num', '0 means it does not wait at all.'), cf('fallback', 'Then', 'select', 'What a step does after the wait.', [['api', 'Use the API model'], ['stop', 'Stop the step and tell its owner']])],
+      projects: D.projects.map(function (p) { var on = projNow.indexOf(p[0]) >= 0; return { label: p[0], on: on, mark: on ? '✓ ' : '', bd: on ? '#5b57d6' : '#e2e0d9', bg: on ? '#f2f1fc' : '#ffffff', fg: on ? '#4f4bcc' : '#3a382f', pick: function () { var o = Object.assign({}, st.cfg || {}); o.projects = on ? projNow.filter(function (x) { return x !== p[0]; }) : projNow.concat([p[0]]); H.set({ cfg: o, cfgErr: {} }); } }; }), projErrOn: !!cfgErr.projects,
+      cfgDirty: dirty, cfgSaveText: st.cfgBusy ? 'Saving…' : 'Save changes',
+      cfgReset: function () { H.set({ cfg: null, cfgErr: {} }); H.toast(dirty ? 'Your changes were discarded.' : 'There is nothing to discard.', { tone: 'info' }); },
+      cfgSave: function () { var er = {}; var n = Number(cfgV.atOnce); var w = Number(cfgV.wait);
+        if (!String(cfgV.name).trim()) { er.name = 'A machine needs a name.'; }
+        if (!(n >= 1 && n <= (isServer ? 32 : 8)) || Math.floor(n) !== n) { er.atOnce = 'A whole number between 1 and ' + (isServer ? 32 : 8) + '.'; }
+        if (!(w >= 0 && w <= 72)) { er.wait = 'Between 0 and 72 hours.'; }
+        if (!projNow.length) { er.projects = 'x'; }
+        if (Object.keys(er).length) { H.set({ cfgErr: er }); return; }
+        if (!dirty) { H.toast('Nothing changed.', { tone: 'info' }); return; }
+        H.set({ cfgBusy: true }); setTimeout(function () { var o = {}; o[m.id] = Object.assign({}, cfgSaved, st.cfg); var nm = {}; if (st.cfg.name) { nm[m.id] = String(st.cfg.name).trim(); } H.put(st.cfg.name ? { mcfg: o, mnames: nm } : { mcfg: o }); H.set({ cfg: null, cfgBusy: false }); H.toast('The settings of this machine are saved.'); }, 600); },
+      rekey: H.ask({ title: 'Make a new key for "' + m.name + '"?', text: 'The old key stops at once, so the machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked.', ok: 'Make a new key', tone: 'danger', reason: { label: 'Why', ph: 'The laptop was left on a train', req: true }, then: function () { H.toast('The old key was revoked. Pair the machine again with the new code.', { tone: 'warn' }); pairDrawer('Pair "' + m.name + '" again')(); } }),
+      dangerTitle: isServer ? 'The server runner cannot be unpaired' : 'Unpair this machine', dangerText: isServer ? 'It is part of this install. Turn off the plugin "Coding agents" in Settings to stop it.' : 'Its key stops at once and it leaves the list. Steps set to run here use the API model.', dangerBtn: isServer ? 'Open the plugin' : 'Unpair', dangerOp: '1',
+      danger: isServer ? function () { H.go({ plugin: 'mishka_automation_coding' })(); H.toast('The plugin is "Coding agents".', { tone: 'info', href: 'Plugin.dc.html', linkText: 'Open it' }); } : unpair
+    };

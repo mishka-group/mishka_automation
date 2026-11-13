@@ -1,0 +1,126 @@
+@@meta
+title=Opens from Settings: one plugin
+height=980
+tab=settings
+@@head
+[Automation](Main) · [Settings](Settings) · Plugin | {{p.title}} | {{p.adds}}
+@@h1
+<span style="$pill; background: {{p.pBg}}; color: {{p.pFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{p.dot}}"></span>{{p.state}}</span><span style="$chip; font-family: 'JetBrains Mono', monospace">{{p.id}}</span><span style="$chip">{{p.version}}</span>
+@@actions
+<a class="mk-b2" href="Settings.dc.html" onClick="{{a.all}}" style="$btn2; height: 40px"><ic n="back" s="14"/>All plugins</a>
+<a class="mk-b2" href="{{a.pageHref}}" style="$btn2; height: 40px"><ic n="ext" s="14"/>{{a.pageText}}</a>
+<sc-if value="{{a.canOff}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.off}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52"><ic n="pause" s="14"/>Turn it off</button></sc-if>
+<sc-if value="{{a.canOn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.on}}" style="$btn"><ic n="play" s="14"/>Turn it on</button></sc-if>
+<sc-if value="{{a.locked}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.why}}" style="$btn2; height: 40px"><ic n="lock" s="14"/>Always on</button></sc-if>
+@@main
+<sc-if value="{{b.on}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid {{b.bd}}; background: {{b.bg}}; padding: 13px 18px; animation: mk-in .25s"><span style="width: 36px; height: 36px; $tile; background: {{b.tile}}; color: {{b.ink}}"><ic d="{{b.icon}}" s="18"/></span><div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div><sc-if value="{{b.hasBtn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.on}}" style="$btn; height: 36px; font-size: 12.5px">Turn it on</button></sc-if></section>
+</sc-if>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4"><div style="$card; padding: 14px 16px"><div style="$lbl">{{s.k}}</div><div style="margin-top: 5px; $num; font-size: 24px">{{s.v}}</div><div style="margin-top: 2px; $sub; font-size: 11.5px">{{s.n}}</div></div></sc-for>
+</div>
+
+<utabs x="tabs"/>
+<sc-if value="{{tabLd}}" hint-placeholder-val="{{false}}"><section aria-busy="true" style="$card; padding: 20px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{tabSkel}}" as="k" hint-placeholder-count="5"><span style="display: block; height: 16px; width: {{k}}; $skel"></span></sc-for></section></sc-if>
+<div style="display: {{tabDisp}}">
+
+<sc-if value="{{is.adds}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; padding: 20px">
+<h2 style="$h2">What it adds</h2><div style="margin-top: 3px; $sub">Everything a plugin adds comes in through an installer event. Switch the plugin off and these go away, nothing else.</div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{gives}}" as="g" hint-placeholder-count="4"><div style="display: flex; align-items: flex-start; gap: 12px; $soft; padding: 11px 13px"><span style="width: 30px; height: 30px; $tile; border-radius: 9px; background: {{g.tile}}; color: {{g.ink}}"><ic d="{{g.icon}}" s="15"/></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{g.k}}</span><span style="display: block; margin-top: 2px; font-size: 12px; font-weight: 500; line-height: 1.5; color: #5c5a54">{{g.v}}</span></span></div></sc-for>
+</div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">About it</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="5"><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid #f0efea"><span style="flex: none; $sub">{{f.k}}</span><span style="min-width: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: #17161a; font-family: {{f.ff}}; overflow-wrap: anywhere">{{f.v}}</span></div></sc-for>
+</div>
+<div style="margin-top: 12px; $sub; font-size: 11.5px">A plugin is a package of the install. A master installs and updates it. Here you only switch it on or off for this site and change its settings.</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{is.settings}}" hint-placeholder-val="{{false}}">
+<section style="$card; padding: 20px; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Its settings on this site</h2><div style="margin-top: 3px; $sub">{{setSub}}</div></div><sc-if value="{{hasFields}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-btn" onClick="{{edit}}" style="$btn; height: 36px; font-size: 12.5px"><ic n="edit" s="13"/>Edit the settings</button></sc-if></div>
+<div style="margin-top: 14px; display: flex; flex-direction: column">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="3"><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 11px 0; border-top: 1px solid #f0efea; animation: {{r.an}}"><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{r.k}}</span><span style="display: block; $sub; font-size: 11.5px">{{r.help}}</span></span><span style="flex: none; text-align: right; font-size: 12.5px; font-weight: 700; color: {{r.fg}}">{{r.v}}</span></div></sc-for>
+</div>
+<sc-if value="{{noFields}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 28px 20px"><div style="font-size: 14px; font-weight: 700; color: #17161a">It has no setting of its own</div><div style="$sub; max-width: 400px">{{noFieldsText}}</div><sc-if value="{{isCore}}" hint-placeholder-val="{{false}}"><a class="mk-b2" href="Settings.dc.html" onClick="{{goLimits}}" style="$btn2; margin-top: 6px">Open the limits</a></sc-if></div></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{is.events}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Events it registers on</h2><div style="margin-top: 3px; $sub">These are installer events of Automation. Any other extension can register on the same ones.</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{events}}" as="e" hint-placeholder-count="2"><button type="button" class="mk-row" onClick="{{e.open}}" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; $soft; padding: 9px 11px; cursor: pointer"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 600; color: #4f4bcc">{{e.name}}</span><span style="$sub; font-size: 11.5px">{{e.what}}</span></button></sc-for></div>
+<sc-if value="{{noEvents}}" hint-placeholder-val="{{false}}"><div style="margin-top: 12px; $sub">It registers on no event of another plugin. It is the one that offers them.</div></sc-if>
+</section>
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Its hooks in the step pipeline</h2><div style="margin-top: 3px; $sub">A lower number runs first. The order is set in Settings.</div></div><a href="Settings.dc.html" onClick="{{goPipe}}" style="$more">Open the step pipeline</a></div>
+<sc-for list="{{hooks}}" as="h" hint-placeholder-count="2"><div style="display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) 70px; gap: 12px; $tr; padding: 11px 20px"><span style="$mono; font-weight: 600; color: #4f4bcc">{{h.p}}</span><span style="font-size: 13px; font-weight: 700; color: #17161a">{{h.name}}</span><span style="$sub">{{h.when}}</span><span><span style="$pill; padding: 3px 9px; background: {{h.bg}}; color: {{h.fg}}">{{h.state}}</span></span></div></sc-for>
+<sc-if value="{{noHooks}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 28px 20px"><div style="font-size: 14px; font-weight: 700; color: #17161a">It adds no hook</div><div style="$sub">It does not touch the way a step runs.</div></div></sc-if>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{is.used}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">Used by</h2><div style="margin-top: 3px; $sub">{{usedSub}}</div></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) 130px minmax(0, 1.3fr) 150px; gap: 12px; $th"><span>Workflow</span><span>Project</span><span>It uses</span><span>State</span></div>
+<sc-for list="{{used}}" as="r" hint-placeholder-count="3"><a class="mk-row" href="Workflow.dc.html" onClick="{{r.go}}" style="display: grid; grid-template-columns: minmax(0, 1.5fr) 130px minmax(0, 1.3fr) 150px; gap: 12px; $tr; text-decoration: none; color: inherit"><span style="font-size: 13px; font-weight: 700; color: #17161a">{{r.name}}</span><span><span style="$chip">{{r.project}}</span></span><span style="$sub">{{r.uses}}</span><span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{r.dot}}"></span>{{r.state}}</span></span></a></sc-for>
+<sc-if value="{{noUsed}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">No workflow uses it</div><div style="$sub">{{noUsedText}}</div></div></sc-if>
+<sc-if value="{{hasMoreUsed}}" hint-placeholder-val="{{false}}"><div style="padding: 12px 20px; $sub">{{moreUsed}}</div></sc-if>
+</section>
+</sc-if>
+</div>
+
+@@js
+    var P = H.P; var S = H.S; var sim = H.sim; var G = H.G, A = H.A, R = H.R;
+    var PL = D.PILL5; var TN = D.TONE6;
+    var p = D.plugin(H.sel('plugin', 'mishka_automation_ai')); var notInst = !!p.generic; var off = !!D.plugOff(S)[p.id] && !p.core && !notInst;
+    var tab = H.pick('tab', 'tab', 'adds'); var tabLd = H.ld('tab');
+    var saved = (S.plugCfg || {})[p.id] || {}; var real = (p.fields || []).filter(function (f) { return f.kind !== 'info'; });
+    var turnOn = function () { var o = {}; o[p.id] = false; H.put({ plugOff: o }); H.toast('"' + p.title + '" is on for this site.'); };
+    var turnOff = H.ask({ title: 'Turn off "' + p.title + '" for this site?', text: (p.usedN > 0 ? p.used.charAt(0).toUpperCase() + p.used.slice(1) + ' use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. ' : 'Nothing uses it yet. ') + 'Nothing is deleted, and the other sites are not touched.', ok: 'Turn it off', tone: p.usedN > 0 ? 'danger' : 'primary', reason: { label: 'Why (shown to the others)', ph: 'We do not use this part', req: p.usedN > 0 },
+      then: function () { var o = {}; o[p.id] = true; H.put({ plugOff: o }); H.toast('"' + p.title + '" is off for this site.', { tone: 'warn', undo: turnOn }); } });
+    H.forms.cfg = { title: 'Settings of "' + p.title + '"', sub: 'For this site only. Other sites keep their own.', icon: 'sliders', w: 680, submit: 'Save the settings',
+      note: 'A change applies from the next step of every run.',
+      fields: (p.fields || []).map(function (f) { var o = {}; Object.keys(f).forEach(function (k) { o[k] = f[k]; }); if (saved[f.k] !== undefined) { o.val = saved[f.k]; } return o; }),
+      done: function (v) { var o = {}; var keep = {}; real.forEach(function (f) { keep[f.k] = v[f.k]; }); o[p.id] = keep; H.put({ plugCfg: o }); H.set({ savedAt: H.T }); H.toast('The settings of "' + p.title + '" are saved.'); } };
+    var show = function (f) { var v = saved[f.k] !== undefined ? saved[f.k] : f.val;
+      if (f.kind === 'toggle') { return v ? 'On' : 'Off'; }
+      if (f.kind === 'select' || f.kind === 'seg') { var hit = (f.opts || []).filter(function (o) { return (typeof o === 'string' ? o : o[0]) === v; })[0]; return hit ? (typeof hit === 'string' ? hit : hit[1]) : String(v); }
+      if (f.kind === 'num') { return H.num(v) + (f.unit ? ' ' + f.unit : ''); }
+      return String(v); };
+    var EVDOC = { 'automation:steps': 'adds step types', 'automation:models': 'adds model providers', 'automation:memory': 'adds a memory system', 'automation:channels': 'adds a chat platform', 'automation:triggers': 'adds kinds of triggers', 'automation:checks': 'adds check packs', 'automation:step:before_run': 'runs before every step', 'automation:run:before_start': 'runs before a run starts', 'routes(:api)': 'adds addresses to the API of the site', optional: 'registers only when it is on' };
+    var KEY = { 'mishka_automation': 'the engine', 'mishka_automation_ai': 'ai plugin', 'mishka_automation_knowledge': 'knowledge plugin', 'mishka_automation_channels': 'channels plugin', 'mishka_automation_checks': 'checks plugin', 'mishka_automation_trust': 'trust plugin' }[p.id];
+    var hooks = []; ['before', 'after', 'error'].forEach(function (k) { var list = (S.hooks && S.hooks[k]) || D.HOOKS[k].map(function (h) { return { name: h[0], by: h[1], on: h[2] }; }); list.forEach(function (h, i) { if (KEY && h.by === KEY) { hooks.push({ p: String((i + 1) * 10), name: h.name, when: D.HOOKEV[k][0], state: off ? 'Plugin off' : (h.on ? 'On' : 'Off'), bg: !off && h.on ? PL.ok[0] : PL.mute[0], fg: !off && h.on ? PL.ok[1] : PL.mute[1] }); } }); });
+    var GI = { 'Step types': ['layers', 'l'], 'Triggers': ['bolt', 'a'], 'Tools': ['plug', 'b'], 'Hooks': ['route', 'g'], 'Events it offers': ['pulse', 'l'], 'Admin pages': ['layout', 'n'], 'Routes': ['link', 'b'], 'Check packs': ['shield', 'g'], 'Channel': ['chat', 'g'], 'Arrives by': ['link', 'b'], 'Engine': ['cog', 'n'], 'Other': ['star', 'a'], 'Events': ['pulse', 'l'] };
+    var ST = D.STATE;
+    var used = (p.usedBy || []).map(function (id) { var w = D.wf(id); var L = D.live(w, sim); var s = off ? { label: 'Missing step type', bg: '#fdf3dc', fg: '#8a5a00', dot: A } : ST[L.state];
+      var uses = { 'mishka_automation_ai': w.steps.filter(function (x) { return x.kind === 'ai'; }).length + ' AI steps', 'mishka_automation_coding': 'the step "' + ((w.steps.filter(function (x) { return x.kind === 'agent'; })[0] || w.steps[0]).name) + '"', 'mishka_automation_checks': w.steps.filter(function (x) { return x.kind === 'check'; }).length + ' check steps', 'mishka_automation_trust': 'the level gate, at level ' + w.level, 'mishka_automation': w.steps.length + ' steps and its trigger' }[p.id] || 'what this plugin adds';
+      return { name: w.name, project: w.project, uses: uses, state: s.label, bg: s.bg, fg: s.fg, dot: s.dot, go: H.go({ wf: w.id }) }; });
+    var is = {}; ['adds', 'settings', 'events', 'used'].forEach(function (k) { is[k] = tab === k; });
+    var pl = notInst ? PL.mute : (p.core ? PL.info : (off ? PL.mute : PL.ok));
+    var justSaved = st.savedAt !== undefined && H.T - st.savedAt < 4;
+    return {
+      p: { title: p.title, adds: p.adds + '. ' + (notInst ? 'It is not part of this install.' : (p.optional ? 'An optional plugin.' : (p.core ? 'It is the core: the other plugins build on it.' : 'A plugin of Automation: it can be switched off for this site.'))), id: p.id, version: notInst ? 'no version' : (p.core ? 'core' : 'version ' + p.version), state: notInst ? 'Not installed' : (p.core ? 'Always on' : (off ? 'Off on this site' : 'On')), pBg: pl[0], pFg: pl[1], dot: pl[2] },
+      a: { all: H.go({}, { section: 'plugins' }), pageHref: p.page + '.dc.html', pageText: p.page === 'Settings' ? 'Open Settings' : 'Where it shows', canOff: !p.core && !off && !notInst, off: turnOff, canOn: !p.core && off && !notInst, on: turnOn, locked: !!p.core, why: H.say('The engine is the core. The other plugins build on it, so it cannot be switched off. To stop everything on this site, switch Automation off in Settings.', { tone: 'info', ms: 6500 }) },
+      b: notInst ? { on: true, title: 'It is not installed', text: 'No package with this name is part of this install, so nothing here can use it. A master installs it. Then what it adds shows here, and it gets a switch for this site.', icon: P.plug, tile: '#eceae4', ink: '#5c5a54', bd: '#e4e2dc', bg: '#f7f6f3', hasBtn: false } : off ? { on: true, title: 'It is off on this site', text: p.usedN > 0 ? p.used.charAt(0).toUpperCase() + p.used.slice(1) + ' use what it adds. They show "missing step type" and cannot be published until it is back on. Nothing crashes, and nothing was deleted.' : (p.offByDefault ? 'It is optional and off by default. Nothing uses it yet. Turn it on to try it.' : 'Nothing uses it. Turn it on to use what it adds.'), icon: P.pause, tile: p.usedN > 0 ? '#fbf0e3' : '#eceae4', ink: p.usedN > 0 ? '#8a5a00' : '#5c5a54', bd: p.usedN > 0 ? '#f0e1b8' : '#e4e2dc', bg: p.usedN > 0 ? '#fffdf6' : '#f7f6f3', hasBtn: true } : { on: false },
+      stats: [{ k: 'Used by', v: p.usedN ? H.num(p.usedN) : '0', n: p.usedN ? p.used.replace(/^all /, '').replace(/^[\d,]+\s*/, '') + (p.used.indexOf('all ') === 0 ? ', all of them' : '') : p.used }, { k: 'It adds', v: notInst ? '0' : String((p.gives || []).length), n: notInst ? 'until it is installed' : 'kinds of parts' }, { k: 'Events', v: String((p.events || []).filter(function (e) { return e !== 'optional'; }).length), n: 'it registers on' }, { k: 'Hooks', v: String(hooks.length), n: 'in the step pipeline' }],
+      tabs: H.seg('tab', [['adds', 'What it adds'], ['settings', 'Settings', real.length || ''], ['events', 'Events and hooks', (p.events || []).length + hooks.length || ''], ['used', 'Used by', p.usedN ? H.num(p.usedN) : '']], tab, function () { H.load('tab', 240); }), is: is, tabLd: tabLd, tabDisp: tabLd ? 'none' : 'contents', tabSkel: ['38%', '72%', '64%', '81%', '52%'],
+      gives: (p.gives || []).map(function (g) { var gi = GI[g[0]] || ['star', 'n']; var t = TN[gi[1]]; return { k: g[0], v: g[1], icon: P[gi[0]], tile: t[0], ink: t[1] }; }),
+      facts: [['Package', p.id, "'JetBrains Mono', monospace"], ['Version', notInst ? 'none' : (p.core ? 'core, with the engine' : p.version), 'inherit'], ['Kind', notInst ? 'Not installed' : (p.core ? 'Core' : (p.optional ? 'Optional' : 'Plugin')), 'inherit'], ['On this site', notInst ? 'Not installed' : (p.core ? 'Always on' : (off ? 'Off' : 'On')), 'inherit'], ['On other sites', 'Each site has its own switch', 'inherit']].map(function (f) { return { k: f[0], v: f[1], ff: f[2] }; }),
+      setSub: real.length ? 'What this plugin does on this site. A change applies from the next step of every run.' : 'This plugin has nothing to set here.', hasFields: real.length > 0, noFields: real.length === 0, edit: off ? H.say('Turn the plugin on first. Its settings are kept while it is off.', { tone: 'warn' }) : H.form('cfg'),
+      rows: real.map(function (f) { var changed = saved[f.k] !== undefined && saved[f.k] !== f.val; return { k: f.label, help: f.help || f.note || '', v: show(f), fg: changed ? '#4f4bcc' : '#17161a', an: justSaved && changed ? 'mk-new 2.4s ease-out' : 'none' }; }),
+      noFieldsText: notInst ? 'Its settings show here once it is installed.' : (p.core ? 'The settings of the engine are the limits of the site.' : 'It works with what it ships.'), isCore: !!p.core, goLimits: H.go({}, { section: 'limits' }),
+      events: (p.events || []).filter(function (e) { return e !== 'optional'; }).map(function (e) { return { name: e, what: EVDOC[e] || 'an installer event',
+        open: H.drawer({ title: e, sub: 'An installer event', icon: 'pulse', tone: 'info', sections: [{ t: 'What registering on it does', text: 'The plugin ' + (EVDOC[e] || 'adds its part') + '. It is a plain installer hook: any other extension can register on the same event with its own priority.' }, { t: 'In code', code: 'use MishkaInstaller.Event.Hook, event: "' + e + '"' }, { note: 'When the plugin is off on a site, its hooks on this event are skipped for that site.', tone: 'mute' }], actions: [{ label: 'Close' }] }) }; }),
+      noEvents: (p.events || []).filter(function (e) { return e !== 'optional'; }).length === 0, hooks: hooks, noHooks: hooks.length === 0, goPipe: H.go({}, { section: 'pipeline' }),
+      usedSub: off ? 'These show "missing step type" while the plugin is off. Press one to open it.' : 'Workflows that use what it adds. Press one to open it.', used: used, noUsed: used.length === 0, noUsedText: p.id === 'mishka_automation_bots' ? 'It is used by the 12 bots, not by workflows. Open Bots to see them.' : 'Nothing was built with it yet.', hasMoreUsed: p.usedN > used.length && used.length > 0, moreUsed: 'And ' + H.num(p.usedN - used.length) + ' more. The list shows the ones that ran last.'
+    };

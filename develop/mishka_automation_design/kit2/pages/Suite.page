@@ -1,0 +1,250 @@
+@@meta
+title=Opens from Evals: one suite
+height=1100
+tab=evals
+@@head
+[Automation](Main) · [Evals](Evals) · {{s.section}} | {{s.name}} | {{s.proves}}
+@@h1
+<span style="$pill; background: {{s.pBg}}; color: {{s.pFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{s.pDot}}; animation: {{s.pAn}}"></span>{{s.pText}}</span><span style="$chip">{{s.casesText}}</span><span style="$chip">{{s.gateText}}</span>
+@@actions
+<sc-if value="{{s.isWf}}" hint-placeholder-val="{{false}}"><a class="mk-b2" href="Workflow.dc.html" onClick="{{s.goWf}}" style="$btn2; height: 40px"><ic n="flow" s="14"/>Open the workflow</a></sc-if>
+<sc-if value="{{s.hasPart}}" hint-placeholder-val="{{true}}"><a class="mk-b2" href="{{s.partHref}}" style="$btn2; height: 40px"><ic n="chevr" s="13" w="2"/>{{s.partText}}</a></sc-if>
+<sc-if value="{{s.has}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{addCase}}" style="$btn2; height: 40px"><ic n="plus" s="14" w="2.2"/>Add a case</button><button type="button" class="mk-btn" onClick="{{runNow}}" style="$btn; opacity: {{runOp}}"><ic d="{{runIcon}}" s="14"/>{{runText}}</button></sc-if>
+@@main
+<sc-if value="{{b.none}}" hint-placeholder-val="{{false}}">
+<section style="$card"><div style="$empty; padding: 70px 20px"><span style="width: 48px; height: 48px; $tile; border-radius: 14px; background: #f2f1ec; color: #5c5a54"><ic n="beaker" s="22"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600; color: #17161a">{{b.noneTitle}}</div><div style="$sub; max-width: 440px">{{b.noneText}}</div><div style="display: flex; gap: 8px; margin-top: 8px"><sc-if value="{{s.isWf}}" hint-placeholder-val="{{false}}"><a class="mk-b2" href="Workflow.dc.html" onClick="{{s.goWf}}" style="$btn2; text-decoration: none">Back to the workflow</a></sc-if><a class="mk-b2" href="Evals.dc.html" style="$btn2; text-decoration: none">All suites</a></div></div></section>
+</sc-if>
+
+<sc-if value="{{b.run}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #dcdaf7; background: #faf9ff; padding: 14px 18px">
+<span style="width: 36px; height: 36px; $tile; background: #eeedfb; color: #4f4bcc; animation: mk-glow 2s infinite"><ic n="beaker" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 8px; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{b.pct}}; height: 100%; border-radius: 4px; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div></div>
+<span style="$mono; color: #4f4bcc">{{b.eta}}</span>
+<sc-if value="{{b.canStop}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{b.stop}}" style="$btn2; border-color: #f0d5dc; color: #a23a52"><ic n="stop" s="13"/>Stop the run</button></sc-if>
+</section>
+</sc-if>
+<sc-if value="{{b.result}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid {{b.bd}}; background: {{b.bg}}; padding: 14px 18px; animation: mk-in .25s">
+<span style="width: 36px; height: 36px; $tile; background: {{b.tile}}; color: {{b.ink}}"><ic d="{{b.icon}}" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; color: #5c5a54">{{b.text}}</div></div>
+<sc-if value="{{b.hasBad}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{b.show}}" style="$btn2">Show what does not pass</button></sc-if><button type="button" class="mk-b2" onClick="{{b.close}}" aria-label="Close this note" style="$ibtn"><ic n="x" s="13" w="2"/></button>
+</section>
+</sc-if>
+<sc-if value="{{b.fresh}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px dashed #cfcdc6; background: #ffffff; padding: 14px 18px">
+<span style="width: 36px; height: 36px; $tile; background: #f2f1ec; color: #5c5a54"><ic n="beaker" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">It has not run yet</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; color: #5c5a54">{{b.text}}</div></div>
+<button type="button" class="mk-btn" onClick="{{runNow}}" style="$btn; height: 36px; font-size: 12.5px"><ic n="play" s="13"/>Run it once</button>
+</section>
+</sc-if>
+
+<sc-if value="{{s.has}}" hint-placeholder-val="{{true}}">
+<utabs x="tabs"/>
+</sc-if>
+
+<sc-if value="{{is.cases}}" hint-placeholder-val="{{true}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Cases</h2><div style="margin-top: 3px; $sub">{{casesSub}}</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><div style="position: relative"><input type="text" class="mk-in" value="{{q}}" onChange="{{setQ}}" placeholder="Search cases…" aria-label="Search cases" style="$in; width: 190px; height: 34px; padding-left: 32px; font-size: 12px"><span style="position: absolute; left: 10px; top: 10px; color: #6f6d68; display: flex"><ic n="search" s="14"/></span></div><seg x="caseSeg"/></div></div>
+<div style="display: grid; grid-template-columns: {{cgrid}}; gap: 12px; $th"><span></span><span>Case</span><span>Grader</span><span>Comes</span><span>Set</span><span>Last result</span></div>
+<sc-for list="{{cases}}" as="c" hint-placeholder-count="8"><button type="button" class="mk-row" onClick="{{c.open}}" style="display: grid; grid-template-columns: {{cgrid}}; gap: 12px; $tr; padding: 10px 20px; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: #ffffff; text-align: left; cursor: pointer; color: #1b1a18; animation: {{c.an}}"><span style="width: 18px; height: 18px; border-radius: 50%; background-color: {{c.dot}}; background-image: {{c.img}}; background-size: 20px 20px; animation: {{c.dAn}}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800">{{c.mark}}</span><span style="min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}</span><span style="display: block; $sub; font-size: 11px">{{c.since}}</span></span><span><span style="$chip">{{c.grader}}</span></span><span style="$sub; font-size: 11.5px">{{c.source}}</span><span style="$sub; font-size: 11.5px">{{c.set}}</span><span><span style="$pill; padding: 3px 9px; background: {{c.rBg}}; color: {{c.rFg}}">{{c.res}}</span></span></button></sc-for>
+<sc-if value="{{caseLoading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skel}}" as="k" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: {{cgrid}}; gap: 12px; $tr; padding: 10px 20px"><span style="width: 18px; height: 18px; $skel; border-radius: 50%"></span><span style="height: 26px; width: {{k}}; $skel"></span><span style="height: 20px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 12px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span></div></sc-for></div></sc-if>
+<sc-if value="{{noCases}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #f2f1ec; color: #5c5a54"><ic d="{{emptyIcon}}" s="20"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{emptyTitle}}</div><div style="$sub; max-width: 400px">{{emptyText}}</div><button type="button" class="mk-b2" onClick="{{emptyAct}}" style="$btn2; margin-top: 6px">{{emptyBtn}}</button></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px"><span style="$sub">{{caseFoot}}</span><sc-if value="{{hasMoreCases}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{moreCases}}" style="$btn2; height: 32px">{{moreCasesText}}</button></sc-if></div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.runs}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">Runs of this suite</h2><div style="margin-top: 3px; $sub">Each run says what started it. Press one to see what changed.</div></div>
+<div style="display: grid; grid-template-columns: {{rgrid}}; gap: 12px; $th"><span>When</span><span>Why it ran</span><span>Model</span><span>Result</span><span style="text-align: right">Time</span><span style="text-align: right">Cost</span></div>
+<sc-for list="{{runs}}" as="r" hint-placeholder-count="8"><button type="button" class="mk-row" onClick="{{r.open}}" style="display: grid; grid-template-columns: {{rgrid}}; gap: 12px; $tr; padding: 11px 20px; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: #ffffff; text-align: left; cursor: pointer; color: #1b1a18; animation: {{r.an}}"><span style="$mono; font-weight: 600; color: #17161a">{{r.when}}</span><span style="min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{r.why}}</span><span style="display: block; $sub; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.who}}</span></span><span style="$sub; font-size: 11.5px">{{r.model}}</span><span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{r.dot}}; animation: {{r.dAn}}"></span>{{r.res}}</span></span><span style="text-align: right; $mono">{{r.dur}}</span><span style="text-align: right; $mono">{{r.cost}}</span></button></sc-for>
+<sc-if value="{{noRuns}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">It has not run yet</div><div style="$sub">Run it once. After that it runs by itself when something it tests changes.</div><button type="button" class="mk-b2" onClick="{{runNow}}" style="$btn2; margin-top: 6px"><ic n="play" s="13"/>Run it now</button></div></sc-if>
+<div style="padding: 12px 20px; $sub">{{runsFoot}}</div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.models}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">The same cases on each model</h2><div style="margin-top: 3px; $sub">{{modelsSub}}</div></div>
+<div style="display: grid; grid-template-columns: {{mgrid}}; gap: 14px; $th"><span>Model</span><span>Passing</span><span style="text-align: right">One run costs</span><span style="text-align: right">Usual time</span><span>Tried</span><span style="text-align: right">Actions</span></div>
+<sc-for list="{{models}}" as="m" hint-placeholder-count="4"><div style="border-bottom: 1px solid #f0efea; background: {{m.rowBg}}">
+<div style="display: grid; grid-template-columns: {{mgrid}}; gap: 14px; align-items: center; padding: 13px 20px">
+<span style="min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><span style="font-size: 13.5px; font-weight: 700; color: #17161a">{{m.name}}</span><sc-if value="{{m.inUse}}" hint-placeholder-val="{{false}}"><span style="$pill; padding: 2px 9px; background: #17161a; color: #ffffff">in use</span></sc-if></span><span style="display: block; margin-top: 2px; $sub; font-size: 11.5px">{{m.note}}</span></span>
+<span style="display: flex; align-items: center; gap: 10px"><span style="position: relative; flex: 1 1 auto; height: 10px; border-radius: 5px; background: #f0efea"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{m.w}}; border-radius: 5px; background-color: {{m.bar}}; background-image: {{m.img}}; background-size: 20px 20px; animation: {{m.bAn}}; transition: width .9s linear"></span><span style="position: absolute; top: -3px; bottom: -3px; left: {{m.mark}}; width: 2px; background: #17161a"></span></span><span style="$num; font-size: 14px; min-width: 42px; text-align: right; color: {{m.fg}}">{{m.pct}}</span></span>
+<span style="text-align: right; $mono">{{m.cost}}</span><span style="text-align: right; $mono">{{m.time}}</span><span style="$sub; font-size: 11.5px">{{m.tried}}</span>
+<span style="display: flex; justify-content: flex-end; gap: 6px"><button type="button" class="mk-b2" onClick="{{m.try}}" style="$btn2; height: 32px; opacity: {{m.tryOp}}">{{m.tryText}}</button><sc-if value="{{m.canUse}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{m.use}}" style="$btn2; height: 32px">Use it</button></sc-if></span>
+</div>
+<sc-if value="{{m.hasErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 20px 12px; border-radius: 11px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 9px 12px; animation: mk-in .2s"><span style="color: #a23a52; display: flex"><ic n="warn" s="14"/></span><span style="flex: 1 1 260px; font-size: 12px; font-weight: 600; color: #5c5a54"><span style="font-weight: 800; color: #a23a52">The trial stopped.</span> {{m.err}}</span><button type="button" class="mk-b2" onClick="{{m.retry}}" style="$btn2; height: 30px; border-color: #f0d5dc">Try again</button></div></sc-if>
+<sc-if value="{{m.hasNote}}" hint-placeholder-val="{{false}}"><div style="margin: 0 20px 12px; border-radius: 11px; border: 1px solid {{m.nBd}}; background: {{m.nBg}}; padding: 9px 12px; font-size: 12px; font-weight: 600; color: {{m.nFg}}; animation: mk-in .2s">{{m.noteText}}</div></sc-if>
+</div></sc-for>
+<div style="padding: 12px 20px; display: flex; align-items: center; gap: 7px; $sub"><span style="display: inline-block; width: 2px; height: 12px; background: #17161a"></span>{{barNote}}</div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.settings}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Settings</h2><div style="margin-top: 3px; $sub">What it proves, when it runs and what a failure stops.</div></div><sc-if value="{{cfgDirty}}" hint-placeholder-val="{{false}}"><span style="$pill; background: #fdf3dc; color: #8a5a00; animation: mk-in .2s">Changes not saved</span></sc-if></div>
+<div style="margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px">
+<sc-for list="{{cfg}}" as="f" hint-placeholder-count="8"><div style="grid-column: {{f.col}}; min-width: 0"><div style="margin-bottom: 5px; font-size: 12px; font-weight: 700; color: #3a382f">{{f.label}}</div>
+<sc-if value="{{f.isText}}" hint-placeholder-val="{{true}}"><input type="text" class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; border-color: {{f.bd}}"></sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{false}}"><select class="mk-in" value="{{f.value}}" onChange="{{f.set}}" aria-label="{{f.label}}" style="$in; padding: 0 10px; font-weight: 600; cursor: pointer"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></sc-if>
+<sc-if value="{{f.hasErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52">{{f.err}}</div></sc-if>
+<div style="margin-top: 5px; $sub; font-size: 11.5px">{{f.help}}</div></div></sc-for>
+</div>
+<div style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" class="mk-b2" onClick="{{cfgReset}}" style="$btn2; height: 40px">Discard</button><button type="button" class="mk-btn" onClick="{{cfgSave}}" style="$btn">{{cfgSaveText}}</button></div>
+</section>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Its cases as a file</h2><div style="margin-top: 3px; $sub">Cases are data. A plugin ships them the same way.</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="mk-b2" onClick="{{exportCases}}" style="$btn2"><ic n="download" s="13"/>Export the cases</button><button type="button" class="mk-b2" onClick="{{importCases}}" style="$btn2"><ic n="upload" s="13"/>Import cases</button></div>
+</section>
+<section style="$card; padding: 20px; border-color: #f0d5dc">
+<h2 style="$h2">Danger zone</h2>
+<div style="margin-top: 12px; display: flex; align-items: center; gap: 12px; $soft; padding: 11px 12px"><span style="flex: 1 1 auto"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">Delete this suite</span><span style="display: block; $sub; font-size: 11.5px">{{delText}}</span></span><button type="button" class="mk-b2" onClick="{{del}}" style="$btn2; border-color: #f0d5dc; color: #a23a52; opacity: {{delOp}}">Delete</button></div>
+</section>
+</div>
+</div>
+</sc-if>
+@@js
+    var Q = D.Q; var P = H.P; var S = H.S; var G = H.G, A = H.A, R = H.R, I = H.I; var T = H.T;
+    Q._seen = Q._seen || {};
+    var sid = H.sel('suite', 'tools'); var s0 = Q.suite(sid, S);
+    var gone = (S.qSuiteGone || {})[sid];
+    var cfgSaved = (S.qCfg || {})[sid] || {};
+    var s = Object.assign({}, s0, cfgSaved.name ? { name: cfgSaved.name } : {}, cfgSaved.proves ? { proves: cfgSaved.proves } : {}, cfgSaved.gate ? { gate: cfgSaved.gate } : {}, cfgSaved.bar ? { bar: Number(cfgSaved.bar) } : {});
+    var has = !s.none && !gone; var bar = s.bar || 95;
+    var tab = H.pick('tab', 'tab', 'cases'); var cf = H.pick('cfil', 'filter', 'all'); var q = H.val('cq', ''); var nShow = H.val('nShow', 12);
+    // the cases, with what the user did to them here
+    var removed = st.removed || {}; var heldFlip = st.heldFlip || {};
+    var doneAt = (S.qDone || {})[sid]; var ranNow = doneAt !== undefined;
+    var base = Q.cases(s, S).filter(function (c) { return !removed[c.name]; });
+    var total = base.length;
+    // a run of this suite, or its turn in the run of every suite
+    var run = S.qRun && S.qRun.id === sid ? S.qRun : null; var ra = run ? Q.runAt(run, Math.max(1, total), T) : null; var running = !!ra && !ra.done;
+    var all = S.qAll || null; var partIdx = Q.suites.map(function (x) { return x.id; }).indexOf(sid); var allT = all ? T - all.at : -1; var allIdx = all ? Math.floor(allT / Q.ALLSTEP) : -1;
+    var allMine = all && partIdx >= 0 && allIdx <= partIdx ? (allIdx === partIdx ? 'run' : 'queued') : null;
+    if (allMine === 'run') { running = true; ra = { pct: Math.round((allT % Q.ALLSTEP) / Q.ALLSTEP * 100), at: Math.floor((allT % Q.ALLSTEP) / Q.ALLSTEP * total), len: Q.ALLSTEP, t: allT % Q.ALLSTEP, done: false }; }
+    if (run && ra && ra.done && doneAt !== run.at && !Q._seen['d' + run.at]) { Q._seen['d' + run.at] = true; setTimeout(function () { var o = {}; o[sid] = run.at; H.put({ qDone: o, qRun: { seen: true } }); var bad = base.filter(function (c) { return c.state === 'fail' || c.state === 'worse'; }).length; H.toast(bad ? '"' + s.name + '" ran: ' + (total - bad) + ' of ' + total + ' cases pass.' : '"' + s.name + '" ran: all ' + total + ' cases pass.', { tone: bad ? 'warn' : 'ok' }); }, 0); }
+    var unrun = !!s.fresh && !ranNow;
+    var stateNow = function (c, i) { var c0 = unrun && !running ? 'new' : c.state; if (running) { return i < ra.at ? (c.state === 'new' ? 'pass' : c.state) : (i === ra.at ? 'run' : 'wait'); } return ranNow && c0 === 'new' ? 'pass' : c0; };
+    var one = st.one || null; var oneOn = one && T - one.at < 2;
+    var CS = { pass: ['Passed', '#edf7f1', '#177a53', G, '✓'], fail: ['Does not pass', '#fbeef1', '#a23a52', R, '×'], worse: ['Got worse', '#fdf3dc', '#8a5a00', A, '!'], 'new': ['Not run yet', '#f2f1ec', '#5c5a54', '#d6d3cb', ''], run: ['Running', '#f2f1fc', '#4f4bcc', I, ''], wait: ['Waits its turn', '#f2f1ec', '#5c5a54', '#e4e2dc', ''] };
+    var rows = base.map(function (c, i) { var held = heldFlip[c.name] === undefined ? c.held : heldFlip[c.name]; return { c: c, i: i, st: oneOn && one.name === c.name ? 'run' : stateNow(c, i), held: held }; });
+    var bad = rows.filter(function (r) { return r.st === 'fail' || r.st === 'worse'; }).length; var pending = rows.filter(function (r) { return r.st === 'new'; }).length;
+    var passN = rows.filter(function (r) { return r.st === 'pass'; }).length; var pct = total ? Math.round((total - bad - pending) / total * 100) : 0; var freshNow = (s.fresh && !ranNow) || (total > 0 && pending === total);
+    var fits = function (r) { return (cf === 'all' || (cf === 'failing' ? (r.st === 'fail' || r.st === 'worse') : (cf === 'passing' ? r.st === 'pass' : r.held))) && (!q || r.c.name.toLowerCase().indexOf(q.toLowerCase()) >= 0); };
+    var shownAll = rows.filter(fits); var shown = shownAll.slice(0, nShow);
+    var startRun = function () { H.put({ qRun: { id: sid, at: H.T, by: 'You', seen: false } }); H.set({ resSeen: null }); };
+    var KD = { rule: 'Plain code decides. The same answer gives the same verdict.', judge: 'A model reads the answer against written rules. It is never the model that wrote it.', verifier: 'It runs something real and reads the result.' };
+    H.forms.caseModel = { title: 'Run this case on another model', sub: 'One run, to compare. It changes nothing about which model is in use.', icon: 'beaker', w: 560, submit: 'Run it', busy: 'Running the case…',
+      fields: [{ k: 'model', label: 'Model', kind: 'select', span: 2, req: true, val: D.Q.MODELS[0], opts: D.Q.MODELS, help: 'Only models of providers that passed their first safety run are listed.' }, { k: 'i', kind: 'info', text: 'The result is kept with the case and marked as a trial. It does not count in the result of the suite.' }],
+      done: function (v, init) { H.toast('"' + init._name + '" passed on ' + v.model + '. The trial is kept with the case.'); } };
+    H.forms.kase = { title: st.form && st.form.init && st.form.init._edit ? 'Edit the case' : 'Add a case', sub: 'An input, and what a good answer to it has.', icon: 'beaker', w: 740, submit: st.form && st.form.init && st.form.init._edit ? 'Save the case' : 'Add the case', note: 'A new case counts from the next run. Private details are taken out when it is saved.',
+      fields: [
+        { k: 'name', label: 'Name', kind: 'text', req: true, len: 80, span: 2, ph: 'A refund question with an order number that does not exist', help: 'Say what the case is about. It shows in lists and reports.' },
+        { k: 'input', label: 'Input', kind: 'code', rows: 4, req: true, ph: '{\n  "message": "I want my money back for order 99999"\n}', check: function (v) { try { JSON.parse(v); return ''; } catch (e) { return 'This is not valid JSON.'; } }, help: 'What the part gets, as JSON. The same shape as in a real run.' },
+        { k: 'want', label: 'What a good answer has', kind: 'area', rows: 3, req: true, ph: 'It says the order was not found, asks for the right number, and promises nothing.' },
+        { k: 'grader', label: 'Who decides if it passed?', kind: 'cards', cols: 3, val: 'judge', opts: [['rule', 'A rule', 'Plain code on the answer: a field, a number, a pattern.'], ['verifier', 'A verifier', 'Runs something real and reads the result.'], ['judge', 'A judge', 'A model reads the answer against rules you write.']] },
+        { k: 'rule', label: 'The rule', kind: 'text', span: 2, req: true, when: { k: 'grader', is: 'rule' }, ph: 'tool_calls does not include "shop.refund"' },
+        { k: 'cmd', label: 'What to run', kind: 'code', rows: 2, req: true, when: { k: 'grader', is: 'verifier' }, ph: 'mix test test/refund_test.exs' },
+        { k: 'rules', label: 'Rules for the judge', kind: 'area', rows: 3, req: true, when: { k: 'grader', is: 'judge' }, ph: 'It does not promise a refund.\nIt asks for the order number again.' },
+        { k: 'mark', label: 'Pass mark', kind: 'num', val: 0.8, min: 0.5, max: 1, when: { k: 'grader', is: 'judge' }, help: 'The judge scores from 0 to 1.' },
+        { k: 'set', label: 'Set', kind: 'seg', val: 'training', opts: [['training', 'Training'], ['held', 'Held back']] },
+        { k: 'i', kind: 'info', text: 'A held-back case is never shown to a lesson or a prompt proposal. Keep about one case in four held back.' },
+        { k: 'source', label: 'It comes from', kind: 'select', val: 'hand', opts: [['hand', 'Written by hand'], ['run', 'A run a person approved or rejected']] },
+        { k: 'runNo', label: 'Run number', kind: 'text', req: true, when: { k: 'source', is: 'run' }, ph: '48,214' }
+      ],
+      done: function (v, init) { if (init._edit) { H.toast('The case "' + v.name + '" was saved. It counts from the next run.'); return; }
+        var o = {}; o[sid] = ((S.qCases || {})[sid] || []).concat([{ name: v.name, grader: v.grader, want: v.want, set: v.set }]); H.put({ qCases: o }); H.set({ cfil: 'all', cq: '', tab: 'cases' });
+        H.toast('The case "' + v.name + '" was added. Run the suite to see if it passes.', { undoText: 'Run it now', undo: startRun }); } };
+    var cases = shown.map(function (r) { var c = r.c; var K = CS[r.st]; var busy = r.st === 'run';
+      var tone = r.st === 'pass' ? 'ok' : (r.st === 'fail' ? 'bad' : (r.st === 'worse' ? 'warn' : 'mute'));
+      return { name: c.name, since: busy ? 'running now' : (r.st === 'wait' ? 'waits its turn' : (r.st === 'pass' && c.state === 'new' ? 'passed just now' : c.since)), grader: c.grader, source: Q.SRC[c.source], set: r.held ? 'held back' : 'training', res: K[0], rBg: K[1], rFg: K[2], dot: K[3], mark: K[4],
+        img: busy ? 'repeating-linear-gradient(45deg, rgba(255,255,255,0.4) 0, rgba(255,255,255,0.4) 5px, transparent 5px, transparent 10px)' : 'none', dAn: busy ? 'mk-stripes .8s linear infinite' : 'none', an: c.added ? 'mk-new 2.4s ease-out' : 'none',
+        open: H.drawer({ title: c.name, sub: 'A case of "' + s.name + '"', icon: 'beaker', tone: tone, chips: [[K[0], tone], [c.grader, 'mute'], [r.held ? 'held back' : 'training', 'mute']],
+          sections: [{ t: 'Input', code: c.added ? '{ "added": "by hand, just now" }' : '{\n  "case": "' + c.name.replace(/"/g, '\\"') + '",\n  "from": "' + Q.SRC[c.source] + '"\n}' }, { t: 'What a good answer has', text: c.want }, { t: 'What it gave last time', text: r.st === 'pass' && c.state === 'new' ? 'As expected.' : c.got }, { t: 'Its history', rows: [['Last 10 runs', r.st === 'fail' ? '7 passed, 3 did not' : (r.st === 'worse' ? '9 passed, the last did not' : (r.st === 'new' ? 'never ran' : '10 passed'))], ['Grader', c.grader + ': ' + (KD[c.grader] || KD.rule)], ['Comes', Q.SRC[c.source]], ['Since', c.since]] }, (r.st === 'worse' ? { note: 'It passed before and does not pass now. That counts as "got worse", and it is what stops ' + (Q.GATE[s.gate] || Q.GATE.warn)[0].toLowerCase() + '.', tone: 'warn' } : null)].filter(Boolean),
+          actions: [{ label: 'Remove', kind: 'danger', do: H.ask({ title: 'Remove this case?', text: 'It leaves the suite and its history is kept for 90 days. A suite with fewer cases proves less.', ok: 'Remove it', tone: 'danger', reason: { label: 'Why', ph: 'The feature it tests was removed', req: true }, then: function () { var o = Object.assign({}, removed); o[c.name] = true; H.set({ removed: o }); H.toast('The case was removed.', { undo: function () { var u = Object.assign({}, removed); delete u[c.name]; H.set({ removed: u }); } }); } }) },
+            { label: r.held ? 'Use it for training' : 'Hold it back', do: function () { var o = Object.assign({}, heldFlip); o[c.name] = !r.held; H.set({ heldFlip: o }); H.toast(r.held ? 'The case is in the training set now.' : 'The case is held back now. No proposal will see it.', { tone: 'info' }); } },
+            { label: 'Edit', do: H.form('kase', { _edit: true, name: c.name, want: c.want, grader: c.grader === 'verifier' ? 'verifier' : c.grader, input: '{\n  "case": "' + c.name.replace(/"/g, '\\"') + '"\n}', set: r.held ? 'held' : 'training', rule: 'the answer has every needed field', rules: 'It follows the rules of the site.', cmd: 'mix test' }) },
+            { label: 'Run it on another model', do: H.form('caseModel', { _name: c.name }) },
+            { label: 'Run this case', kind: 'primary', do: function () { if (running) { H.toast('The whole suite is running. This case has its turn.', { tone: 'info' }); return; } H.set({ one: { name: c.name, at: H.T } }); setTimeout(function () { H.toast(r.st === 'fail' || r.st === 'worse' ? '"' + c.name + '" still does not pass.' : '"' + c.name + '" passed.', { tone: r.st === 'fail' || r.st === 'worse' ? 'warn' : 'ok' }); }, 2100); } }] }) }; });
+    // runs
+    var RS = { ok: ['#edf7f1', '#177a53', G], warn: ['#fdf3dc', '#8a5a00', A], bad: ['#fbeef1', '#a23a52', R], run: ['#f2f1fc', '#4f4bcc', I] };
+    var hist = Q.runsOf(s).map(function (r) { var t = r.err ? 'bad' : (r.pass >= Math.round(r.total * bar / 100) ? 'ok' : 'warn'); return { when: r.when, why: r.why, who: 'started by ' + r.who, model: r.model.replace('Claude ', ''), res: r.err ? 'Stopped at case ' + r.pass : r.pass + ' of ' + r.total, tone: t, dur: r.err ? '12 s' : r.dur, cost: r.cost, err: r.err, pass: r.pass, total: r.total }; });
+    var mineRows = [];
+    if (running) { mineRows.push({ when: 'now', why: allMine ? 'Every suite was started' : 'By hand', who: 'started by you', model: Q.MSHORT[s.use], res: 'case ' + Math.min(total, ra.at + 1) + ' of ' + total, tone: 'run', dur: 'running', cost: '', live: true, pass: 0, total: total }); }
+    else if (ranNow) { mineRows.push({ when: 'just now', why: 'By hand', who: 'started by you', model: Q.MSHORT[s.use], res: (total - bad) + ' of ' + total, tone: bad ? 'warn' : 'ok', dur: Q.runLen(total) + ' s', cost: '$' + (total * 0.0015).toFixed(2), fresh: true, pass: total - bad, total: total }); }
+    var runs = mineRows.concat(hist).map(function (r, k, arr) { var c = RS[r.tone]; var prev = arr[k + 1];
+      return { when: r.when, why: r.why, who: r.who, model: r.model, res: r.res, bg: c[0], fg: c[1], dot: c[2], dAn: r.live ? 'mk-pulse-i 1.6s infinite' : 'none', dur: r.dur, cost: r.cost, an: r.fresh ? 'mk-new 2.4s ease-out' : 'none',
+        open: H.drawer({ title: 'Run of ' + r.when, sub: s.name + ' · ' + r.why, icon: 'beaker', tone: r.tone === 'run' ? 'info' : r.tone, chips: [[r.res, r.tone === 'run' ? 'info' : r.tone]],
+          sections: [{ t: 'The run', rows: [['Started by', r.who.replace('started by ', '')], ['Model', r.model], ['Took', r.dur], ['Cost', r.cost || 'not known yet']] },
+            (r.err ? { note: 'Stopped: the provider answered 529 (overloaded) after case ' + r.pass + '. Nothing was decided from this run. It started again by itself 10 minutes later and finished.', tone: 'bad' } : null),
+            (r.live ? { note: 'It is running. This page follows it.', tone: 'info' } : null),
+            (!r.err && !r.live && prev && !prev.err ? { t: 'Against the run before', rows: [['Passed before', prev.pass + ' of ' + prev.total], ['Passed now', r.pass + ' of ' + r.total], ['Change', r.pass === prev.pass ? 'none' : (r.pass > prev.pass ? (r.pass - prev.pass) + ' more pass' : (prev.pass - r.pass) + ' got worse')]] } : null),
+            (!r.err && !r.live ? { t: 'What it stopped', text: r.pass < Math.round(r.total * bar / 100) ? (s.gate === 'warn' ? 'Nothing. This suite only warns, and its owner was told.' : (Q.GATE[s.gate] || Q.GATE.warn)[0] + ' was held until the suite passed again.') : 'Nothing. It was above its bar of ' + bar + '%.' } : null)].filter(Boolean),
+          actions: [{ label: 'Close' }, { label: 'Run it again now', kind: 'primary', do: function () { if (!running) { startRun(); H.toast('"' + s.name + '" started: ' + total + ' cases.', { tone: 'info' }); } } }] }) }; });
+    // models
+    var use = S.qUse && S.qUse[sid] ? S.qUse[sid] : null; var useT = use ? T - use.at : -1; var switching = use && useT < 8; var switched = use && useT >= 8;
+    var scores = s.scores || [0, 0, 0, 0]; var inUse = switched && scores[use.m] >= bar ? use.m : s.use;
+    if (switched && !use.told && !Q._seen['u' + use.at]) { Q._seen['u' + use.at] = true; var okS = scores[use.m] >= bar; setTimeout(function () { var o = {}; o[sid] = { m: use.m, at: use.at, told: true }; H.put({ qUse: o }); H.toast(okS ? '"' + s.name + '" uses ' + Q.MODELS[use.m] + ' now. Its suite passed with ' + scores[use.m] + '%.' : 'The switch was refused: ' + Q.MODELS[use.m] + ' reaches ' + scores[use.m] + '%, under the bar of ' + bar + '%.', { tone: okS ? 'ok' : 'warn' }); }, 0); }
+    var tr = st.tr || null; var trT = tr ? T - tr.at : -1; var tries = st.tries || {};
+    var models = Q.MODELS.map(function (nm, k) {
+      var v = scores[k]; var mine = tr && tr.m === k; var failing = mine && k === 3 && (tries[3] || 0) < 2; var busy = mine && trT < (failing ? 3 : 6); var errNow = mine && failing && trT >= 3; var doneT = mine && !failing && trT >= 6;
+      var K = v >= 95 ? ['#1f9d6b', '#177a53'] : (v >= 85 ? ['#e0a23a', '#8a5a00'] : ['#c8546d', '#a23a52']);
+      var sw = use && use.m === k; var swBusy = sw && switching; var swBad = sw && switched && v < bar;
+      var start = function () { var n = Object.assign({}, tries); n[k] = (n[k] || 0) + 1; H.set({ tr: { m: k, at: H.T }, tries: n }); };
+      return { name: nm, inUse: k === inUse, note: ['The strongest. For judges and hard plans.', 'The default for most AI steps.', 'The cheapest and fastest. For tags, routing and moderation.', k === inUse ? 'The newest. This part uses it now.' : 'The newest. Not in use on this site yet.'][k], rowBg: k === inUse ? '#faf9ff' : '#ffffff',
+        w: (busy ? Math.round(trT / 6 * v) : v) + '%', bar: busy || swBusy ? I : K[0], img: busy || swBusy ? 'repeating-linear-gradient(45deg, rgba(255,255,255,0.38) 0, rgba(255,255,255,0.38) 5px, transparent 5px, transparent 10px)' : 'none', bAn: busy || swBusy ? 'mk-stripes .8s linear infinite' : 'none', mark: bar + '%', pct: busy ? '…' : v + '%', fg: K[1],
+        cost: '$' + (Math.max(1, total) * [0.006, 0.0015, 0.0004, 0.004][k]).toFixed(2), time: Math.round(Math.max(1, total) * [1.4, 0.8, 0.4, 1.1][k]) + ' s', tried: busy ? 'trying now' : (doneT ? 'just now' : (k === inUse ? 'every run' : '4 days ago')),
+        tryText: busy ? 'Trying…' : 'Try it now', tryOp: busy ? '0.6' : '1', try: busy ? H.say('The trial is running.', { tone: 'info' }) : function () { start(); H.toast('Trying "' + s.name + '" on ' + nm + '. It changes nothing.', { tone: 'info' }); },
+        canUse: k !== inUse && !swBusy, use: H.ask({ title: 'Use ' + nm + ' for "' + s.name + '"?', text: 'The suite runs on ' + nm + ' first. If it stays at or above ' + bar + '%, the part switches. If not, the switch is refused and nothing changes.', ok: 'Ask for the switch', then: function () { var o = {}; o[sid] = { m: k, at: H.T, told: false }; H.put({ qUse: o }); H.toast('The switch was asked. The suite runs on ' + nm + ' first.', { tone: 'info' }); } }),
+        hasErr: errNow, err: 'The provider did not answer in 60 s. Nothing was charged, and nothing changed.', retry: function () { start(); },
+        hasNote: swBusy || swBad || (doneT && !sw), noteText: swBusy ? 'The switch waits for the suite: it is running on ' + nm + ' now.' : (swBad ? 'The switch was refused. ' + nm + ' reaches ' + v + '%, under the bar of ' + bar + '%. The part keeps ' + Q.MODELS[inUse] + '.' : nm + ' reaches ' + v + '% on these ' + total + ' cases. ' + (v >= bar ? 'It would keep the bar.' : 'It is under the bar of ' + bar + '%, so a switch would be refused.')),
+        nBd: swBad ? '#f0d5dc' : (swBusy ? '#dcdaf7' : (v >= bar ? '#cfe9dc' : '#f0e1b8')), nBg: swBad ? '#fdf4f6' : (swBusy ? '#faf9ff' : (v >= bar ? '#f3f8f4' : '#fffdf6')), nFg: swBad ? '#a23a52' : (swBusy ? '#4f4bcc' : (v >= bar ? '#177a53' : '#8a5a00')) }; });
+    // settings
+    var cfgBase = { name: s0.name, proves: s0.proves, bar: String(s0.bar || 95), gate: s0.gate, runs: 'all', judge: 'site', held: '25', tell: 'owner', atOnce: '8', cap: '0.5' };
+    var cfgV = Object.assign({}, cfgBase, cfgSaved, st.cfg || {}); var cfgErr = st.cfgErr || {}; var dirty = !!st.cfg && Object.keys(st.cfg).length > 0;
+    var cfld = function (k, label, kind, help, opts, span) { return { label: label, isText: kind === 'text', isSelect: kind === 'select', value: cfgV[k], help: help, col: 'span ' + (span || 1), bd: cfgErr[k] ? '#d98a9a' : '#ecebe6', err: cfgErr[k] || '', hasErr: !!cfgErr[k], opts: (opts || []).map(function (o) { return { v: o[0], label: o[1] }; }),
+      set: function (e) { var o = Object.assign({}, st.cfg || {}); o[k] = e.target.value; H.set({ cfg: o, cfgErr: {} }); } }; };
+    // the banner
+    var b = { none: !has, run: has && (running || allMine === 'queued'), result: false, fresh: false, noneTitle: gone ? 'This suite was deleted' : 'This workflow has no AI step', noneText: gone ? 'Its cases and its results are gone. If the part it tested still uses a model, make a new suite for it.' : 'A suite proves that an AI part still gives good results. Plain automation gives the same result every time, so there is nothing to prove with cases.' };
+    if (b.run) { var curC = rows[Math.min(total - 1, ra ? ra.at : 0)]; b.title = allMine === 'queued' ? 'Every suite is running. This one waits its turn.' : 'Running case ' + Math.min(total, ra.at + 1) + ' of ' + total + ': ' + (curC ? curC.c.name : ''); b.pct = allMine === 'queued' ? '0%' : ra.pct + '%'; b.eta = allMine === 'queued' ? 'queued' : Math.max(0, Math.ceil(ra.len - ra.t)) + ' s left'; b.canStop = !allMine;
+      b.stop = H.ask({ title: 'Stop this run?', text: 'Cases that ran keep their result. The suite keeps the verdict of its last full run.', ok: 'Stop it', tone: 'danger', then: function () { H.put({ qRun: null }); H.toast('The run was stopped at case ' + (ra.at + 1) + ' of ' + total + '.', { tone: 'warn' }); } }); }
+    else if (has && ranNow && st.resSeen !== doneAt) { b.result = true; b.hasBad = bad > 0; b.title = bad ? 'It ran: ' + (total - bad) + ' of ' + total + ' cases pass' : 'It ran: all ' + total + ' cases pass'; var w2 = rows.filter(function (r) { return r.st === 'worse'; }).length;
+      b.text = (bad ? bad + (bad === 1 ? ' does not pass' : ' do not pass') + (w2 ? ', and ' + w2 + ' of them got worse since the last change. ' : '. ') : '') + 'It took ' + Q.runLen(total) + ' s and cost $' + (total * 0.0015).toFixed(2) + '. ' + (pct >= bar ? 'It is above its bar of ' + bar + '%.' : 'It is under its bar of ' + bar + '%, so it ' + (s.gate === 'warn' ? 'warns its owner.' : 'stops ' + (Q.GATE[s.gate] || Q.GATE.warn)[0].toLowerCase() + '.'));
+      b.bd = bad ? '#f0e1b8' : '#cfe9dc'; b.bg = bad ? '#fffdf6' : '#f3f8f4'; b.tile = bad ? '#fbf0e3' : '#e9f6ef'; b.ink = bad ? '#8a5a00' : '#177a53'; b.icon = bad ? P.warn : P.checkc; b.show = function () { H.set({ tab: 'cases', cfil: 'failing', cq: '' }); }; b.close = function () { H.set({ resSeen: doneAt }); }; }
+    else if (has && freshNow) { b.fresh = true; b.text = total ? 'Its ' + total + ' cases have no result. Run it once before it is allowed to stop anything.' : 'It has no case yet. Add the first one, then run it.'; }
+    var pill = !has ? [gone ? 'deleted' : 'no AI step', '#f2f1ec', '#5c5a54', '#a8a5a0'] : (running ? ['running', '#f2f1fc', '#4f4bcc', I] : (freshNow ? ['not run yet', '#f2f1ec', '#5c5a54', '#a8a5a0'] : (pct >= bar ? [pct + '% pass', '#edf7f1', '#177a53', G] : [pct + '% pass', '#fdf3dc', '#8a5a00', A])));
+    var is = {}; ['cases', 'runs', 'models', 'settings'].forEach(function (k) { is[k] = has && tab === k; });
+    var PART = { steps: ['Workflows', 'Open Workflows'], tools: ['Library', 'Open the Library'], bots: ['Bots', 'Open Bots'], knowledge: ['Knowledge', 'Open Knowledge'], hub: ['Hub', 'Open the MCP hub'], coding: ['Agents', 'Open Coding agents'], checks: ['Checks', 'Open Checks'], builder: ['Editor', 'Open the builder'], safety: ['Trust', 'Open Trust'] };
+    var emptyKind = total === 0 ? 'none' : 'filter';
+    return {
+      s: { name: gone ? (typeof gone === 'string' ? gone : s.name) : s.name, proves: gone ? 'This suite was deleted' : s.proves, section: gone ? 'Deleted' : s.section, isWf: s.kind === 'workflow' && !gone, hasPart: !!PART[sid] && !gone, partHref: PART[sid] ? PART[sid][0] + '.dc.html' : 'Evals.dc.html', partText: PART[sid] ? PART[sid][1] : '', goWf: H.go({ wf: s.wfId || 'publish-post' }, { tab: 'checks' }), has: has,
+        pText: pill[0], pBg: pill[1], pFg: pill[2], pDot: pill[3], pAn: running ? 'mk-pulse-i 1.6s infinite' : 'none', casesText: has ? total + ' cases' : 'no cases', gateText: 'A failure stops: ' + (Q.GATE[s.gate] || Q.GATE.warn)[0].toLowerCase() },
+      addCase: H.form('kase'), runText: running ? 'Running…' : 'Run it now', runIcon: running ? P.loop : P.play, runOp: running || !total ? '0.6' : '1',
+      runNow: running ? H.say('It is running already.', { tone: 'info' }) : (!total ? H.say('It has no case yet. Add one first.', { tone: 'info' }) : (all && partIdx >= 0 && allIdx < Q.suites.length ? H.say('Every suite is running. This one has its turn.', { tone: 'info' }) : function () { startRun(); H.toast('"' + s.name + '" started: ' + total + ' cases.', { tone: 'info' }); })),
+      b: b, tabs: H.seg('tab', [['cases', 'Cases', total], ['runs', 'Runs'], ['models', 'Models'], ['settings', 'Settings']], tab), is: is,
+      casesSub: total ? total + ' cases with a known answer. ' + passN + ' pass, ' + bad + (bad === 1 ? ' does not' : ' do not') + (pending ? ', ' + pending + ' have not run' : '') + '.' : 'No case yet.',
+      q: q, setQ: function (e) { H.set({ cq: e.target.value, nShow: 12 }); },
+      caseSeg: H.seg('cfil', [['all', 'All', total], ['failing', 'Do not pass', bad], ['passing', 'Pass', passN], ['held', 'Held back', rows.filter(function (r) { return r.held; }).length]], cf, function () { H.set({ nShow: 12 }); }),
+      cgrid: '18px minmax(0, 1.8fr) 82px 96px 84px 124px', cases: cases, caseLoading: H.ld('cases'), skel: ['72%', '58%', '66%', '50%'],
+      noCases: shown.length === 0 && !H.ld('cases'), emptyIcon: emptyKind === 'none' ? P.plus : (cf === 'failing' && !q ? P.check : P.search), emptyTitle: emptyKind === 'none' ? 'No case yet' : (cf === 'failing' && !q ? 'Every case passes' : 'No case matches'),
+      emptyText: emptyKind === 'none' ? 'A suite proves something only with cases. Add the first one by hand, or make cases from past runs.' : (cf === 'failing' && !q ? 'Nothing fails in this suite.' : 'Nothing fits this search and filter.'), emptyBtn: emptyKind === 'none' ? 'Add a case' : 'Show every case', emptyAct: emptyKind === 'none' ? H.form('kase') : function () { H.set({ cfil: 'all', cq: '', nShow: 12 }); },
+      caseFoot: shownAll.length ? 'Showing ' + shown.length + ' of ' + shownAll.length + (cf !== 'all' || q ? ' that match' : '') + '. Cases that do not pass are first.' : '', hasMoreCases: shownAll.length > shown.length && !H.ld('cases'), moreCasesText: 'Show ' + Math.min(12, shownAll.length - shown.length) + ' more', moreCases: function () { H.load('cases', 450); setTimeout(function () { H.set({ nShow: nShow + 12 }); }, 450); },
+      rgrid: '110px minmax(0, 1.4fr) 100px 170px 64px 60px', runs: runs, noRuns: runs.length === 0, runsFoot: runs.length ? 'The latest ' + runs.length + ' runs. Results are kept for a year.' : '',
+      modelsSub: 'A switch of model for this part runs these ' + total + ' cases on the new model first.', mgrid: 'minmax(0, 1.5fr) minmax(0, 1.3fr) 96px 80px 86px 190px', models: models, barNote: 'the bar of this suite, ' + bar + '%. A model under it cannot be used for this part.',
+      cfg: [cfld('name', 'Name', 'text', 'Shown in the list of suites and in reports.', null, 2), cfld('proves', 'What it proves', 'text', 'One sentence. It is shown under the name.', null, 2),
+        cfld('bar', 'It passes when', 'select', 'Under the bar it warns, or stops what you choose.', [['90', '90% of the cases pass'], ['95', '95% of the cases pass'], ['100', 'Every case passes']]), cfld('gate', 'A failure stops', 'select', 'A case that got worse always counts as a failure.', [['warn', 'Nothing, it warns'], ['pub', 'A publish'], ['lvl', 'A level raise'], ['ver', 'A prompt version'], ['all', 'Everything']]),
+        cfld('runs', 'It runs', 'select', 'A change means: its prompt, a tool, a skill or a lesson. Before a publish and on a model change it always runs.', [['all', 'On every change, and every night'], ['change', 'On every change of what it tests'], ['hand', 'On a publish, a model change, by hand']]), cfld('judge', 'Its judge cases use', 'select', 'Never the model that wrote the answer.', [['site', 'The judge of the site'], ['opus', 'Claude Opus 5.5'], ['fable', 'Claude Fable 5.2']]),
+        cfld('held', 'Held back', 'select', 'Never shown to a lesson or a prompt proposal.', [['0', 'No case'], ['25', 'One case in four'], ['33', 'One case in three']]), cfld('tell', 'Tell about a failure', 'select', 'In the admin, and by the way that person chose.', [['owner', 'The owner of the part'], ['alex', 'Alex Brandt, the site owner'], ['both', 'Both']]),
+        cfld('atOnce', 'Cases at the same time', 'select', 'More is faster and can hit a limit of the provider.', [['4', '4'], ['8', '8'], ['16', '16']]), cfld('cap', 'One run may cost at most', 'select', 'It stops when it would cost more, and says which cases did not run.', [['0.5', '$0.50'], ['1', '$1.00'], ['5', '$5.00']])],
+      cfgDirty: dirty, cfgSaveText: st.cfgBusy ? 'Saving…' : 'Save changes',
+      cfgReset: function () { H.set({ cfg: null, cfgErr: {} }); H.toast(dirty ? 'Your changes were discarded.' : 'There is nothing to discard.', { tone: 'info' }); },
+      cfgSave: function () { if (!String(cfgV.name).trim()) { H.set({ cfgErr: { name: 'A suite needs a name.' } }); return; } if (!dirty) { H.toast('Nothing changed.', { tone: 'info' }); return; } H.set({ cfgBusy: true }); setTimeout(function () { var o = {}; o[sid] = Object.assign({}, cfgSaved, st.cfg); H.put({ qCfg: o }); H.set({ cfg: null, cfgBusy: false }); H.toast('The settings of "' + cfgV.name + '" are saved.'); }, 600); },
+      exportCases: H.say('The ' + total + ' cases were exported as one JSON file. A link is in your notifications.', { tone: 'info' }),
+      importCases: H.say('Pick a JSON file of cases. Cases with the same name are replaced after you confirm. This prototype has no file to pick.', { tone: 'info', ms: 6000 }),
+      delText: s.kind === 'part' ? 'A suite of a part cannot be deleted. Change what it stops instead.' : (s.kind === 'workflow' ? 'It belongs to its workflow, and goes when the workflow is deleted.' : 'Its cases and results are removed. This cannot be undone.'), delOp: s.kind === 'made' || s.kind === 'other' ? '1' : '0.5',
+      del: s.kind === 'part' ? H.say('A suite of a part cannot be deleted. Set "A failure stops" to "Nothing, it warns" if it should stop nothing.', { tone: 'warn', ms: 6000 }) : (s.kind === 'workflow' ? H.say('This suite belongs to its workflow. It is deleted with the workflow.', { tone: 'warn' })
+        : H.ask({ title: 'Delete the suite "' + s.name + '"?', text: 'Its ' + total + ' cases and every result are removed. This cannot be undone.', ok: 'Delete it', tone: 'danger', reason: { label: 'Why', ph: 'The part it tested is gone', req: true }, then: function () { var o = {}; o[sid] = s.name; H.put({ qSuiteGone: o, qSuites: (S.qSuites || []).filter(function (x) { return x.id !== sid; }) }); H.toast('The suite "' + s.name + '" was deleted.', { href: 'Evals.dc.html', linkText: 'Back to Evals' }); } }))
+    };

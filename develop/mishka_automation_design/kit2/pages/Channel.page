@@ -1,0 +1,132 @@
+@@meta
+title=Opens from Bots: one social channel
+height=1540
+tab=bots
+@@head
+[Automation](Main) · [Bots](Bots) · Channel | {{ch.name}} | One platform account: the rooms the teams live in, the people who linked their account, what people may ask and what the bots may do.
+@@h1
+<span style="$pill; background: {{ch.sBg}}; color: {{ch.sFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{ch.dot}}; animation: {{ch.dotAn}}"></span>{{ch.state}}</span>
+@@actions
+<sc-if value="{{on}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.code}}" style="$btn2; height: 40px"><ic n="link" s="14"/>Make a link code</button></sc-if>
+<sc-if value="{{a.canPause}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.pause}}" style="$btn2; height: 40px"><ic n="pause" s="14"/>Pause here</button></sc-if>
+<sc-if value="{{a.canResume}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.resume}}" style="$btn2; height: 40px; border-color: #cfe9dc; background: #edf7f1; color: #177a53"><ic n="play" s="14"/>Turn on again</button></sc-if>
+<sc-if value="{{on}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.disconnect}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52">Disconnect</button></sc-if>
+<a class="mk-btn" href="{{a.connectHref}}" onClick="{{a.goConnect}}" style="$btn"><sc-if value="{{a.isAdd}}" hint-placeholder-val="{{true}}"><ic n="plus" s="14" w="2.2"/></sc-if><sc-if value="{{a.isOpen}}" hint-placeholder-val="{{false}}"><ic n="link" s="14"/></sc-if>{{a.connectText}}</a>
+@@main
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><seg x="switches"/><span style="$sub">{{ch.sub}}</span></div>
+
+<sc-if value="{{paused}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #f0e1b8; background: #fffdf6; padding: 12px 18px; animation: mk-in .25s"><span style="width: 34px; height: 34px; $tile; background: #fbf0e3; color: #8a5a00"><ic n="pause" s="16" w="2.2"/></span><div style="flex: 1 1 320px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">Paused on {{ch.name}}</div><div style="margin-top: 2px; $sub">No team answers here. Messages still arrive and are kept, and they are answered when you turn it on again.</div></div><button type="button" class="mk-b2" onClick="{{a.resume}}" style="$btn2; border-color: #cfe9dc; background: #edf7f1; color: #177a53">Turn on again</button></section>
+</sc-if>
+
+<sc-if value="{{fail.show}}" hint-placeholder-val="{{false}}">
+<section role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 12px 18px; animation: mk-in .25s"><span style="width: 34px; height: 34px; $tile; background: #fbe3e8; color: #a23a52"><ic n="warn" s="17"/></span><div style="flex: 1 1 360px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{fail.title}}</div><div style="margin-top: 2px; $sub">{{fail.text}}</div><div style="margin-top: 2px; font-size: 12px; font-weight: 600; color: #a23a52">{{fail.fix}}</div></div><button type="button" class="mk-b2" onClick="{{fail.retry}}" style="$btn2; border-color: #f0d5dc; color: #a23a52; opacity: {{fail.op}}"><sc-if value="{{fail.busy}}" hint-placeholder-val="{{false}}"><span style="width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid #f0d5dc; border-top-color: #a23a52; animation: mk-spin .7s linear infinite"></span></sc-if>{{fail.btn}}</button></section>
+</sc-if>
+
+<sc-if value="{{off}}" hint-placeholder-val="{{false}}">
+<section style="$card; $empty; padding: 54px 20px"><span style="width: 50px; height: 50px; $tile; border-radius: 15px; background: #f2f1ec; color: #5c5a54"><ic n="plug" s="22"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600; color: #17161a">{{offTitle}}</div><div style="$sub; max-width: 460px">{{offText}}</div><a class="mk-btn" href="{{a.connectHref}}" onClick="{{a.goConnect}}" style="$btn; margin-top: 8px">{{offBtn}}</a></section>
+</sc-if>
+
+<sc-if value="{{notOff}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4"><div style="$card; padding: 13px 15px"><div style="$lbl">{{s.k}}</div><div style="margin-top: 2px; $num; font-size: 21px; height: 27px; overflow: hidden"><tick v="s.v" e="s.even" o="s.odd"/></div><div style="$sub; font-size: 11px">{{s.n}}</div></div></sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Facts</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6"><div><div style="$lbl">{{f.k}}</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 700; color: #17161a">{{f.v}}</div></div></sc-for>
+<div><div style="$lbl">It hears</div><div style="margin-top: 2px; font-size: 12.5px; font-weight: 700; color: #17161a">{{listen.t}}</div><div style="$sub; font-size: 11.5px">{{listen.n}}</div></div>
+</div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 7px"><a href="{{a.connectHref}}" onClick="{{a.goConnect}}" style="$more">{{a.listenText}}</a><a href="Connection.dc.html" onClick="{{goConn}}" style="$more">The connection and its secret</a><a href="Bots.dc.html" style="$more">The teams</a></div>
+</section>
+
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">Rooms</h2><div style="margin-top: 3px; $sub">Each room, the team that lives in it, and what happens there. Press a room to change it.</div></div><span style="$chip">a room appears with its first message</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.1fr) 170px 14px; gap: 12px; $th"><span>Room</span><span>Team</span><span>People</span><span>Posting</span><span></span></div>
+<sc-for list="{{roomSkel}}" as="k" hint-placeholder-count="0"><div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.1fr) 170px 14px; gap: 12px; $tr; padding: 11px 20px"><span style="height: 30px; width: {{k}}; $skel"></span><span style="height: 20px; $skel"></span><span style="height: 13px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span><span></span></div></sc-for>
+<sc-for list="{{rooms}}" as="r" hint-placeholder-count="5"><button type="button" class="mk-row" onClick="{{r.open}}" style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.1fr) 170px 14px; gap: 12px; $tr; padding: 11px 20px; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: #ffffff; text-align: left; cursor: pointer; color: #1b1a18"><span style="min-width: 0"><span style="display: flex; align-items: center; gap: 7px"><span style="font-size: 13px; font-weight: 700; color: #17161a">{{r.a}}</span><sc-if value="{{r.paused}}" hint-placeholder-val="{{false}}"><span style="$pill; padding: 1px 8px; background: #fdf3dc; color: #8a5a00">paused</span></sc-if><sc-if value="{{r.mention}}" hint-placeholder-val="{{false}}"><span style="$pill; padding: 1px 8px; background: #f2f1ec; color: #5c5a54">mentions only</span></sc-if></span><span style="display: block; $sub; font-size: 11.5px">{{r.a2}}</span></span><span><span style="$chip">{{r.team}}</span></span><span style="$mono">{{r.c}}</span><span><span style="$pill; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.d}}</span></span><span style="color: #a8a5a0; display: flex"><ic n="chevr" s="13" w="2"/></span></button></sc-for>
+<sc-if value="{{noRooms}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">No room yet</div><div style="$sub">Add the bot to a group or write to it. The room appears here by itself.</div></div></sc-if>
+</section>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start">
+<section style="$dark; padding: 18px 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700"><ic n="pulse" s="15"/>{{logTitle}}</span><span style="display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; padding: 2px 9px; background: rgba(255,255,255,0.08); font-size: 10.5px; font-weight: 700; color: {{logFg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{logFg}}; animation: {{logAn}}"></span>{{logState}}</span><span style="flex: 1 1 auto"></span>
+<div style="display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.08)"><sc-for list="{{logSeg}}" as="s" hint-placeholder-count="3"><button type="button" onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="border: none; border-radius: 6px; height: 24px; padding: 0 10px; background: {{s.dbg}}; color: {{s.dfg}}; font-size: 11px; font-weight: 700; cursor: pointer">{{s.label}}</button></sc-for></div></div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 2px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5">
+<sc-for list="{{events}}" as="e" hint-placeholder-count="6"><button type="button" onClick="{{e.open}}" style="display: flex; gap: 10px; width: 100%; box-sizing: border-box; border: none; border-radius: 7px; padding: 4px 6px; background: transparent; text-align: left; font-family: inherit; font-size: inherit; line-height: inherit; cursor: pointer; animation: {{e.an}}"><span style="flex: none; width: 58px; color: #8a877f">{{e.t}}</span><span style="flex: 1 1 auto; min-width: 0; color: #c9c7d1">{{e.m}}</span><span style="flex: none; color: {{e.fg}}">{{e.out}}</span></button></sc-for>
+<sc-if value="{{logLoading}}" hint-placeholder-val="{{false}}"><div style="padding: 14px 6px; color: #8a877f">Reading the last messages…</div></sc-if>
+<sc-if value="{{noEvents}}" hint-placeholder-val="{{false}}"><div style="padding: 14px 6px; color: #8a877f">Nothing of this kind passed today.</div></sc-if>
+</div>
+</section>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Who can do what here</h2><div style="margin-top: 3px; $sub">Set for the whole platform. A team can be stricter in one room. A change is saved at once.</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{rules}}" as="r" hint-placeholder-count="5"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; $soft; padding: 6px 8px 6px 11px; min-height: 30px"><span style="font-size: 12.5px; font-weight: 600; color: #17161a">{{r.t}}</span><sc-if value="{{r.fixed}}" hint-placeholder-val="{{false}}"><span title="Fixed by how the platform is connected" style="$pill; padding: 2px 9px; background: {{r.bg}}; color: {{r.fg}}">{{r.v}}</span></sc-if><sc-if value="{{r.free}}" hint-placeholder-val="{{true}}"><select class="mk-in" value="{{r.v}}" onChange="{{r.set}}" aria-label="{{r.t}}" style="flex: none; max-width: 190px; height: 30px; border-radius: 9px; border: 1px solid {{r.bd}}; background: {{r.bg}}; color: {{r.fg}}; padding: 0 5px; font-size: 11.5px; font-weight: 700; outline: none; cursor: pointer"><sc-for list="{{r.opts}}" as="o" hint-placeholder-count="3"><option value="{{o}}">{{o}}</option></sc-for></select></sc-if></div></sc-for>
+</div>
+</section>
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Linked people</h2><div style="margin-top: 3px; $sub">{{linkedText}}</div></div><button type="button" class="mk-b2" onClick="{{a.code}}" style="$btn2; height: 32px"><ic n="link" s="13"/>Make a link code</button></div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 7px"><sc-for list="{{linked}}" as="p" hint-placeholder-count="5"><a class="mk-b2" href="Person.dc.html" onClick="{{p.go}}" style="display: inline-flex; align-items: center; gap: 7px; border-radius: 20px; border: 1px solid #ecebe6; background: #ffffff; padding: 3px 11px 3px 3px; text-decoration: none"><span style="$av; background: {{p.bg}}; color: {{p.fg}}">{{p.i}}</span><span style="font-size: 12px; font-weight: 700; color: #17161a">{{p.name}}</span></a></sc-for></div>
+<div style="margin-top: 10px; $sub; font-size: 11.5px">A guest is answered and cannot give work. A linked person gets what their role in the project allows.</div>
+</section>
+</div>
+</div>
+</sc-if>
+@@js
+    var sim = H.sim; var S = H.S; var T = H.T; var P = H.P; var G = H.G, A = H.A, R = H.R;
+    var key = String(H.sel('chan', 'telegram')).toLowerCase(); var ch = D.chan(key);
+    var stt = (S.b_chan || {})[ch.key] || (ch.unknown ? 'off' : 'on'); var on = stt === 'on'; var paused = stt === 'paused'; var off = stt === 'off';
+    var setChan = function (v) { var o = {}; o[ch.key] = v; H.put({ b_chan: o }); };
+    H.forms.code = D.BF.linkCode(H, ch);
+    var PILL = { ok: ['#edf7f1', '#177a53'], ask: ['#fdf3dc', '#8a5a00'], no: ['#fbeef1', '#a23a52'], some: ['#f2f1fc', '#4f4bcc'], n: ['#f2f1ec', '#5c5a54'] };
+    var POST = { 'Runs alone': 'ok', 'Asks first': 'ask', 'Never': 'no' };
+    var saved = (S.b_rooms || {})[ch.key] || {};
+    var rooms = ch.rooms.map(function (r, i) { var x = saved[i] || {}; var tone = x.post ? POST[x.post] : r[5]; var c = PILL[tone] || PILL.n; var team = x.team === 'none' ? null : D.teamAny(x.team || r[2], S);
+      H.forms['room' + i] = D.BF.room(H, ch, r, i);
+      return { a: r[0], a2: r[1], team: team ? (team.solo ? 'Digest writer' : team.name) : 'no team', c: x.work ? x.work.toLowerCase() : r[3], d: x.post || r[4], bg: c[0], fg: c[1], paused: !!x.paused, mention: x.mention === true, open: H.form('room' + i) }; });
+    var OUT = { ok: '#4fd39f', warn: '#f0b453', bad: '#f08aa0', n: '#8a877f' };
+    var fresh = on ? Math.min(ch.feed.length, Math.floor(T / 9)) : 0; var lf = H.val('log', 'all');
+    var evAll = ch.feed.slice(0, fresh).reverse().map(function (e, i) { var age = T - (fresh - i) * 9; return [age < 6 ? 'now' : age + ' s ago', e[0], e[1], e[2], true]; }).concat(ch.log);
+    var evShown = evAll.filter(function (e) { return lf === 'all' || (lf === 'bad' ? e[3] === 'bad' : e[3] === 'warn'); });
+    var events = evShown.map(function (e) { var dir = e[1].indexOf('in ·') === 0 ? 'Came in' : 'Went out'; var parts = e[1].split(' · ');
+      return { t: e[0], m: e[1], out: e[2], fg: OUT[e[3]], an: e[4] && e[0] === 'now' ? 'mk-in .3s' : 'none',
+        open: H.drawer({ title: parts.slice(1).join(' · ') || e[1], sub: dir + ' on ' + ch.name + ' · ' + e[0], icon: dir === 'Came in' ? 'download' : 'upload', tone: e[3] === 'bad' ? 'bad' : (e[3] === 'warn' ? 'warn' : (e[3] === 'n' ? 'mute' : 'ok')), chips: [[e[2], e[3] === 'bad' ? 'bad' : (e[3] === 'warn' ? 'warn' : (e[3] === 'n' ? 'mute' : 'ok'))]],
+          sections: [
+            { t: 'What happened', rows: [['Direction', dir], ['Where', parts[1] || ch.name], ['Result', e[2]], ['Delivery id', 'dlv_' + (e[1].length * 7919 % 99991) + (e[0] === 'now' ? 'n' : 'a'), 'mono'], ['Signature', e[3] === 'bad' ? 'wrong, refused before it was read' : 'checked, right']] },
+            (e[3] === 'bad' ? { note: 'A refused request is not stored and wakes nobody. Many refused requests in a short time pause the address and tell the owner.', tone: 'bad' } : (e[2].indexOf('woke') === 0 ? { note: 'It became one item in the mailbox of the team, and one wake of its lead.', tone: 'ok' } : (e[3] === 'warn' ? { note: 'The bots may not post here by themselves, so this waits for a person.', tone: 'warn' } : { note: 'Nothing was started. The sender got an answer where one was due.', tone: 'mute' }))),
+            { t: 'What is kept', list: [{ t: 'The text of the message', n: e[3] === 'bad' ? 'Not kept' : 'Kept with the item, for 90 days', tone: e[3] === 'bad' ? 'mute' : 'ok' }, { t: 'Who sent it', n: 'The id on the platform, and the linked person when there is one', tone: 'ok' }] }
+          ],
+          actions: e[2].indexOf('woke') === 0 ? [{ label: 'Close' }, { label: 'Open the mailbox', kind: 'primary', file: 'Team', sel: { team: e[2].indexOf('Support') > 0 ? 'support' : (e[2].indexOf('Release') > 0 ? 'release' : 'newsroom') }, hint: { tab: 'mail' } }] : [{ label: 'Close' }] }) }; });
+    var RC = { 'Runs alone': ['#edf7f1', '#177a53', '#cfe9dc'], 'Asks first': ['#fdf3dc', '#8a5a00', '#f0e1b8'], 'Never': ['#fbeef1', '#a23a52', '#f0d5dc'], 'Off, a setting': ['#f2f1ec', '#5c5a54', '#e4e2dc'], 'Everyone in the chat': ['#edf7f1', '#177a53', '#cfe9dc'], 'Only in the admin': ['#fbeef1', '#a23a52', '#f0d5dc'] };
+    var crules = (S.b_crules || {})[ch.key] || {};
+    var msgs = ch.stats[3][1] + fresh;
+    var plats = ['telegram', 'slack', 'discord', 'github'];
+    var fx = (S.b_fail || {})[ch.key]; var failN = ch.failed && fx !== 'sent' ? ch.failed.n : 0; var tries = st.failTry || 0; var failBusy = !!st.failBusy;
+    var retry = function () { if (failBusy) { return; } H.set({ failBusy: true }); setTimeout(function () { if (tries === 0) { H.set({ failBusy: false, failTry: 1 }); H.toast('Still refused: ' + ch.name + ' answered 403 again.', { tone: 'err' }); } else { var o = {}; o[ch.key] = 'sent'; H.put({ b_fail: o }); H.set({ failBusy: false, failTry: 0 }); H.toast('Sent. ' + ch.name + ' took all ' + ch.failed.n + ' messages.'); } }, 1200); };
+    return {
+      ch: { name: ch.name, sub: off ? 'Not connected on this site' : ch.sub, state: off ? 'Not connected' : (paused ? 'Paused' : 'Connected'), sBg: off ? '#f2f1ec' : (paused ? '#fdf3dc' : '#edf7f1'), sFg: off ? '#5c5a54' : (paused ? '#8a5a00' : '#177a53'), dot: off ? '#a8a5a0' : (paused ? A : G), dotAn: on ? 'mk-pulse 2.4s infinite' : 'none' },
+      on: on, paused: paused, off: off, notOff: !off,
+      fail: { show: failN > 0 && !off, title: failN + ' messages could not be sent', text: ch.failed ? ch.failed.text + (tries ? ' Tried again a moment ago: still refused.' : '') : '', fix: ch.failed ? ch.failed.fix : '', retry: retry, busy: failBusy, btn: failBusy ? 'Sending…' : 'Send them again', op: failBusy ? '0.7' : '1' },
+      offTitle: ch.unknown ? 'No ' + ch.name + ' account is connected' : ch.name + ' is disconnected', offText: ch.unknown ? 'This site has no account on ' + ch.name + '. Connect one to give a team a room there.' : 'The bot does not hear or answer there. Its rooms and linked people are kept for 30 days, so connecting again brings them back.', offBtn: ch.unknown ? 'Connect a platform' : 'Connect it again',
+      // GitHub is connected as a GitHub app, on its connection page. The chat platforms have the connect steps.
+      a: { code: H.form('code'), canPause: on, canResume: paused, isAdd: ch.key !== 'github', isOpen: ch.key === 'github', connectText: ch.key === 'github' ? 'Open the connection' : 'Add an account', listenText: ch.key === 'github' ? 'Change the repositories it hears' : 'Change how it listens',
+        connectHref: ch.key === 'github' ? 'Connection.dc.html' : 'Connect.dc.html', goConnect: ch.key === 'github' ? H.go({ conn: ch.conn }) : H.go({ platform: ['telegram', 'slack', 'discord'].indexOf(ch.key) >= 0 ? ch.key : 'telegram' }),
+        pause: H.ask({ title: 'Pause every team on ' + ch.name + '?', text: 'No team answers there until you turn it on again. Messages still arrive and are kept, so nothing is lost.', ok: 'Pause here', reason: { label: 'Why (shown to the others)', ph: 'We are moving the support channel', req: false }, then: function () { setChan('paused'); H.toast(ch.name + ' is paused. Messages are kept.', { tone: 'warn', undo: function () { setChan('on'); } }); } }),
+        resume: function () { setChan('on'); H.toast(ch.name + ' is on again. The kept messages are answered now.'); },
+        disconnect: H.ask({ title: 'Disconnect ' + ch.name + '?', text: 'The bot stops hearing and answering in ' + ch.rooms.length + ' rooms (' + ch.rooms.slice(0, 3).map(function (r) { return r[0]; }).join(', ') + (ch.rooms.length > 3 ? ' and ' + (ch.rooms.length - 3) + ' more' : '') + '), and its secret is removed from this site now. Open items stay in the mailbox of their team, marked "channel disconnected". The rooms and the linked people are kept for 30 days, so connecting again brings them back.', ok: 'Disconnect', tone: 'danger', reason: { label: 'Why', ph: 'We moved to another workspace', req: true }, then: function () { setChan('off'); H.toast(ch.name + ' is disconnected.', { tone: 'warn', undo: function () { setChan('on'); }, undoText: 'Undo' }); } }) },
+      switches: plats.map(function (k) { var c = D.chan(k); var cur = k === ch.key; return { label: c.name, n: '', hasN: false, on: cur, bg: cur ? '#ffffff' : 'transparent', fg: cur ? '#17161a' : '#5c5a54', sh: cur ? '0 1px 2px rgba(30,28,24,0.08)' : 'none', nBg: '', nFg: '', pick: function () { if (!cur) { H.load('chan', 380); } H.put({ sel: { chan: k } }); H.set({ log: 'all' }); } }; }),
+      stats: ch.stats.map(function (s, i) { var live = i === 3; var v = live ? String(paused ? s[1] : msgs) : s[1]; return Object.assign({ k: s[0], v: v, n: s[2] }, live ? H.flip(msgs) : { even: true, odd: false }); }),
+      facts: ch.facts.map(function (f) { return { k: f[0], v: f[1] }; }), listen: { t: ch.listen[0], n: ch.listen[1] }, goConn: H.go({ conn: ch.conn }),
+      roomSkel: H.ld('chan') ? ['74%', '60%', '80%', '66%'] : [], rooms: H.ld('chan') ? [] : rooms, noRooms: !H.ld('chan') && rooms.length === 0,
+      logTitle: ch.noun + ', as they pass', logState: on ? 'Live' : 'Paused', logFg: on ? '#4fd39f' : '#f0b453', logAn: on ? 'mk-blink 1.6s infinite' : 'none',
+      logSeg: [['all', 'All'], ['warn', 'Waits'], ['bad', 'Refused']].map(function (x) { var cur = lf === x[0]; return { label: x[1], on: cur, dbg: cur ? '#ffffff' : 'transparent', dfg: cur ? '#17161a' : '#c9c7d1', pick: function () { H.set({ log: x[0] }); } }; }),
+      events: H.ld('chan') ? [] : events, noEvents: !H.ld('chan') && events.length === 0, logLoading: H.ld('chan'),
+      rules: ch.rules.map(function (r) { var v = crules[r.k] || r.v; var c = RC[v] || ['#f2f1fc', '#4f4bcc', '#dcdaf7']; var fixed = r.opts.length < 2;
+        return { t: r.t, v: v, bg: c[0], fg: c[1], bd: c[2], fixed: fixed, free: !fixed, opts: r.opts, set: function (e) { var o = {}; var one = Object.assign({}, crules); one[r.k] = e.target.value; o[ch.key] = one; H.put({ b_crules: o }); H.toast('Saved: "' + r.t + '" is "' + e.target.value + '" on ' + ch.name + '.', { ms: 2600 }); } }; }),
+      linkedText: ch.linked.length + ' linked their account. ' + ch.guests + ' more are guests.',
+      linked: ch.linked.map(function (id) { var p = D.personAny(id, S); var a = H.av(p.name); return { name: p.name, i: a.i, bg: a.bg, fg: a.fg, go: H.go({ person: id }) }; })
+    };

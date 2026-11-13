@@ -1,0 +1,192 @@
+@@meta
+title=Opens from Bots: connect a platform
+height=1470
+tab=bots
+@@head
+[Automation](Main) · [Bots](Bots) · Connect | Connect a platform | A site connects its own bot account. A few short steps, and you choose how much the bot hears.
+@@actions
+<a class="mk-b2" href="Bots.dc.html" style="$btn2; height: 40px"><ic n="back" s="14"/>Back to Bots</a>
+@@main
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px">
+<sc-for list="{{platforms}}" as="p" hint-placeholder-count="3">
+<button type="button" class="mk-card" onClick="{{p.pick}}" aria-pressed="{{p.on}}" style="display: flex; flex-direction: column; text-align: left; border-radius: 16px; border: 1px solid {{p.bd}}; background: {{p.bg}}; padding: 15px 16px; cursor: pointer; box-shadow: {{p.sh}}; color: #1b1a18">
+<span style="display: flex; align-items: center; gap: 11px"><span style="width: 38px; height: 38px; $tile; background: {{p.tile}}; color: {{p.ink}}; font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600">{{p.a}}</span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{p.name}}</span><span style="display: block; $sub; font-size: 11.5px">{{p.arrive}}</span></span><span style="$pill; padding: 3px 9px; background: {{p.sBg}}; color: {{p.sFg}}">{{p.state}}</span></span>
+<span style="display: block; margin-top: 11px; font-size: 12px; font-weight: 500; color: #5c5a54">You paste: <span style="font-weight: 700; color: #17161a">{{p.paste}}</span></span>
+<span style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px"><span style="$chip">{{p.open}}</span><span style="$chip">{{p.time}}</span></span>
+</button>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start">
+<section style="$card; padding: 20px 22px 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Connect {{cur.name}}</h2><div style="margin-top: 3px; $sub">{{cur.lead}}</div></div><span style="display: flex; align-items: center; gap: 8px"><span style="$pill; background: {{cur.pBg}}; color: {{cur.pFg}}">{{cur.progress}}</span><sc-if value="{{cur.canReset}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{cur.reset}}" style="border: none; background: transparent; padding: 0; font-size: 11.5px; font-weight: 800; color: #4f4bcc; cursor: pointer">Start over</button></sc-if></span></div>
+<div style="margin-top: 14px; height: 5px; border-radius: 3px; background: #eceae4; overflow: hidden"><div style="width: {{cur.pct}}; height: 100%; border-radius: 3px; background: {{cur.barBg}}; transition: width .4s"></div></div>
+<div style="margin-top: 18px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="5">
+<div style="display: flex; gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 30px; height: 30px; flex: none; box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: {{s.cBg}}; color: {{s.cFg}}; border: 2px solid {{s.cBd}}; font-size: 12px; font-weight: 800; animation: {{s.cAn}}; transition: background .3s, border-color .3s">{{s.n}}</span><span style="flex: 1 1 auto; width: 2px; margin: 4px 0; background: {{s.line}}; transition: background .3s"></span></div>
+<div style="flex: 1 1 auto; min-width: 0; padding-bottom: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><span style="font-size: 14px; font-weight: 700; color: #17161a">{{s.title}}</span><span style="$pill; padding: 2px 9px; background: {{s.pBg}}; color: {{s.pFg}}">{{s.state}}</span></div>
+<div style="margin-top: 3px; $sub; font-size: 12.5px">{{s.text}}</div>
+<sc-if value="{{s.hasFields}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; display: flex; flex-direction: column; gap: 10px"><sc-for list="{{s.fields}}" as="f" hint-placeholder-count="2"><div><div style="$lbl">{{f.k}}</div>
+<sc-if value="{{f.edit}}" hint-placeholder-val="{{true}}"><div style="margin-top: 4px; position: relative"><input type="text" class="mk-in" value="{{f.value}}" placeholder="{{f.ph}}" onChange="{{f.set}}" aria-label="{{f.k}}" autocomplete="off" spellcheck="false" style="width: 100%; box-sizing: border-box; height: 40px; border-radius: 11px; border: 1px solid {{f.bd}}; background: #ffffff; padding: 0 128px 0 36px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #17161a; outline: none"><span style="position: absolute; left: 12px; top: 13px; color: #6f6d68; display: flex"><ic n="key" s="14"/></span><span style="position: absolute; right: 9px; top: 9px; $chip; padding: 1px 7px; font-size: 10px">{{f.note}}</span></div>
+<sc-if value="{{f.hasErr}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52; animation: mk-in .18s">{{f.err}}</div></sc-if></sc-if>
+<sc-if value="{{f.locked}}" hint-placeholder-val="{{false}}"><div style="margin-top: 4px; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; border-radius: 11px; border: 1px solid #ecebe6; background: #faf9f6; padding: 0 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #3a382f"><ic n="key" s="14"/><span style="flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{f.masked}}</span><span style="$chip; padding: 1px 7px; font-size: 10px">{{f.note}}</span></div></sc-if>
+</div></sc-for></div></sc-if>
+<sc-if value="{{s.hasCode}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; border-radius: 12px; background: #17161a; padding: 11px 13px"><div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 10.5px; font-weight: 700; color: #a5a1ff">{{s.codeTitle}}</span><button type="button" onClick="{{s.copy}}" style="display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.16); padding: 2px 8px; background: transparent; font-size: 10.5px; font-weight: 700; color: #ffffff; cursor: pointer"><ic n="copy" s="11"/>Copy</button></div><div style="margin-top: 7px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.6; color: #e8e6f0; white-space: pre-wrap; overflow-wrap: anywhere">{{s.code}}</div></div></sc-if>
+<sc-if value="{{s.hasRooms}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px"><sc-for list="{{s.rooms}}" as="r" hint-placeholder-count="2"><div style="display: flex; align-items: center; gap: 10px; $soft; padding: 7px 8px 7px 11px"><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{r.name}}</span><span style="display: block; $sub; font-size: 11px">{{r.note}}</span></span><select class="mk-in" value="{{r.team}}" onChange="{{r.set}}" aria-label="Team for this room" style="flex: none; height: 30px; border-radius: 9px; border: 1px solid #e2e0d9; background: #ffffff; padding: 0 6px; font-size: 11.5px; font-weight: 700; color: #17161a; outline: none; cursor: pointer"><sc-for list="{{r.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></div></sc-for></div></sc-if>
+<sc-if value="{{s.busy}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; display: flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 600; color: #4f4bcc"><span style="width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; border: 2px solid #dcdaf7; border-top-color: #5b57d6; animation: mk-spin .7s linear infinite"></span>{{s.busyText}}</div></sc-if>
+<sc-if value="{{s.waiting}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 9px; border-radius: 11px; border: 1px solid #f0e1b8; background: #fffdf6; padding: 8px 11px; font-size: 12px; font-weight: 600; color: #6b4a00"><span style="width: 8px; height: 8px; border-radius: 50%; background: #e0a23a; animation: mk-pulse-a 1.8s infinite"></span><span style="flex: 1 1 auto">{{s.waitText}}</span><button type="button" onClick="{{s.help}}" style="border: none; background: transparent; padding: 0; font-size: 11.5px; font-weight: 800; color: #8a5a00; cursor: pointer; text-decoration: underline">Nothing arrives?</button></div></sc-if>
+<sc-if value="{{s.hasChecks}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; display: flex; flex-direction: column; gap: 5px"><sc-for list="{{s.checks}}" as="c" hint-placeholder-count="2"><div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: {{c.fg}}; animation: mk-in .25s"><span style="width: 7px; height: 7px; flex: none; border-radius: 50%; background: {{c.dot}}"></span><span>{{c.t}}</span></div></sc-for></div></sc-if>
+<sc-if value="{{s.isNow}}" hint-placeholder-val="{{false}}"><div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px"><sc-if value="{{s.hasBtn}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-btn" onClick="{{s.next}}" style="$btn; height: 36px; font-size: 12.5px; opacity: {{s.btnOp}}">{{s.btn}}</button></sc-if><sc-if value="{{s.canBack}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{s.back}}" style="$btn2">Back</button></sc-if></div></sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{cur.finished}}" hint-placeholder-val="{{false}}"><div style="margin: 0 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 14px; border: 1px solid #cfe9dc; background: #f3f8f4; padding: 13px 15px; animation: mk-in .3s"><span style="width: 36px; height: 36px; $tile; background: #dff1e7; color: #177a53"><ic n="check" s="18" w="2.4"/></span><div style="flex: 1 1 260px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{cur.doneTitle}}</div><div style="margin-top: 2px; $sub">{{cur.doneText}}</div></div><a class="mk-btn" href="Channel.dc.html" onClick="{{cur.goChannel}}" style="$btn; height: 36px; font-size: 12.5px">Open the channel</a><a class="mk-b2" href="Bots.dc.html" style="$btn2">Back to Bots</a></div></sc-if>
+</section>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">What this bot will hear</h2><div style="margin-top: 3px; $sub">{{hearLead}}</div>
+<sc-if value="{{hasWays}}" hint-placeholder-val="{{true}}"><div style="margin-top: 12px; display: flex; flex-direction: column; gap: 7px">
+<sc-for list="{{ways}}" as="w" hint-placeholder-count="2"><button type="button" class="mk-card" onClick="{{w.pick}}" aria-pressed="{{w.on}}" style="display: flex; align-items: flex-start; gap: 10px; text-align: left; border-radius: 12px; border: 1px solid {{w.bd}}; background: {{w.bg}}; padding: 10px 12px; cursor: pointer; color: #1b1a18">
+<span style="flex: none; width: 16px; height: 16px; margin-top: 1px; box-sizing: border-box; border-radius: 50%; border: {{w.ring}}; background: #ffffff"></span>
+<span style="flex: 1 1 auto; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #17161a">{{w.t}}<sc-if value="{{w.tag}}" hint-placeholder-val="{{true}}"><span style="$pill; padding: 1px 8px; background: #f2f1ec; color: #5c5a54">{{w.tag}}</span></sc-if></span><span style="display: block; margin-top: 2px; $sub; font-size: 11.5px">{{w.n}}</span></span>
+</button></sc-for>
+</div></sc-if>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{hears}}" as="h" hint-placeholder-count="5"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; $soft; padding: 8px 11px"><span style="font-size: 12.5px; font-weight: 600; color: #17161a">{{h.t}}</span><span style="$pill; padding: 2px 9px; background: {{h.bg}}; color: {{h.fg}}">{{h.v}}</span></div></sc-for>
+</div>
+<sc-if value="{{hasNeeds}}" hint-placeholder-val="{{false}}"><div style="margin-top: 10px; border-radius: 10px; border: 1px solid #f3e3b8; background: #fdf8ea; padding: 8px 11px; font-size: 11.5px; font-weight: 600; line-height: 1.5; color: #6b4a00; animation: mk-in .2s">{{needs}}</div></sc-if>
+</section>
+
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; $tile; background: #e9f6ef; color: #177a53"><ic n="shield" s="16"/></span><h2 style="$h2">How we know a request is real</h2></div>
+<div style="margin-top: 9px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #3a382f">{{cur.proof}}</div>
+<div style="margin-top: 9px; border-radius: 9px; border: 1px solid #ecebe6; background: #faf9f6; padding: 7px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #4f4bcc; overflow-wrap: anywhere">{{cur.header}}</div>
+<div style="margin-top: 9px; $sub; font-size: 11.5px">An account without its secret refuses everything. The same request twice starts nothing.</div>
+</section>
+
+<section style="$card; padding: 20px">
+<h2 style="$h2">After it is connected</h2>
+<div style="margin-top: 10px; display: flex; flex-direction: column; gap: 9px">
+<sc-for list="{{after}}" as="a" hint-placeholder-count="3"><a class="mk-row" href="{{a.href}}" onClick="{{a.go}}" style="$lnk; display: flex; align-items: flex-start; gap: 10px; border-radius: 10px; padding: 4px"><span style="width: 26px; height: 26px; $tile; border-radius: 8px; background: #f2f1fc; color: #4f4bcc"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{a.icon}}"></path></svg></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{a.t}}</span><span style="display: block; $sub; font-size: 11.5px">{{a.n}}</span></span><span style="color: #4f4bcc; display: inline-flex; margin-top: 4px"><ic n="chevr" s="13" w="2"/></span></a></sc-for>
+</div>
+</section>
+</div>
+</div>
+
+<section style="$card; padding: 16px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: #17161a"><ic n="bolt" s="15"/>{{cur.footer}}</span>
+<span style="flex: 1 1 auto"></span>
+<sc-for list="{{limits}}" as="l" hint-placeholder-count="3"><span style="$chip">{{l}}</span></sc-for>
+</section>
+@@js
+    var S = H.S; var T = H.T; var P = H.P;
+    var TONE = { b: ['#eef1fb', '#3d55b8'], g: ['#e9f6ef', '#177a53'], l: ['#eeedfb', '#4f4bcc'] };
+    var PILL = { ok: ['#edf7f1', '#177a53'], ask: ['#fdf3dc', '#8a5a00'], no: ['#fbeef1', '#a23a52'], n: ['#f2f1ec', '#5c5a54'], some: ['#f2f1fc', '#4f4bcc'] };
+    var ALL = [
+      { key: 'telegram', a: 'T', name: 'Telegram', tone: 'b', arrive: 'Messages arrive by a webhook', paste: 'the bot token', time: 'about 3 minutes', start: 3, acct: '@mishka_support_bot',
+        lead: 'You make the bot at Telegram. We set its address and check it.', footer: 'Nothing keeps a connection open. A restart loses no message.',
+        proof: 'A secret that only Telegram and this site know travels in a header of every request. A request without it is refused before it is read.', header: 'X-Telegram-Bot-Api-Secret-Token',
+        limits: ['4,096 characters a message', '64 bytes on a button', 'about 1 message a second in a chat'],
+        ways: [['Only what is meant for it', 'Privacy mode stays on. In a group it gets commands, replies to its messages and button presses.'], ['Every message of its groups', 'Privacy mode is off. It can answer a plain @mention or a word you choose. A message that is not for it is dropped and never kept.']],
+        needs: 'To turn this on: send /setprivacy to @BotFather and choose Disable, then remove the bot from the group and add it again.',
+        hears: [['Private chats', 'Yes', 'ok'], ['Commands meant for it', 'Yes', 'ok'], ['Replies to its messages', 'Yes', 'ok'], ['Button presses on its cards', 'Yes', 'ok'], ['A plain @mention in a group', 'No', 'n'], ['Every message of a group', 'Never', 'no']],
+        hearsWide: [['Private chats', 'Yes', 'ok'], ['Commands meant for it', 'Yes', 'ok'], ['Replies to its messages', 'Yes', 'ok'], ['Button presses on its cards', 'Yes', 'ok'], ['A plain @mention in a group', 'Yes', 'ok'], ['Every other message of a group', 'Read, then dropped', 'ask']],
+        steps: [
+          { kind: 'ack', title: 'Make a bot with BotFather', text: 'In Telegram open @BotFather, send /newbot and follow it. Copy the token it gives you.', btn: 'I have the token' },
+          { kind: 'fields', title: 'Paste the token', text: 'It is sealed when you save it and never shown again.', fields: [['token', 'Bot token', '7412345678:AAH…', function (v) { return !v ? 'Paste the token first.' : (v.indexOf(':') < 1 ? 'This does not look like a bot token. It has a number, a colon and a long code.' : ''); }, '7412••••••:AAH••••••••••••k3']], busyText: 'Asking Telegram who this token belongs to…',
+            checks: [['It is @mishka_support_bot', 'ok'], ['Privacy mode is on: in a group it sees only what is meant for it', 'ok', 'Privacy mode is off: it reads every message of its groups and keeps only what is for it']] },
+          { kind: 'auto', title: 'We set its address', text: 'Telegram sends every message for the bot to this address of your site.', codeTitle: 'The address, with a secret in a header', code: 'https://mishka.tools/webhooks/automation_telegram/9f2c81d4…', busyText: 'Setting the address at Telegram…', checks: [['The address is set at Telegram', 'ok']] },
+          { kind: 'wait', title: 'Say hello', text: 'Open the bot in Telegram and press Start, or write to it. We wait for the first message.', waitText: 'Waiting for your first message', got: 'Got "hello" from Lena Fischer, in a private chat', secs: 7, help: ['Press Start in the chat with the bot, or send any text.', 'A message in a group counts only if it is a command for the bot or a reply to it.', 'If nothing arrives after a minute, go one step back. We set the address again.'] },
+          { kind: 'rooms', title: 'Choose its rooms', text: 'Add it to a group, or make it an admin of a channel. Each room appears here by itself. Then pick the team that lives there.', rooms: [['Private chat with Lena Fischer', 'appeared with the first message'], ['Support chat', 'a group · the bot was added a moment ago']], btn: 'Finish' }
+        ] },
+      { key: 'slack', a: 'S', name: 'Slack', tone: 'g', arrive: 'Messages arrive by the Events API', paste: 'the bot token and the signing secret', time: 'about 5 minutes', start: 0, acct: 'the app "Mishka" in the workspace mishka-shop',
+        lead: 'You make your own Slack app from our manifest. There is no listing and no review.', footer: 'Nothing keeps a connection open. Slack repeats a delivery we missed, and a repeated one starts nothing.',
+        proof: 'Slack signs every request with your signing secret. We check the signature, and refuse a request that is older than 5 minutes.', header: 'X-Slack-Signature: v0=hmac_sha256("v0:<time>:<body>")',
+        limits: ['4,000 characters a message', 'about 1 message a second in a channel', 'an answer lands in the thread that asked'],
+        hears: [['A mention in a channel it was invited to', 'Yes', 'ok'], ['Direct messages', 'Yes', 'ok'], ['Button presses on its cards', 'Yes', 'ok'], ['Every message of a channel', 'Never', 'no'], ['A channel it was not invited to', 'Never', 'no']],
+        steps: [
+          { kind: 'ack', title: 'Create the app from our manifest', text: 'At api.slack.com/apps choose "Create New App", then "From a manifest", and paste this. The addresses of your site are already in it.', codeTitle: 'App manifest for mishka.tools', code: 'display_information:\n  name: Mishka\noauth_config:\n  scopes:\n    bot: [app_mentions:read, im:history, chat:write, files:write, users:read]\nsettings:\n  event_subscriptions:\n    request_url: https://mishka.tools/webhooks/automation_slack/5a70c3…/events\n    bot_events: [app_mention, message.im]\n  interactivity:\n    request_url: https://mishka.tools/webhooks/automation_slack/5a70c3…/actions', btn: 'I created the app' },
+          { kind: 'ack', title: 'Install it to your workspace', text: 'Slack shows what the app may do: read mentions and direct messages, write messages, upload files. It cannot read your channels.', btn: 'I installed it' },
+          { kind: 'fields', title: 'Paste the bot token and the signing secret', text: 'Both are on the pages of your app at Slack. Both are sealed when you save them.', fields: [['token', 'Bot token', 'xoxb-…', function (v) { return !v ? 'Paste the bot token first.' : (v.indexOf('xoxb-') !== 0 ? 'A bot token starts with xoxb-. A token that starts with xoxp- belongs to a person and is refused.' : ''); }, 'xoxb-••••••••••••-••••••••k9'], ['secret', 'Signing secret', '32 letters and digits', function (v) { return !v ? 'Paste the signing secret first.' : (v.length < 8 ? 'The signing secret is longer. It is under "Basic Information" of your app.' : ''); }, '••••••••••••••••••••••4c1e']], busyText: 'Checking the token with Slack…', checks: [['It is the app "Mishka" in the workspace mishka-shop', 'ok'], ['It has the 5 scopes it needs and no more', 'ok']] },
+          { kind: 'wait', title: 'Slack checks our address', text: 'Slack sends one test request to the events address. We answer it and the account is connected.', waitText: 'Waiting for the test request of Slack', got: 'Slack sent its test request and we answered it', secs: 5, help: ['Open "Event Subscriptions" of your app and press Retry beside the request address.', 'The address must be the one from the manifest, with nothing added.', 'A firewall in front of the site must let Slack through.'] },
+          { kind: 'rooms', title: 'Invite it to a channel', text: 'Write /invite @Mishka in a channel. It answers a mention there, and a direct message anywhere.', rooms: [['#shop-support', 'a channel · the app was invited a moment ago'], ['Direct messages', 'anyone in the workspace can write to it']], btn: 'Finish' }
+        ] },
+      { key: 'discord', a: 'D', name: 'Discord', tone: 'l', arrive: 'Commands and buttons arrive over HTTPS', paste: 'the application id, the public key and the bot token', time: 'about 6 minutes', start: 0, acct: 'the application "Mishka Shop"',
+        lead: 'You make an application at Discord. People talk to the team with /ask. Mentions and direct messages are a setting.', footer: 'Nothing keeps a connection open. Mentions and direct messages are a setting you can turn on.', footerWide: 'One connection to Discord stays open, held by one node. Commands and buttons still arrive over HTTPS.', openWide: 'one connection kept open',
+        proof: 'Discord signs every request with the key of your application. We check it first. Discord also sends wrong signatures on purpose and removes an address that lets one through.', header: 'X-Signature-Ed25519 over X-Signature-Timestamp + body',
+        limits: ['2,000 characters a message', 'an answer within 3 seconds, the rest follows', 'the roles of a member come with each command'],
+        ways: [['Commands and buttons', 'People use /ask, /link and "Give to the team". Nothing keeps a connection open.'], ['Also mentions and direct messages', 'One connection to Discord stays open, held by one node. People can @mention the bot or write to it directly.']],
+        needs: 'To turn this on: nothing to change at Discord. This site opens the connection, keeps it, and opens it again by itself after a restart.',
+        hears: [['/ask and /link', 'Yes', 'ok'], ['"Give to the team", on a message', 'Yes', 'ok'], ['Button presses on its cards', 'Yes', 'ok'], ['A mention or a direct message', 'No', 'n'], ['Every message of a channel', 'Never', 'no']],
+        hearsWide: [['/ask and /link', 'Yes', 'ok'], ['"Give to the team", on a message', 'Yes', 'ok'], ['Button presses on its cards', 'Yes', 'ok'], ['A mention in a channel it can see', 'Yes', 'ok'], ['Direct messages', 'Yes', 'ok'], ['Every message of a channel', 'Never', 'no']],
+        steps: [
+          { kind: 'ack', title: 'Make an application', text: 'In the Discord Developer Portal choose "New Application" and add a bot to it. Copy the application id, the public key and the bot token.', btn: 'I have the three values' },
+          { kind: 'fields', title: 'Paste the three values', text: 'The token is sealed when you save it. The public key is saved first, because Discord tests our address at once.', fields: [['app', 'Application id', '1284000000000000552', function (v) { return !v ? 'Paste the application id first.' : (/^\d+$/.test(v) ? '' : 'An application id has only digits.'); }, '1284•••••••••••552', 'not a secret'], ['key', 'Public key', '64 letters and digits', function (v) { return !v ? 'Paste the public key first.' : (v.length < 8 ? 'The public key is longer. It is under "General Information".' : ''); }, '7c1e••••••••••••••••a90b', 'not a secret'], ['token', 'Bot token', 'MTI4…', function (v) { return !v ? 'Paste the bot token first.' : ''; }, 'MTI4••••••••.••••••.••••••••Qw']], busyText: 'Checking the token with Discord…', checks: [['It is the application "Mishka Shop"', 'ok'], ['The bot asks for no privileged intent', 'ok']] },
+          { kind: 'wait', title: 'Paste our address in the portal', text: 'Put it under "Interactions Endpoint URL". Discord tests it with a real request and with a wrong signature. We answer both.', codeTitle: 'Interactions address of mishka.tools', code: 'https://mishka.tools/webhooks/automation_discord/4b7e09aa…', waitText: 'Waiting for the two test requests of Discord', got: 'Discord tested the address twice. We answered the real one and refused the wrong one', secs: 6, help: ['Press Save Changes in the portal after you paste the address.', 'Discord saves it only when both tests pass.', 'If it says the address could not be verified, check that the public key above is the one of this application.'] },
+          { kind: 'ack', title: 'Invite the bot to your server', text: 'It asks only for what it needs: send messages, send in threads, attach files.', codeTitle: 'Invite link', code: 'https://discord.com/oauth2/authorize?client_id=1284…552&scope=bot+applications.commands', btn: 'I invited it' },
+          { kind: 'rooms', title: 'Try /ask', text: 'The commands /ask and /link, and "Give to the team" in the menu of a message, appear in your server at once. Pick the team for each channel.', rooms: [['#shop-help', 'a channel of your server'], ['Direct chat with the bot', '/ask and /link work here too']], btn: 'Finish' }
+        ] }
+    ];
+    var pk = String(H.sel('platform', 'telegram')).toLowerCase(); var at = 0; ALL.forEach(function (p, i) { if (p.key === pk) { at = i; } });
+    var Dp = ALL[at]; var CX = st.cx || {}; var cx = CX[Dp.key] || {}; var n = Dp.steps.length;
+    // The step reached is kept in the shared store too, so the card on Bots says the same step.
+    var kept = function (p) { var k = (S.b_cx || {})[p.key]; if (p.key === 'telegram' && (S.b_acct || {}).telegram2) { return p.steps.length; } return k === undefined ? p.start : k; };
+    var keep = function (v) { var o = {}; o[Dp.key] = v; H.put({ b_cx: o }); };
+    var done = cx.done === undefined ? kept(Dp) : cx.done; var finished = done >= n;
+    var vals = cx.vals || {}; var errs = cx.errs || {}; var checked = cx.checked || {}; var busyAt = cx.busyAt; D._cxAt = D._cxAt || {}; if (D._cxAt[Dp.key] === undefined) { D._cxAt[Dp.key] = T; } var enterAt = cx.enterAt === undefined ? D._cxAt[Dp.key] : cx.enterAt; var roomTeam = cx.rooms || {};
+    var save = function (patch) { var o = Object.assign({}, CX); o[Dp.key] = Object.assign({}, cx, patch); H.set({ cx: o }); };
+    var W = st.w || {}; var wayOf = function (i) { return ALL[i].ways ? (W[i] || 0) : 0; }; var way = wayOf(at); var wide = way === 1;
+    var doneOf = function (p) { var c = CX[p.key] || {}; return c.done === undefined ? kept(p) : c.done; };
+    var teams = D.teamsAll(S).filter(function (x) { return !x.solo; });
+    var finish = function () { save({ done: n }); keep(n); if (Dp.key === 'telegram') { H.put({ b_acct: { telegram2: true } }); } H.toast(Dp.name + ' is connected: ' + Dp.acct + '.', { href: 'Channel.dc.html', linkText: 'Open the channel', go: H.go({ chan: Dp.key }) }); };
+    var steps = Dp.steps.map(function (s, i) {
+      var isDone = i < done; var now = i === done; var last = i === n - 1; var show = isDone || now;
+      var isChecked = isDone || !!checked[i]; var busy = now && busyAt !== undefined && !isChecked;
+      var since = T - enterAt; var arrived = s.kind === 'wait' && (isDone || (now && since >= s.secs)); var autoDone = s.kind === 'auto' && (isDone || (now && since >= 2));
+      var ready = s.kind === 'ack' || s.kind === 'rooms' || (s.kind === 'fields' && isChecked) || arrived || autoDone;
+      var o = { n: isDone ? '✓' : String(i + 1), title: s.title, text: s.text, state: isDone ? 'Done' : (now ? 'Now' : 'Next'), pBg: isDone ? PILL.ok[0] : (now ? PILL.some[0] : PILL.n[0]), pFg: isDone ? PILL.ok[1] : (now ? PILL.some[1] : PILL.n[1]),
+        cBg: isDone ? '#1f9d6b' : (now ? '#5b57d6' : '#ffffff'), cFg: isDone || now ? '#ffffff' : '#8a877f', cBd: isDone ? '#1f9d6b' : (now ? '#5b57d6' : '#dcdad3'), cAn: now ? 'mk-glow 2.2s infinite' : 'none', line: last ? 'transparent' : (isDone ? '#1f9d6b' : '#e6e4de'),
+        isNow: now, canBack: now && i > 0, back: function () { var c = Object.assign({}, checked); c[i - 1] = false; save({ done: i - 1, busyAt: undefined, enterAt: T, checked: c }); keep(i - 1); },
+        hasFields: !!s.fields && show, hasCode: !!s.code && show, codeTitle: s.codeTitle || '', code: s.code || '', copy: H.say('Copied.', { tone: 'info', ms: 1800 }),
+        hasRooms: s.kind === 'rooms' && show, busy: busy || (s.kind === 'auto' && now && !autoDone), busyText: s.busyText || '', waiting: s.kind === 'wait' && now && !arrived, waitText: (s.waitText || '') + ' · ' + since + ' s',
+        help: H.drawer({ title: 'Nothing arrives?', sub: s.title + ' · ' + Dp.name, icon: 'info', tone: 'warn', sections: [{ t: 'What to check', list: (s.help || []).map(function (x) { return { t: x, tone: 'warn' }; }) }, { note: 'We keep waiting. You can leave this page: the account stays as "connecting" and you can continue from Bots.', tone: 'mute' }], actions: [{ label: 'Close', kind: 'primary' }] }),
+        hasBtn: s.kind !== 'wait' && s.kind !== 'auto' || ready, btnOp: busy ? '0.6' : '1' };
+      o.fields = (s.fields || []).map(function (f) { var edit = now && !isChecked; return { k: f[1], ph: f[2], value: vals[f[0]] || '', note: f[5] || 'sealed when saved', edit: edit, locked: !edit, masked: f[4], err: errs[f[0]] || '', hasErr: !!errs[f[0]], bd: errs[f[0]] ? '#d98a9a' : '#e2e0d9',
+        set: function (e) { var v = Object.assign({}, vals); v[f[0]] = e.target.value; var er = Object.assign({}, errs); delete er[f[0]]; save({ vals: v, errs: er }); } }; });
+      var cl = (s.checks || []).map(function (c) { return { t: wide && c[2] ? c[2] : c[0], fg: '#177a53', dot: '#1f9d6b' }; });
+      if (s.kind === 'wait' && arrived) { cl = [{ t: s.got, fg: '#177a53', dot: '#1f9d6b' }]; }
+      o.checks = cl; o.hasChecks = cl.length > 0 && (isDone || (s.kind === 'fields' && isChecked) || (s.kind === 'auto' && autoDone) || (s.kind === 'wait' && arrived));
+      o.rooms = (s.rooms || []).map(function (r, ri) { return { name: r[0], note: r[1], team: roomTeam[ri] || teams[ri % teams.length].id, opts: teams.map(function (x) { return { v: x.id, label: x.name }; }).concat([{ v: 'none', label: 'No team yet' }]), set: function (e) { var rt = Object.assign({}, roomTeam); rt[ri] = e.target.value; save({ rooms: rt }); } }; });
+      o.btn = s.kind === 'fields' ? (isChecked ? 'Next' : (busy ? 'Checking…' : 'Check it')) : (s.btn || 'Next');
+      o.next = function () {
+        if (s.kind === 'fields' && !isChecked) { if (busy) { return; } var er = {}; s.fields.forEach(function (f) { var m = f[3](String(vals[f[0]] || '').trim()); if (m) { er[f[0]] = m; } });
+          if (Object.keys(er).length) { save({ errs: er }); return; }
+          save({ errs: {}, busyAt: T }); setTimeout(function () { var o2 = Object.assign({}, st.cx || {}); var refused = s.fields.filter(function (f) { return /wrong/i.test(String(vals[f[0]] || '')); })[0];
+            if (refused) { var re = {}; re[refused[0]] = Dp.name + ' does not know this ' + refused[1].toLowerCase() + '. Copy it again, or make a new one, and check it once more.'; o2[Dp.key] = Object.assign({}, cx, { errs: re, vals: vals, busyAt: undefined }); H.set({ cx: o2 }); H.toast(Dp.name + ' refused it. Nothing was saved.', { tone: 'err' }); return; }
+            var ck = Object.assign({}, checked); ck[i] = true; o2[Dp.key] = Object.assign({}, cx, { errs: {}, vals: vals, busyAt: undefined, checked: ck }); H.set({ cx: o2 }); }, 1100); return; }
+        if (last) { finish(); return; }
+        save({ done: i + 1, enterAt: T, busyAt: undefined }); keep(i + 1); };
+      return o; });
+    return {
+      platforms: ALL.map(function (p, i) { var cur = i === at; var d = doneOf(p); var c = d >= p.steps.length;
+        return { a: p.a, name: p.name, arrive: p.arrive, paste: p.paste, time: p.time, open: wayOf(i) === 1 && p.openWide ? p.openWide : 'no connection kept open', tile: TONE[p.tone][0], ink: TONE[p.tone][1], on: cur, state: c ? 'connected' : (d === 0 ? 'not started' : 'step ' + (d + 1) + ' of ' + p.steps.length), sBg: c ? PILL.ok[0] : (d === 0 ? PILL.n[0] : PILL.some[0]), sFg: c ? PILL.ok[1] : (d === 0 ? PILL.n[1] : PILL.some[1]),
+          bd: cur ? '#5b57d6' : '#ecebe6', bg: cur ? '#faf9ff' : '#ffffff', sh: cur ? '0 0 0 3px rgba(109,105,230,0.14)' : '0 1px 2px rgba(30,28,24,0.04)', pick: function () { H.put({ sel: { platform: p.key } }); } }; }),
+      cur: { name: Dp.name, lead: Dp.lead, progress: finished ? 'connected' : 'step ' + (done + 1) + ' of ' + n, pBg: finished ? PILL.ok[0] : PILL.some[0], pFg: finished ? PILL.ok[1] : PILL.some[1], pct: Math.round(Math.min(n, done) / n * 100) + '%', barBg: finished ? '#1f9d6b' : '#5b57d6', proof: Dp.proof, header: Dp.header, footer: wide && Dp.footerWide ? Dp.footerWide : Dp.footer,
+        canReset: done > 0, reset: H.ask({ title: 'Start over with ' + Dp.name + '?', text: 'What you pasted here is removed and the steps begin again. An account that is already connected is not touched.', ok: 'Start over', then: function () { save({ done: 0, vals: {}, errs: {}, checked: {}, busyAt: undefined, enterAt: T, rooms: {} }); keep(0); if (Dp.key === 'telegram') { H.put({ b_acct: { telegram2: false } }); } H.toast('The steps of ' + Dp.name + ' begin again.', { tone: 'info' }); } }),
+        finished: finished, doneTitle: Dp.name + ' is connected', doneText: Dp.acct + '. Its rooms have their teams. Messages for it are answered from now on.', goChannel: H.go({ chan: Dp.key }) },
+      steps: steps,
+      hasWays: !!Dp.ways, hearLead: Dp.ways ? 'You choose. The first way is the default, and you can change it later in the settings of the bot.' : 'Only what is meant for it. This is fixed by how it is connected, not by a promise.',
+      ways: (Dp.ways || []).map(function (w, i) { var cur = i === way; return { t: w[0], n: w[1], tag: i === 0 ? 'default' : '', on: cur, bd: cur ? '#5b57d6' : '#ecebe6', bg: cur ? '#faf9ff' : '#ffffff', ring: cur ? '5px solid #5b57d6' : '2px solid #cfcdc6', pick: function () { var o = Object.assign({}, W); o[at] = i; H.set({ w: o }); } }; }),
+      hasNeeds: wide && !!Dp.needs, needs: Dp.needs || '',
+      hears: (wide && Dp.hearsWide ? Dp.hearsWide : Dp.hears).map(function (h) { return { t: h[0], v: h[1], bg: PILL[h[2]][0], fg: PILL[h[2]][1] }; }),
+      after: [
+        { t: 'Pick a team for each room', n: 'A room appears with its first message. A team lives in it.', icon: P.users, href: 'Channel.dc.html', go: H.go({ chan: Dp.key }) },
+        { t: 'Set who can do what', n: 'What people there may ask, and what the bots may do.', icon: P.shield, href: 'Channel.dc.html', go: H.go({ chan: Dp.key }) },
+        { t: 'Link people with a code', n: 'A person in a chat is a guest until they link their account.', icon: P.link, href: 'People.dc.html', go: H.go({}) }
+      ],
+      limits: Dp.limits
+    };

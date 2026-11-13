@@ -1,0 +1,597 @@
+@@meta
+title=Opens from a workflow: the builder
+height=1400
+tab=workflows
+shell=builder
+@@main
+<div style="display: flex; flex-direction: column; min-height: 1400px; background: #f6f5f2; font-family: Manrope, ui-sans-serif, system-ui, sans-serif; color: #1b1a18; font-size: 13px; line-height: 1.45">
+
+<header style="min-height: 56px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 16px; background: #ffffff; border-bottom: 1px solid #e6e4de">
+<a href="Workflow.dc.html" aria-label="Back to the workflow" style="width: 34px; height: 34px; flex: none; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2; color: #3a382f; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M15 6l-6 6 6 6"></path></svg></a>
+<div style="min-width: 0">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 15px; font-weight: 800; color: #17161a">Workflow builder</span><span style="border-radius: 7px; padding: 2px 8px; background: #f2f1ec; color: #5c5a54; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600">mishka.tools</span></div>
+<div style="margin-top: 2px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 500; color: #6f6d68"><span style="width: 6px; height: 6px; border-radius: 50%; background: #1f9d6b"></span><a href="Main.dc.html" style="font-weight: 700; color: #4f4bcc; text-decoration: none">Automation</a><span>/</span><a href="Workflows.dc.html" style="font-weight: 700; color: #4f4bcc; text-decoration: none">Workflows</a><span>/</span><a href="Workflow.dc.html" style="font-weight: 700; color: #4f4bcc; text-decoration: none">{{wfName}}</a><span>· {{savedText}}</span><button type="button" onClick="{{who}}" title="Who has this draft open" aria-label="{{whoText}}" style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid #ffffff; box-shadow: 0 0 0 1px #dcdbf5; background: {{whoBg}}; color: {{whoFg}}; font-family: inherit; font-size: 8.5px; font-weight: 800; cursor: pointer">{{whoI}}</button><span style="border-radius: 20px; padding: 2px 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 10.5px; font-weight: 700">{{verText}}</span></div>
+</div>
+<div style="flex: 1 1 auto"></div>
+<seg x="viewSeg"/>
+<a href="Workflow.dc.html" onClick="{{goTrust}}" style="display: inline-flex; align-items: center; gap: 7px; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 12px; font-weight: 700; text-decoration: none">{{levelText}}</a>
+<button type="button" class="mk-b2" onClick="{{dryRun}}" style="display: inline-flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 13px; border-radius: 10px; border: 1px solid #ecebe6; background: #ffffff; color: #5c5a54; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer">Try in the sandbox</button>
+<button type="button" onClick="{{openVersions}}" style="height: 36px; padding: 0 13px; border-radius: 10px; border: 1px solid #ecebe6; background: #ffffff; color: #5c5a54; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer">Versions</button>
+<button type="button" onClick="{{publish}}" style="height: 36px; padding: 0 15px; border-radius: 10px; border: none; background: linear-gradient(140deg,#625ee0,#4f4bcc); color: #ffffff; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 5px 14px rgba(79,75,204,0.28)">{{publishText}}</button>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 1 auto">
+
+<aside aria-label="Library" style="flex: 0 0 292px; box-sizing: border-box; padding: 14px; background: #fbfaf8; border-right: 1px solid #e6e4de; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 3px; padding: 3px; border-radius: 12px; border: 1px solid #ecebe6; background: #f6f5f2">
+<sc-for list="{{libTabs}}" as="t" hint-placeholder-count="3"><button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="flex: 1 1 0; height: 32px; border-radius: 9px; border: none; background: {{t.bg}}; color: {{t.fg}}; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: {{t.sh}}">{{t.label}}</button></sc-for>
+</div>
+<div style="border-radius: 11px; border: 1px dashed #c3c1f0; background: #faf9ff; padding: 9px 11px; font-size: 11.5px; font-weight: 600; color: #3b37a8">{{libHint}}</div>
+<div style="position: relative">
+<input type="text" class="mk-in" aria-label="Search the library" placeholder="Search…" value="{{libQ}}" onChange="{{setLibQ}}" style="width: 100%; box-sizing: border-box; height: 38px; border-radius: 10px; border: 1px solid #ecebe6; background: #faf9f6; padding: 0 12px 0 34px; font-family: inherit; font-size: 12px; font-weight: 500; color: #1b1a18; outline: none">
+<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 12px; top: 12px; fill: none; stroke: #6f6d68; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16.5 16.5L20 20"></path></svg>
+</div>
+<sc-if value="{{libEmpty}}" hint-placeholder-val="{{false}}"><div style="border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; padding: 14px 12px; text-align: center; font-size: 12px; font-weight: 600; color: #6f6d68">Nothing in the library matches. <button type="button" onClick="{{clearLibQ}}" style="border: none; background: transparent; padding: 0; font-family: inherit; font-size: 12px; font-weight: 800; color: #4f4bcc; cursor: pointer">Clear the search</button></div></sc-if>
+<sc-for list="{{libGroups}}" as="g" hint-placeholder-count="5">
+<div>
+<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px"><span style="width: 5px; height: 5px; border-radius: 50%; background: {{g.ink}}"></span><span style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #5c5a54">{{g.label}}</span><span style="height: 1px; flex: 1 1 auto; background: #e6e4de"></span></div>
+<div style="display: grid; grid-template-columns: {{libCols}}; gap: 7px">
+<sc-for list="{{g.items}}" as="it" hint-placeholder-count="4">
+<button type="button" draggable="true" onDragStart="{{it.drag}}" onClick="{{it.add}}" style="display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 6px 8px; border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; color: #1b1a18; font-family: inherit; font-size: 11.5px; font-weight: 600; text-align: left; cursor: grab"><span style="width: 26px; height: 26px; flex: none; border-radius: 8px; background: {{g.tile}}; color: {{g.ink}}; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{it.icon}}"></path></svg></span><span>{{it.name}}</span></button>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</aside>
+
+<section aria-label="Canvas" style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px; background: #ffffff; border-bottom: 1px solid #e6e4de">
+<button type="button" onClick="{{addGroup}}" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">+ Group</button>
+<button type="button" class="mk-b2" onClick="{{addCondition}}" style="height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">+ Condition</button>
+<button type="button" class="mk-b2" onClick="{{addLoop}}" style="height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">+ Loop</button>
+<button type="button" onClick="{{tidy}}" style="height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">Tidy up</button>
+<sc-if value="{{hasRun}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{toggleRun}}" style="height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid {{runBd}}; background: {{runBg}}; color: {{runFg}}; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">{{runText}}</button></sc-if><sc-if value="{{liveOn}}" hint-placeholder-val="{{false}}"><a href="Run.dc.html" onClick="{{goRun}}" style="display: inline-flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 11px; border-radius: 9px; border: 1px solid {{liveBd}}; background: {{liveBg}}; color: {{liveFg}}; font-size: 11.5px; font-weight: 700; text-decoration: none; white-space: nowrap"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{liveDot}}; animation: {{liveAn}}"></span>{{liveText}}</a></sc-if>
+<span style="flex: 1 1 auto"></span>
+<span style="font-size: 11.5px; font-weight: 500; color: #6f6d68">Drag a group by its title. Drop steps into a group. A pipe carries the result to the next group.</span>
+</div>
+
+<sc-if value="{{viewOutline}}" hint-placeholder-val="{{false}}"><div style="flex: 1 1 auto; min-height: 1250px; box-sizing: border-box; padding: 18px; background: #f1f0ec; animation: mk-fade .2s"><div style="max-width: 640px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{outline}}" as="g" hint-placeholder-count="5"><div style="border-radius: 14px; border: 1px solid #e0ded7; background: #ffffff; overflow: hidden"><button type="button" onClick="{{g.pick}}" style="display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid #f0efea; background: #faf9f6; padding: 9px 12px; font-family: inherit; text-align: left; cursor: pointer"><span style="font-size: 12.5px; font-weight: 800; color: #17161a">{{g.name}}</span><span style="font-size: 11px; font-weight: 600; color: #6f6d68">{{g.mode}}</span><span style="flex: 1 1 auto"></span><span style="font-size: 11px; font-weight: 600; color: #6f6d68">{{g.to}}</span></button>
+<sc-for list="{{g.steps}}" as="s" hint-placeholder-count="2"><button type="button" class="mk-row" onClick="{{s.pick}}" style="display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid #f4f3ef; background: {{s.bg}}; padding: 9px 12px; font-family: inherit; text-align: left; cursor: pointer"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{s.dot}}; animation: {{s.dotAn}}"></span><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{s.name}}</span><span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 500; color: #6f6d68">{{s.sub}}</span></button></sc-for></div></sc-for>
+</div></div></sc-if>
+<sc-if value="{{viewCode}}" hint-placeholder-val="{{false}}"><div style="flex: 1 1 auto; min-height: 1250px; box-sizing: border-box; padding: 18px; background: #f1f0ec; animation: mk-fade .2s"><div style="max-width: 760px; border-radius: 14px; background: #17161a; padding: 14px 16px"><div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 11px; font-weight: 700; color: #a5a1ff">The workflow as data. It is what a version stores.</span><button type="button" onClick="{{copyCode}}" style="border: 1px solid rgba(255,255,255,0.18); border-radius: 7px; padding: 2px 9px; background: transparent; color: #ffffff; font-family: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer">Copy</button></div><div style="margin-top: 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.65; color: #e8e6f0; white-space: pre-wrap">{{code}}</div></div></div></sc-if>
+<div onMouseMove="{{move}}" onMouseUp="{{release}}" onMouseLeave="{{release}}" style="display: {{canvasDisp}}; zoom: {{zoom}}; position: relative; flex: 1 1 auto; min-height: 1250px; overflow: hidden; background-color: #f1f0ec; background-image: radial-gradient(#d6d3cb 1px, transparent 1px); background-size: 18px 18px">
+
+<sc-for list="{{segs}}" as="s" hint-placeholder-count="12"><span style="position: absolute; left: {{s.l}}; top: {{s.t}}; width: {{s.w}}; height: {{s.h}}; border-radius: 2px; background: {{s.bg}}"></span></sc-for>
+<sc-for list="{{ports}}" as="p" hint-placeholder-count="12"><span style="position: absolute; left: {{p.l}}; top: {{p.t}}; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; border: 2px solid {{p.bd}}; background: #ffffff"></span></sc-for>
+<sc-for list="{{labels}}" as="c" hint-placeholder-count="4"><span style="position: absolute; left: {{c.l}}; top: {{c.t}}; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid {{c.bd}}; background: {{c.bg}}; color: {{c.fg}}; font-size: 11px; font-weight: 700; white-space: nowrap; box-shadow: 0 1px 2px rgba(30,28,24,0.08)"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="M12 3l9 9-9 9-9-9z"></path></svg>{{c.text}}</span></sc-for>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="6">
+<div onDragOver="{{g.over}}" onDrop="{{g.drop}}" style="position: absolute; left: {{g.l}}; top: {{g.t}}; width: 262px; box-sizing: border-box; border-radius: 16px; border: 1px solid {{g.bd}}; background: #ffffff; box-shadow: {{g.sh}}">
+<div onMouseDown="{{g.grab}}" style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #f0efea; border-radius: 16px 16px 0 0; background: {{g.head}}; cursor: grab">
+<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: #8a877f; flex: none"><path d="M8 5h2v2H8zM14 5h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 17h2v2H8zM14 17h2v2h-2z"></path></svg>
+<button type="button" onClick="{{g.pick}}" style="flex: 1 1 auto; min-width: 0; padding: 0; border: none; background: transparent; text-align: left; font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 600; color: #17161a; cursor: pointer">{{g.name}}</button>
+<span style="border-radius: 6px; padding: 2px 7px; background: #ffffff; border: 1px solid #ecebe6; font-size: 10px; font-weight: 700; color: #5c5a54; white-space: nowrap">{{g.mode}}</span>
+</div>
+<div style="padding: 8px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{g.steps}}" as="s" hint-placeholder-count="3">
+<button type="button" draggable="true" onDragStart="{{s.drag}}" onClick="{{s.pick}}" style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 11px; border: 1px solid {{s.bd}}; background: {{s.bg}}; font-family: inherit; color: #1b1a18; text-align: left; cursor: pointer">
+<span style="width: 28px; height: 28px; flex: none; border-radius: 8px; background: {{s.tile}}; color: {{s.ink}}; display: flex; align-items: center; justify-content: center"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="{{s.icon}}"></path></svg></span>
+<span style="flex: 1 1 auto; min-width: 0; display: block"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{s.name}}</span><span style="display: block; font-size: 10.5px; font-weight: 600; color: #6f6d68">{{s.sub}}</span></span>
+<span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{s.dot}}; animation: {{s.dotAn}}"></span>
+</button>
+</sc-for>
+<sc-if value="{{g.hasNote}}" hint-placeholder-val="{{false}}"><div style="display: flex; align-items: center; gap: 6px; border-radius: 9px; border: 1px dashed #c9b27a; background: #fdf8ea; padding: 5px 8px; font-size: 10.5px; font-weight: 700; color: #7a5200"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5"></path></svg>{{g.note}}</div></sc-if>
+<div style="border-radius: 10px; border: 1px dashed #d8d6cf; padding: 6px 8px; text-align: center; font-size: 11px; font-weight: 600; color: #6f6d68">Drop a step here</div>
+</div>
+</div>
+</sc-for>
+
+<div style="zoom: {{zoomInv}}; position: absolute; right: 14px; bottom: 14px; width: 150px; border-radius: 12px; border: 1px solid #e6e4de; background: #ffffff; padding: 8px; box-shadow: 0 6px 18px rgba(30,28,24,0.08)">
+<div style="position: relative; height: 92px; border-radius: 8px; background: #f6f5f2">
+<sc-for list="{{mini}}" as="m" hint-placeholder-count="6"><span style="position: absolute; left: {{m.l}}; top: {{m.t}}; width: 30px; height: {{m.h}}; border-radius: 3px; background: {{m.bg}}"></span></sc-for>
+</div>
+<div style="margin-top: 6px; display: flex; align-items: center; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #5c5a54"><button type="button" onClick="{{zoomOut}}" aria-label="Smaller" style="border: none; background: transparent; padding: 0 3px; font-family: inherit; font-size: 10px; color: #5c5a54; cursor: pointer">−</button><span>{{zoomText}}</span><button type="button" onClick="{{zoomIn}}" aria-label="Larger" style="border: none; background: transparent; padding: 0 3px; font-family: inherit; font-size: 10px; color: #5c5a54; cursor: pointer">+</button><button type="button" onClick="{{zoomFit}}" style="border: none; background: transparent; padding: 0 3px; font-family: inherit; font-size: 10px; color: #5c5a54; cursor: pointer">fit</button></div>
+</div>
+</div>
+
+<div style="display: flex; align-items: center; gap: 11px; min-height: 40px; box-sizing: border-box; padding: 0 16px; background: #17161a; border-top: 1px solid #262429; color: #e8e6ef; font-size: 12px"><span style="font-family: 'JetBrains Mono', monospace; color: #b3b0a8">&gt;_</span><span style="font-weight: 700">Run log</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #c9c7d1">{{runLog}}</span><span style="flex: 1 1 auto"></span><a href="Run.dc.html" onClick="{{goRun}}" style="font-size: 12px; font-weight: 700; color: #a5a1ff; text-decoration: none">Open the run</a></div>
+</section>
+
+<aside aria-label="Inspector" style="flex: 0 0 372px; box-sizing: border-box; padding: 14px; background: #fbfaf8; border-left: 1px solid #e6e4de; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 3px; padding: 3px; border-radius: 12px; border: 1px solid #ecebe6; background: #f6f5f2">
+<sc-for list="{{railTabs}}" as="t" hint-placeholder-count="4"><button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="flex: 1 1 0; height: 32px; border-radius: 9px; border: none; background: {{t.bg}}; color: {{t.fg}}; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: {{t.sh}}">{{t.label}}</button></sc-for>
+</div>
+
+<sc-if value="{{railIsStep}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 11px">
+<span style="width: 40px; height: 40px; flex: none; border-radius: 11px; background: {{sel.tile}}; color: {{sel.ink}}; display: flex; align-items: center; justify-content: center"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round"><path d="{{sel.icon}}"></path></svg></span>
+<div style="min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: #17161a">{{sel.name}}</div><div style="font-size: 12px; font-weight: 500; color: #6f6d68">{{sel.kind}} · in group "{{sel.group}}"</div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><button type="button" class="mk-b2" onClick="{{renameStep}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">Rename</button><button type="button" class="mk-b2" onClick="{{moveStep}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">Move to another group</button><button type="button" class="mk-b2" onClick="{{removeStep}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; border-color: #f0d5dc; color: #a23a52">Remove the step</button></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{subTabs}}" as="t" hint-placeholder-count="5"><button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid {{t.bd}}; background: {{t.bg}}; color: {{t.fg}}; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">{{t.label}}</button></sc-for>
+</div>
+
+<sc-if value="{{subSetup}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 11px">
+<div><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px"><span style="font-size: 10.5px; font-weight: 700; color: #6f6d68">{{sel.instrLabel}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #6f6d68">{{sel.instrMeta}}</span></div><textarea class="mk-in" rows="5" value="{{sel.prompt}}" onChange="{{sel.setPrompt}}" aria-label="{{sel.instrLabel}}" style="width: 100%; box-sizing: border-box; border-radius: 11px; border: 1px solid {{sel.promptBd}}; background: #ffffff; padding: 11px 13px; font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1.6; color: #1b1a18; outline: none; resize: vertical"></textarea><sc-if value="{{sel.isAI}}" hint-placeholder-val="{{true}}"><div style="margin-top: 7px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px"><button type="button" onClick="{{pickValue}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">+ Value from a step</button><button type="button" onClick="{{openSkills}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">+ Skill</button><button type="button" onClick="{{goAssistant}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">Improve it with the assistant</button><a href="Checks.dc.html" style="margin-left: auto; font-size: 11px; font-weight: 800; color: #4f4bcc; text-decoration: none">Versions and tests</a></div></sc-if></div>
+<sc-if value="{{sel.isAI}}" hint-placeholder-val="{{true}}"><div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">Who does the work</div><div style="display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{sel.execs}}" as="o" hint-placeholder-count="3"><button type="button" onClick="{{o.pick}}" style="flex: 1 1 0; height: 28px; border-radius: 7px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: {{o.sh}}">{{o.label}}</button></sc-for></div><div style="margin-top: 6px; font-size: 11.5px; font-weight: 500; color: #6f6d68">{{sel.execHint}}</div></div></sc-if>
+<sc-for list="{{sel.fields}}" as="f" hint-placeholder-count="3"><div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">{{f.k}}</div><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; box-sizing: border-box; border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; padding: 0 13px; font-size: 12.5px; font-weight: 600; color: #3a382f"><input type="text" value="{{f.v}}" onChange="{{f.set}}" aria-label="{{f.k}}" style="flex: 1 1 auto; min-width: 0; border: none; outline: none; background: transparent; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #3a382f"><span style="font-size: 11.5px; font-weight: 500; color: #6f6d68">{{f.note}}</span></div></div></sc-for>
+<sc-if value="{{sel.isMine}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 8px"><div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">How the step reaches your agent</div><div style="display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{sel.hows}}" as="o" hint-placeholder-count="2"><button type="button" onClick="{{o.pick}}" style="flex: 1 1 0; height: 28px; border-radius: 7px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: {{o.sh}}">{{o.label}}</button></sc-for></div><div style="margin-top: 6px; font-size: 11.5px; font-weight: 500; color: #6f6d68">{{sel.howHint}}</div></div><div style="border-radius: 11px; border: 1px solid #cfe9dc; background: #edf7f1; padding: 10px 12px; font-size: 12px; font-weight: 500; color: #177a53">The site pays nothing for this step. Its tool calls still go through the hub, so the tool policy, the log and the checks stay the same as with an API model.</div><a href="Agents.dc.html" style="display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 11.5px; font-weight: 700; text-decoration: none">Machines and agents</a></div></sc-if>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">Uses from earlier steps</div><div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{sel.uses}}" as="u" hint-placeholder-count="2"><span style="border-radius: 7px; padding: 4px 9px; background: #f2f1fc; color: #4f4bcc; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600">{{u}}</span></sc-for></div></div>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">Gives to later steps</div><div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{sel.gives}}" as="u" hint-placeholder-count="3"><span style="border-radius: 7px; padding: 4px 9px; background: #f2f1ec; color: #3a382f; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600">{{u}}</span></sc-for></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{subTools}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px"><div style="font-size: 12px; font-weight: 500; color: #6f6d68">{{sel.toolsHint}}</div><sc-if value="{{sel.isAI}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{openTools}}" style="flex: none; height: 30px; padding: 0 11px; border-radius: 9px; border: none; background: linear-gradient(140deg,#625ee0,#4f4bcc); color: #ffffff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap">+ Add a tool</button></sc-if></div>
+<sc-if value="{{pickTools}}" hint-placeholder-val="{{false}}"><div style="border-radius: 11px; border: 1px dashed #c3c1f0; background: #faf9ff; padding: 9px 11px; font-size: 11.5px; font-weight: 600; color: #3b37a8">Pick a tool in the list on the left. It is added here, and then you choose what it may do alone.</div></sc-if>
+<sc-for list="{{sel.tools}}" as="t" hint-placeholder-count="3">
+<div style="border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 11px">
+<div style="display: flex; align-items: center; gap: 10px"><div style="flex: 1 1 auto; min-width: 0"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 600; color: #17161a">{{t.name}}</div><div style="font-size: 11px; font-weight: 500; color: #6f6d68">{{t.sub}}</div></div><span style="border-radius: 20px; padding: 3px 9px; background: {{t.riskBg}}; color: {{t.riskFg}}; font-size: 10.5px; font-weight: 700; white-space: nowrap">{{t.risk}}</span><button type="button" onClick="{{t.drop}}" aria-label="Remove this tool from the step" style="width: 24px; height: 24px; flex: none; border-radius: 7px; border: 1px solid #ecebe6; background: #ffffff; color: #6f6d68; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div style="margin-top: 9px; display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{t.opts}}" as="o" hint-placeholder-count="3"><button type="button" onClick="{{o.pick}}" style="flex: 1 1 0; height: 26px; border-radius: 7px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: {{o.sh}}">{{o.label}}</button></sc-for></div>
+</div>
+</sc-for>
+<div style="border-radius: 11px; border: 1px solid #f0e1b8; background: #fdf8ea; padding: 10px 12px; font-size: 12px; font-weight: 500; color: #7a5200">At level 2 an outside action always asks first, whatever is set here. Risky actions ask at every level.</div>
+<a href="Library.dc.html" style="display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 11.5px; font-weight: 700; text-decoration: none">All tools and their defaults</a>
+</div>
+</sc-if>
+
+<sc-if value="{{subSkills}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px"><div style="font-size: 12px; font-weight: 500; color: #6f6d68">{{sel.skillsHint}}</div><sc-if value="{{sel.isAI}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{openSkills}}" style="flex: none; height: 30px; padding: 0 11px; border-radius: 9px; border: none; background: linear-gradient(140deg,#625ee0,#4f4bcc); color: #ffffff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap">+ Add a skill</button></sc-if></div>
+<sc-if value="{{pickSkills}}" hint-placeholder-val="{{false}}"><div style="border-radius: 11px; border: 1px dashed #c3c1f0; background: #faf9ff; padding: 9px 11px; font-size: 11.5px; font-weight: 600; color: #3b37a8">Pick a skill in the list on the left. The step loads it only when the work calls for it.</div></sc-if>
+<sc-for list="{{sel.skills}}" as="k" hint-placeholder-count="3"><div style="display: flex; align-items: flex-start; gap: 10px; border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 11px"><div style="flex: 1 1 auto; min-width: 0"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 600; color: #17161a">{{k.name}}</div><div style="font-size: 11.5px; font-weight: 500; color: #5c5a54">{{k.sub}}</div></div><button type="button" onClick="{{k.drop}}" aria-label="Remove this skill from the step" style="width: 24px; height: 24px; flex: none; border-radius: 7px; border: 1px solid #ecebe6; background: #ffffff; color: #6f6d68; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div></sc-for>
+<div style="border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; font-weight: 500; color: #3a382f"><div style="display: flex; justify-content: space-between; gap: 8px"><span style="color: #6f6d68">Knowledge it reads</span><span style="font-weight: 700">{{sel.reads}}</span></div><div style="display: flex; justify-content: space-between; gap: 8px"><span style="color: #6f6d68">Knowledge it writes</span><span style="font-weight: 700">{{sel.writes}}</span></div></div>
+<a href="Library.dc.html" style="display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 11.5px; font-weight: 700; text-decoration: none">All skills</a>
+</div>
+</sc-if>
+
+<sc-if value="{{subChecks}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 9px">
+<div style="font-size: 12px; font-weight: 500; color: #6f6d68">A step is done when its checks pass, not when the model says so.</div>
+<div style="display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{profile}}" as="s" hint-placeholder-count="3"><button type="button" onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="flex: 1 1 0; height: 28px; border: none; border-radius: 7px; background: {{s.bg}}; color: {{s.fg}}; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: {{s.sh}}">{{s.label}}</button></sc-for></div>
+<sc-for list="{{sel.checks}}" as="c" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: #1f9d6b"></span><div style="flex: 1 1 auto; min-width: 0"><div style="font-size: 12.5px; font-weight: 700; color: #17161a">{{c.name}}</div><div style="font-size: 11.5px; font-weight: 500; color: #6f6d68">{{c.sub}}</div></div></div></sc-for>
+<a href="Checks.dc.html" style="display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 11.5px; font-weight: 700; text-decoration: none">Check packs and findings</a>
+</div>
+</sc-if>
+
+<sc-if value="{{subGuard}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 9px">
+<div style="border-radius: 12px; border: 1px solid #dcdbf5; background: #faf9ff; padding: 11px 13px"><div style="font-size: 12.5px; font-weight: 800; color: #4f4bcc">At level {{lvNum}} this step: {{sel.guard}}</div><div style="margin-top: 3px; font-size: 12px; font-weight: 500; color: #3a382f">{{sel.guardWhy}}</div></div>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">When a person looks at this step</div><div style="display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{sel.reviews}}" as="o" hint-placeholder-count="4"><button type="button" onClick="{{o.pick}}" style="flex: 1 1 0; height: 28px; border-radius: 7px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; box-shadow: {{o.sh}}; white-space: nowrap">{{o.label}}</button></sc-for></div><div style="margin-top: 6px; font-size: 11.5px; font-weight: 500; color: #6f6d68">{{sel.reviewHint}}</div></div>
+<sc-for list="{{sel.limits}}" as="f" hint-placeholder-count="4"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; box-sizing: border-box; border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; padding: 0 13px"><span style="font-size: 12px; font-weight: 500; color: #6f6d68">{{f.k}}</span><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{f.v}}</span></div></sc-for>
+<a href="Workflow.dc.html" onClick="{{goTrust}}" style="display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid #dcdbf5; background: #f2f1fc; color: #4f4bcc; font-size: 11.5px; font-weight: 700; text-decoration: none">Levels, gates and budgets</a>
+</div>
+</sc-if>
+
+<sc-if value="{{subRuns}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; font-weight: 500; color: #6f6d68">What this step did in its latest runs. Open one to read its full log, what it received, what it handed on and the config it ran with.</div>
+<sc-for list="{{sel.runs}}" as="r" hint-placeholder-count="4"><a class="mk-row" href="Run.dc.html" onClick="{{goRun}}" style="display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 9px 11px; text-decoration: none; color: inherit"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{r.dot}}"></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12px; font-weight: 700; color: #17161a">{{r.what}}</span><span style="display: block; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #6f6d68">{{r.meta}}</span></span><span style="font-size: 11px; font-weight: 800; color: #4f4bcc; white-space: nowrap">Open the log</span></a></sc-for>
+<div style="border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{sel.stats}}" as="x" hint-placeholder-count="3"><div><div style="font-size: 10.5px; font-weight: 700; color: #6f6d68">{{x.k}}</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{x.v}}</div></div></sc-for></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{railIsGroup}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 11px">
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">Group "{{grp.name}}"</div><div style="font-size: 12px; font-weight: 500; color: #6f6d68">{{grp.count}} steps · a group is one stage of the pipeline</div><div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px"><button type="button" class="mk-b2" onClick="{{renameGroup}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer">Rename</button><button type="button" class="mk-b2" onClick="{{removeGroup}}" style="height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; border-color: #f0d5dc; color: #a23a52">Remove the group</button></div></div>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">How its steps run</div><div style="display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid #ecebe6; background: #f6f5f2"><sc-for list="{{grp.modes}}" as="o" hint-placeholder-count="3"><button type="button" onClick="{{o.pick}}" style="flex: 1 1 0; height: 28px; border-radius: 7px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; box-shadow: {{o.sh}}">{{o.label}}</button></sc-for></div></div>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">When this group finishes, send the result to</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<sc-for list="{{grp.routes}}" as="r" hint-placeholder-count="2"><div style="border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 9px 11px"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="border-radius: 12px; padding: 3px 9px; background: {{r.bg}}; color: {{r.fg}}; font-size: 10.5px; font-weight: 700">{{r.when}}</span><span style="font-size: 12.5px; font-weight: 700; color: #17161a">→ {{r.to}}</span></div><div style="margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #5c5a54">{{r.rule}}</div></div></sc-for>
+<button type="button" onClick="{{addPipe}}" style="height: 34px; border-radius: 10px; border: 1px dashed #c3c1f0; background: #faf9ff; color: #4f4bcc; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">+ Add a condition and a pipe</button>
+</div></div>
+<div><div style="margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: #6f6d68">Rules for the whole group</div>
+<div style="display: flex; flex-direction: column; gap: 7px"><sc-for list="{{grp.rules}}" as="f" hint-placeholder-count="5"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; box-sizing: border-box; border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; padding: 0 13px"><span style="font-size: 12px; font-weight: 500; color: #6f6d68">{{f.k}}</span><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{f.v}}</span></div></sc-for></div></div>
+<div style="border-radius: 11px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px; font-size: 12px; font-weight: 500; color: #3a382f">Save a group as a block to reuse it in other workflows, or share it as a template.</div>
+</div>
+</sc-if>
+
+<sc-if value="{{railIsAssistant}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 11px">
+<div style="display: flex; align-items: center; gap: 11px"><span style="width: 36px; height: 36px; flex: none; border-radius: 10px; background: #5b57d6; color: #ffffff; display: flex; align-items: center; justify-content: center"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg></span><div><div style="font-size: 14px; font-weight: 800; color: #17161a">AI Assistant</div><div style="font-size: 11.5px; font-weight: 500; color: #6f6d68">Claude Sonnet 5.5 · works on this workflow</div></div></div>
+<sc-for list="{{chat}}" as="c" hint-placeholder-count="2">
+<sc-if value="{{c.me}}" hint-placeholder-val="{{false}}"><div style="align-self: flex-end; max-width: 88%; border-radius: 12px; border: 1px solid #dcdbf5; background: #f2f1fc; padding: 10px 12px; animation: mk-in .2s"><div style="font-size: 11px; font-weight: 700; color: #4f4bcc">You</div><div style="margin-top: 4px; font-size: 12.5px; font-weight: 500; color: #1b1a18">{{c.text}}</div></div></sc-if>
+<sc-if value="{{c.bot}}" hint-placeholder-val="{{true}}"><div style="max-width: 94%; border-radius: 12px; border: 1px solid #ecebe6; background: #ffffff; padding: 10px 12px; animation: mk-in .2s"><div style="font-size: 11px; font-weight: 700; color: #4f4bcc">AI Assistant</div><div style="margin-top: 4px; font-size: 12.5px; font-weight: 500; color: #1b1a18">{{c.text}}</div>
+<sc-if value="{{c.hasProp}}" hint-placeholder-val="{{true}}"><div style="margin-top: 10px; border-radius: 10px; border: 1px solid #ecebe6; background: #faf9f6; padding: 9px 11px"><div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{c.chips}}" as="k" hint-placeholder-count="2"><span style="border-radius: 6px; padding: 2px 7px; background: {{k.bg}}; color: {{k.fg}}; font-size: 10.5px; font-weight: 700">{{k.t}}</span></sc-for></div>
+<sc-if value="{{c.open}}" hint-placeholder-val="{{true}}"><div style="margin-top: 9px; display: flex; justify-content: flex-end; gap: 8px"><button type="button" class="mk-b2" onClick="{{c.discard}}" style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #ecebe6; background: #ffffff; color: #3a382f; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">Discard</button><button type="button" class="mk-btn" onClick="{{c.apply}}" style="height: 30px; padding: 0 12px; border-radius: 8px; border: none; background: #4f4bcc; color: #ffffff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">Apply to the draft</button></div></sc-if>
+<sc-if value="{{c.closed}}" hint-placeholder-val="{{false}}"><div style="margin-top: 9px; display: flex; align-items: center; gap: 8px"><span style="border-radius: 20px; padding: 3px 9px; background: {{c.dBg}}; color: {{c.dFg}}; font-size: 10.5px; font-weight: 700">{{c.done}}</span><span style="flex: 1 1 auto"></span><sc-if value="{{c.canUndo}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{c.undo}}" title="One applied change is one step back" style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #ecebe6; background: #faf9f6; color: #5c5a54; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer">Undo the last change</button></sc-if></div></sc-if>
+</div></sc-if></div></sc-if>
+</sc-for>
+<sc-if value="{{botTyping}}" hint-placeholder-val="{{false}}"><div style="display: flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 600; color: #6f6d68"><span style="width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; border: 2px solid #dcdaf7; border-top-color: #6d69e6; animation: mk-spin .8s linear infinite"></span>The assistant reads the workflow and writes a change…</div></sc-if>
+<div style="border-radius: 12px; border: 1px solid {{askBd}}; background: #ffffff; padding: 10px 12px"><label for="ask" style="display: block; font-size: 10.5px; font-weight: 700; color: #6f6d68">Ask for a change</label><textarea id="ask" rows="3" value="{{ask}}" onChange="{{setAsk}}" placeholder="Describe a change, or ask it to build a whole workflow from one sentence" style="margin-top: 6px; width: 100%; box-sizing: border-box; border: none; outline: none; resize: none; background: transparent; font-family: inherit; font-size: 12.5px; font-weight: 500; color: #1b1a18"></textarea><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="font-size: 11px; font-weight: 600; color: #a23a52">{{askErr}}</span><button type="button" class="mk-btn" onClick="{{send}}" style="height: 32px; padding: 0 14px; border-radius: 9px; border: none; background: linear-gradient(140deg,#625ee0,#4f4bcc); color: #ffffff; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; opacity: {{sendOp}}">Send</button></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{railIsPublish}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">{{pubTitle}}</div>
+<sc-for list="{{publishChecks}}" as="c" hint-placeholder-count="5"><div style="display: flex; align-items: flex-start; gap: 10px; border-radius: 12px; border: 1px solid {{c.bd}}; background: {{c.bg}}; padding: 10px 12px"><span style="margin-top: 4px; width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{c.dot}}"></span><div style="min-width: 0"><div style="font-size: 12.5px; font-weight: 700; color: #17161a">{{c.name}}</div><div style="font-size: 11.5px; font-weight: 500; color: #5c5a54">{{c.sub}}</div></div></div></sc-for>
+<div style="border-radius: 11px; border: 1px solid #dcdbf5; background: #faf9ff; padding: 10px 12px; font-size: 12px; font-weight: 500; color: #3a382f">{{pubNote}}</div>
+<button type="button" class="mk-btn" onClick="{{publish}}" style="display: flex; align-items: center; justify-content: center; height: 40px; border: none; border-radius: 11px; background: linear-gradient(140deg,#625ee0,#4f4bcc); color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 5px 14px rgba(79,75,204,0.28); opacity: {{pubOp}}">{{pubBtn}}</button>
+<div style="margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #6f6d68">Versions</div>
+<sc-for list="{{versions}}" as="v" hint-placeholder-count="4"><div style="display: flex; align-items: center; gap: 10px; border-radius: 12px; border: 1px solid {{v.bd}}; background: {{v.bg}}; padding: 9px 12px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: #17161a">{{v.n}}</span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12px; font-weight: 700; color: #17161a">{{v.what}}</span><span style="display: block; font-size: 11px; font-weight: 500; color: #6f6d68">{{v.meta}}</span></span><button type="button" onClick="{{v.act}}" style="border: none; border-radius: 20px; padding: 3px 9px; background: {{v.sBg}}; color: {{v.sFg}}; font-family: inherit; font-size: 10.5px; font-weight: 700; white-space: nowrap; cursor: pointer">{{v.state}}</button></div></sc-for>
+<div style="font-size: 11.5px; font-weight: 500; color: #6f6d68">A version is never edited after it is published. Rolling back publishes the old one again as a new version.</div>
+</div>
+</sc-if>
+</aside>
+
+</div>
+</div>
+@@js
+    var self = this; var S = H.S; var sim = H.sim;
+    var w = D.wfAny(H.sel('wf', 'publish-post'), S); var LV = D.live(w, sim); var ORDER = ['trigger', 'fetch', 'research', 'write', 'checks', 'approve', 'publish', 'share', 'learn'];
+    H.forms.runNow = D.F.runNow(H, w);
+    var P = {
+      bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
+      globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
+      spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
+      check: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5',
+      user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+      doc: 'M7 3h7l5 5v13H7zM14 3v5h5',
+      branch: 'M6 3v18M18 21v-6a4 4 0 0 0-4-4H6',
+      data: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+      cal: 'M5 6h14v14H5zM5 10h14M9 4v4M15 4v4',
+      link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+      chat: 'M4 5h16v11H9l-5 4z',
+      list: 'M4 6h10M4 12h16M4 18h7',
+      loop: 'M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+      code: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14',
+      send: 'M4 12l16-8-6 16-3-7z',
+      book: 'M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13',
+      plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4'
+    };
+    var TONE = { trigger: ['#e9f6ef', '#177a53'], action: ['#f2f1ec', '#5c5a54'], ai: ['#eeedfb', '#4f4bcc'], checks: ['#eef1fb', '#3d55b8'], human: ['#fdf3dc', '#8a5a00'], cms: ['#fbf0e3', '#8a5a00'] };
+    var RISK = { read: ['Read', '#edf7f1', '#177a53'], change: ['Change', '#f2f1fc', '#4f4bcc'], outside: ['Outside action', '#fdf3dc', '#8a5a00'] };
+    var TOOLS = {
+      'knowledge.search': ['Knowledge · notes of this site', 'read'], 'blog.read_posts': ['Mishka Blog · CMS tool', 'read'], 'blog.read_tags': ['Mishka Blog · CMS tool', 'read'],
+      'blog.create_post': ['Mishka Blog · saves a draft', 'change'], 'media.upload': ['Core · media library', 'change'], 'web.fetch': ['Model provider · server tool', 'read'],
+      'github.create_issue': ['MCP server · GitHub', 'outside'], 'telegram.send_message': ['Plugin · Telegram', 'outside'], 'slack.post_message': ['Plugin · Slack', 'outside']
+    };
+    var SKILLS = {
+      'mishka-blog-style': 'Titles, structure and tone of the Mishka blog', 'humanizer': 'Plain sentences, no filler', 'seo-meta': 'Meta description and keywords',
+      'brand-voice': 'How Mishka talks to developers', 'seo-outline': 'Headings that answer real questions', 'fact-check': 'Every claim needs a source in the page'
+    };
+    var DEF; DEF = {
+      trigger: { name: 'A URL arrives', kind: 'Trigger', tone: 'trigger', icon: 'bolt', sub: 'Telegram · button · MCP', instr: 'Starts when someone sends a link to the Editor bot, presses "Draft from URL" in the Blog, or an MCP client calls start_run.', fields: [{ k: 'Starts as', v: 'The person who sent it', note: 'their permissions' }], uses: ['nothing'], gives: ['url', 'sender'], guard: 'runs alone', why: 'A trigger changes nothing.', ok: 1 },
+      fetch: { name: 'Fetch the page', kind: 'Action', tone: 'action', icon: 'globe', sub: 'http.request · 2 retries', instr: 'Requests the page and keeps the title and the readable text.', fields: [{ k: 'Address', v: 'trigger.url', note: 'from the trigger' }, { k: 'Timeout', v: '20 s', note: '' }], uses: ['trigger.url'], gives: ['title', 'text'], guard: 'runs alone', why: 'It only reads a public page.', ok: 1 },
+      research: { name: 'Research and outline', kind: 'AI agent', tone: 'ai', icon: 'spark', model: 'Sonnet 5.5', tools: ['knowledge.search', 'blog.read_posts', 'web.fetch'], skills: ['brand-voice', 'seo-outline'], instr: 'Read the page, search our notes and posts, and return an outline with sources.', prompt: 'Read the page below and search our notes and posts for what we already said about this topic.\nReturn an outline with 5 to 7 headings. Under each heading list the facts to use, each with its source.\nIf the page is thin, say so. Do not pad.', fields: [{ k: 'Model', v: 'Claude Sonnet 5.5', note: 'about $0.03 a run' }, { k: 'If it fails', v: 'Claude Opus 5.5', note: 'fallback' }], uses: ['fetch.title', 'fetch.text'], gives: ['outline', 'sources'], guard: 'runs alone', why: 'All its tools only read.', reads: 'Site notes', writes: 'Nothing', ok: 1 },
+      write: { name: 'Write the draft', kind: 'AI agent', tone: 'ai', icon: 'spark', model: 'Opus 5.5', tools: ['blog.create_post', 'media.upload', 'blog.read_tags'], skills: ['mishka-blog-style', 'humanizer', 'seo-meta'], instr: 'Write the post from the outline in our blog style, with facts from the sources only. Save it as a draft.', prompt: 'Write a blog post from the outline, in our house style.\nUse only facts that appear in the sources. Add no numbers or names of your own.\nKeep it under 1,200 words. Save it as a draft and return the post id.', fields: [{ k: 'Model', v: 'Claude Opus 5.5', note: 'about $0.11 a run' }, { k: 'If it fails', v: 'Claude Sonnet 5.5', note: 'fallback' }, { k: 'Runs on', v: 'The server', note: 'or your machine' }], uses: ['research.outline', 'research.sources'], gives: ['post_id', 'title', 'excerpt'], guard: 'runs alone', why: 'It saves a draft, which can be undone. Publishing sits behind the approval.', reads: 'Site notes, workflow lessons', writes: 'Run notes', ok: 1 },
+      checks: { name: 'Check the draft', kind: 'Checks', tone: 'checks', icon: 'check', sub: 'Standard · judge on Sonnet 5.5', instr: 'Runs the content checks. A failed check sends the findings back to the writer.', fields: [{ k: 'Profile', v: 'Standard', note: '3 checks' }], uses: ['write.post_id'], gives: ['findings', 'score'], guard: 'runs alone', why: 'Checks only read.', ok: 1 },
+      approve: { name: 'Approve the post', kind: 'Decision', tone: 'human', icon: 'user', sub: 'Editors · expires in 1 h', instr: 'Asks an editor: publish this post? The card shows the draft, the sources and the check results.', fields: [{ k: 'Who may answer', v: 'Blog · publish', note: 'permission' }, { k: 'If nobody answers', v: 'Take the "expired" pipe', note: '1 h' }], uses: ['write.post_id', 'checks.score'], gives: ['answer', 'notes'], guard: 'always a person', why: 'A decision card is never answered by an agent.', ok: 2 },
+      publish: { name: 'Publish on the blog', kind: 'CMS action', tone: 'cms', icon: 'doc', sub: 'blog.publish_post · as the approver', instr: 'Publishes the draft as the editor who approved it, so the Blog permissions and plugins act as usual.', fields: [{ k: 'Action', v: 'blog.publish_post', note: 'Mishka Blog' }], uses: ['write.post_id', 'approve.answer'], gives: ['url'], guard: 'asks first, already answered', why: 'Publishing is a public change. The approval before it is that answer.', ok: 0 },
+      share: { name: 'Share to the channel', kind: 'Action', tone: 'action', icon: 'send', sub: 'only if sharing is on', instr: 'Sends the link to the Telegram channel. Skipped when sharing is off for this site.', fields: [{ k: 'Only if', v: 'settings.share_new_posts', note: 'condition' }, { k: 'Connection', v: 'Mishka news', note: 'Telegram' }], uses: ['publish.url'], gives: ['message_id'], guard: 'asks first, already answered', why: 'An outside action, covered by the same approval.', ok: 0 },
+      notify: { name: 'Tell the sender', kind: 'Action', tone: 'action', icon: 'chat', sub: 'reply in the same chat', instr: 'Answers the person who sent the URL with the editor’s notes.', fields: [{ k: 'Reply in', v: 'The chat that asked', note: 'write-back' }], uses: ['approve.notes', 'trigger.sender'], gives: ['sent'], guard: 'runs alone', why: 'It answers the person who started the run.', ok: 0 },
+      learn: { name: 'Save what was learned', kind: 'Action', tone: 'trigger', icon: 'data', sub: 'knowledge.save · this workflow', instr: 'Stores the outcome and the editor’s changes. A nightly job turns repeated corrections into a lesson that a person approves.', fields: [], uses: ['approve.answer'], gives: ['note_id'], guard: 'runs alone', why: 'It writes only to this workflow’s own notes.', ok: 0 }
+    };
+    var W = 262;
+    var HOME; HOME = [
+      { id: 'collect', name: 'Collect', mode: 'order', x: 26, y: 26, steps: ['trigger', 'fetch'] },
+      { id: 'writeg', name: 'Write', mode: 'order', x: 398, y: 26, steps: ['research', 'write', 'checks'], note: 'Checks fail: redo "Write", at most 2 times' },
+      { id: 'decide', name: 'Decide', mode: 'order', x: 398, y: 372, steps: ['approve'] },
+      { id: 'pub', name: 'Publish', mode: 'order', x: 26, y: 560, steps: ['publish', 'share'] },
+      { id: 'back', name: 'Send back', mode: 'order', x: 398, y: 600, steps: ['notify'] },
+      { id: 'learng', name: 'Learn', mode: 'order', x: 212, y: 860, steps: ['learn'] }
+    ];
+    var PIPES; PIPES = [
+      { from: 'collect', to: 'writeg' }, { from: 'writeg', to: 'decide' },
+      { from: 'decide', to: 'pub', label: 'If approved', tone: 'ok' }, { from: 'decide', to: 'back', label: 'If rejected or expired', tone: 'no' }, { from: 'decide', to: 'writeg', label: 'Redo, max 2', tone: 'loop', back: true },
+      { from: 'pub', to: 'learng' }, { from: 'back', to: 'learng' }
+    ];
+
+    var DEFSEL = 'write'; var DEFGRP = 'writeg';
+    if (w.id !== 'publish-post') {
+      var TMAP = { auto: 'action', ai: 'ai', tool: 'cms', check: 'checks', human: 'human', agent: 'ai', branch: 'action' }; var IMAP = { auto: 'bolt', ai: 'spark', tool: 'plug', check: 'check', human: 'user', agent: 'code', branch: 'branch' };
+      var U = D.uses(w); DEF = {}; HOME = []; PIPES = []; ORDER = [];
+      var GN = ['Start', 'Work', 'Check', 'Decide', 'Finish', 'Report']; var per = w.steps.length > 6 ? 3 : 2;
+      w.steps.forEach(function (s, i) { var id = 's' + i; ORDER.push(id); var doc = D.stepDoc(w, i); var ai = s.kind === 'ai' || s.kind === 'agent'; var out = /outside|risky/.test(s.note);
+        DEF[id] = { name: s.name, kind: D.KIND[s.kind][0], tone: TMAP[s.kind], icon: IMAP[s.kind], sub: (doc.key || '') + (s.note ? ' · ' + s.note : ''), instr: ai ? 'A model does this step with the prompt below.' : (s.kind === 'human' ? 'The run stops here and asks a person.' : 'It does one thing and hands its result on.'), prompt: doc.prompt,
+          model: ai ? (s.kind === 'agent' ? 'Claude Code' : 'Haiku 5.5') : null, tools: ai ? U.tools.slice(0, 3) : [], skills: ai ? U.skills.slice(0, 2) : [], fields: (doc.config || []).filter(function (c) { return c.k !== 'Who does the work'; }).slice(0, 4).map(function (c) { return { k: c.k, v: c.v, note: '' }; }),
+          uses: [i ? 'step ' + i + ' result' : 'the trigger'], gives: ['result'], guard: s.kind === 'human' ? 'always a person' : (out && w.level <= 2 ? 'asks first' : 'runs alone'), why: s.kind === 'human' ? 'A decision card is never answered by an agent.' : (out ? 'An outside action. At level ' + w.level + ' ' + (w.level <= 2 ? 'a person says yes first.' : 'it is allowed.') : 'It changes nothing outside.'), ok: 0 };
+        if (ai && DEFSEL === 'write') { DEFSEL = id; }
+        var gi = Math.floor(i / per); if (!HOME[gi]) { HOME[gi] = { id: 'g' + gi, name: GN[gi] || 'Group ' + (gi + 1), mode: 'order', x: gi % 2 ? 398 : 26, y: 26 + Math.floor(gi / 2) * (per === 3 ? 300 : 250), steps: [] }; if (gi) { PIPES.push({ from: 'g' + (gi - 1), to: 'g' + gi }); } }
+        HOME[gi].steps.push(id); });
+      if (DEFSEL === 'write') { DEFSEL = 's0'; }
+      DEFGRP = HOME.filter(function (g) { return g.steps.indexOf(DEFSEL) >= 0; })[0].id;
+      Object.keys(DEF).forEach(function (id) { (DEF[id].tools || []).forEach(function (n) { TOOLS[n] = TOOLS[n] || ['A tool of this site', /publish|send|refund|open_pull|post|write_branch|reply/.test(n) ? 'outside' : 'read']; }); (DEF[id].skills || []).forEach(function (n) { SKILLS[n] = SKILLS[n] || 'A skill of this site'; }); });
+    }
+    if (w.id === 'publish-post') { PIPES = PIPES.filter(function (p) { return !(p.back && p.from === 'decide'); }); if ((st.props || {}).p0 === 'applied') { PIPES.push({ from: 'decide', to: 'writeg', label: 'Notes, max 2', tone: 'loop', back: true }); } }
+    PIPES = PIPES.concat(st.pipes || []);
+    var liveIdx = function (id) { return ORDER.indexOf(id); };
+    var liveDot = function (id) { var i = liveIdx(id); if (i < 0) { return '#cfcdc6'; } if (LV.state === 'ok' && LV.done >= w.steps.length) { return '#1f9d6b'; } if (i < LV.done) { return '#1f9d6b'; } if (i === LV.done) { return LV.state === 'fail' ? '#c8546d' : (LV.state === 'wait' ? '#e0a23a' : (LV.state === 'run' ? '#6d69e6' : '#cfcdc6')); } return '#cfcdc6'; };
+    var liveAn = function (id) { return liveIdx(id) === LV.done ? (LV.state === 'run' ? 'mk-pulse-i 1.6s infinite' : (LV.state === 'wait' ? 'mk-pulse-a 2.2s infinite' : 'none')) : 'none'; };
+    var groups = st.groups || HOME;
+    var extra = st.extra || {};
+    var hintStep = H.pick('hintStep', 'step', null); var byName = hintStep ? Object.keys(DEF).filter(function (id) { return DEF[id].name === hintStep; })[0] : null; var selStep = st.sel && (DEF[st.sel] || (st.extra || {})[st.sel]) ? st.sel : (byName || DEFSEL);
+    var selGroup = st.grp && groups.some(function (g) { return g.id === st.grp; }) ? st.grp : ((byName && !st.sel ? (groups.filter(function (g) { return g.steps.indexOf(byName) >= 0; })[0] || {}).id : null) || DEFGRP);
+    var rail = st.rail || 'step';
+    var sub = st.sub || 'setup';
+    var lib = st.lib || 'steps';
+    var hasRun = (w.runsAll || 0) > 0 || !!(S.started && S.started.wf === w.id); var showRun = st.run !== false && hasRun;
+    var pol = st.pol || {};
+    var added = st.added || {};
+    var removed = st.removed || {};
+    var names = st.names || {}; var def = function (id) { var d0 = DEF[id] || extra[id]; return d0 && names[id] ? Object.assign({}, d0, { name: names[id] }) : d0; };
+    var hOf = function (g) { return 47 + g.steps.length * 50 + (g.note ? 32 : 0) + 52; };
+    var setGroups = function (fn, more) { var next = groups.map(function (g) { return Object.assign({}, g, { steps: g.steps.slice() }); }); fn(next); self.setState(Object.assign({ groups: next }, more || {})); };
+    var dropInto = function (gid) {
+      var d = self.dragging; self.dragging = null; if (!d) { return; }
+      if (d.step) { setGroups(function (gs) { gs.forEach(function (g) { g.steps = g.steps.filter(function (s) { return s !== d.step; }); }); gs.filter(function (g) { return g.id === gid; })[0].steps.push(d.step); }, { sel: d.step, rail: 'step' }); }
+      if (d.type) {
+        var id = 'n' + Object.keys(extra).length + '_' + gid;
+        var e = Object.assign({}, extra); e[id] = { name: d.type.name, kind: d.type.kind, tone: d.type.tone, icon: d.type.icon, sub: 'new · not set up yet', instr: 'A new "' + d.type.name + '" step. Fill in its setup.', fields: [], uses: ['choose a value'], gives: ['result'], guard: 'runs alone', why: 'Nothing is set yet.', ok: 0, model: d.type.ai ? 'Sonnet 5.5' : null, tools: [], skills: [] };
+        setGroups(function (gs) { gs.filter(function (g) { return g.id === gid; })[0].steps.push(id); }, { extra: e, sel: id, rail: 'step', sub: 'setup' });
+      }
+    };
+    var toolsOf = function (id) { var d = def(id); var gone = removed[id + ':tools'] || []; return (d.tools || []).concat(added[id + ':tools'] || []).filter(function (n) { return gone.indexOf(n) < 0; }); };
+    var skillsOf = function (id) { var d = def(id); var gone = removed[id + ':skills'] || []; return (d.skills || []).concat(added[id + ':skills'] || []).filter(function (n) { return gone.indexOf(n) < 0; }); };
+    var polOf = function (sid, name) { return pol[sid + ':' + name] || (TOOLS[name][1] === 'outside' ? 'ask' : 'alone'); };
+    var DOT = ['#cfcdc6', '#1f9d6b', '#d99a1c'];
+    var viewGroups = groups.map(function (g) {
+      var on = rail === 'group' && g.id === selGroup;
+      return {
+        l: g.x + 'px', t: g.y + 'px', name: g.name, mode: g.mode === 'order' ? 'in order' : (g.mode === 'same' ? 'at the same time' : 'for each item'),
+        bd: on ? '#8b87ea' : '#e0ded7', sh: on ? '0 0 0 3px rgba(91,87,214,0.14)' : '0 4px 14px rgba(30,28,24,0.07)', head: on ? '#f2f1fc' : '#faf9f6',
+        hasNote: !!g.note, note: g.note || '',
+        pick: function () { self.setState({ grp: g.id, rail: 'group' }); },
+        grab: function (e) { var zz = (st.zoom || 100) / 100; self.moving = { id: g.id, dx: e.clientX / zz - g.x, dy: e.clientY / zz - g.y }; },
+        over: function (e) { e.preventDefault(); },
+        drop: function (e) { e.preventDefault(); dropInto(g.id); },
+        steps: g.steps.map(function (id) {
+          var d = def(id); var on2 = rail === 'step' && id === selStep; var tl = toolsOf(id).length; var sk = skillsOf(id).length;
+          return { name: d.name, icon: P[d.icon], tile: TONE[d.tone][0], ink: TONE[d.tone][1],
+            sub: d.model ? d.model + ' · ' + tl + ' tools · ' + sk + ' skills' : d.sub,
+            bd: on2 ? '#8b87ea' : '#ecebe6', bg: on2 ? '#faf9ff' : '#ffffff', dot: showRun ? liveDot(id) : 'transparent', dotAn: showRun ? liveAn(id) : 'none',
+            pick: function () { self.setState({ sel: id, rail: 'step' }); },
+            drag: function () { self.dragging = { step: id }; } };
+        })
+      };
+    });
+    var segs = []; var ports = []; var labels = [];
+    var byId = {}; groups.forEach(function (g) { byId[g.id] = g; });
+    PIPES.forEach(function (p) {
+      var a = byId[p.from]; var b = byId[p.to]; if (!a || !b) { return; }
+      var col = p.tone === 'ok' ? '#1f9d6b' : (p.tone === 'no' ? '#c8546d' : (p.tone === 'loop' ? '#e0a23a' : '#8a877f'));
+      var seg = function (x1, y1, x2, y2) { segs.push({ l: Math.min(x1, x2) + 'px', t: Math.min(y1, y2) + 'px', w: (Math.abs(x2 - x1) + 3) + 'px', h: (Math.abs(y2 - y1) + 3) + 'px', bg: col }); };
+      var below = b.y > a.y + hOf(a) - 20;
+      var x1, y1, x2, y2, lx, ly;
+      if (p.back) {
+        x1 = a.x + W; y1 = a.y + 24; x2 = b.x + W; y2 = b.y + 24; var xr = Math.max(a.x, b.x) + W + 50;
+        seg(x1, y1, xr, y1); seg(xr, y1, xr, y2); seg(xr, y2, x2, y2); lx = xr - 46; ly = Math.round((y1 + y2) / 2) - 12;
+      } else if (below) {
+        x1 = a.x + W / 2; y1 = a.y + hOf(a); x2 = b.x + W / 2; y2 = b.y; var my = Math.round((y1 + y2) / 2);
+        seg(x1, y1, x1, my); seg(x1, my, x2, my); seg(x2, my, x2, y2); lx = Math.round((x1 + x2) / 2) - 60; ly = my - 12;
+      } else {
+        x1 = a.x + W; y1 = a.y + 24; x2 = b.x; y2 = b.y + 24; var mx = Math.round((x1 + x2) / 2);
+        seg(x1, y1, mx, y1); seg(mx, y1, mx, y2); seg(mx, y2, x2, y2); lx = mx - 60; ly = Math.round((y1 + y2) / 2) - 12;
+      }
+      ports.push({ l: (x1 - 5) + 'px', t: (y1 - 5) + 'px', bd: col }); ports.push({ l: (x2 - 5) + 'px', t: (y2 - 5) + 'px', bd: col });
+      if (p.label) { labels.push({ l: lx + 'px', t: ly + 'px', text: p.label, bd: p.tone === 'ok' ? '#bfe0cd' : (p.tone === 'loop' ? '#f0e1b8' : '#f0d5dc'), bg: p.tone === 'ok' ? '#f3f8f4' : (p.tone === 'loop' ? '#fdf8ea' : '#fdf4f6'), fg: p.tone === 'ok' ? '#177a53' : (p.tone === 'loop' ? '#7a5200' : '#a23a52') }); }
+    });
+    var s0 = def(selStep) || DEF.write;
+    var gOfStep = groups.filter(function (g) { return g.steps.indexOf(selStep) >= 0; })[0] || groups[0];
+    var isAI = !!s0.model;
+    var exec = (st.exec || {})[selStep] || 'api';
+    var how = (st.how || {})[selStep] || 'pull';
+    var setFor = function (name, val) { return function () { var o = Object.assign({}, st[name] || {}); o[selStep] = val; var p = {}; p[name] = o; self.setState(p); }; };
+    var rev = (st.rev || {})[selStep] || 'level';
+    var REV = {
+      level: 'It follows the level of the workflow. Nothing extra.',
+      before: 'A person approves before this step runs, at every level.',
+      after: 'The step runs, then a person looks at the result before the run goes on.',
+      error: 'A person is asked only when this step fails after its retries.'
+    };
+    var EXEC = {
+      api: { hint: 'A model called with the key of this site. It runs unattended and its cost counts against the budget.', fields: (s0.fields || []).filter(function (f) { return f.k !== 'Runs on'; }) },
+      mine: { hint: 'Your own agent on your own machine does this step. The site key is not used.', fields: [{ k: 'Machine and agent', v: 'Lena’s MacBook · Claude Code', note: 'connected' }, { k: 'If the machine is off', v: 'Wait 2 h, then use the API model', note: 'fallback' }] },
+      server: { hint: 'A coding agent started by the runner on the server, in a sandbox, with an API key.', fields: [{ k: 'Agent', v: 'Claude Code · server runner', note: 'sandbox: container' }, { k: 'Signs in with', v: 'The Anthropic key of this site', note: 'API' }] }
+    };
+    var HOW = {
+      pull: 'The run parks here and the step shows up in your agent as a task. You start the agent; it claims the task, works and submits. It runs under your own login, because you are the one running it.',
+      push: 'A small runner on your machine receives the step and starts the agent, with nobody there. It signs in with a key or a local model kept on that machine. Your subscription login stays off here until the vendor allows it.'
+    };
+    var seg3 = function (key, label, cur, fn) { var on = key === cur; return { label: label, bg: on ? '#ffffff' : 'transparent', fg: on ? '#17161a' : '#5c5a54', sh: on ? '0 1px 2px rgba(30,28,24,0.08)' : 'none', pick: fn }; };
+    var dropOf = function (name, kind) { return function () { var r2 = Object.assign({}, removed); var k = selStep + ':' + kind; r2[k] = (r2[k] || []).concat([name]); self.setState({ removed: r2 }); }; };
+    var selTools = toolsOf(selStep).map(function (name) {
+      var cur = polOf(selStep, name); var r = RISK[TOOLS[name][1]];
+      var o = function (key, label) { return seg3(key, label, cur, function () { var p2 = Object.assign({}, pol); p2[selStep + ':' + name] = key; self.setState({ pol: p2 }); }); };
+      return { name: name, sub: TOOLS[name][0], risk: r[0], riskBg: r[1], riskFg: r[2], opts: [o('alone', 'Runs alone'), o('ask', 'Asks first'), o('never', 'Never')], drop: dropOf(name, 'tools') };
+    });
+    var selSkills = skillsOf(selStep).map(function (n) { return { name: n, sub: SKILLS[n], drop: dropOf(n, 'skills') }; });
+    var tab = function (key, label, cur, field) { var on = key === cur; return { label: label, on: on, bg: on ? '#ffffff' : 'transparent', fg: on ? '#4f4bcc' : '#5c5a54', sh: on ? '0 1px 2px rgba(30,28,24,0.08)' : 'none', pick: function () { var o = {}; o[field] = key; self.setState(o); } }; };
+    var chip = function (key, label) { var on = key === sub; return { label: label, on: on, bg: on ? '#f2f1fc' : '#ffffff', fg: on ? '#4f4bcc' : '#5c5a54', bd: on ? '#dcdbf5' : '#ecebe6', pick: function () { self.setState({ sub: key }); } }; };
+    var g0 = byId[selGroup] || groups[0];
+    var routes = PIPES.filter(function (p) { return p.from === g0.id; }).map(function (p) {
+      return { when: p.back ? 'If changes are asked (loop)' : (p.label || 'Always'), to: byId[p.to] ? byId[p.to].name : '', bg: p.tone === 'ok' ? '#edf7f1' : (p.tone === 'no' ? '#fbeef1' : (p.tone === 'loop' ? '#fdf3dc' : '#f2f1ec')), fg: p.tone === 'ok' ? '#177a53' : (p.tone === 'no' ? '#a23a52' : (p.tone === 'loop' ? '#8a5a00' : '#5c5a54')),
+        rule: p.back ? 'approve.answer == "changes" · goes back, at most 2 visits, then takes "If rejected"' : (p.tone === 'ok' ? 'approve.answer == "approved"' : (p.tone === 'no' ? 'approve.answer == "rejected" or the card expired' : 'no condition: every result goes on')) };
+    });
+    var T = function (name, icon, tone, kind, ai) { return { name: name, icon: icon, tone: tone, kind: kind, ai: !!ai }; };
+    var libItem = function (t) {
+      return { name: t.name, icon: P[t.icon], drag: function () { self.dragging = { type: t }; }, add: function () { self.dragging = { type: t }; dropInto(selGroup); } };
+    };
+    var LG = function (label, tone, items) { return { label: label, tile: TONE[tone][0], ink: TONE[tone][1], items: items.map(libItem) }; };
+    var give = function (name, kind) {
+      return { name: name, icon: kind === 'tools' ? P.plug : P.book, drag: function () { }, add: function () { if (!isAI) { H.toast('Select an AI step first. Plain automation steps take no tools or skills.', { tone: 'warn' }); return; } var a = Object.assign({}, added); var k = selStep + ':' + kind; var have = ((def(selStep) || {})[kind] || []).concat(a[k] || []); if (have.indexOf(name) < 0 || (removed[k] || []).indexOf(name) >= 0) { a[k] = (a[k] || []).concat([name]); H.toast('"' + name + '" was given to "' + s0.name + '".'); } else { H.toast('"' + s0.name + '" already has "' + name + '".', { tone: 'info' }); } var r2 = Object.assign({}, removed); r2[k] = (r2[k] || []).filter(function (n) { return n !== name; }); self.setState({ added: a, removed: r2, rail: 'step', sub: kind }); } };
+    };
+    var libGroups = lib === 'steps' ? [
+      LG('Triggers', 'trigger', [T('Schedule', 'cal', 'trigger', 'Trigger'), T('Webhook', 'link', 'trigger', 'Trigger'), T('CMS event', 'bolt', 'trigger', 'Trigger'), T('Chat message', 'chat', 'trigger', 'Trigger')]),
+      LG('AI', 'ai', [T('Generate', 'spark', 'ai', 'AI step', true), T('Extract', 'list', 'ai', 'AI step', true), T('Classify', 'list', 'ai', 'AI step', true), T('Agent', 'spark', 'ai', 'AI agent', true), T('Coding agent', 'code', 'ai', 'Agent session', true), T('Compare models', 'spark', 'ai', 'AI step', true)]),
+      LG('Logic', 'action', [T('Condition', 'branch', 'action', 'Logic'), T('Loop', 'loop', 'action', 'Logic'), T('Wait', 'clock', 'action', 'Logic'), T('For each', 'list', 'action', 'Logic'), T('Sub-workflow', 'link', 'action', 'Logic'), T('Fan out', 'branch', 'action', 'Logic'), T('Join', 'branch', 'action', 'Logic')]),
+      LG('Actions', 'cms', [T('HTTP request', 'globe', 'action', 'Action'), T('CMS action', 'doc', 'cms', 'CMS action'), T('Lua script', 'code', 'action', 'Action'), T('Send a message', 'send', 'action', 'Action'), T('MCP tool', 'plug', 'action', 'Action'), T('Save a note', 'data', 'trigger', 'Action')]),
+      LG('People and checks', 'human', [T('Approval', 'user', 'human', 'Decision'), T('Question', 'chat', 'human', 'Decision'), T('Fill a form', 'list', 'human', 'Decision'), T('Checks', 'check', 'checks', 'Checks')])
+    ] : (lib === 'tools' ? [
+      { label: 'CMS tools', tile: '#fbf0e3', ink: '#8a5a00', items: ['blog.read_posts', 'blog.read_tags', 'blog.create_post', 'media.upload'].map(function (n) { return give(n, 'tools'); }) },
+      { label: 'Knowledge and web', tile: '#e9f6ef', ink: '#177a53', items: ['knowledge.search', 'web.fetch'].map(function (n) { return give(n, 'tools'); }) },
+      { label: 'Plugins and MCP servers', tile: '#eef1fb', ink: '#3d55b8', items: ['telegram.send_message', 'slack.post_message', 'github.create_issue'].map(function (n) { return give(n, 'tools'); }) }
+    ] : [
+      { label: 'Skills of this site', tile: '#e9f6ef', ink: '#177a53', items: ['mishka-blog-style', 'humanizer', 'brand-voice'].map(function (n) { return give(n, 'skills'); }) },
+      { label: 'From packages', tile: '#eeedfb', ink: '#4f4bcc', items: ['seo-meta', 'seo-outline', 'fact-check'].map(function (n) { return give(n, 'skills'); }) }
+    ]);
+    var V = {
+      groups: viewGroups, segs: segs, ports: ports, labels: labels,
+      mini: groups.map(function (g) { return { l: Math.round(g.x / 6.2) + 'px', t: Math.round(g.y / 12) + 'px', h: Math.max(6, Math.round(hOf(g) / 12)) + 'px', bg: g.id === selGroup ? '#8b87ea' : '#cfcdc6' }; }),
+      move: function (e) { var m = self.moving; if (!m) { return; } setGroups(function (gs) { var g = gs.filter(function (x) { return x.id === m.id; })[0]; var zz = (st.zoom || 100) / 100; g.x = Math.max(8, Math.round(e.clientX / zz - m.dx)); g.y = Math.max(8, Math.round(e.clientY / zz - m.dy)); }); },
+      release: function () { self.moving = null; },
+      addGroup: function () { setGroups(function (gs) { gs.push({ id: 'g' + gs.length, name: 'New group', mode: 'order', x: 40, y: 1040, steps: [] }); }, { grp: 'g' + groups.length, rail: 'group' }); },
+      tidy: function () { self.setState({ groups: null }); },
+      toggleRun: function () { self.setState({ run: !showRun }); },
+      runBg: showRun ? '#17161a' : '#ffffff', runFg: showRun ? '#ffffff' : '#3a382f', runBd: showRun ? '#17161a' : '#ecebe6',
+      goPublish: function () { self.setState({ rail: 'publish' }); },
+      goAssistant: function () { self.setState({ rail: 'assistant' }); },
+      libTabs: [tab('steps', 'Steps', lib, 'lib'), tab('tools', 'Tools', lib, 'lib'), tab('skills', 'Skills', lib, 'lib')],
+      libCols: lib === 'steps' ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
+      libHint: lib === 'steps' ? 'Drag a step into a group, or press it to add it to "' + g0.name + '".' : (isAI ? 'Press one to give it to "' + s0.name + '".' : 'Select an AI step first, then give it tools or skills.'),
+      libGroups: libGroups,
+      railTabs: [tab('step', 'Step', rail, 'rail'), tab('group', 'Group', rail, 'rail'), tab('assistant', 'Assistant', rail, 'rail'), tab('publish', 'Publish', rail, 'rail')],
+      railIsStep: rail === 'step', railIsGroup: rail === 'group', railIsAssistant: rail === 'assistant', railIsPublish: rail === 'publish',
+      subTabs: [chip('setup', isAI ? 'Prompt' : 'Setup'), chip('tools', 'Tools ' + selTools.length), chip('skills', 'Skills ' + selSkills.length), chip('checks', 'Checks'), chip('guard', 'Guard'), chip('runs', 'Logs')],
+      subSetup: sub === 'setup', subTools: sub === 'tools', subSkills: sub === 'skills', subChecks: sub === 'checks', subGuard: sub === 'guard', subRuns: sub === 'runs', pickTools: lib === 'tools' && sub === 'tools' && isAI, pickSkills: lib === 'skills' && sub === 'skills' && isAI,
+      openTools: function () { self.setState({ lib: 'tools', rail: 'step', sub: 'tools' }); }, openSkills: function () { self.setState({ lib: 'skills', rail: 'step', sub: 'skills' }); },
+      sel: {
+        name: s0.name, kind: s0.kind, group: gOfStep.name, icon: P[s0.icon], tile: TONE[s0.tone][0], ink: TONE[s0.tone][1], instr: s0.instr, isAI: isAI, instrLabel: isAI ? 'Prompt' : 'What it does', instrMeta: isAI ? 'prompt v7 · about 140 tokens' : '', prompt: (st.prompts || {})[selStep] === undefined ? (s0.prompt || s0.instr) : st.prompts[selStep], setPrompt: function (e) { var o = Object.assign({}, st.prompts || {}); o[selStep] = e.target.value; self.setState({ prompts: o, dirtyAt: H.T }); }, promptBd: isAI ? '#c3c1f0' : '#ecebe6',
+        execs: [seg3('api', 'An API model', exec, setFor('exec', 'api')), seg3('mine', 'My own agent', exec, setFor('exec', 'mine')), seg3('server', 'Server agent', exec, setFor('exec', 'server'))], execHint: EXEC[exec].hint,
+        isMine: isAI && exec === 'mine', hows: [seg3('pull', 'My agent pulls it', how, setFor('how', 'pull')), seg3('push', 'Send it to my machine', how, setFor('how', 'push'))], howHint: HOW[how],
+        fields: (isAI ? EXEC[exec].fields : (s0.fields || [])).map(function (f) { var key = selStep + ':' + f.k; var fv = (st.fvals || {})[key]; return { k: f.k, v: fv === undefined ? f.v : fv, note: f.note, set: function (e) { var o = Object.assign({}, st.fvals || {}); o[key] = e.target.value; self.setState({ fvals: o, dirtyAt: H.T }); } }; }), uses: s0.uses, gives: s0.gives,
+        tools: selTools, toolsHint: isAI ? 'What this step may call, and whether it asks a person first.' : 'This step is plain automation. It calls no tools.',
+        skills: selSkills, skillsHint: isAI ? 'Reusable instructions the model loads when it needs them.' : 'Skills belong to AI steps. This step has none.',
+        reads: s0.reads || 'Nothing', writes: s0.writes || 'Nothing',
+        checks: isAI ? [{ name: 'Links resolve', sub: 'Every link in the draft answers' }, { name: 'Grammar and spelling', sub: 'With the site word list' }, { name: 'Rubric judge', sub: 'Claude Sonnet 5.5, because the judge model wrote this draft' }] : [{ name: 'Output matches its schema', sub: 'The fields later steps expect are there' }],
+        guard: s0.guard, guardWhy: s0.why,
+        reviews: [seg3('level', 'By the level', rev, setFor('rev', 'level')), seg3('before', 'Before', rev, setFor('rev', 'before')), seg3('after', 'After', rev, setFor('rev', 'after')), seg3('error', 'If it fails', rev, setFor('rev', 'error'))], reviewHint: REV[rev] + ' A step can be stricter than the level, never looser.',
+        runs: isAI ? [
+          { what: 'Draft saved, then one link fixed', meta: 'run_8f3k2q · today 14:15 · 2 attempts · $0.14', dot: '#e0a23a' },
+          { what: 'Finished on the first attempt', meta: 'run_8f3h9c · today 11:02 · 1 attempt · $0.10', dot: '#1f9d6b' },
+          { what: 'Stopped: the budget for this step was reached', meta: 'run_8f39xa · yesterday 16:40 · $0.40', dot: '#c8546d' },
+          { what: 'Finished on the first attempt', meta: 'run_8f2w1k · 10 Nov · 1 attempt · $0.12', dot: '#1f9d6b' }
+        ] : [
+          { what: 'Finished', meta: 'run_8f3k2q · today 14:15 · 0.8 s', dot: '#1f9d6b' },
+          { what: 'Finished', meta: 'run_8f3h9c · today 11:02 · 0.6 s', dot: '#1f9d6b' },
+          { what: 'Finished after 1 retry', meta: 'run_8f39xa · yesterday 16:40 · 2.1 s', dot: '#e0a23a' }
+        ],
+        stats: isAI ? [{ k: 'Finished well', v: '96%' }, { k: 'Usual time', v: '2m 05s' }, { k: 'Cost a run', v: '$0.11' }] : [{ k: 'Finished well', v: '99.8%' }, { k: 'Usual time', v: '0.8 s' }, { k: 'Cost a run', v: '$0.00' }],
+        limits: [{ k: 'Budget for this step', v: isAI ? '$0.40 a run' : 'No model cost' }, { k: 'Timeout', v: isAI ? '5 min' : '30 s' }, { k: 'Retries', v: '2, with backoff' }, { k: 'If it still fails', v: 'Ask a person' }]
+      },
+      grp: {
+        name: g0.name, count: g0.steps.length,
+        modes: [seg3('order', 'In order', g0.mode, function () { setGroups(function (gs) { gs.filter(function (x) { return x.id === g0.id; })[0].mode = 'order'; }); }), seg3('same', 'Together', g0.mode, function () { setGroups(function (gs) { gs.filter(function (x) { return x.id === g0.id; })[0].mode = 'same'; }); }), seg3('each', 'For each item', g0.mode, function () { setGroups(function (gs) { gs.filter(function (x) { return x.id === g0.id; })[0].mode = 'each'; }); })],
+        routes: routes,
+        rules: [{ k: 'Level for this group', v: 'Same as the workflow (2)' }, { k: 'Budget for the group', v: '$0.60 a run' }, { k: 'If a step fails', v: 'Retry the group once' }, { k: 'Then', v: 'Ask a person' }, { k: 'Runs on', v: 'The server' }]
+      },
+      versions: [
+        { n: 'v7', what: 'Adds the fix loop after the checks', meta: 'Draft · edited 12 s ago by Lena Fischer', state: 'Draft', sBg: '#f2f1fc', sFg: '#4f4bcc', bd: '#c3c1f0', bg: '#faf9ff' },
+        { n: 'v6', what: 'Sharing to the channel became optional', meta: 'Live since 4 Nov · 112 runs · 96% finished well', state: 'Live', sBg: '#edf7f1', sFg: '#177a53', bd: '#ecebe6', bg: '#ffffff' },
+        { n: 'v5', what: 'Research and writing split into two steps', meta: '21 Oct to 4 Nov · 204 runs', state: 'Roll back', sBg: '#f2f1ec', sFg: '#3a382f', bd: '#ecebe6', bg: '#ffffff' },
+        { n: 'v4', what: 'First version with an approval', meta: '2 Oct to 21 Oct · 88 runs', state: 'Roll back', sBg: '#f2f1ec', sFg: '#3a382f', bd: '#ecebe6', bg: '#ffffff' }
+      ],
+      publishChecks: [
+        { name: 'Every step has what it needs', sub: 'Models, connections and inputs are set', dot: '#1f9d6b', bd: '#ecebe6', bg: '#ffffff' },
+        { name: 'Every group has a way out', sub: 'No group ends without a pipe or an end', dot: '#1f9d6b', bd: '#ecebe6', bg: '#ffffff' },
+        { name: 'Every loop has a cap', sub: 'Write: at most 2 rounds', dot: '#1f9d6b', bd: '#ecebe6', bg: '#ffffff' },
+        { name: 'No outside action without a person', sub: 'Publish and share sit behind the approval', dot: '#1f9d6b', bd: '#ecebe6', bg: '#ffffff' },
+        { name: 'The 20 saved test cases', sub: '19 pass. 1 scores lower than v6: open it first', dot: '#d99a1c', bd: '#f0e1b8', bg: '#fdf8ea' }
+      ]
+    };
+
+    var libQ = (st.libQ || '').toLowerCase();
+    V.libQ = st.libQ || ''; V.setLibQ = function (e) { self.setState({ libQ: e.target.value }); }; V.clearLibQ = function () { self.setState({ libQ: '' }); };
+    V.libGroups = V.libGroups.map(function (g) { return Object.assign({}, g, { items: g.items.filter(function (it) { return !libQ || it.name.toLowerCase().indexOf(libQ) >= 0; }) }); }).filter(function (g) { return g.items.length; });
+    V.libEmpty = V.libGroups.length === 0;
+    var view = st.view || 'canvas'; var published = !!st.published; var nextV = (w.version || 0) + 1;
+    V.viewSeg = H.seg('view', [['canvas', 'Canvas'], ['outline', 'Outline'], ['code', 'Code']], 'canvas'); V.viewOutline = view === 'outline'; V.viewCode = view === 'code'; V.canvasDisp = view === 'canvas' ? 'block' : 'none';
+    V.outline = groups.map(function (g) { var to = PIPES.filter(function (p) { return p.from === g.id; }).map(function (p) { return (p.label ? p.label + ': ' : '') + (byId[p.to] ? byId[p.to].name : ''); }).join(' · ');
+      return { name: g.name, mode: g.mode === 'order' ? 'in order' : (g.mode === 'same' ? 'at the same time' : 'for each item'), to: to ? 'then ' + to : 'the end', pick: function () { self.setState({ grp: g.id, rail: 'group' }); },
+        steps: g.steps.map(function (id) { var d = def(id); return { name: d.name, sub: d.kind + (d.model ? ' · ' + d.model : ''), dot: showRun ? liveDot(id) : '#cfcdc6', dotAn: showRun ? liveAn(id) : 'none', bg: id === selStep ? '#faf9ff' : '#ffffff', pick: function () { self.setState({ sel: id, rail: 'step' }); } }; }) }; });
+    V.code = 'workflow: ' + w.name + '\nversion: ' + (published ? nextV : nextV + ' (draft)') + '\nlevel: ' + w.level + '\ntrigger: ' + w.trig.text + '\ngroups:\n' + groups.map(function (g) { return '  - ' + g.name + ' (' + g.mode + ')\n' + g.steps.map(function (id) { var d = def(id); return '      - ' + d.name + ': ' + d.kind + (d.model ? ', ' + d.model : '') + ', ' + d.guard; }).join('\n'); }).join('\n') + '\npipes:\n' + PIPES.map(function (p) { return '  - ' + (byId[p.from] ? byId[p.from].name : p.from) + ' -> ' + (byId[p.to] ? byId[p.to].name : p.to) + (p.label ? ' when "' + p.label + '"' : ''); }).join('\n');
+    V.copyCode = H.say('Copied.', { tone: 'info', ms: 1800 });
+    var prof = (st.prof || {})[selStep] || 'Standard';
+    V.profile = ['Light', 'Standard', 'Strict'].map(function (x) { var on = x === prof; return { label: x, on: on, bg: on ? '#ffffff' : 'transparent', fg: on ? '#17161a' : '#5c5a54', sh: on ? '0 1px 2px rgba(30,28,24,0.06)' : 'none',
+      pick: function () { var o = Object.assign({}, st.prof || {}); o[selStep] = x; self.setState({ prof: o, dirtyAt: H.T }); H.toast({ Light: 'Light: only the first check runs. Use it for steps that are cheap to repeat.', Standard: 'Standard: every check of the step must pass.', Strict: 'Strict: every check must pass, and a judge on another model must score 8 of 10.' }[x], { tone: 'info' }); } }; });
+    if (V.sel && V.sel.checks) { V.sel.checks = prof === 'Light' ? V.sel.checks.slice(0, 1) : (prof === 'Strict' ? V.sel.checks.concat([{ name: 'Judge on another model', sub: 'Reads the result against the rubric and must score 8 of 10' }]) : V.sel.checks); }
+    V.lvNum = String(w.level);
+    var other = D.person(w.owner === 'omid' ? 'lena' : 'omid'); var oav = H.av(other.name); V.whoI = oav.i; V.whoBg = oav.bg; V.whoFg = oav.fg; V.whoText = other.name + ' is viewing this draft';
+    V.who = H.drawer({ title: 'Who has this draft open', sub: w.name, icon: 'users', tone: 'info', chips: [['You are editing', 'ok']],
+      sections: [{ t: 'Here now', rows: [['You', 'editing since 13:58'], [other.name, 'viewing since 14:01']] },
+        { t: 'One person edits at a time', text: 'The first person who opens the builder holds the draft. Everyone else sees the canvas without the controls that change it, and each change shows for them as it is saved.' },
+        { t: 'Taking over', text: 'A viewer can ask to take over. The editor sees the request and has 30 seconds to say no. After that the draft moves to the person who asked. The draft is saved after each change, so nothing is lost when it moves.' },
+        { note: 'Closing the builder, or 10 minutes without a change, frees the draft for the next person.', tone: 'mute' }],
+      actions: [{ label: 'Close' }, { label: 'Hand the draft to ' + other.name.split(' ')[0], kind: 'primary', do: function () { H.toast(other.name + ' was asked. The draft moves when they accept.', { tone: 'info' }); } }] });
+    V.openVersions = H.drawer({ title: 'Versions of "' + w.name + '"', sub: w.version ? 'v' + w.version + ' is live. New runs use it.' : 'It was never published.', icon: 'history', tone: 'info', chips: [[published ? 'v' + nextV + ' live' : 'v' + nextV + ' draft', published ? 'ok' : 'warn']],
+      sections: [{ t: 'Newest first', list: [{ t: 'v' + nextV + (published ? ' · live' : ' · the draft you are editing'), n: published ? 'Published just now' : 'Saved after each change. Not live yet.', tone: published ? 'ok' : 'warn' }].concat(D.wfVersions(w, 5).map(function (v, vi) { return { t: v.v + ' · ' + v.note, n: v.who + ' · ' + v.when + (v.live && !published ? ' · live' : ''), tone: v.live && !published ? 'ok' : 'mute' }; })) },
+        { note: 'Every published version is kept. Rolling back makes an old version live again as a new version, with a reason.', tone: 'mute' }],
+      actions: [{ label: 'Close' }, { label: 'Publish panel', do: function () { self.setState({ rail: 'publish' }); } }, { label: 'All versions', kind: 'primary', file: 'Workflow', sel: { wf: w.id } }] });
+    var Z = st.zoom || 100; V.zoom = String(Z / 100); V.zoomInv = String(Math.round(10000 / Z) / 100); V.zoomText = Z + '%';
+    V.zoomIn = function () { self.setState({ zoom: Math.min(130, Z + 10) }); }; V.zoomOut = function () { self.setState({ zoom: Math.max(60, Z - 10) }); };
+    V.zoomFit = function () { self.setState({ zoom: 100, groups: null }); H.toast('The canvas is back to 100%, with every group in its place.', { tone: 'info', ms: 2200 }); };
+    H.forms.renameStep = { title: 'Rename the step', sub: 'The name shows on the canvas, in runs and on cards.', icon: 'edit', w: 520, submit: 'Rename', fields: [{ k: 'name', label: 'Name', kind: 'text', span: 2, req: true, len: 40, val: s0.name }],
+      done: function (v) { var o = Object.assign({}, names); o[selStep] = v.name; self.setState({ names: o, dirtyAt: H.T }); H.toast('The step is called "' + v.name + '" now.'); } };
+    H.forms.moveStep = { title: 'Move "' + s0.name + '" to another group', sub: 'It goes to the end of that group. You can also drag it on the canvas.', icon: 'route', w: 520, submit: 'Move it', fields: [{ k: 'to', label: 'Group', kind: 'select', span: 2, val: gOfStep.id, opts: grpOpts, check: function (v) { return v === gOfStep.id ? 'It is already in this group.' : ''; } }],
+      done: function (v) { setGroups(function (gs) { gs.forEach(function (g) { g.steps = g.steps.filter(function (x) { return x !== selStep; }); }); gs.filter(function (g) { return g.id === v.to; })[0].steps.push(selStep); }, { dirtyAt: H.T }); H.toast('"' + s0.name + '" was moved.'); } };
+    H.forms.renameGroup = { title: 'Rename the group', sub: 'A group is one stage of the pipeline.', icon: 'edit', w: 520, submit: 'Rename', fields: [{ k: 'name', label: 'Name', kind: 'text', span: 2, req: true, len: 24, val: g0.name }],
+      done: function (v) { setGroups(function (gs) { gs.filter(function (g) { return g.id === g0.id; })[0].name = v.name; }, { dirtyAt: H.T }); H.toast('The group is called "' + v.name + '" now.'); } };
+    V.renameStep = H.form('renameStep'); V.moveStep = groups.length > 1 ? H.form('moveStep') : H.say('There is only one group. Add a group first.', { tone: 'info' }); V.renameGroup = H.form('renameGroup');
+    V.removeStep = H.ask({ title: 'Remove the step "' + s0.name + '"?', text: 'It leaves the draft. Steps after it that read its result will show a missing value until you fix them. The live version is not touched.', ok: 'Remove it', tone: 'danger',
+      then: function () { var before = groups; setGroups(function (gs) { gs.forEach(function (g) { g.steps = g.steps.filter(function (x) { return x !== selStep; }); }); }, { sel: null, dirtyAt: H.T }); H.toast('"' + s0.name + '" was removed from the draft.', { undo: function () { self.setState({ groups: before, sel: selStep }); } }); } });
+    V.removeGroup = g0.steps.length ? H.say('Move its ' + g0.steps.length + ' steps to another group first. A group with steps cannot be removed.', { tone: 'warn' }) : H.ask({ title: 'Remove the group "' + g0.name + '"?', text: 'The group and its pipes leave the draft.', ok: 'Remove it', tone: 'danger', then: function () { var before = groups; setGroups(function (gs) { var i = gs.map(function (g) { return g.id; }).indexOf(g0.id); gs.splice(i, 1); }, { grp: null, rail: 'step', dirtyAt: H.T }); H.toast('The group was removed.', { undo: function () { self.setState({ groups: before }); } }); } });
+    V.wfName = w.name; V.savedText = st.dirtyAt !== undefined && H.T - st.dirtyAt < 2 ? 'saving…' : (st.dirtyAt !== undefined ? 'saved ' + H.ago(H.T - st.dirtyAt - 2) : 'saved ' + H.ago(12 + sim.T % 45)); V.verText = published ? 'v' + nextV + ' live' : (w.version ? 'v' + nextV + ' draft · v' + w.version + ' live' : 'draft, never published'); V.publishText = published ? 'Published' : 'Publish v' + nextV;
+    V.levelText = 'Level ' + w.level + ' · ' + D.levels[w.level - 1][2]; V.goTrust = H.go({ wf: w.id }, { tab: 'trust' }); V.dryRun = H.form('runNow', { sandbox: true }); V.goRun = H.go({ wf: w.id, run: 'latest' });
+    V.hasRun = hasRun; V.runText = showRun ? 'Hide the latest run' : 'Show the latest run';
+    var LT = { run: ['#dcdaf7', '#faf9ff', '#4f4bcc', '#6d69e6', 'mk-pulse-i 1.6s infinite'], wait: ['#f0e1b8', '#fdf8ea', '#8a5a00', '#e0a23a', 'mk-pulse-a 2.2s infinite'], fail: ['#f0d5dc', '#fdf4f6', '#a23a52', '#c8546d', 'none'], ok: ['#cfe9dc', '#f3f8f4', '#177a53', '#1f9d6b', 'none'] }[LV.state];
+    V.liveOn = showRun && !!LT; if (LT) { V.liveBd = LT[0]; V.liveBg = LT[1]; V.liveFg = LT[2]; V.liveDot = LT[3]; V.liveAn = LT[4]; var curStep = w.steps[Math.min(w.steps.length - 1, LV.done)].name; V.liveText = LV.state === 'ok' ? 'The latest run finished well' : (LV.state === 'run' ? 'Live: running "' + curStep + '"' : (LV.state === 'wait' ? 'Live: waits for a person at "' + curStep + '"' : 'The latest run failed at "' + curStep + '"')); }
+    V.runLog = !hasRun ? 'no run yet · try it in the sandbox to see one here' : 'run #' + H.num(D.runNo(w, sim)) + ' · ' + (LV.state === 'ok' ? 'finished well' : (LV.state === 'run' ? 'running "' + curStep + '"' : (LV.state === 'wait' ? 'waits at "' + curStep + '"' : (LV.state === 'fail' ? 'failed at "' + curStep + '"' : 'no run yet')))) + ' · ' + w.cost;
+    var stepOpts = Object.keys(DEF).map(function (id) { return [id, DEF[id].name]; }); var grpOpts = groups.map(function (g) { return [g.id, g.name]; });
+    var pipeForm = function (title, sub, loop) { return { title: title, sub: sub, icon: loop ? 'loop' : 'branch', w: 660, submit: loop ? 'Add the loop' : 'Add the pipe', note: 'It goes into the draft. Nothing is live until you publish.',
+      fields: [{ k: 'from', label: 'From group', kind: 'select', val: selGroup, opts: grpOpts }, { k: 'to', label: loop ? 'Back to group' : 'To group', kind: 'select', val: grpOpts[0][0], opts: grpOpts, check: function (v, all) { return !loop && v === all.from ? 'A pipe goes to another group. For the same group, add a loop.' : ''; } },
+        { k: 'value', label: 'When this value', kind: 'select', val: stepOpts[0][0], opts: stepOpts.map(function (o) { return [o[0], o[1] + ' · result']; }), help: 'A value that an earlier step handed on.' }, { k: 'op', label: 'Is', kind: 'select', val: 'eq', opts: [['eq', 'equal to'], ['ne', 'not equal to'], ['lt', 'less than'], ['gt', 'more than'], ['has', 'contains'], ['empty', 'empty']] },
+        { k: 'cmp', label: 'Compared with', kind: 'text', req: true, ph: loop ? 'changes' : 'approved', when: { k: 'op', in: ['eq', 'ne', 'lt', 'gt', 'has'] } }, { k: 'label', label: 'Name on the pipe', kind: 'text', req: true, len: 28, val: loop ? 'Redo, max 2' : 'If approved' },
+        { k: 'cap', label: 'At most this many rounds', kind: 'num', req: true, val: 2, min: 1, max: 5, unit: 'rounds', when: { k: 'op', in: loop ? ['eq', 'ne', 'lt', 'gt', 'has', 'empty'] : [] }, help: 'Every loop needs a cap. After it, the run takes the other pipe or asks a person.' }],
+      done: function (v) { self.setState({ pipes: (st.pipes || []).concat([{ from: v.from, to: v.to, label: loop && !/\d/.test(v.label) ? v.label + ', max ' + v.cap : v.label, tone: loop ? 'loop' : 'ok', back: !!loop }]), grp: v.from, rail: 'group', dirtyAt: H.T }); H.toast((loop ? 'The loop "' : 'The pipe "') + v.label + '" was added to the draft.'); } }; };
+    H.forms.cond = pipeForm('Add a condition and a pipe', 'A group goes on to another group when a value fits.', false);
+    H.forms.loop = pipeForm('Add a loop', 'A group sends the run back to an earlier group, with a cap.', true);
+    V.addCondition = H.form('cond'); V.addPipe = H.form('cond'); V.addLoop = H.form('loop');
+    V.pickValue = H.drawer({ title: 'Values from earlier steps', sub: 'What "' + s0.name + '" can read. Put one into the prompt or a field.', icon: 'data', tone: 'info',
+      sections: [{ t: 'Handed on so far', list: Object.keys(DEF).slice(0, Math.max(1, Object.keys(DEF).indexOf(selStep))).map(function (id) { return { t: id + '.' + (DEF[id].gives || ['result'])[0], n: 'from "' + DEF[id].name + '"', tone: 'info' }; }) }, { note: 'A step can only read what a step before it handed on. A value that is missing at run time stops the step with a clear error.', tone: 'mute' }],
+      actions: [{ label: 'Close' }, { label: 'Insert the newest value', kind: 'primary', do: function () { H.toast('The value was put into the prompt of "' + s0.name + '".'); } }] });
+    var CHAT0 = [{ me: true, text: 'If the editor rejects the post, send the notes back to the writer instead of stopping.' }, { bot: true, text: 'I would add a pipe from "Decide" back to "Write" with the condition "rejected with notes", capped at 2 rounds, and keep "Send back" for the third time.', prop: { id: 'p0', kind: 'pipe', chips: ['+ 1 pipe', '+ 1 condition'] } }];
+    var chat = st.chat || (w.id === 'publish-post' ? CHAT0 : [{ bot: true, text: 'Tell me what to change in "' + w.name + '". I write the change as a draft, and you apply it or drop it.' }]); var props = st.props || {}; var lastApplied = st.lastApplied;
+    V.chat = chat.map(function (c) { var p = c.prop; var state = p ? props[p.id] : null;
+      return { me: !!c.me, bot: !!c.bot, text: c.text, hasProp: !!p, chips: p ? p.chips.map(function (t) { return { t: t, bg: '#edf7f1', fg: '#177a53' }; }).concat([{ t: 'nothing is live until you publish', bg: '#f2f1ec', fg: '#5c5a54' }]) : [], open: !!p && !state, closed: !!p && !!state,
+        done: state === 'applied' ? 'Applied to the draft' : 'Discarded', dBg: state === 'applied' ? '#edf7f1' : '#f2f1ec', dFg: state === 'applied' ? '#177a53' : '#5c5a54', canUndo: !!p && state === 'applied' && lastApplied === p.id,
+        apply: function () { var o = Object.assign({}, props); o[p.id] = 'applied'; var kind = p.kind || 'step'; var gById = function (nm) { return groups.filter(function (g) { return g.name === nm; })[0]; };
+          if (p.id === 'p0' && w.id === 'publish-post') { self.setState({ props: o, lastApplied: p.id, lastStep: null, lastPipe: false, dirtyAt: H.T }); }
+          else if (kind === 'pipe' || kind === 'loop') { var from = kind === 'pipe' ? (gById('Decide') || groups[groups.length - 1]) : (groups[Math.min(groups.length - 1, groups.map(function (g) { return g.id; }).indexOf(selGroup) + 1)] || groups[groups.length - 1]); var to = kind === 'pipe' ? (gById('Write') || groups[0]) : (groups.filter(function (g) { return g.id === selGroup; })[0] || groups[0]);
+            if (from.id === to.id) { to = groups[0]; }
+            self.setState({ pipes: (st.pipes || []).concat([{ from: from.id, to: to.id, label: kind === 'pipe' ? 'Rejected with notes, max 2' : 'Go back, max 2', tone: 'loop', back: true }]), props: o, lastApplied: p.id, lastStep: null, lastPipe: true, dirtyAt: H.T }); }
+          else { var id = 'a' + Object.keys(st.extra || {}).length; var e = Object.assign({}, st.extra || {});
+            e[id] = kind === 'check' ? { name: 'Check the result of "' + s0.name + '"', kind: 'Checks', tone: 'checks', icon: 'check', sub: 'Standard · stops the run when it fails', instr: 'Runs right after "' + s0.name + '". When a check fails the run stops and the owner is told.', fields: [{ k: 'When a check fails', v: 'Stop the run', note: 'or redo the step' }], uses: [selStep + '.result'], gives: ['passed'], guard: 'runs alone', why: 'A check only reads.', ok: 0, tools: [], skills: [] }
+              : (kind === 'approval' ? { name: 'Ask a person first', kind: 'Decision', tone: 'human', icon: 'user', sub: 'People of ' + w.project + ' · expires in 24 h', instr: 'Asks a person before the first outside action. The card shows what the run wants to do and its evidence.', fields: [{ k: 'Who may answer', v: 'People of ' + w.project, note: 'permission' }, { k: 'Expires after', v: '24 hours', note: 'then the run stops' }], uses: ['the result so far'], gives: ['answer'], guard: 'always a person', why: 'A decision card is never answered by an agent.', ok: 0, tools: [], skills: [] }
+              : { name: p.step || 'A new step', kind: 'Logic', tone: 'action', icon: 'loop', sub: 'added by the assistant', instr: 'A change the assistant wrote. Check its setup before you publish.', fields: [], uses: ['the result so far'], gives: ['result'], guard: 'runs alone', why: 'It only moves the run.', ok: 0, tools: [], skills: [] });
+            setGroups(function (gs) { var firstOut = null; gs.forEach(function (g) { g.steps.forEach(function (x) { var dd = def(x); if (!firstOut && dd && dd.tone === 'action' && dd.guard !== 'runs alone') { firstOut = [g, x]; } }); });
+              if (kind === 'approval' && firstOut) { firstOut[0].steps.splice(firstOut[0].steps.indexOf(firstOut[1]), 0, id); }
+              else { var tg = gs.filter(function (g) { return g.steps.indexOf(selStep) >= 0; })[0] || gs.filter(function (g) { return g.id === selGroup; })[0] || gs[0]; var at = tg.steps.indexOf(selStep); tg.steps.splice(kind === 'check' && at >= 0 ? at + 1 : tg.steps.length, 0, id); } }, { extra: e, props: o, lastApplied: p.id, lastStep: id, lastPipe: false, sel: id, rail: 'step', dirtyAt: H.T }); }
+          H.toast('Applied to the draft. Nothing is live until you publish.', { undo: function () { V.undoLast(); } }); },
+        discard: function () { var o = Object.assign({}, props); o[p.id] = 'discarded'; self.setState({ props: o }); H.toast('The proposal was dropped. Nothing changed.', { tone: 'info' }); },
+        undo: function () { V.undoLast(); } }; });
+    V.undoLast = function () { var cs = self.state || {}; var id = cs.lastStep; var pid = cs.lastApplied; if (!pid) { H.toast('There is nothing to undo.', { tone: 'info' }); return; } var o = Object.assign({}, cs.props || {}); delete o[pid];
+      if (cs.lastPipe || !id) { self.setState({ pipes: cs.lastPipe ? (cs.pipes || []).slice(0, -1) : (cs.pipes || []), props: o, lastApplied: null, lastPipe: false }); H.toast('The last change was undone.', { tone: 'info' }); return; }
+      setGroups(function (gs) { gs.forEach(function (g) { g.steps = g.steps.filter(function (s) { return s !== id; }); }); }, { props: o, lastApplied: null, lastStep: null }); H.toast('The last change was undone.', { tone: 'info' }); };
+    V.ask = st.ask || ''; V.setAsk = function (e) { self.setState({ ask: e.target.value, askErr: '' }); }; V.askErr = st.askErr || ''; V.askBd = st.askErr ? '#d98a9a' : '#ecebe6'; V.botTyping = !!st.typing; V.sendOp = st.typing ? '0.6' : '1';
+    V.send = function () { var text = (st.ask || '').trim(); if (st.typing) { return; } if (!text) { self.setState({ askErr: 'Write what you want to change first.' }); return; }
+      var mine = chat.concat([{ me: true, text: text }]); self.setState({ chat: mine, ask: '', typing: true });
+      var what = /check|verify|test/i.test(text) ? ['add a check right after "' + s0.name + '" that stops the run when it fails', 'A new check', '+ 1 check', 'check'] : (/loop|again|retry|redo/i.test(text) ? ['add a loop back to "' + g0.name + '" with a cap of 2 rounds', 'Go back, max 2', '+ 1 loop', 'loop'] : (/approve|ask|person|human/i.test(text) ? ['add an approval before the first outside action', 'Ask a person first', '+ 1 approval', 'approval'] : ['add one step to the group "' + g0.name + '" that does it', 'A new step', '+ 1 step', 'step']));
+      setTimeout(function () { self.setState({ chat: mine.concat([{ bot: true, text: 'I can ' + what[0] + '. It changes nothing else, and the saved test cases still apply.', prop: { id: 'p' + mine.length, kind: what[3], chips: [what[2]], step: what[1] } }]), typing: false }); }, 1700); };
+    H.forms.publish = { title: 'Publish v' + nextV + ' of "' + w.name + '"', sub: 'New runs use it at once. A run that is going now finishes on the old version.', icon: 'upload', w: 640, submit: 'Publish v' + nextV, busy: 'Running the saved test cases…',
+      fields: [{ k: 'note', label: 'What changed', kind: 'area', rows: 2, req: true, len: 160, ph: 'Adds the fix loop after the checks', help: 'Shown in the list of versions.' }, { k: 'tests', label: 'Run the 20 saved test cases first', kind: 'toggle', val: true, note: 'A case that scores lower than the live version stops the publish and shows you why.' }, { k: 'tell', label: 'Tell the owner and the people who answer its cards', kind: 'toggle', val: true, note: 'In the admin, and in their chat when they linked one.' }],
+      done: function (v) { self.setState({ published: true, pubNote: v.note }); H.toast('v' + nextV + ' is live. New runs use it.', { href: 'Workflow.dc.html', linkText: 'Open the workflow' }); } };
+    V.publish = published ? H.say('v' + nextV + ' is already live. Change something to make a new draft.', { tone: 'info' }) : H.form('publish'); V.pubBtn = published ? 'v' + nextV + ' is live' : 'Publish v' + nextV; V.pubOp = published ? '0.6' : '1';
+    V.pubTitle = published ? 'v' + nextV + ' is live' : 'Before you publish v' + nextV; V.pubNote = published ? 'Published just now: "' + (st.pubNote || '') + '". Runs that were going finished on v' + (nextV - 1) + '.' : (LV.state === 'run' || LV.state === 'wait' ? 'One run is in flight. It finishes on v' + (nextV - 1) + '. New runs use v' + nextV + '.' : 'No run is in flight. New runs use v' + nextV + ' at once.');
+    V.versions = V.versions.map(function (x, i) { var o = Object.assign({}, x); if (published && i === 0) { o.state = 'Live'; o.sBg = '#edf7f1'; o.sFg = '#177a53'; o.meta = 'Live since just now'; } if (published && i === 1) { o.state = 'Roll back'; o.sBg = '#f2f1ec'; o.sFg = '#3a382f'; }
+      o.act = o.state === 'Roll back' ? H.ask({ title: 'Roll back to ' + x.n + '?', text: 'The old version is published again as a new version. Its saved test cases run first, and a failing case stops the roll back.', ok: 'Roll back', reason: { label: 'Why', ph: 'The new prompt made drafts too short', req: true }, then: function () { H.toast('Rolled back: ' + x.n + ' is live again as a new version.'); } })
+        : (o.state === 'Draft' ? function () { self.setState({ rail: 'publish' }); H.toast('This is the draft you are editing.', { tone: 'info' }); } : H.say(x.n + ' is the live version. Runs use it now.', { tone: 'info' })); return o; });
+    return V;

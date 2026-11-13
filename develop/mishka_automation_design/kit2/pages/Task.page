@@ -1,0 +1,267 @@
+@@meta
+title=Opens from Coding agents: one task
+height=1380
+tab=agents
+@@head
+[Automation](Main) · [Coding agents](Agents) · {{t.repo}} | {{t.title}} | {{t.sub}}
+@@h1
+<span style="$pill; background: {{t.pBg}}; color: {{t.pFg}}"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{t.dot}}; animation: {{t.dotAn}}"></span>{{t.state}}</span><span style="$chip">{{t.agent}}</span><span style="$chip">Level {{t.level}}</span>
+@@actions
+<sc-if value="{{a.canAnswer}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.refuse}}" style="$btn2; height: 40px; border-color: #f0d5dc; color: #a23a52">Refuse</button><button type="button" class="mk-btn" onClick="{{a.approve}}" style="$btn"><ic n="check" s="14" w="2.2"/>Approve once</button></sc-if>
+<sc-if value="{{a.hasCard}}" hint-placeholder-val="{{false}}"><a class="mk-btn" href="Decisions.dc.html" onClick="{{a.goCard}}" style="$btn"><ic n="checkc" s="14"/>Open the card</a></sc-if>
+<sc-if value="{{a.canGive}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.give}}" style="$btn"><ic n="bot" s="14"/>Give it to an agent</button></sc-if>
+<sc-if value="{{a.canTake}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-btn" onClick="{{a.take}}" style="$btn"><ic n="user" s="14"/>Take it over</button></sc-if>
+<sc-if value="{{a.canAgain}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{a.again}}" style="$btn2; height: 40px"><ic n="refresh" s="14"/>Run it again</button></sc-if>
+<sc-if value="{{a.canStop}}" hint-placeholder-val="{{true}}"><button type="button" class="mk-b2" onClick="{{a.stop}}" style="$btn2; height: 40px"><ic n="stop" s="14"/>Stop the job</button></sc-if>
+<sc-if value="{{a.hasPr}}" hint-placeholder-val="{{false}}"><a class="mk-btn" href="{{a.prHref}}" target="_blank" rel="noopener" style="$btn"><ic n="ext" s="14"/>Open the pull request</a></sc-if>
+<sc-if value="{{a.hasRun}}" hint-placeholder-val="{{true}}"><a class="mk-b2" href="Run.dc.html" onClick="{{a.goRun}}" style="$btn2; height: 40px"><ic n="play" s="14"/>Open the run</a></sc-if>
+@@main
+<sc-if value="{{b.live}}" hint-placeholder-val="{{true}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #dcdaf7; background: #faf9ff; padding: 14px 18px">
+<span style="width: 36px; height: 36px; $tile; background: #eeedfb; color: #4f4bcc; animation: mk-glow 2s infinite"><ic n="pulse" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div>
+<div style="margin-top: 8px; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{b.pct}}; height: 100%; border-radius: 4px; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div></div>
+<span style="$mono">{{b.side}}</span>
+</section>
+</sc-if>
+<sc-if value="{{b.wait}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #f0e1b8; background: #fffdf6; padding: 14px 18px; animation: mk-in .25s">
+<span style="width: 36px; height: 36px; $tile; background: #fbf0e3; color: #8a5a00; animation: mk-pulse-a 2.2s infinite"><ic n="user" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div>
+<span style="$pill; background: #fdf3dc; color: #8a5a00; font-family: 'JetBrains Mono', monospace">{{b.side}}</span>
+</section>
+</sc-if>
+<sc-if value="{{b.fail}}" hint-placeholder-val="{{false}}">
+<section style="border-radius: 16px; border: 1px solid #f0d5dc; background: #fdf4f6; padding: 16px 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px"><span style="width: 36px; height: 36px; $tile; background: #fbe3e8; color: #a23a52"><ic n="warn" s="18"/></span><div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div><button type="button" class="mk-b2" onClick="{{a.hint}}" style="$btn2; border-color: #f0d5dc">Run it again with a hint</button></div>
+<div style="margin-top: 12px; border-radius: 12px; background: #17161a; padding: 11px 13px"><div style="font-size: 10.5px; font-weight: 700; color: #f08aa0">{{b.errTitle}}</div><div style="margin-top: 6px; $mono; font-size: 11.5px; line-height: 1.6; color: #e8e6f0; white-space: pre-wrap; overflow-wrap: anywhere">{{b.code}}</div></div>
+</section>
+</sc-if>
+<sc-if value="{{b.plain}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px {{b.line}} {{b.bd}}; background: {{b.bg}}; padding: 13px 18px; animation: mk-in .25s"><span style="width: 36px; height: 36px; $tile; background: {{b.tile}}; color: {{b.ink}}"><ic d="{{b.icon}}" s="18"/></span><div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{b.title}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{b.text}}</div></div><sc-if value="{{b.hasBtn}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{b.btn}}" style="$btn2">{{b.btnText}}</button></sc-if></section>
+</sc-if>
+
+<section style="$card; padding: 18px 20px 16px">
+<div style="display: flex; align-items: flex-start">
+<sc-for list="{{stages}}" as="p" hint-placeholder-count="6"><div style="flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0"><div style="display: flex; align-items: center; width: 100%"><span style="height: 2px; flex: 1 1 0; background: {{p.l}}; transition: background .4s"></span><span style="width: 30px; height: 30px; $tile; border-radius: 50%; background: {{p.bg}}; color: {{p.fg}}; border: 2px solid {{p.bd}}; font-size: 11.5px; font-weight: 800; animation: {{p.an}}; transition: background .4s, border-color .4s">{{p.n}}</span><span style="height: 2px; flex: 1 1 0; background: {{p.r}}; transition: background .4s"></span></div><span style="font-size: 12px; font-weight: 700; color: {{p.tx}}; text-align: center">{{p.name}}</span><span style="$sub; font-size: 10.5px; text-align: center">{{p.sub}}</span></div></sc-for>
+</div>
+</section>
+
+<utabs x="tabs"/>
+<sc-if value="{{tabLd}}" hint-placeholder-val="{{false}}"><section aria-busy="true" style="$card; padding: 20px; display: flex; flex-direction: column; gap: 12px"><sc-for list="{{tabSkel}}" as="k" hint-placeholder-count="5"><span style="display: block; height: 16px; width: {{k}}; $skel"></span></sc-for></section></sc-if>
+<div style="display: {{tabDisp}}">
+
+<sc-if value="{{is.overview}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">What it is doing</h2><div style="margin-top: 3px; $sub">Our own log of the session: thread, turn, item. New lines arrive as it works.</div></div><span style="$pill; background: {{liveBg}}; color: {{liveFg}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{liveDot}}; animation: {{liveAn}}"></span>{{liveText}}</span></div>
+<div style="background: #17161a; color: #ffffff; padding: 14px 16px 16px; min-height: 250px; display: flex; flex-direction: column; gap: 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5"><sc-for list="{{lines}}" as="l" hint-placeholder-count="7"><div style="display: flex; gap: 12px; animation: mk-in .25s"><span style="width: 52px; flex: none; color: #8a877f">{{l.t}}</span><span style="flex: 1 1 auto; color: {{l.fg}}">{{l.m}}</span></div></sc-for><sc-if value="{{moving}}" hint-placeholder-val="{{true}}"><div style="display: flex; gap: 12px"><span style="width: 52px; flex: none; color: #8a877f">now</span><span style="color: #a5a1ff">{{note}}<span style="animation: mk-caret 1s steps(1) infinite"> ▍</span></span></div></sc-if></div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">The work</h2><div style="margin-top: 3px; $sub">{{work.from}}</div>
+<div style="margin-top: 10px; font-size: 13px; font-weight: 500; line-height: 1.6; color: #3a382f">{{work.body}}</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px"><a class="mk-b2" href="{{work.href}}" target="_blank" rel="noopener" style="$btn2; height: 32px"><ic n="ext" s="13"/>{{work.linkText}}</a><button type="button" class="mk-b2" onClick="{{copyBranch}}" style="$btn2; height: 32px"><ic n="copy" s="13"/>Copy the branch name</button></div>
+</section>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Facts</h2>
+<div style="margin-top: 12px; display: flex; flex-direction: column">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="7"><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid #f0efea"><span style="flex: none; $sub">{{f.k}}</span><sc-if value="{{f.plain}}" hint-placeholder-val="{{true}}"><span style="min-width: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: #17161a; font-family: {{f.ff}}; overflow-wrap: anywhere">{{f.v}}</span></sc-if><sc-if value="{{f.link}}" hint-placeholder-val="{{false}}"><a href="{{f.href}}" onClick="{{f.go}}" style="min-width: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: #4f4bcc; text-decoration: none">{{f.v}}</a></sc-if></div></sc-for>
+</div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">Its workspace</h2><div style="margin-top: 3px; $sub">A branch for this run, in a box it cannot leave.</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 5px"><span style="$chip">{{box.kind}}</span><sc-for list="{{box.hosts}}" as="h" hint-placeholder-count="3"><span style="$chip; border-color: #cfe9dc; background: #edf7f1; color: #177a53">{{h}}</span></sc-for><span style="$chip; border-color: #f0d5dc; background: #fbeef1; color: #a23a52">everything else refused</span></div>
+<div style="margin-top: 13px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{box.facts}}" as="x" hint-placeholder-count="3"><div style="display: flex; align-items: flex-start; gap: 10px"><span style="width: 26px; height: 26px; $tile; border-radius: 8px; background: {{x.tile}}; color: {{x.ink}}"><ic d="{{x.icon}}" s="13"/></span><span style="min-width: 0"><span style="display: block; font-size: 12.5px; font-weight: 700; color: #17161a">{{x.k}}</span><span style="display: block; $sub; font-size: 11.5px">{{x.v}}</span></span></div></sc-for>
+</div>
+<a href="Agents.dc.html" style="display: inline-block; margin-top: 12px; $more">Workspace rules of the site</a>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.changes}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; overflow: hidden">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">Files</h2><div style="margin-top: 3px; $sub">{{filesSub}}</div></div>
+<sc-for list="{{files}}" as="f" hint-placeholder-count="2"><button type="button" class="mk-row" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; border: none; border-top: 1px solid #f0efea; border-left: 3px solid {{f.rail}}; background: {{f.bg}}; padding: 10px 18px; text-align: left; cursor: pointer"><span style="flex: 1 1 auto; min-width: 0; $mono; font-size: 11.5px; color: #17161a; overflow-wrap: anywhere">{{f.path}}</span><span style="$mono; color: #177a53">+{{f.add}}</span><span style="$mono; color: #a23a52">−{{f.del}}</span></button></sc-for>
+<sc-if value="{{noFiles}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 26px 20px"><div style="font-size: 13.5px; font-weight: 700; color: #17161a">No file was changed yet</div><div style="$sub">The agent reproduces the bug first. Its changes show here as it writes them.</div></div></sc-if>
+</section>
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">The change</h2><div style="margin-top: 3px; $sub">{{diffSub}}</div></div><button type="button" class="mk-b2" onClick="{{copyDiff}}" style="$btn2; height: 32px"><ic n="copy" s="13"/>Copy the diff</button></div>
+<div style="background: #17161a; color: #ffffff; padding: 14px 16px 16px; min-height: 220px; display: flex; flex-direction: column; gap: 6px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5"><sc-for list="{{diff}}" as="l" hint-placeholder-count="6"><div style="display: flex; gap: 12px"><span style="width: 40px; flex: none; color: #8a877f">{{l.t}}</span><span style="flex: 1 1 auto; color: {{l.fg}}; overflow-wrap: anywhere">{{l.m}}</span></div></sc-for></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{is.checks}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; animation: mk-fade .2s">
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 12px"><div><h2 style="$h2">Server checks</h2><div style="margin-top: 3px; $sub">Only these can pass the task. The agent cannot pass its own work.</div></div><button type="button" class="mk-b2" onClick="{{recheck}}" style="$btn2; opacity: {{recheckOp}}"><ic n="refresh" s="13"/>{{recheckText}}</button></div>
+<sc-for list="{{checks}}" as="c" hint-placeholder-count="5"><button type="button" class="mk-row" onClick="{{c.open}}" style="display: flex; align-items: center; gap: 11px; width: 100%; box-sizing: border-box; border: none; border-top: 1px solid #f0efea; background: #ffffff; padding: 11px 20px; text-align: left; cursor: pointer"><span style="width: 22px; height: 22px; flex: none; border-radius: 50%; background: {{c.bg}}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; animation: {{c.an}}">{{c.mark}}</span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 13px; font-weight: 700; color: #17161a">{{c.name}}</span><span style="display: block; $sub; font-size: 11.5px">{{c.sub}}</span></span><span style="$mono; color: {{c.fg}}">{{c.res}}</span></button></sc-for>
+<sc-if value="{{hasCheckOut}}" hint-placeholder-val="{{true}}"><div style="border-top: 1px solid #f0efea; background: #17161a; padding: 12px 16px"><div style="font-size: 10.5px; font-weight: 700; color: {{checkOutFg}}">{{checkOutTitle}}</div><div style="margin-top: 6px; $mono; font-size: 11.5px; line-height: 1.6; color: #e8e6f0; white-space: pre-wrap; overflow-wrap: anywhere">{{checkOut}}</div></div></sc-if>
+</section>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section style="$card; padding: 20px">
+<h2 style="$h2">Evidence</h2><div style="margin-top: 3px; $sub">Before and after, recorded by the server.</div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px"><sc-for list="{{proof}}" as="p" hint-placeholder-count="3"><div style="display: flex; align-items: flex-start; gap: 10px; $soft; padding: 9px 11px"><span style="width: 8px; height: 8px; flex: none; margin-top: 5px; border-radius: 50%; background: {{p.dot}}"></span><span style="flex: 1 1 auto; min-width: 0"><span style="display: block; font-size: 12px; font-weight: 700; color: #17161a">{{p.k}}</span><span style="display: block; $sub; font-size: 11.5px">{{p.v}}</span></span></div></sc-for></div>
+</section>
+<section style="$card; padding: 20px">
+<h2 style="$h2">Fix rounds</h2><div style="margin-top: 3px; $sub">After a failed check the agent may try again, at most twice. Then a person takes over.</div>
+<div style="margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{rounds}}" as="r" hint-placeholder-count="2"><div style="border-radius: 12px; border: 1px solid {{r.bd}}; background: {{r.bg}}; padding: 10px 12px"><div style="font-size: 10.5px; font-weight: 700; color: {{r.fg}}">{{r.k}}</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 700; color: #17161a">{{r.v}}</div></div></sc-for></div>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.talk}}" hint-placeholder-val="{{false}}">
+<section style="$card; padding: 20px; animation: mk-fade .2s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Conversation</h2><div style="margin-top: 3px; $sub">What the agent, the server and people said. The agent reads a new message at its next turn.</div></div><span style="$chip">{{talkCount}}</span></div>
+<div style="margin-top: 14px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{talk}}" as="m" hint-placeholder-count="5"><div style="display: flex; gap: 10px; align-items: flex-start; flex-direction: {{m.dir}}; animation: mk-in .25s"><span style="$av; width: 28px; height: 28px; background: {{m.avBg}}; color: {{m.avFg}}">{{m.i}}</span><div style="max-width: 76%; border-radius: 13px; border: 1px solid {{m.bd}}; background: {{m.bg}}; padding: 9px 12px"><div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 12px; font-weight: 700; color: #17161a">{{m.who}}</span><span style="$mono; font-size: 10px">{{m.when}}</span></div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; line-height: 1.55; color: #3a382f">{{m.text}}</div></div></div></sc-for>
+</div>
+<div style="margin-top: 16px; border-top: 1px solid #f0efea; padding-top: 14px">
+<div style="margin-bottom: 5px; font-size: 12px; font-weight: 700; color: #3a382f">Tell the agent something</div>
+<textarea class="mk-in" rows="2" value="{{say}}" onChange="{{setSay}}" placeholder="{{sayPh}}" aria-label="Message to the agent" style="width: 100%; box-sizing: border-box; border-radius: 11px; border: 1px solid {{sayBd}}; background: #ffffff; padding: 10px 13px; font-size: 13px; font-weight: 500; line-height: 1.5; color: #17161a; outline: none; resize: vertical"></textarea>
+<sc-if value="{{sayErrOn}}" hint-placeholder-val="{{false}}"><div role="alert" style="margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #a23a52">{{sayErr}}</div></sc-if>
+<div style="margin-top: 8px; display: flex; align-items: center; gap: 10px"><span style="flex: 1 1 auto; $sub; font-size: 11.5px">{{sayNote}}</span><button type="button" class="mk-btn" onClick="{{send}}" style="$btn; height: 36px; font-size: 12.5px; opacity: {{sendOp}}"><ic n="send" s="13"/>Send</button></div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{is.approvals}}" hint-placeholder-val="{{false}}">
+<section style="$card; overflow: hidden; animation: mk-fade .2s">
+<div style="padding: 16px 20px 12px"><h2 style="$h2">What it asked for</h2><div style="margin-top: 3px; $sub">Every permission the agent needed. Inside the box most things run alone. An outside action asks a person, once for each call.</div></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px minmax(0, 1fr) 90px; gap: 12px; $th"><span>It wanted to</span><span>Kind</span><span>Answer</span><span>By</span><span style="text-align: right">When</span></div>
+<sc-for list="{{approvals}}" as="p" hint-placeholder-count="3"><button type="button" class="mk-row" onClick="{{p.open}}" style="display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px minmax(0, 1fr) 90px; gap: 12px; $tr; width: 100%; box-sizing: border-box; border-left: none; border-right: none; border-top: none; background: {{p.rowBg}}; text-align: left; cursor: pointer; color: #1b1a18"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{p.t}}</span><span style="$sub">{{p.kind}}</span><span><span style="$pill; padding: 3px 9px; background: {{p.bg}}; color: {{p.fg}}">{{p.ans}}</span></span><span style="$sub">{{p.by}}</span><span style="text-align: right; $mono">{{p.when}}</span></button></sc-for>
+<sc-if value="{{noApprovals}}" hint-placeholder-val="{{false}}"><div style="$empty"><div style="font-size: 14px; font-weight: 700; color: #17161a">It asked for nothing yet</div><div style="$sub">A request shows here when the agent wants to do something it may not do alone.</div></div></sc-if>
+</section>
+</sc-if>
+</div>
+
+@@js
+    var P = H.P; var S = H.S; var sim = H.sim; var T = H.T; var G = H.G, A = H.A, R = H.R, I = H.I;
+    var PL = D.PILL5;
+    var t = D.task(H.sel('task', 't212'), S); var L = D.taskLive(t, sim, S);
+    var ag = D.AGENT[t.agent] || D.AGENT.no; var m = t.machine ? D.machine(t.machine, S) : null;
+    var st5 = D.TASKST[L.state]; var pl = PL[st5[1]];
+    var tab = H.pick('tab', 'tab', 'overview'); var tabLd = H.ld('tab');
+    var mineAsk = L.asks && t.asks && t.asks.who.indexOf('alex') >= 0;
+    var cardAsk = L.asks && t.asks && !!t.asks.card && !mineAsk;
+    var working = ['planning', 'writing', 'checking', 'opening'].indexOf(L.state) >= 0;
+    var prNo = (parseInt(t.no, 10) || 200) + 19; var prHref = 'https://github.com/mishka-group/' + t.repo + '/pull/' + prNo;
+    var setAns = function (o) { var p = {}; p[t.id] = o; H.put({ tasks: p }); };
+    var approve = function () { setAns({ how: 'approve', at: T }); H.toast('Approved once. It pushes the branch and opens a draft pull request.'); };
+    var refuse = H.ask({ title: 'Refuse this request?', text: 'The agent stops. Its branch is kept, nothing is pushed, and the task waits for a person.', ok: 'Refuse', tone: 'danger', reason: { label: 'Why (the agent and the others see it)', ph: 'The fix should also cover the Atom feed', req: true }, then: function (why) { setAns({ how: 'refuse', at: T, why: why }); H.toast('Refused. The task waits for a person.', { tone: 'warn' }); } });
+    var stop = H.ask({ title: 'Stop this job?', text: 'The agent stops at once. Its branch and its log are kept, so a person or a new attempt can go on from there. Nothing was pushed.', ok: 'Stop the job', tone: 'danger', reason: { label: 'Why', ph: 'The issue was fixed by hand', req: true }, then: function (why) { setAns({ how: 'stop', at: T, why: why }); H.toast('The job was stopped. Its branch is kept.', { tone: 'warn', undo: function () { setAns(null); } }); } });
+    var again = function () { setAns(null); var c = {}; c[t.id] = null; H.put({ claims: c }); H.toast('A new attempt started from the kept branch.'); };
+    var take = H.ask({ title: 'Take this task over?', text: 'The agent is done with it. The branch ' + t.branch + ' stays, with everything it tried, and the task is yours.', ok: 'Take it over', then: function () { setAns({ how: 'take', at: T }); H.toast('The task is yours. The branch is ' + t.branch + '.'); } });
+    var machines = D.machineList(S).filter(function (x) { return x.state !== 'off'; });
+    H.forms.give = { title: 'Give "' + t.title + '" to an agent', sub: 'It is claimed for that agent at once. Only one agent can hold a task.', icon: 'bot', w: 640, submit: 'Give it',
+      fields: [{ k: 'agent', label: 'Which agent', kind: 'cards', cols: 3, val: 'cc', opts: [['cc', 'Claude Code', 'Good at a large code base.'], ['cx', 'Codex', 'Good at small, exact changes.'], ['oc', 'OpenCode', 'Runs with any model you connected.']] },
+        { k: 'where', label: 'Where it runs', kind: 'select', span: 2, req: true, val: 'server', opts: machines.map(function (x) { return [x.id, x.name + (x.owner ? ' · ' + D.person(x.owner).name : '')]; }), help: 'A machine of a person works only while their agent is open.' }],
+      done: function (v) { var c = {}; c[t.id] = { agent: v.agent, machine: v.where }; H.put({ claims: c }); H.toast(D.AGENT[v.agent][0] + ' claimed the task on ' + D.machine(v.where, S).name + '.'); } };
+    H.forms.hint = { title: 'Run it again with a hint', sub: 'A new attempt starts from the kept branch, with two new fix rounds.', icon: 'refresh', w: 640, submit: 'Start the attempt',
+      fields: [{ k: 'hint', label: 'What should it know this time?', kind: 'area', rows: 3, req: true, ph: 'The index is wrong only for lists inside lists. Look at derive/validation.ex, line 212.' }, { k: 'agent', label: 'Use', kind: 'select', span: 2, val: 'same', opts: [['same', 'The same agent: ' + ag[0]], ['cc', 'Claude Code'], ['cx', 'Codex'], ['oc', 'OpenCode']] }],
+      done: function () { H.toast('A new attempt started with your hint. It has two fix rounds again.'); } };
+    var free = H.ask({ title: 'Free this task?', text: 'The claim of ' + ag[0] + ' ends, and the task goes back to "Ready" for any agent. Nothing was changed yet.', ok: 'Free it', then: function () { var c = {}; c[t.id] = 'free'; H.put({ claims: c }); H.toast('The task is ready to be pulled again.', { undo: function () { var u = {}; u[t.id] = null; H.put({ claims: u }); } }); } });
+    // banner
+    var b = { live: working, wait: L.state === 'waiting', fail: L.state === 'failed', plain: ['ready', 'claimed', 'done', 'stopped'].indexOf(L.state) >= 0 };
+    if (b.live) { b.title = (L.state === 'opening' ? 'Opening the pull request' : D.STAGES[Math.min(5, L.stage)][0] + ', stage ' + (Math.min(5, L.stage) + 1) + ' of 6') + ': ' + L.note.charAt(0).toLowerCase() + L.note.slice(1); b.pct = Math.round((Math.min(5, L.stage) + L.prog) / 6 * 100) + '%'; b.side = 'turn ' + L.turn; }
+    if (b.wait) { b.title = 'It asks: ' + (t.asks ? t.asks.text : 'may it go on?'); b.text = t.asks ? t.asks.note + (mineAsk ? '' : ' Asked: ' + t.asks.who.map(function (id) { return D.person(id).name; }).join(' or ') + '.') : ''; b.side = t.live === 'hero' ? 'asked ' + H.ago(L.since) : 'asked at 11:52'; }
+    if (b.fail) { b.title = 'It stopped after two fix rounds. A person takes over.'; b.text = t.failedCheck || 'A server check still fails.'; b.errTitle = 'Tests, after fix round 2 of 2'; b.code = '1) test errors of a list inside a list name the right index\n   Assertion with == failed\n   left:  [sub_field: {:items, 0}]\n   right: [sub_field: {:items, 2}]\n2) test a list of lists keeps its path\n   ** (MatchError) no match of right hand side value: {:error, :bad_path}'; }
+    if (b.plain) {
+      var bp = { ready: ['Nobody took it yet', 'Any agent that is connected through the hub may claim it. You can also give it to one.', P.inbox, '#f2f1ec', '#5c5a54', '#cfcdc6', '#ffffff', 'dashed', 'Give it to an agent', H.form('give')],
+        claimed: [t.claimedNow ? 'Claimed just now by ' + ag[0] : 'Claimed at ' + t.started + ' by ' + ag[0] + (m ? ' on ' + m.name : ''), (m && m.state === 'idle' ? 'The machine is idle since ' + m.seen + ', so nothing moves. A claim ends by itself after 30 minutes of silence. ' : 'The agent reads the issue and the code. Its first step is a test that fails. ') + 'You can free the task for another agent.', P.clock, '#eeedfb', '#4f4bcc', '#dcdaf7', '#faf9ff', 'solid', 'Free it', free],
+        done: [L.note, 'All five server checks passed, the evidence was recorded and another model reviewed the change. A person merges it.', P.check, '#e9f6ef', '#177a53', '#cfe9dc', '#f3f8f4', 'solid', '', null],
+        stopped: ['Stopped', L.note, P.stop, '#f2f1ec', '#5c5a54', '#e4e2dc', '#f7f6f3', 'solid', 'Run it again', again] }[L.state];
+      b.title = bp[0]; b.text = bp[1]; b.icon = bp[2]; b.tile = bp[3]; b.ink = bp[4]; b.bd = bp[5]; b.bg = bp[6]; b.line = bp[7]; b.hasBtn = !!bp[8]; b.btnText = bp[8]; b.btn = bp[9] || function () {}; }
+    // stages
+    var stages = D.STAGES.map(function (s, i) { var done = i < L.stage || L.state === 'done'; var cur = i === L.stage && L.state !== 'done' && L.state !== 'ready';
+      var c = L.state === 'failed' ? R : (L.state === 'waiting' ? A : (L.state === 'stopped' ? '#a8a5a0' : '#5b57d6'));
+      return { n: done ? '✓' : String(i + 1), name: s[0], sub: i === 2 && cur ? L.checks + ' of 5 passed' : s[1], bg: done ? G : (cur ? c : '#ffffff'), fg: done || cur ? '#ffffff' : '#6f6d68', bd: done ? G : (cur ? c : '#e4e2dc'), tx: done || cur ? '#17161a' : '#6f6d68', an: cur && L.moving ? 'mk-pulse-i 1.6s infinite' : (cur && L.state === 'waiting' ? 'mk-pulse-a 2.2s infinite' : 'none'),
+        l: i === 0 ? 'transparent' : (done || cur ? G : '#e4e2dc'), r: i === 5 ? 'transparent' : (done ? G : '#e4e2dc') }; });
+    // log
+    var lines = D.taskThread(t, { sim: sim, state: L.state, stage: L.stage, turn: L.turn, moving: L.moving, note: L.note, asks: L.asks });
+    var cost = t.live === 'hero' ? H.money(Math.min(0.92, 0.74 + T * 0.0027)) : t.cost;
+    var owner = t.by ? D.person(t.by) : null;
+    var facts = [
+      { k: 'Repository', v: 'mishka-group/' + t.repo, plain: true, ff: "'JetBrains Mono', monospace" }, { k: 'Comes from', v: t.source, plain: true, ff: 'inherit' }, { k: 'Branch', v: t.branch, plain: true, ff: "'JetBrains Mono', monospace" },
+      { k: 'Agent', v: ag[0], plain: true, ff: 'inherit' }, (m ? { k: 'Runs on', v: m.name, link: true, href: 'Machine.dc.html', go: H.go({ machine: m.id }) } : { k: 'Runs on', v: 'No machine yet', plain: true, ff: 'inherit' }),
+      (owner ? { k: 'Created by', v: owner.name, link: true, href: 'Person.dc.html', go: H.go({ person: owner.id }) } : { k: 'Created by', v: 'A workflow, by itself', plain: true, ff: 'inherit' }),
+      { k: 'Started', v: t.started, plain: true, ff: 'inherit' }, { k: 'Turns', v: String(L.turn), plain: true, ff: 'inherit' }, { k: 'Cost so far', v: cost, plain: true, ff: "'JetBrains Mono', monospace" }, { k: 'Fix rounds', v: t.fixRound + ' of 2 used', plain: true, ff: 'inherit' }
+    ];
+    // changes
+    var files = (L.stage >= 1 || L.state === 'done' || L.state === 'failed' ? (t.files || []) : []); var fileAt = Math.min(H.val('file', 0), Math.max(0, files.length - 1));
+    var allDiff = D.taskDiff(t); var diff = allDiff;
+    if (files.length > 1 && t.id === 't212') { diff = fileAt === 0 ? allDiff.slice(0, 4) : allDiff.slice(4, 6); }
+    if (!files.length) { diff = [{ t: 'none', m: 'no file was changed yet', fg: '#8a877f' }]; }
+    var adds = 0, dels = 0; files.forEach(function (f) { adds += f[1]; dels += f[2]; });
+    // checks
+    var recAt = st.recheckAt; var recSince = recAt === undefined ? -1 : T - recAt; var rechecking = recSince >= 0 && recSince < 5;
+    var failedAt = (L.state === 'failed' || t.failedCheck) ? 2 : -1;
+    var checks = D.CHECKS5.map(function (name, i) {
+      var state = L.state === 'done' ? 'ok' : (failedAt === i ? (L.state === 'failed' ? 'bad' : 'fix') : (i < L.checks && (failedAt < 0 || i < failedAt) ? 'ok' : (i === L.checks && L.stage === 2 && L.moving && failedAt < 0 ? 'run' : 'wait')));
+      if (L.stage > 2 && failedAt < 0) { state = 'ok'; }
+      if (L.stage < 2 && L.state !== 'done') { state = 'wait'; }
+      if (rechecking) { state = i < recSince ? (failedAt === i ? 'bad' : 'ok') : (i === recSince ? 'run' : 'wait'); }
+      var SUB = ['mix format --check-formatted', 'mix compile --warnings-as-errors', t.id === 't212' ? 'mix test · 212 tests' : 'mix test', 'mix credo --strict', 'mix dialyzer'][i];
+      var V = { ok: ['✓', G, 'passed', '#177a53', 'none'], bad: ['×', R, 'failed', '#a23a52', 'none'], fix: ['!', A, 'failed, being fixed', '#8a5a00', 'mk-pulse-a 2s infinite'], run: ['…', I, 'running', '#4f4bcc', 'mk-pulse-i 1.4s infinite'], wait: ['', '#d6d3cb', 'not yet', '#8a877f', 'none'] }[state];
+      return { name: name, sub: SUB, mark: V[0], bg: V[1], res: V[2], fg: V[3], an: V[4],
+        open: H.drawer({ title: name, sub: 'A server check of "' + t.title + '"', icon: 'shield', tone: state === 'ok' ? 'ok' : (state === 'bad' || state === 'fix' ? 'bad' : 'info'), chips: [[V[2], state === 'ok' ? 'ok' : (state === 'bad' || state === 'fix' ? 'bad' : 'mute')]],
+          sections: [{ t: 'What ran', code: SUB, codeTitle: 'On the server, in a clean copy of the branch' }, { t: 'Result', rows: [['State', V[2]], ['Took', state === 'ok' ? (4 + i * 7) + ' s' : 'n/a'], ['Ran on', 'The server, not the machine of the agent']] }, (state === 'bad' || state === 'fix' ? { note: t.failedCheck || 'This check failed.', tone: 'bad' } : { note: 'A check runs on the server after every submit. The agent sees the result and nothing else.', tone: 'mute' })],
+          actions: [{ label: 'Close' }, { label: 'Open the run', kind: 'primary', file: 'Run', sel: { wf: t.wf, run: String(t.run) } }] }) }; });
+    var checksOk = checks.filter(function (c) { return c.res === 'passed'; }).length;
+    // conversation
+    var said = (st.said || {})[t.id] || [];
+    var WHO = { agent: [ag[0], '#eeedfb', '#4f4bcc', 'AG'], server: ['The server', '#e9f6ef', '#177a53', 'SV'], harness: ['The runner', '#f2f1ec', '#5c5a54', 'RN'] };
+    var talkBase = lines.map(function (l) { var kind = /^server|^proof|^review/.test(l.t) ? 'server' : (/harness|^1\d:|^0\d:|^git|^stopped|^done|^ready/.test(l.t) || /harness/.test(l.m) ? 'harness' : 'agent'); var w = WHO[kind];
+      return { who: w[0], i: w[3], avBg: w[1], avFg: w[2], when: l.t, text: l.m.charAt(0).toUpperCase() + l.m.slice(1), dir: 'row', bd: '#ecebe6', bg: kind === 'server' ? '#f7faf8' : '#ffffff' }; });
+    var talk = talkBase.concat(said.map(function (x) { return { who: 'You', i: 'M', avBg: '#5b57d6', avFg: '#ffffff', when: x.when, text: x.text, dir: 'row-reverse', bd: '#dcdaf7', bg: '#faf9ff' }; }));
+    var canSay = working || L.state === 'waiting' || L.state === 'claimed';
+    // approvals
+    var AP = [];
+    if (L.state !== 'ready' && L.state !== 'claimed') {
+      AP.push({ t: 'Run mix test inside the box', kind: 'Inside the box', ans: 'Runs alone', tone: 'ok', by: 'The tool policy', when: t.started, why: 'A command inside the box cannot reach anything outside it.' });
+      AP.push({ t: 'Fetch a dependency from hex.pm', kind: 'Network, on the list', ans: 'Runs alone', tone: 'ok', by: 'The workspace rules', when: t.started, why: 'hex.pm is on the list of hosts the box may reach.' });
+    }
+    if (t.asks && (L.asks || L.state === 'done' || L.state === 'opening' || (L.state === 'stopped' && (S.tasks || {})[t.id] && (S.tasks || {})[t.id].how === 'refuse'))) {
+      var how = L.asks ? 'wait' : (L.state === 'stopped' ? 'no' : 'yes');
+      AP.push({ t: t.asks.text.replace(/\?$/, ''), kind: 'An outside action', ans: how === 'wait' ? 'Waits for a person' : (how === 'yes' ? 'Approved once' : 'Refused'), tone: how === 'wait' ? 'warn' : (how === 'yes' ? 'ok' : 'bad'), by: how === 'wait' ? t.asks.who.map(function (id) { return D.person(id).name; }).join(' or ') : (mineAsk || t.asks.who[0] === 'alex' ? 'You' : D.person(t.asks.who[0]).name), when: how === 'wait' ? (t.live === 'hero' ? H.ago(L.since) : 'at 11:52') : 'just now', why: t.asks.note, pending: how === 'wait' });
+    }
+    if (t.merged) { AP.push({ t: 'Push the branch and open a pull request', kind: 'An outside action', ans: 'Approved once', tone: 'ok', by: t.merged.replace(/^Merged by /, '').replace(/ at .*/, ''), when: t.started, why: 'One approval covers one call on one branch.' }); }
+    var approvals = AP.map(function (p) { var c = PL[p.tone];
+      return { t: p.t, kind: p.kind, ans: p.ans, bg: c[0], fg: c[1], by: p.by, when: p.when, rowBg: p.pending ? '#fffdf6' : '#ffffff',
+        open: H.drawer({ title: p.t, sub: 'A permission request of ' + ag[0], icon: 'key', tone: p.tone, chips: [[p.ans, p.tone], [p.kind, 'mute']],
+          sections: [{ t: 'Why this answer', text: p.why }, { t: 'Facts', rows: [['Asked by', ag[0]], ['Task', t.title], ['Branch', t.branch, 'mono'], ['Covers', 'This one call, on this branch'], ['Answered by', p.by], ['When', p.when]] }],
+          actions: p.pending && mineAsk ? [{ label: 'Refuse', kind: 'danger', do: function () { refuse(); } }, { label: 'Approve once', kind: 'primary', do: approve }] : (p.pending ? [{ label: 'Close' }, { label: 'Open the card', kind: 'primary', file: 'Decisions', sel: { card: t.asks.card } }] : [{ label: 'Close' }]) }) }; });
+    var is = {}; ['overview', 'changes', 'checks', 'talk', 'approvals'].forEach(function (k) { is[k] = tab === k; });
+    var hostsNow = (S.hosts || ['hex.pm', 'repo.hex.pm', 'github.com']);
+    return {
+      t: { repo: t.repo, title: t.title, sub: t.source.charAt(0).toUpperCase() + t.source.slice(1) + ' of mishka-group/' + t.repo + '. One task on its own branch. Only checks on the server can pass it.', state: st5[0], pBg: pl[0], pFg: pl[1], dot: pl[2], dotAn: L.moving ? 'mk-pulse-i 1.6s infinite' : (L.state === 'waiting' ? 'mk-pulse-a 2.2s infinite' : 'none'), agent: ag[0] + (m ? ' · ' + m.name : ''), level: t.level },
+      a: { canAnswer: mineAsk, approve: approve, refuse: refuse, hasCard: cardAsk, goCard: H.go({ card: t.asks ? t.asks.card : '' }), canGive: L.state === 'ready', give: H.form('give'), canTake: L.state === 'failed', take: take, hint: H.form('hint'),
+        canAgain: L.state === 'stopped', again: again, canStop: working || L.state === 'waiting', stop: stop, hasPr: L.state === 'done', prHref: prHref, hasRun: L.state !== 'ready', goRun: H.go({ wf: t.wf, run: String(t.run), runState: L.state === 'failed' ? 'fail' : (L.state === 'waiting' ? 'wait' : (L.state === 'done' ? 'ok' : 'run')) }) },
+      b: b, stages: stages,
+      tabs: H.seg('tab', [['overview', 'Overview'], ['changes', 'Changes', files.length || ''], ['checks', 'Checks', checksOk + '/5'], ['talk', 'Conversation', talk.length], ['approvals', 'Approvals', approvals.length || '']], tab, function () { H.load('tab', 240); }), is: is, tabLd: tabLd, tabDisp: tabLd ? 'none' : 'contents', tabSkel: ['38%', '72%', '64%', '81%', '52%'],
+      lines: lines.slice(-12), moving: L.moving, note: L.note,
+      liveBg: L.moving ? '#edf7f1' : '#f2f1ec', liveFg: L.moving ? '#177a53' : '#5c5a54', liveDot: L.moving ? G : '#a8a5a0', liveAn: L.moving ? 'mk-pulse 2s infinite' : 'none', liveText: L.moving ? 'Live' : (L.state === 'waiting' ? 'Waiting' : 'Not moving'),
+      work: { from: t.source.charAt(0).toUpperCase() + t.source.slice(1) + ' · mishka-group/' + t.repo, body: t.body || 'A coding task of this site.', href: /^\d+$/.test(t.no) ? 'https://github.com/mishka-group/' + t.repo + '/issues/' + t.no : 'https://github.com/mishka-group/' + t.repo + '/security/advisories', linkText: /^\d+$/.test(t.no) ? 'Open issue ' + t.no : 'Open the advisory' },
+      copyBranch: H.say('Copied: ' + t.branch, { tone: 'info', ms: 2200 }), facts: facts,
+      box: { kind: { container: 'Container', gvisor: 'gVisor', microvm: 'microVM' }[S.box || 'container'], hosts: hostsNow,
+        facts: [{ k: 'Secrets never enter the box', v: 'A proxy adds them to the request on the way out.', icon: P.key, tile: '#fbf0e3', ink: '#8a5a00' }, { k: 'A crash loses nothing', v: 'The session is rebuilt from our own log and the provider’s session id.', icon: P.loop, tile: '#eeedfb', ink: '#4f4bcc' }, { k: 'At most two fix rounds', v: 'Then it stops and hands the task to a person.', icon: P.warn, tile: '#fbeef1', ink: '#a23a52' }] },
+      files: files.map(function (f, i) { var on = i === fileAt; return { path: f[0], add: f[1], del: f[2], on: on, rail: on ? '#5b57d6' : 'transparent', bg: on ? '#faf9ff' : '#ffffff', pick: function () { H.set({ file: i }); } }; }), noFiles: files.length === 0,
+      filesSub: files.length ? files.length + (files.length === 1 ? ' file' : ' files') + ', ' + adds + ' lines added, ' + dels + ' removed' : 'Nothing yet', diffSub: files.length ? files[fileAt][0] : 'The change shows here', diff: diff, copyDiff: files.length ? H.say('The diff was copied.', { tone: 'info', ms: 2000 }) : H.say('There is no change to copy yet.', { tone: 'warn' }),
+      checks: checks, recheck: function () { if (L.stage < 2 && L.state !== 'done') { H.toast('There is nothing to check yet. The agent has not submitted.', { tone: 'warn' }); return; } if (rechecking) { H.toast('The checks are still running.', { tone: 'info', ms: 2200 }); return; } H.set({ recheckAt: T }); H.toast('The five server checks run again.', { tone: 'info' }); }, recheckText: rechecking ? 'Running…' : 'Run the checks again', recheckOp: rechecking ? '0.6' : '1',
+      hasCheckOut: L.stage >= 2 || L.state === 'done', checkOutTitle: failedAt >= 0 ? 'mix test · the failing part' : 'mix test · the last lines', checkOutFg: failedAt >= 0 ? '#f08aa0' : '#4fd39f',
+      checkOut: failedAt >= 0 ? (t.id === 't44' ? '318 tests, 2 failures\n\n1) test errors of a list inside a list name the right index\n2) test a list of lists keeps its path' : '96 tests, 1 failure\n\n1) test focus leaves the modal after it closes\n   Expected the active element to be the trigger, got the close button') : (t.id === 't212' ? (L.checks >= 3 || L.stage > 2 || L.state === 'done' ? '....................................................\n\nFinished in 14.2 seconds\n212 tests, 0 failures' : 'Running ExUnit with seed: 412903, max_cases: 16') : 'Finished in 9.8 seconds\n0 failures'),
+      proof: (L.stage >= 3 || L.state === 'done') && failedAt < 0 ? (t.id === 't212' ? [{ k: 'Before', v: 'GET /blog/feed as a guest returned 3 drafts', dot: R }, { k: 'After', v: 'GET /blog/feed as a guest returns 0 drafts', dot: G }, { k: 'The failing test came first', v: 'Commit 1 of 2 holds the test, commit 2 the fix', dot: G }] : [{ k: 'Before', v: 'The new test failed on the main branch', dot: R }, { k: 'After', v: 'The new test passes on the branch', dot: G }, { k: 'The failing test came first', v: 'Commit 1 of 2 holds the test, commit 2 the fix', dot: G }]) : [{ k: 'Not recorded yet', v: 'Evidence is recorded after all five server checks pass.', dot: '#cfcdc6' }],
+      rounds: [{ k: 'Fix round 1', v: t.fixRound >= 1 ? (t.fixRound === 1 && L.state !== 'failed' ? 'Running now' : 'Used, a check still failed') : 'Not needed so far', bd: t.fixRound >= 1 ? '#f0e1b8' : '#ecebe6', bg: t.fixRound >= 1 ? '#fffdf6' : '#faf9f6', fg: t.fixRound >= 1 ? '#8a5a00' : '#6f6d68' }, { k: 'Fix round 2', v: t.fixRound >= 2 ? 'Used. It stopped after this one.' : 'Not needed so far', bd: t.fixRound >= 2 ? '#f0d5dc' : '#ecebe6', bg: t.fixRound >= 2 ? '#fdf4f6' : '#faf9f6', fg: t.fixRound >= 2 ? '#a23a52' : '#6f6d68' }],
+      talk: talk, talkCount: talk.length + ' messages',
+      say: st.say || '', setSay: function (e) { H.set({ say: e.target.value, sayErr: '' }); }, sayPh: canSay ? 'Also check the Atom feed, it uses the same query.' : 'The agent is not working on this task now.', sayBd: st.sayErr ? '#d98a9a' : '#e2e0d9', sayErr: st.sayErr || '', sayErrOn: !!st.sayErr,
+      sayNote: canSay ? 'The agent reads it at its next turn. It is kept in the log.' : 'You can write again when an agent holds the task.', sendOp: canSay ? '1' : '0.5',
+      send: function () { if (!canSay) { H.toast('No agent holds this task now, so nobody would read it.', { tone: 'warn' }); return; } var text = String(st.say || '').trim(); if (!text) { H.set({ sayErr: 'Write something first.' }); return; } var o = Object.assign({}, st.said || {}); o[t.id] = said.concat([{ text: text, when: 'just now' }]); H.set({ said: o, say: '', sayErr: '' }); H.toast('Sent. The agent reads it at its next turn.'); },
+      approvals: approvals, noApprovals: approvals.length === 0
+    };

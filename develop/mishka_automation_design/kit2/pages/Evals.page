@@ -1,0 +1,226 @@
+@@meta
+title=Evals: proof that every AI part still works
+height=1980
+tab=evals
+@@head
+[Automation](Main) · [Trust and budgets](Trust) · Evals | Evals | Every part that uses a model has a set of cases with known answers. They run before a publish, on a model change and every night, so a change that makes things worse is caught first.
+@@actions
+<a class="mk-b2" href="Checks.dc.html" style="$btn2; height: 40px"><ic n="shield" s="14"/>Checks and lessons</a><button type="button" class="mk-b2" onClick="{{newSuite}}" style="$btn2; height: 40px"><ic n="plus" s="14" w="2.2"/>New suite</button><button type="button" class="mk-btn" onClick="{{runAll}}" style="$btn"><ic d="{{runAllIcon}}" s="14"/>{{runAllText}}</button>
+@@main
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="5"><button type="button" class="mk-card" onClick="{{s.open}}" style="$card; padding: 14px 16px; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; color: #1b1a18"><span style="width: 38px; height: 38px; $tile; background: {{s.tile}}; color: {{s.ink}}"><ic d="{{s.icon}}" s="18"/></span><span style="min-width: 0"><span style="display: block; $lbl">{{s.k}}</span><span style="display: block; $num; font-size: 20px">{{s.v}}</span><span style="display: block; $sub; font-size: 11px">{{s.n}}</span></span></button></sc-for>
+</div>
+
+<sc-if value="{{all.on}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #dcdaf7; background: #faf9ff; padding: 14px 18px; animation: mk-in .2s">
+<span style="width: 36px; height: 36px; $tile; background: #eeedfb; color: #4f4bcc; animation: mk-glow 2s infinite"><ic n="beaker" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">{{all.title}}</div><div style="margin-top: 8px; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{all.pct}}; height: 100%; border-radius: 4px; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div></div>
+<button type="button" class="mk-b2" onClick="{{all.stop}}" style="$btn2; border-color: #f0d5dc; color: #a23a52"><ic n="stop" s="13"/>Stop the run</button>
+</section>
+</sc-if>
+<sc-if value="{{all.done}}" hint-placeholder-val="{{false}}">
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-radius: 16px; border: 1px solid #f0e1b8; background: #fffdf6; padding: 14px 18px; animation: mk-in .25s">
+<span style="width: 36px; height: 36px; $tile; background: #fbf0e3; color: #8a5a00"><ic n="checkc" s="18"/></span>
+<div style="flex: 1 1 380px; min-width: 0"><div style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600; color: #17161a">Every suite ran: 397 of 412 cases pass</div><div style="margin-top: 3px; font-size: 12.5px; font-weight: 500; color: #5c5a54">3 cases got worse since the last change, in "Agents and tools" and "Knowledge search". Nothing new broke. It took 36 s and cost $0.62.</div></div>
+<button type="button" class="mk-b2" onClick="{{all.showWorse}}" style="$btn2">Show what got worse</button><button type="button" class="mk-b2" onClick="{{all.close}}" aria-label="Close this note" style="$ibtn"><ic n="x" s="13" w="2"/></button>
+</section>
+</sc-if>
+<sc-if value="{{feed.on}}" hint-placeholder-val="{{true}}">
+<a href="Suite.dc.html" onClick="{{feed.go}}" class="mk-card" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; $card; padding: 11px 16px; text-decoration: none; color: inherit">
+<span style="display: inline-flex; align-items: center; gap: 7px; $cap"><span style="width: 7px; height: 7px; border-radius: 50%; background: #1f9d6b; animation: {{feed.an}}"></span>Latest run</span>
+<sc-if value="{{feed.even}}" hint-placeholder-val="{{true}}"><span data-k="a" style="flex: 1 1 300px; min-width: 0; font-size: 12.5px; font-weight: 600; color: #17161a; animation: mk-in .3s">{{feed.text}}</span></sc-if><sc-if value="{{feed.odd}}" hint-placeholder-val="{{false}}"><span data-k="b" style="flex: 1 1 300px; min-width: 0; font-size: 12.5px; font-weight: 600; color: #17161a; animation: mk-in .3s">{{feed.text}}</span></sc-if>
+<span style="$pill; padding: 3px 9px; background: {{feed.bg}}; color: {{feed.fg}}">{{feed.res}}</span><span style="$mono; font-size: 10.5px">{{feed.ago}}</span>
+</a>
+</sc-if>
+
+<section style="$card; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px"><div><h2 style="$h2">A suite for every AI part</h2><div style="margin-top: 3px; $sub">Press a suite to open its cases. The gate says what a failure stops.</div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><div style="position: relative"><input type="text" class="mk-in" value="{{q}}" onChange="{{setQ}}" placeholder="Search suites…" aria-label="Search suites" style="$in; width: 190px; height: 34px; padding-left: 32px; font-size: 12px"><span style="position: absolute; left: 10px; top: 10px; color: #6f6d68; display: flex"><ic n="search" s="14"/></span></div><seg x="viewSeg"/></div></div>
+<div style="display: grid; grid-template-columns: {{grid}}; gap: 14px; $th"><span>Suite</span><span style="text-align: right">Cases</span><span>Last 14 runs</span><span style="text-align: right">Passing</span><span>A failure stops</span><span></span></div>
+<sc-for list="{{suites}}" as="s" hint-placeholder-count="9"><div class="mk-row" style="display: grid; grid-template-columns: {{grid}}; gap: 14px; align-items: center; padding: 11px 20px; border-bottom: 1px solid #f0efea; background: #ffffff; animation: {{s.an}}">
+<a href="Suite.dc.html" onClick="{{s.go}}" style="$lnk; display: flex; align-items: center; gap: 11px; min-width: 0"><span style="width: 8px; height: 34px; flex: none; border-radius: 4px; background: {{s.bar}}"></span><span style="min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><span style="font-size: 13.5px; font-weight: 700; color: #17161a">{{s.name}}</span><span style="$chip; padding: 1px 7px; font-size: 10.5px">{{s.section}}</span><sc-if value="{{s.hasPlugin}}" hint-placeholder-val="{{false}}"><span style="$chip; padding: 1px 7px; font-size: 10.5px; border-color: #dcdaf7; background: #f2f1fc; color: #4f4bcc"><ic n="plug" s="10"/>{{s.plugin}}</span></sc-if></span><span style="display: block; margin-top: 2px; $sub; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.proves}}</span></span></a>
+<span style="text-align: right; $num; font-size: 13.5px">{{s.cases}}</span>
+<span style="min-width: 0"><sc-if value="{{s.idle}}" hint-placeholder-val="{{true}}"><span style="display: flex; align-items: flex-end; gap: 2px; height: 18px"><sc-for list="{{s.hist}}" as="h" hint-placeholder-count="14"><span style="flex: 1 1 0; height: 100%; border-radius: 2px; background: {{h}}"></span></sc-for></span></sc-if><sc-if value="{{s.busy}}" hint-placeholder-val="{{false}}"><span style="display: block"><span style="display: block; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><span style="display: block; width: {{s.runPct}}; height: 100%; background-color: #6d69e6; $runbar; transition: width .9s linear"></span></span><span style="display: block; margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #4f4bcc">{{s.runText}}</span></span></sc-if></span>
+<span style="text-align: right"><span style="display: block; $num; font-size: 14px; color: {{s.passFg}}">{{s.pass}}</span><span style="display: block; font-size: 10.5px; font-weight: 700; color: {{s.dFg}}">{{s.delta}}</span></span>
+<span><span style="$pill; padding: 3px 9px; background: {{s.gBg}}; color: {{s.gFg}}">{{s.gate}}</span></span>
+<span style="display: flex; justify-content: flex-end; gap: 6px"><button type="button" class="mk-b2" onClick="{{s.run}}" title="{{s.runTip}}" aria-label="{{s.runTip}}" style="$ibtn; opacity: {{s.runOp}}"><ic n="play" s="13"/></button><a class="mk-b2" href="Suite.dc.html" onClick="{{s.go}}" title="Open its cases" aria-label="Open its cases" style="$ibtn; text-decoration: none"><ic n="chevr" s="13" w="2"/></a></span>
+</div></sc-for>
+<sc-if value="{{suitesLoading}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{skel}}" as="k" hint-placeholder-count="5"><div style="display: grid; grid-template-columns: {{grid}}; gap: 14px; align-items: center; padding: 11px 20px; border-bottom: 1px solid #f0efea"><span style="height: 32px; width: {{k}}; $skel"></span><span style="height: 14px; $skel"></span><span style="height: 18px; $skel"></span><span style="height: 26px; $skel"></span><span style="height: 22px; $skel; border-radius: 20px"></span><span style="height: 30px; $skel"></span></div></sc-for></div></sc-if>
+<sc-if value="{{noSuites}}" hint-placeholder-val="{{false}}"><div style="$empty"><span style="width: 44px; height: 44px; $tile; border-radius: 13px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="20"/></span><div style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: #17161a">No suite matches</div><div style="$sub; max-width: 380px">{{emptyText}}</div><button type="button" class="mk-b2" onClick="{{clear}}" style="$btn2; margin-top: 6px">Show every suite</button></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px"><span style="$sub">{{foot}}</span><sc-if value="{{hasMoreWf}}" hint-placeholder-val="{{false}}"><button type="button" class="mk-b2" onClick="{{moreWf}}" style="$btn2; height: 32px">Show 20 more</button></sc-if></div>
+</section>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start">
+<section id="models" style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px"><div style="flex: 1 1 220px"><h2 style="$h2">Try a model before you switch</h2><div style="margin-top: 3px; $sub">The same cases on each model. A change of model runs every suite first.</div></div><button type="button" class="mk-b2" onClick="{{tryModel}}" style="$btn2; border-color: #c3c1f0; background: #f2f1fc; color: #4f4bcc"><ic n="beaker" s="13"/>Try a model</button></div>
+<sc-if value="{{trial.on}}" hint-placeholder-val="{{false}}"><div style="margin-top: 14px; border-radius: 12px; border: 1px solid #dcdaf7; background: #faf9ff; padding: 11px 13px; animation: mk-in .2s"><div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><span style="font-size: 12.5px; font-weight: 700; color: #17161a">{{trial.title}}</span><button type="button" onClick="{{trial.stop}}" style="border: none; background: transparent; padding: 0; font-size: 11.5px; font-weight: 800; color: #a23a52; cursor: pointer">Stop</button></div><div style="margin-top: 8px; height: 6px; border-radius: 4px; background: #e4e2f7; overflow: hidden"><div style="width: {{trial.pct}}; height: 100%; background-color: #6d69e6; $runbar; transition: width .9s linear"></div></div></div></sc-if>
+<sc-if value="{{trial.done}}" hint-placeholder-val="{{false}}"><div style="margin-top: 14px; border-radius: 12px; border: 1px solid {{trial.bd}}; background: {{trial.bg}}; padding: 12px 13px; animation: mk-in .25s"><div style="font-size: 13px; font-weight: 700; color: #17161a">{{trial.title}}</div><div style="margin-top: 3px; font-size: 12px; font-weight: 500; line-height: 1.55; color: #5c5a54">{{trial.text}}</div><div style="margin-top: 9px; display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="mk-b2" onClick="{{trial.use}}" style="$btn2; height: 32px">Use it where it passes</button><button type="button" class="mk-b2" onClick="{{trial.close}}" style="$btn2; height: 32px">Close the result</button></div></div></sc-if>
+<div style="margin-top: 14px; display: grid; grid-template-columns: 132px repeat(4, minmax(0, 1fr)); gap: 5px; font-size: 10.5px; font-weight: 700; color: #5c5a54"><span></span><sc-for list="{{heads}}" as="h" hint-placeholder-count="4"><span style="text-align: center; color: {{h.fg}}">{{h.t}}</span></sc-for></div>
+<div style="margin-top: 6px; display: flex; flex-direction: column; gap: 5px">
+<sc-for list="{{matrix}}" as="m" hint-placeholder-count="9"><div style="display: grid; grid-template-columns: 132px repeat(4, minmax(0, 1fr)); gap: 5px; align-items: center"><a href="Suite.dc.html" onClick="{{m.go}}" style="font-size: 12px; font-weight: 700; color: #17161a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none">{{m.name}}</a><sc-for list="{{m.cells}}" as="c" hint-placeholder-count="4"><button type="button" class="mk-b2" onClick="{{c.open}}" style="display: flex; align-items: center; justify-content: center; height: 30px; border-radius: 8px; border: {{c.bw}} solid {{c.bd}}; background: {{c.bg}}; color: {{c.fg}}; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; cursor: pointer; animation: {{c.an}}">{{c.v}}</button></sc-for></div></sc-for>
+</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; $sub; font-size: 11px"><span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #edf7f1; border: 1px solid #cfe9dc"></span>95% or more</span><span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #fdf3dc; border: 1px solid #f0e1b8"></span>85 to 95%</span><span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 10px; height: 10px; border-radius: 3px; background: #fbeef1; border: 1px solid #f0d5dc"></span>below 85%</span><span style="display: inline-flex; align-items: center; gap: 5px"><span style="width: 10px; height: 10px; border-radius: 3px; border: 2px solid #17161a"></span>the model in use</span></div>
+</section>
+<section id="worse" style="$card; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">Got worse since the last change</h2><div style="margin-top: 3px; $sub">Cases that passed before and do not pass now. Press one to see why.</div></div><span style="$pill; background: #fdf3dc; color: #8a5a00">3 cases in 2 suites</span></div>
+<div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{worse}}" as="c" hint-placeholder-count="3"><button type="button" class="mk-card" onClick="{{c.open}}" style="display: block; width: 100%; box-sizing: border-box; border-radius: 13px; border: 1px solid {{c.bd}}; background: {{c.bg}}; padding: 12px 14px; text-align: left; cursor: pointer; color: #1b1a18">
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; flex: none; border-radius: 50%; background: {{c.dot}}"></span><span style="flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 700; color: #17161a">{{c.name}}</span><span style="$chip; background: #ffffff">{{c.suite}}</span><span style="$chip; background: #ffffff">{{c.grader}}</span></span>
+<span style="margin-top: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><span style="display: block; border-radius: 9px; background: #edf7f1; padding: 8px 10px"><span style="display: block; font-size: 10px; font-weight: 700; color: #177a53">Expected</span><span style="display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: #17161a">{{c.want}}</span></span><span style="display: block; border-radius: 9px; background: {{c.gotBg}}; padding: 8px 10px"><span style="display: block; font-size: 10px; font-weight: 700; color: {{c.gotFg}}">Got</span><span style="display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: #17161a">{{c.got}}</span></span></span>
+<span style="display: block; margin-top: 7px; $mono; font-size: 10.5px">{{c.since}}</span>
+</button></sc-for>
+</div>
+<div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 14px"><a href="Checks.dc.html" style="$more">Prompt versions</a><a href="Settings.dc.html" onClick="{{toModels}}" style="$more">Models</a></div>
+</section>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: stretch">
+<section style="$card; padding: 20px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><div><h2 style="$h2">When they run</h2><div style="margin-top: 3px; $sub">Nobody has to remember. The change itself starts them.</div></div><button type="button" class="mk-b2" onClick="{{editWhen}}" style="$btn2; height: 32px"><ic n="edit" s="13"/>Change</button></div>
+<div style="margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px">
+<sc-for list="{{whens}}" as="w" hint-placeholder-count="6"><div style="display: flex; align-items: flex-start; gap: 10px; opacity: {{w.op}}"><span style="width: 28px; height: 28px; $tile; border-radius: 8px; background: {{w.tile}}; color: {{w.ink}}"><ic d="{{w.icon}}" s="14"/></span><span style="min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #17161a">{{w.k}}<sc-if value="{{w.off}}" hint-placeholder-val="{{false}}"><span style="$pill; padding: 1px 8px; background: #f2f1ec; color: #5c5a54">off</span></sc-if><sc-if value="{{w.locked}}" hint-placeholder-val="{{false}}"><span style="$pill; padding: 1px 8px; background: #f2f1fc; color: #4f4bcc">always</span></sc-if></span><span style="display: block; $sub; font-size: 11.5px">{{w.v}}</span></span></div></sc-for>
+</div>
+</section>
+<section style="$dark; padding: 18px 20px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700"><ic n="plug" s="15"/>For a plugin developer</div>
+<div style="margin-top: 8px; font-size: 12px; font-weight: 500; line-height: 1.6; color: #b3b0a8">Ship your cases as data with your plugin. You write no model code. The bench runs them on every model, shows them here, and can stop a release of your plugin.</div>
+<div style="margin-top: 10px; display: flex; align-items: center; gap: 8px; border-radius: 10px; border: 1px solid #2c2a31; background: #1f1e24; padding: 8px 8px 8px 12px"><span style="flex: 1 1 auto; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.6; color: #c9c7d1">mix automation.eval --suite my_plugin</span><button type="button" class="mk-btn" onClick="{{copyCmd}}" style="display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.16); background: transparent; padding: 3px 9px; font-size: 10.5px; font-weight: 700; color: #ffffff; cursor: pointer"><ic n="copy" s="11"/>Copy</button></div>
+<div style="margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px"><sc-for list="{{sources}}" as="s" hint-placeholder-count="3"><div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600; color: #ffffff">{{s.v}}</div><div style="font-size: 11px; font-weight: 500; color: #a8a5a0">{{s.k}}</div></div></sc-for></div>
+</section>
+</div>
+@@js
+    var Q = D.Q; var P = H.P; var S = H.S; var G = H.G, A = H.A, R = H.R, I = H.I; var T = H.T;
+    Q._seen = Q._seen || {};
+    var view = H.pick('view', 'view', 'parts'); var q = H.val('sq', '');
+    var made = S.qSuites || []; var extraCases = S.qCases || {};
+    // one run of one suite, and the run of every suite
+    var run = S.qRun || null; var all = S.qAll || null;
+    var allT = all ? T - all.at : -1; var allIdx = all ? Math.floor(allT / Q.ALLSTEP) : -1; var allOn = !!all && allIdx < Q.suites.length; var allDone = !!all && !allOn;
+    var stateOf = function (s, i) {
+      if (allOn && s.kind === 'part') { return i < allIdx ? { st: 'done' } : (i === allIdx ? { st: 'run', pct: Math.round((allT % Q.ALLSTEP) / Q.ALLSTEP * 100), at: Math.floor((allT % Q.ALLSTEP) / Q.ALLSTEP * s.cases) } : { st: 'queued' }); }
+      if (run && run.id === s.id) { var r = Q.runAt(run, s.cases, T); return r.done ? { st: 'done' } : { st: 'run', pct: r.pct, at: r.at }; }
+      if (allDone && s.kind === 'part') { return { st: 'done' }; }
+      return { st: 'idle' };
+    };
+    if (run) { var rs = Q.suite(run.id, S); var ra = Q.runAt(run, rs.cases || 1, T); if (ra.done && !run.seen && !Q._seen['r' + run.at]) { Q._seen['r' + run.at] = true; setTimeout(function () { H.put({ qRun: { seen: true } }); H.toast('"' + rs.name + '" ran: ' + rs.pass + ' of ' + rs.cases + ' cases pass.', { tone: rs.pass < rs.cases ? 'warn' : 'ok', href: 'Suite.dc.html', linkText: 'Open it', go: H.go({ suite: rs.id }) }); }, 0); } }
+    if (allDone && !all.seen && !Q._seen['a' + all.at]) { Q._seen['a' + all.at] = true; setTimeout(function () { H.put({ qAll: { seen: true } }); H.toast('Every suite ran: 397 of 412 cases pass, 3 got worse.', { tone: 'warn' }); }, 0); }
+    var GATE = Q.GATE;
+    var rowOf = function (s, i) {
+      var p = Q.pct(s); var extra = (extraCases[s.id] || []).length; var stt = stateOf(s, i); var g = GATE[s.gate] || GATE.warn; var none = s.none; var fresh = s.fresh || s.made;
+      var busy = stt.st === 'run' || stt.st === 'queued';
+      return { name: s.name, proves: s.proves, section: s.section, hasPlugin: !!s.plugin, plugin: s.plugin ? s.plugin[0] + ' from ' + s.plugin[1] : '', cases: none ? 'none' : String(s.cases + extra), hist: H.hist(s.hist || 'nnnnnnnnnnnnnn'),
+        idle: !busy, busy: busy, runPct: stt.st === 'run' ? stt.pct + '%' : '0%', runText: stt.st === 'run' ? 'case ' + Math.min(s.cases, stt.at + 1) + ' of ' + s.cases : 'waits its turn',
+        pass: none ? 'n/a' : (fresh ? 'not run' : p + '%'), passFg: none || fresh ? '#8a877f' : (p >= (s.bar || 95) ? '#17161a' : '#8a5a00'), delta: stt.st === 'done' ? 'ran just now' : (none ? 'no AI step' : (fresh ? 'run it once' : (s.worse ? s.worse + ' got worse' : (p < (s.bar || 95) ? (s.cases - s.pass === 1 ? '1 does not pass' : (s.cases - s.pass) + ' do not pass') : 'steady')))), dFg: stt.st === 'done' ? '#177a53' : (s.worse || (!none && !fresh && p < (s.bar || 95)) ? '#8a5a00' : '#8a877f'),
+        bar: none || fresh ? '#e4e2dc' : (s.worse ? '#e0a23a' : (p >= (s.bar || 95) ? '#8fcfab' : '#e7d9ad')), gate: g[0], gBg: g[1], gFg: g[2], an: s.made ? 'mk-new 2.4s ease-out' : 'none', go: H.go({ suite: s.id }),
+        runTip: none ? 'It has no case to run' : (busy ? 'It is running' : 'Run this suite now'), runOp: none || busy ? '0.45' : '1',
+        run: none ? H.say('"' + s.name + '" has no AI step, so it has no case to run.', { tone: 'info' }) : (busy || allOn ? H.say(allOn ? 'Every suite is running. This one has its turn.' : 'It is running already.', { tone: 'info' }) : function () { H.put({ qRun: { id: s.id, at: H.T, by: 'You', seen: false } }); H.toast('"' + s.name + '" started: ' + s.cases + ' cases.', { tone: 'info', href: 'Suite.dc.html', linkText: 'Follow it', go: H.go({ suite: s.id }) }); }) }; };
+    var parts = Q.suites.map(function (s) { return Q.suite(s.id, S); });
+    var wfN = H.val('wfN', 0); var gens = []; for (var gi = 1; gi <= wfN; gi++) { gens.push(Q.suite('gen-' + gi, S)); }
+    var wfs = D.workflows.filter(function (w) { return w.suite; }).map(function (w) { return Q.suite(w.id, S); }).concat(gens);
+    var loadingS = H.ld('suites'); var loadingMore = H.ld('moreWf');
+    var list = view === 'parts' ? made.concat(parts) : (view === 'failing' ? parts.filter(function (s) { return Q.pct(s) < 95; }) : (view === 'plugins' ? parts.filter(function (s) { return s.plugin; }) : wfs));
+    var shown = list.filter(function (s) { return !q || (s.name + ' ' + s.section + ' ' + s.proves).toLowerCase().indexOf(q.toLowerCase()) >= 0; });
+    var suites = shown.map(function (s) { return rowOf(s, Q.suites.map(function (x) { return x.id; }).indexOf(s.id)); });
+    // forms
+    H.forms.suite = { title: 'New suite', sub: 'A set of cases with known answers for one AI part.', icon: 'beaker', w: 780, submit: 'Create the suite', note: 'A new suite warns only. Make it stop something after it has run a few times.',
+      tabs: ['What it proves', 'Cases', 'When and how'],
+      fields: [
+        { tab: 0, k: 'name', label: 'Name', kind: 'text', req: true, len: 50, span: 2, ph: 'Refund answers' },
+        { tab: 0, k: 'proves', label: 'What it proves, in one sentence', kind: 'area', rows: 2, req: true, len: 160, ph: 'An answer about money back links the policy and promises nothing.' },
+        { tab: 0, k: 'target', label: 'Which part does it test?', kind: 'cards', cols: 3, val: 'workflow', opts: [['workflow', 'A workflow', 'Its AI steps, end to end.'], ['bot', 'A bot', 'How it answers, hands on and asks.'], ['tool', 'A tool or a skill', 'That an agent uses it right.'], ['prompt', 'A prompt', 'One AI step with fixed input.'], ['other', 'Something else', 'A part a plugin brings.']] },
+        { tab: 0, k: 'wf', label: 'Workflow', kind: 'select', span: 2, val: 'refund-helper', when: { k: 'target', is: 'workflow' }, opts: D.workflows.map(function (w) { return [w.id, w.name + ' · ' + w.project]; }) },
+        { tab: 0, k: 'bot', label: 'Bot', kind: 'select', span: 2, val: 'Support triage', when: { k: 'target', is: 'bot' }, opts: (D.botsAll ? D.botsAll(S) : (D.bots || [])).map(function (x) { return x.name; }) },
+        { tab: 0, k: 'what', label: 'Its name', kind: 'text', span: 2, req: true, when: { k: 'target', in: ['tool', 'prompt', 'other'] }, ph: 'shop.refund' },
+        { tab: 1, k: 'from', label: 'Where do the first cases come from?', kind: 'cards', cols: 3, val: 'runs', opts: [['runs', 'From past runs', 'Runs a person approved or rejected become cases, with the answer the person gave.'], ['empty', 'Start empty', 'You add cases by hand on its page.'], ['copy', 'Copy another suite', 'Its cases come along and you change them.']] },
+        { tab: 1, k: 'howMany', label: 'How many runs', kind: 'select', val: '50', when: { k: 'from', is: 'runs' }, opts: [['20', 'The last 20'], ['50', 'The last 50'], ['100', 'The last 100']], help: 'Half approved, half rejected, when there are enough of both.' },
+        { tab: 1, k: 'held', label: 'Held back', kind: 'select', val: '25', when: { k: 'from', is: 'runs' }, opts: [['0', 'None'], ['25', 'One in four'], ['33', 'One in three']], help: 'Held-back cases are never shown to a lesson or a prompt proposal.' },
+        { tab: 1, k: 'copyOf', label: 'Suite to copy', kind: 'select', span: 2, val: 'tools', when: { k: 'from', is: 'copy' }, opts: Q.suites.map(function (s) { return [s.id, s.name + ' · ' + s.cases + ' cases']; }) },
+        { tab: 1, k: 'i1', kind: 'info', when: { k: 'from', is: 'empty' }, text: 'An empty suite passes nothing and stops nothing. Add at least 10 cases before you let it stop a publish.' },
+        { tab: 1, k: 'private', label: 'Take private details out of the cases', kind: 'toggle', val: true, note: 'Names, emails and order numbers of real people are replaced before a case is saved.' },
+        { tab: 2, k: 'bar', label: 'It passes when', kind: 'select', val: '95', opts: [['90', '90% of the cases pass'], ['95', '95% of the cases pass'], ['100', 'Every case passes']] },
+        { tab: 2, k: 'gate', label: 'A failure stops', kind: 'select', val: 'warn', opts: [['warn', 'Nothing, it warns'], ['pub', 'A publish'], ['lvl', 'A level raise'], ['ver', 'A prompt version'], ['all', 'Everything']] },
+        { tab: 2, k: 'when', label: 'It runs', kind: 'multi', req: true, reqText: 'Pick at least one. A suite that never runs proves nothing.', val: ['Before a publish', 'Every night'], opts: ['Before a publish', 'On a model change', 'On a new prompt version', 'When a tool changes', 'Every night'] },
+        { tab: 2, k: 'tell', label: 'Tell about a failure', kind: 'select', val: 'lena', opts: D.people.filter(function (p) { return p.maker; }).map(function (p) { return [p.id, p.name]; }) },
+        { tab: 2, k: 'cap', label: 'One run may cost at most', kind: 'num', unit: 'USD', val: 0.5, min: 0.05, max: 20 }
+      ],
+      done: function (v) { var n = v.from === 'runs' ? Number(v.howMany) : (v.from === 'copy' ? Q.suite(v.copyOf, S).cases : 0); var id = 'suite-' + (made.length + 1);
+        var sec = v.target === 'workflow' ? D.wf(v.wf).name : (v.target === 'bot' ? v.bot : (v.what || 'Custom'));
+        H.put({ qSuites: [{ id: id, kind: 'made', made: true, fresh: true, name: v.name, proves: v.proves, section: sec, page: 'Evals', cases: n, pass: 0, hist: '', gate: v.gate, worse: 0, plugin: null, use: 1, scores: [0, 0, 0, 0], bar: Number(v.bar), first: [], bases: ['A case of ' + v.name] }].concat(made), sel: { suite: id } });
+        H.set({ view: 'parts', sq: '' });
+        H.toast('The suite "' + v.name + '" was created with ' + n + ' cases. Run it once to see where it stands.', { href: 'Suite.dc.html', linkText: 'Open it' }); } };
+    // trying a model
+    var trial = S.qTrial || null; var tIds = trial ? trial.suites : []; var TL = 2; var tT = trial ? T - trial.at : -1; var tIdx = trial ? Math.floor(tT / TL) : -1; var tOn = !!trial && tIdx < tIds.length; var tDone = !!trial && !tOn;
+    var scoreOf = function (s, m) { return m < 4 ? s.scores[m] : Math.max(40, s.scores[3] - 4); };
+    var MN = Q.MSHORT.concat(['The other model']);
+    H.forms.trial = { title: 'Try a model', sub: 'The same cases, on a model that is not in use. It changes nothing.', icon: 'beaker', w: 700, submit: 'Start the trial', busy: 'Starting…', note: 'A switch is a separate step. It runs every suite again and waits for the result.',
+      fields: [
+        { k: 'model', label: 'Model', kind: 'select', req: true, val: '2', opts: [['0', 'Claude Opus 5.5'], ['1', 'Claude Sonnet 5.5'], ['2', 'Claude Haiku 5.5'], ['3', 'Claude Fable 5.2'], ['4', 'Another model of a provider in Settings']] },
+        { k: 'share', label: 'How much', kind: 'select', val: 'all', opts: [['all', 'Every case'], ['fifth', 'One case in five, for a first look']] },
+        { k: 'other', label: 'Model id', kind: 'text', span: 2, req: true, when: { k: 'model', is: '4' }, ph: 'provider/model-name', help: 'The provider must be set up in Settings first.' },
+        { k: 'suites', label: 'Suites', kind: 'multi', req: true, reqText: 'Pick at least one suite.', val: Q.suites.map(function (s) { return s.id; }), opts: Q.suites.map(function (s) { return [s.id, s.name]; }) },
+        { k: 'cap', label: 'It may cost at most', kind: 'num', unit: 'USD', val: 2, min: 0.1, max: 50, help: 'All 412 cases on a mid-size model cost about $0.60.' }
+      ],
+      done: function (v) { H.put({ qTrial: { model: Number(v.model), suites: v.suites, at: H.T, share: v.share } }); H.toast('The trial on ' + MN[Number(v.model)] + ' started: ' + v.suites.length + ' suites.', { tone: 'info' }); } };
+    var tv = { on: tOn, done: tDone };
+    if (tOn) { var ts = Q.suite(tIds[tIdx], S); tv.title = 'Trying ' + MN[trial.model] + ': suite ' + (tIdx + 1) + ' of ' + tIds.length + ' · ' + ts.name; tv.pct = Math.round(tT / (tIds.length * TL) * 100) + '%'; tv.stop = function () { H.put({ qTrial: null }); H.toast('The trial was stopped. Nothing changed.', { tone: 'info' }); }; }
+    if (tDone) { var fall = tIds.map(function (id) { return Q.suite(id, S); }).filter(function (s) { return scoreOf(s, trial.model) < (s.bar || 95); }); var okN = tIds.length - fall.length;
+      tv.title = 'On ' + MN[trial.model] + ': ' + okN + ' of ' + tIds.length + ' suites stay above their bar'; tv.text = fall.length ? 'These would fall: ' + fall.map(function (s) { return s.name + ' ' + scoreOf(s, trial.model) + '%'; }).join(', ') + '. A switch would be refused for these parts.' : 'Every part would keep its bar. A switch can be asked for each part on its suite page.';
+      tv.bd = fall.length ? '#f0e1b8' : '#cfe9dc'; tv.bg = fall.length ? '#fffdf6' : '#f3f8f4'; tv.close = function () { H.put({ qTrial: null }); };
+      tv.use = H.ask({ title: 'Use ' + MN[trial.model] + ' where it passes?', text: okN + ' parts would switch to ' + MN[trial.model] + '. Each switch runs its suite once more on the real model first, and a part that fails keeps its model. The other ' + fall.length + ' parts stay as they are.', ok: 'Ask for the switch', then: function () { H.put({ qTrial: null }); H.toast('The switch was asked for ' + okN + ' parts. Each waits for its suite.', { tone: 'info' }); } }); }
+    var cell = function (s, k) { var v = s.scores[k]; var live = k === s.use; var K = v >= 95 ? ['#edf7f1', '#177a53', '#cfe9dc'] : (v >= 85 ? ['#fdf3dc', '#8a5a00', '#f0e1b8'] : ['#fbeef1', '#a23a52', '#f0d5dc']); var fresh = tDone && trial.model === k && tIds.indexOf(s.id) >= 0;
+      var failN = Math.round(s.cases * (100 - v) / 100);
+      return { v: v + '%', bg: K[0], fg: K[1], bd: live ? '#17161a' : K[2], bw: live ? '2px' : '1px', an: fresh ? 'mk-new 2.4s ease-out' : 'none',
+        open: H.drawer({ title: s.name + ' on ' + Q.MODELS[k], sub: live ? 'The model in use for this part' : (fresh ? 'Tried just now' : 'Tried 4 days ago, with every case'), icon: 'beaker', tone: v >= 95 ? 'ok' : (v >= 85 ? 'warn' : 'bad'), chips: [[v + '% pass', v >= 95 ? 'ok' : (v >= 85 ? 'warn' : 'bad')]].concat(live ? [['In use', 'info']] : []),
+          sections: [{ t: 'The numbers', rows: [['Cases', String(s.cases)], ['Pass', String(s.cases - failN)], ['Do not pass', String(failN)], ['Cost of one run', '$' + (s.cases * [0.006, 0.0015, 0.0004, 0.004][k]).toFixed(2)], ['Usual time', Math.round(s.cases * [1.4, 0.8, 0.4, 1.1][k]) + ' s']] }, (failN ? { t: 'What does not pass there', list: Q.cases(s, S).slice(0, Math.min(3, failN)).map(function (c) { return { t: c.name, n: c.grader + ' · ' + Q.SRC[c.source], tone: 'bad' }; }) } : { note: 'Every case passes on this model.', tone: 'ok' }), { note: live ? 'This is the model the part uses now.' : (v >= (s.bar || 95) ? 'It would keep the bar of ' + (s.bar || 95) + '%. A switch can be asked on the page of the suite.' : 'It is under the bar of ' + (s.bar || 95) + '%. A switch to it would be refused.'), tone: live ? 'info' : (v >= (s.bar || 95) ? 'ok' : 'bad') }],
+          actions: [{ label: 'Close' }, { label: 'Open the suite', kind: 'primary', file: 'Suite', sel: { suite: s.id }, hint: { tab: 'models' } }] }) }; };
+    // when they run
+    var wh = S.qWhen || {};
+    var whenOn = function (w) { return w[6] || wh[w[0]] === undefined ? true : !!wh[w[0]]; };
+    H.forms.when = { title: 'When evals run', sub: 'Which changes start them by themselves.', icon: 'clock', w: 660, submit: 'Save', note: 'Before a publish and on a model change they always run. That cannot be turned off.',
+      fields: [
+        { k: 'prompt', label: 'On a new prompt version, lesson or skill', kind: 'toggle', val: whenOn(Q.whens[2]), note: 'The suites of the parts that use it.' },
+        { k: 'tool', label: 'When a tool or its policy changes', kind: 'toggle', val: whenOn(Q.whens[3]), note: 'Agents and tools, and Safety.' },
+        { k: 'night', label: 'Every night', kind: 'toggle', val: whenOn(Q.whens[4]), note: 'All cases, so slow drift shows.' },
+        { k: 'at', label: 'The night run starts at', kind: 'select', val: wh.at || '02:00', when: { k: 'night', is: true }, opts: ['01:00', '02:00', '03:00', '04:00'], help: 'In the time zone of the site, Europe/Berlin.' },
+        { k: 'plugin', label: 'When a plugin is updated', kind: 'toggle', val: whenOn(Q.whens[5]), note: 'The cases that plugin ships, before it is switched on.' },
+        { k: 'tell', label: 'Tell about a failure', kind: 'select', val: wh.tell || 'owner', opts: [['owner', 'The owner of the part'], ['alex', 'Alex Brandt, the site owner'], ['both', 'Both']] },
+        { k: 'cap', label: 'A night run may cost at most', kind: 'num', unit: 'USD', val: wh.cap || 3, min: 0.5, max: 100, help: 'It stops when it would cost more, and says which suites did not run.' }
+      ],
+      done: function (v) { H.put({ qWhen: { prompt: !!v.prompt, tool: !!v.tool, night: !!v.night, plugin: !!v.plugin, at: v.at, tell: v.tell, cap: Number(v.cap) } }); H.toast('Saved. ' + (v.night ? 'The night run starts at ' + v.at + '.' : 'The night run is off: slow drift will not show by itself.'), { tone: v.night ? 'ok' : 'warn' }); } };
+    // the feed of latest runs
+    var fi = Math.floor(T / 14) % Q.feed.length; var f = Q.feed[fi]; var fTone = { ok: ['#edf7f1', '#177a53'], warn: ['#fdf3dc', '#8a5a00'], bad: ['#fbeef1', '#a23a52'] }[f[2]];
+    var nCases = 412 + Object.keys(extraCases).reduce(function (a, k) { return a + extraCases[k].length; }, 0) + made.reduce(function (a, s) { return a + s.cases; }, 0);
+    var stat = function (k, v, n, icon, tile, ink, open) { return { k: k, v: v, n: n, icon: P[icon], tile: tile, ink: ink, open: open }; };
+    var worseTone = { bad: [R, '#f0d5dc', '#fdf8f8', '#fbeef1', '#a23a52'], warn: [A, '#f0e1b8', '#fffaf0', '#fdf3dc', '#8a5a00'] };
+    return {
+      newSuite: H.form('suite'), toModels: H.go({}, { section: 'models' }),
+      runAllText: allOn ? 'Running ' + Math.min(9, allIdx + 1) + ' of 9' : 'Run every suite', runAllIcon: allOn ? P.loop : P.play,
+      runAll: allOn ? H.say('Every suite is running. See the bar under the numbers.', { tone: 'info' }) : H.ask({ title: 'Run every suite now?', text: 'All 412 cases run on the models in use. It takes about 14 minutes on the real site and costs about $0.62. Nothing is published or changed by it.', ok: 'Run them', then: function () { H.put({ qAll: { at: H.T, seen: false }, qRun: null }); } }),
+      all: { on: allOn, done: allDone, title: allOn ? 'Running every suite: ' + (allIdx + 1) + ' of 9 · ' + Q.suites[Math.min(8, allIdx)].name : '', pct: allOn ? Math.round(allT / (9 * Q.ALLSTEP) * 100) + '%' : '100%',
+        stop: H.ask({ title: 'Stop the run of every suite?', text: 'Suites that finished keep their result. The others keep the result of their last run.', ok: 'Stop it', tone: 'danger', then: function () { H.put({ qAll: null }); H.toast('The run was stopped after ' + Math.max(0, allIdx) + ' of 9 suites.', { tone: 'warn' }); } }),
+        close: function () { H.put({ qAll: null }); }, showWorse: function () { H.set({ view: 'failing', sq: '' }); } },
+      feed: Object.assign({ on: !allOn && !allDone, text: f[0], res: f[1], bg: fTone[0], fg: fTone[1], ago: H.ago(T % 14 + 2), an: st.frozen ? 'none' : 'mk-pulse 2s infinite', go: H.go({ suite: f[3] }) }, H.flip(fi)),
+      stats: [
+        stat('Suites', String(9 + made.length), 'one for every AI part', 'beaker', '#eeedfb', '#4f4bcc', function () { H.set({ view: 'parts', sq: '' }); H.toast('Showing the ' + (9 + made.length) + ' suites of the parts.', { tone: 'info', ms: 2200 }); }),
+        stat('Cases', H.num(nCases), 'with a known answer', 'list', '#eef1fb', '#3d55b8', H.drawer({ title: 'Where the cases come from', sub: H.num(nCases) + ' cases with a known answer', icon: 'list', tone: 'info', sections: [{ t: 'Sources', bars: [['From runs a person approved or rejected', '268', 65, '#5b57d6'], ['Written by hand', '104', 25, '#3d55b8'], ['Shipped by plugins', '40', 10, '#1f9d6b']] }, { t: 'How they are split', rows: [['For training', '309'], ['Held back', '103'], ['With private details taken out', 'all of them']] }, { note: 'A held-back case is never shown to a lesson or a prompt proposal, so a prompt cannot be tuned to pass it.', tone: 'info' }], actions: [{ label: 'Close', kind: 'primary' }] })),
+        stat('Passing', '96.4%', 'on the models in use', 'checkc', '#e9f6ef', '#177a53', H.drawer({ title: 'Passing: 96.4%', sub: '397 of 412 cases, on the models in use', icon: 'checkc', tone: 'ok', sections: [{ t: 'By suite', bars: Q.suites.map(function (s) { var p = Q.pct(s); return [s.name, s.pass + ' of ' + s.cases, p, p >= 95 ? '#1f9d6b' : '#e0a23a']; }) }], actions: [{ label: 'Close', kind: 'primary' }] })),
+        stat('Got worse', '3', 'since the last change', 'warn', '#fbf0e3', '#8a5a00', function () { H.set({ view: 'failing', sq: '' }); H.toast('Showing the 3 suites under their bar. The 3 cases that got worse are listed below.', { tone: 'info', ms: 3200 }); }),
+        stat('Last full run', allDone ? 'just now' : '02:00', allDone ? 'by you, 36 s' : 'every night, 14 min', 'clock', '#f2f1ec', '#5c5a54', H.drawer({ title: 'The last full run', sub: allDone ? 'Started by you just now' : 'Today at 02:00, started by the schedule', icon: 'clock', tone: 'info', chips: [['397 of 412 pass', 'ok'], ['3 got worse', 'warn']], sections: [{ t: 'The run', rows: [['Took', allDone ? '36 s' : '14 min 02 s'], ['Cost', '$0.62'], ['Models', 'the model in use of each part'], ['Next one', (wh.night === false ? 'off' : 'tonight at ' + (wh.at || '02:00'))]] }, { t: 'By suite', list: Q.suites.map(function (s) { return { t: s.name, n: s.pass + ' of ' + s.cases + ' pass', r: Q.pct(s) + '%', tone: s.worse ? 'warn' : (Q.pct(s) >= 95 ? 'ok' : 'warn') }; }) }], actions: [{ label: 'Close', kind: 'primary' }] }))
+      ],
+      q: q, setQ: function (e) { H.set({ sq: e.target.value }); },
+      viewSeg: H.seg('view', [['parts', 'All parts', 9 + made.length], ['failing', 'Failing', 3], ['plugins', 'From plugins', 3], ['workflows', 'Of workflows', 612]], view, function () { H.load('suites', 320); }),
+      grid: 'minmax(0, 1fr) 54px 190px 96px 150px 68px', suites: loadingS ? [] : suites, noSuites: suites.length === 0 && !loadingS, suitesLoading: loadingS || loadingMore, skel: ['62%', '48%', '56%', '44%', '52%'],
+      hasMoreWf: view === 'workflows' && !q && wfN < 60 && !loadingS && !loadingMore, moreWf: function () { H.load('moreWf', 450); setTimeout(function () { H.set({ wfN: wfN + 20 }); }, 450); }, emptyText: q ? 'Nothing fits "' + q + '" in this view.' : 'There is no suite in this view.', clear: function () { H.set({ view: 'parts', sq: '' }); },
+      foot: view === 'workflows' ? 'A workflow with an AI step has its own suite. It runs before each publish of that workflow. Showing ' + suites.length + ' of 612.' + (wfN >= 60 ? ' Search to find another one.' : '') : (view === 'plugins' ? 'Suites that hold cases a plugin ships: 40 cases from 3 sources.' : (view === 'failing' ? 'Suites under their bar of 95%.' : 'The suites of the parts. Suites of single workflows are in "Of workflows".')),
+      tryModel: tOn ? H.say('A trial is running. Wait for it, or stop it first.', { tone: 'info' }) : H.form('trial'), trial: tv,
+      heads: Q.MSHORT.map(function (t, k) { var on = trial && trial.model === k; return { t: t, fg: on ? '#4f4bcc' : '#5c5a54' }; }),
+      matrix: Q.suites.map(function (s0) { var s = Q.suite(s0.id, S); return { name: s.name, go: H.go({ suite: s.id }, { tab: 'models' }), cells: [0, 1, 2, 3].map(function (k) { return cell(s, k); }) }; }),
+      worse: Q.worse.map(function (c) { var K = worseTone[c.tone]; var s = Q.suite(c.suite, S);
+        return { name: c.name, suite: s.name, grader: c.grader, since: c.since, want: c.want, got: c.got, dot: K[0], bd: K[1], bg: K[2], gotBg: K[3], gotFg: K[4],
+          open: H.drawer({ title: c.name, sub: 'A case of "' + s.name + '"', icon: 'beaker', tone: c.tone, chips: [['Got worse', c.tone], [c.grader, 'mute']],
+            sections: [{ t: 'Expected', text: c.want }, { t: 'Got', text: c.got }, { t: 'When it changed', text: 'It passed before and does not pass ' + c.since + '.' }, { note: s.gate === 'warn' ? 'This suite only warns, so nothing was stopped.' : 'This suite stops ' + GATE[s.gate][0].toLowerCase() + ' while a case that passed before does not pass.', tone: c.tone }],
+            actions: [{ label: 'Close' }, { label: 'Open the suite', kind: 'primary', file: 'Suite', sel: { suite: c.suite }, hint: { tab: 'cases', filter: 'failing' } }] }) }; }),
+      editWhen: H.form('when'),
+      whens: Q.whens.map(function (w) { var on = whenOn(w); return { k: w[1], v: w[0] === 'night' && on ? 'All ' + H.num(nCases) + ' cases at ' + (wh.at || '02:00') + ', so slow drift shows.' : w[2], icon: P[w[3]], tile: w[4], ink: w[5], locked: w[6], off: !on, op: on ? '1' : '0.55' }; }),
+      copyCmd: H.say('Copied.', { tone: 'info', ms: 1800 }),
+      sources: [{ v: '268', k: 'from runs a person approved or rejected' }, { v: '104', k: 'written by hand' }, { v: '40', k: 'shipped by plugins' }]
+    };
