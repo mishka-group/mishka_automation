@@ -29,7 +29,7 @@ Then check out the commits `mix.lock` names, so what you read is what runs.
 | How to write it | `jido/examples/` (26 chapters, about 200 examples; start with `00_start_here`), `jido/guides/`, `jido/usage-rules.md` |
 | Moving from Jido 2 | `jido/guides/reference/v2-to-v3-migration.md` |
 | Actions, Flows, Signals | `examples/01_actions`, `02_flow_authoring`, `03_flow_execution`, `08_signals_and_messaging` |
-| Durable runs, waits, resume | `examples/12_persistence`, `examples/13_durable_execution`; `Jido.Durable` in `components.md` |
+| Durable runs, waits, resume | `examples/12_persistence`, `examples/13_durable_execution`, `guides/durability/`; `Jido.Durable` in `components.md`; ADR 0004 |
 | AI agents and reasoning | `examples/15_ai_agents` to `22_application_evaluation` (Jido AI is inside Jido 3) |
 | Ash resources as Jido actions and agent state | ash_jido `release/v3`: `guides/`, `lib/ash_jido/`; the Ash-backed agent state is on the branch `feat/ash-row-agent-state` (`AshJido.State.DSL`, `guides/agent-state.md`), not merged yet |
 | CMS tools, MCP, vectors | `ash_ai/README.md`, `ash_ai/documentation/`, `ash_ai/lib/ash_ai/mcp/` |
@@ -42,6 +42,21 @@ Then check out the commits `mix.lock` names, so what you read is what runs.
   beside Jido 3. Its `release/v3` branch builds on Jido main at a pinned commit.
 - A Hex package cannot depend on a Git dependency, so Mishka Automation cannot be published to
   Hex while it needs these Git pins (it is not released now).
+
+## Jido.Durable, as the engine uses it (ADR 0004)
+
+Checked on main `14424fe4` with a PoC (2026-11-30). Read `lib/jido/durable.ex`,
+`guides/durability/*` and `examples/13_durable_execution` before changing the engine.
+
+- A Flow is acyclic; a loop is a bounded `iterate`, whose body cannot wait. The engine cuts a
+  Definition into acyclic pieces and runs each with `Jido.Durable.start/4` (id `run:piece:visit`).
+- A waiting execution resumes only on the same Flow and Action code (MD5); after a change it
+  returns `:execution_definition_changed`. So no piece waits inside Jido: a wait ends the piece.
+- Durable has no scheduler and no list of executions: the AshOban host starts, resumes and
+  recovers pieces, and writes our rows from `status/2` and `result/2`.
+- `Jido.Persistence.Ecto` accepts only plain `:binary` columns; an Ash resource can own the table
+  with an Ash type whose `ecto_type/0` is `:binary`, so `mix ash.codegen` makes it.
+- Long AI work is Jido's durable ReAct (tool review included), one AI step type (#18).
 
 ## Ecosystem packages (checked 2026-11-30)
 
@@ -61,5 +76,5 @@ Ash boundary, and can isolate sites.
 | `jido_browser` | Browser actions for agents | A "read a page" step | Check before use |
 | `jido_eval` | Agent and LLM evaluation | Checks and evals (#25, Stage 9) | Check before #25 |
 | `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
-| `jizoku` + `kansoku` | Durable workflow runtime (runs, step attempts, retries, approvals, audit in the host's Postgres; the host's workers call `execute_next/1`) and its LiveView dashboard | Could be the engine of #11 | **No, today**: needs `jido ~> 2.4` (we are on 3); none of its 25 branches or its PRs moves to Jido 3 (checked 2026-11-30, `main` at 0.5.0); 73 places use the Jido 2 Agent/Action/Signal API. Own hand-written Ecto migrations and journal tables (not Ash rows). Sites can be kept apart with its `partition:` option (since July 2026), but that is a namespace, not authorization. Look again when a Jido 3 branch appears: `git ls-remote https://github.com/agentjido/jizoku` |
+| `jizoku` + `kansoku` | Durable workflow runtime and its dashboard | — | **Deprecated** (its author, 2026-11-30): its work moved into Jido core as `Jido.Durable`. Do not use it; use `Jido.Durable` (ADR 0004). |
 | `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |

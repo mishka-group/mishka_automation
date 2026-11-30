@@ -1,5 +1,9 @@
 # 3. The engine keeps its own rows; Jido.Durable is not used
 
+**Superseded by ADR 0004** (2026-11-30): jizoku has moved into Jido core as `Jido.Durable`, so
+Durable runs each piece of a workflow and AshOban hosts it. The findings below still hold and are
+what ADR 0004 is built around.
+
 The run engine of #11 is our own core on Ash rows and AshOban, as ADR 0001 says. Every step is a
 Jido 3 Action. The record of a run is `Run`, `StepRun`, `Decision` and `Wait` rows, which the
 Runs, One run, Decisions and Overview pages read directly. `Jido.Durable` and jizoku are not
