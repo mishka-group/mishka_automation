@@ -44,6 +44,8 @@ defmodule MishkaAutomation do
       define :destroy_workflow, action: :destroy
     end
 
+    resource MishkaAutomation.DurableRecord
+
     resource MishkaAutomation.Version do
       define :get_version, action: :read, get_by: :id
       define :list_versions, action: :for_workflow, args: [:workflow_id]
