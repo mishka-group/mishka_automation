@@ -80,10 +80,10 @@ defmodule MishkaAutomation.Schema do
   and no key the shape does not have.
   """
   @spec cast(t(), map()) :: {:ok, value()} | {:error, [error()]}
-  def cast(%__MODULE__{fields: fields}, value) when is_map(value),
+  def cast(%{fields: fields}, value) when is_map(value),
     do: cast_fields(fields, value, nil)
 
-  def cast(%__MODULE__{}, _value),
+  def cast(%{fields: _fields}, _value),
     do: {:error, [%{field: "", action: :map, message: gettext("The value must be a map.")}]}
 
   @doc """
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Schema do
   are checked by `cast/2` itself.
   """
   @spec derives(Field.t()) :: String.t()
-  def derives(%Field{type: type} = field) do
+  def derives(%{type: type} = field) do
     ops = type_ops(type) ++ bound_ops(field) ++ format_ops(field)
     "validate(" <> Enum.join(ops, ", ") <> ")"
   end
@@ -107,9 +107,9 @@ defmodule MishkaAutomation.Schema do
   defp type_ops("group"), do: ["map"]
   defp type_ops("select"), do: ["string"]
 
-  defp bound_ops(%Field{type: type}) when type in ~w(integer float), do: []
+  defp bound_ops(%{type: type}) when type in ~w(integer float), do: []
 
-  defp bound_ops(%Field{min: min, max: max}) do
+  defp bound_ops(%{min: min, max: max}) do
     Enum.reject(
       [min && "min_len=#{format_number(min)}", max && "max_len=#{format_number(max)}"],
       &is_nil/1
@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Schema do
   defp format_number(number), do: Integer.to_string(number)
 
   # `url` is checked in `cast/2`: guarded_struct's `url` op asks DNS, which a form check must not.
-  defp format_ops(%Field{format: format}) when format in ~w(email slug hostname uuid hex_color),
+  defp format_ops(%{format: format}) when format in ~w(email slug hostname uuid hex_color),
     do: [if(format == "email", do: "email_r", else: format)]
 
   defp format_ops(_field), do: []
@@ -155,66 +155,66 @@ defmodule MishkaAutomation.Schema do
     end
   end
 
-  defp empty(%Field{default: nil, type: type}) when type in ~w(multi_select list), do: []
-  defp empty(%Field{default: default}), do: default
+  defp empty(%{default: nil, type: type}) when type in ~w(multi_select list), do: []
+  defp empty(%{default: default}), do: default
 
   defp blank?(nil), do: true
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_value), do: false
 
   # A form sends text; a value from an API or a trigger may already be typed. Both end as the type.
-  defp coerce(%Field{type: type}, raw, path) when type in ~w(string text select),
+  defp coerce(%{type: type}, raw, path) when type in ~w(string text select),
     do: if(is_binary(raw), do: {:ok, String.trim(raw)}, else: not_type(path))
 
-  defp coerce(%Field{type: "integer"}, raw, _path) when is_integer(raw), do: {:ok, raw}
+  defp coerce(%{type: "integer"}, raw, _path) when is_integer(raw), do: {:ok, raw}
 
-  defp coerce(%Field{type: "integer"}, raw, path) when is_binary(raw) do
+  defp coerce(%{type: "integer"}, raw, path) when is_binary(raw) do
     case Integer.parse(String.trim(raw)) do
       {number, ""} -> {:ok, number}
       _ -> not_type(path)
     end
   end
 
-  defp coerce(%Field{type: "float"}, raw, _path) when is_number(raw), do: {:ok, raw}
+  defp coerce(%{type: "float"}, raw, _path) when is_number(raw), do: {:ok, raw}
 
-  defp coerce(%Field{type: "float"}, raw, path) when is_binary(raw) do
+  defp coerce(%{type: "float"}, raw, path) when is_binary(raw) do
     case Float.parse(String.trim(raw)) do
       {number, ""} -> {:ok, number}
       _ -> not_type(path)
     end
   end
 
-  defp coerce(%Field{type: "boolean"}, raw, _path) when is_boolean(raw), do: {:ok, raw}
+  defp coerce(%{type: "boolean"}, raw, _path) when is_boolean(raw), do: {:ok, raw}
 
-  defp coerce(%Field{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"],
+  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"],
     do: {:ok, true}
 
-  defp coerce(%Field{type: "boolean"}, raw, _path) when raw in ["false", "off", "0"],
+  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["false", "off", "0"],
     do: {:ok, false}
 
-  defp coerce(%Field{type: "date"}, raw, path) when is_binary(raw) do
+  defp coerce(%{type: "date"}, raw, path) when is_binary(raw) do
     case Date.from_iso8601(String.trim(raw)) do
       {:ok, _date} -> {:ok, String.trim(raw)}
       _ -> not_type(path)
     end
   end
 
-  defp coerce(%Field{type: "datetime"}, raw, path) when is_binary(raw) do
+  defp coerce(%{type: "datetime"}, raw, path) when is_binary(raw) do
     case DateTime.from_iso8601(String.trim(raw)) do
       {:ok, datetime, _offset} -> {:ok, DateTime.to_iso8601(datetime)}
       _ -> not_type(path)
     end
   end
 
-  defp coerce(%Field{type: "multi_select"}, raw, path) when is_list(raw) do
+  defp coerce(%{type: "multi_select"}, raw, path) when is_list(raw) do
     if Enum.all?(raw, &is_binary/1), do: {:ok, Enum.uniq(raw)}, else: not_type(path)
   end
 
-  defp coerce(%Field{type: "group"}, raw, _path) when is_map(raw), do: {:ok, raw}
-  defp coerce(%Field{type: "list"}, raw, _path) when is_list(raw), do: {:ok, raw}
+  defp coerce(%{type: "group"}, raw, _path) when is_map(raw), do: {:ok, raw}
+  defp coerce(%{type: "list"}, raw, _path) when is_list(raw), do: {:ok, raw}
 
   # A form sends a list as a map keyed "0", "1"…, in the order of its keys.
-  defp coerce(%Field{type: type}, raw, _path)
+  defp coerce(%{type: type}, raw, _path)
        when type in ~w(list multi_select) and is_map(raw) do
     {:ok,
      raw
@@ -233,7 +233,7 @@ defmodule MishkaAutomation.Schema do
 
   # Dates are kept as their ISO text, so the guard is a parse, done above; the derive ops for
   # them expect structs.
-  defp run_derives(%Field{type: type}, value, _path) when type in ~w(date datetime),
+  defp run_derives(%{type: type}, value, _path) when type in ~w(date datetime),
     do: {:ok, value}
 
   defp run_derives(field, value, path) do
@@ -243,13 +243,13 @@ defmodule MishkaAutomation.Schema do
     end
   end
 
-  defp check_content(%Field{type: "select", options: options}, value, path) do
+  defp check_content(%{type: "select", options: options}, value, path) do
     if Enum.any?(options, &(&1.value == value)),
       do: {:ok, value},
       else: fail(path, :enum, gettext("Pick one of the offered options."))
   end
 
-  defp check_content(%Field{type: "multi_select", options: options}, values, path) do
+  defp check_content(%{type: "multi_select", options: options}, values, path) do
     allowed = MapSet.new(options, & &1.value)
 
     if Enum.all?(values, &MapSet.member?(allowed, &1)),
@@ -257,7 +257,7 @@ defmodule MishkaAutomation.Schema do
       else: fail(path, :enum, gettext("Pick only the offered options."))
   end
 
-  defp check_content(%Field{format: "url"}, value, path) do
+  defp check_content(%{format: "url"}, value, path) do
     case URI.new(value) do
       {:ok, %URI{scheme: scheme, host: host}}
       when scheme in ["http", "https"] and is_binary(host) and host != "" ->
@@ -268,10 +268,10 @@ defmodule MishkaAutomation.Schema do
     end
   end
 
-  defp check_content(%Field{type: "group", fields: fields}, value, path),
+  defp check_content(%{type: "group", fields: fields}, value, path),
     do: cast_fields(fields, value, path)
 
-  defp check_content(%Field{type: "list", fields: fields}, items, path) do
+  defp check_content(%{type: "list", fields: fields}, items, path) do
     items
     |> Stream.with_index()
     |> Enum.reduce({[], []}, fn {item, index}, {acc, errors} ->
@@ -291,7 +291,7 @@ defmodule MishkaAutomation.Schema do
     end
   end
 
-  defp check_content(%Field{type: type, min: min, max: max} = field, value, path)
+  defp check_content(%{type: type, min: min, max: max} = field, value, path)
        when type in ~w(integer float) do
     cond do
       is_number(min) and value < min ->

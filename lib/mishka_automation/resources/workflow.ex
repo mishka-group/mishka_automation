@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Workflow do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -50,6 +51,23 @@ defmodule MishkaAutomation.Workflow do
     custom_indexes do
       index [:site_id, :state]
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+    dynamic_field :draft,
+      doc:
+        "The Builder's draft as given, keys kept; `MishkaAutomation.Workflow.Definition` checks it."
+
+    field :paused_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+
+    field :archived_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
   end
 
   actions do
@@ -162,7 +180,7 @@ defmodule MishkaAutomation.Workflow do
     attribute :name, :string do
       allow_nil? false
       public? true
-      constraints min_length: 1, max_length: 120, trim?: true
+      constraints max_length: 120
     end
 
     attribute :state, :atom do

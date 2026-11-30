@@ -27,7 +27,7 @@ defmodule MishkaAutomation.StepTypes.Approval do
   @impl MishkaAutomation.StepType
   @doc "An approval asks yes or no, so it carries no form."
   @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
-  def check_settings(%Human{form: nil}), do: :ok
+  def check_settings(%{form: nil}), do: :ok
   def check_settings(_settings), do: {:error, gettext("An approval has no form; use a question.")}
 
   @impl Jido.Action
@@ -39,10 +39,10 @@ defmodule MishkaAutomation.StepTypes.Approval do
   defp answer(%{"answer" => answer} = resume, _settings) when answer in ["approved", "rejected"],
     do: {:ok, %{outcome: answer, output: Map.take(resume, ["answer", "note", "by"])}}
 
-  defp answer(%{"timeout" => true}, %Human{on_timeout: "approve"}),
+  defp answer(%{"timeout" => true}, %{on_timeout: "approve"}),
     do: {:ok, %{outcome: "approved", output: %{"timeout" => true}}}
 
-  defp answer(%{"timeout" => true}, %Human{on_timeout: "reject"}),
+  defp answer(%{"timeout" => true}, %{on_timeout: "reject"}),
     do: {:ok, %{outcome: "rejected", output: %{"timeout" => true}}}
 
   defp answer(%{"timeout" => true}, _settings), do: {:error, Human.timed_out()}

@@ -17,9 +17,10 @@ defmodule MishkaAutomation.Version do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource]
 
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Resources.Changes
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
 
@@ -34,13 +35,25 @@ defmodule MishkaAutomation.Version do
     end
   end
 
+  guardedstruct do
+    auto_wire true
+
+    field :definition, :map,
+      struct: MishkaAutomation.Workflow.Definition,
+      doc:
+        "Built with `MishkaAutomation.Workflow.Definition.builder/1`; a draft that does not build is refused."
+
+    field :note, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+  end
+
   actions do
     defaults [:read]
 
     create :create do
       description "Made only by a workflow's publish or restore."
       accept [:workflow_id, :number, :definition, :note, :published_by_id]
-      change &__MODULE__.counts/2
+      change Changes.VersionCounts
     end
   end
 
@@ -114,25 +127,5 @@ defmodule MishkaAutomation.Version do
 
   identities do
     identity :unique_number, [:workflow_id, :number]
-  end
-
-  @doc false
-  def counts(changeset, _context) do
-    with %{} = stored <- Ash.Changeset.get_attribute(changeset, :definition),
-         {:ok, definition} <- Definition.builder(stored) do
-      kinds = Enum.map(definition.steps, &Definition.step_type_info(&1).kind)
-
-      Ash.Changeset.force_change_attributes(changeset, %{
-        step_count: length(kinds),
-        ai_step_count: Enum.count(kinds, &(&1 in [:ai, :agent])),
-        tool_count: Enum.count(kinds, &(&1 == :tool))
-      })
-    else
-      _ ->
-        Ash.Changeset.add_error(changeset,
-          field: :definition,
-          message: "is not a built definition"
-        )
-    end
   end
 end

@@ -30,11 +30,11 @@ defmodule MishkaAutomation.StepTypes.Question do
   @impl MishkaAutomation.StepType
   @doc "A question needs a form with at least one field."
   @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
-  def check_settings(%Human{form: %Schema{fields: [_ | _]}, on_timeout: on_timeout})
+  def check_settings(%{form: %{fields: [_ | _]}, on_timeout: on_timeout})
       when on_timeout in ["reject", "fail"],
       do: :ok
 
-  def check_settings(%Human{form: %Schema{fields: [_ | _]}}),
+  def check_settings(%{form: %{fields: [_ | _]}}),
     do: {:error, gettext("A question cannot approve on its own; it times out or fails.")}
 
   def check_settings(_settings),
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.StepTypes.Question do
     end
   end
 
-  def run(%{settings: %Human{on_timeout: "fail"}}, %{resume: %{"timeout" => true}}),
+  def run(%{settings: %{on_timeout: "fail"}}, %{resume: %{"timeout" => true}}),
     do: {:error, Human.timed_out()}
 
   def run(_params, %{resume: %{"timeout" => true}}),

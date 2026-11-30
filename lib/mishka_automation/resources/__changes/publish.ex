@@ -19,8 +19,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Version
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow.Definition
 
   @impl true

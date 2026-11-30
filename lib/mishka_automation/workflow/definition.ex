@@ -438,7 +438,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."
   @spec step_type_info(Step.t()) :: StepType.info()
-  def step_type_info(%Step{type: type}) do
+  def step_type_info(%{type: type}) do
     {:ok, module} = StepTypes.fetch(type)
     StepType.info(module)
   end

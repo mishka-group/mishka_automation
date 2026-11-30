@@ -154,7 +154,7 @@ defmodule MishkaAutomation.WorkflowTest do
     assert {:error, _} = act(ctx, workflow, :pause, %{reason: "x"})
 
     {:ok, workflow} = act(ctx, workflow, :publish, %{})
-    assert {:ok, paused} = act(ctx, workflow, :pause, %{reason: "Too noisy"})
+    assert {:ok, paused} = act(ctx, workflow, :pause, %{reason: "  Too   noisy "})
     assert paused.state == :paused
     assert paused.paused_reason == "Too noisy"
     assert paused.paused_by_id == ctx.editor.id
@@ -167,6 +167,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
     assert {:error, _} = Ash.destroy(active, actor: ctx.editor, tenant: ctx.site.id)
 
+    assert {:error, _} = act(ctx, active, :archive, %{reason: String.duplicate("x", 501)})
     assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
     assert archived.state == :archived and archived.archived_at
     assert {:error, _} = act(ctx, archived, :save_draft, %{draft: good_draft()})

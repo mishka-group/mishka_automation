@@ -160,6 +160,10 @@ Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepar
 - When a rule needs the built children
   (unique names across a list), make the slot a plain `list()` field and build each item in the
   main validator with the child module's `builder/1`, as `Schema.Field.build_list/1` does.
+- Inside an Ash resource's `guardedstruct` every nested builder returns a **plain map**, the
+  `struct:` module's own included, and so does any builder its main validator calls. Match on
+  maps (`%{form: nil}`), never on the struct (`%Human{form: nil}`), in code a shape's rules run,
+  so the shape works in a resource and on its own. `Version.definition` relies on this.
 - Declare a field's type as a type, `String.t()` or `boolean()`, not `:string`: the second argument
   is the typespec, and `:string` makes it the atom, which Dialyzer then reports.
 
