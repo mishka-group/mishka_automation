@@ -1,6 +1,6 @@
 ---
 name: mishka-code-design
-description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
+description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_file_seller, mishka_pay, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
 ---
 
 # Mishka code design
@@ -30,12 +30,14 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 - [mishka_gervaz](https://github.com/mishka-group/mishka_gervaz): admin forms and tables.
 - [guarded_struct](https://github.com/mishka-group/guarded_struct): input schema.
 - [mishka_chelekom](https://github.com/mishka-group/mishka_chelekom): UI components.
+- [mishka_pay](https://github.com/mishka-group/mishka_pay): the payment SDK this extension sells through; its `mix ci` and `AGENTS.md` are the model for this repo's.
 - [igniter_css](https://github.com/ash-project/igniter_css) and [igniter_js](https://github.com/ash-project/igniter_js): the CSS and JS parsers.
 - mishka_cms_migration: the migration extension (private for now).
 
 ## How Mishka code is built
 
 - **Ash does the work.** Resources, actions, validations, changes, policies, multi-tenancy, identities (including partial ones), code interfaces, calculations, aggregates, notifiers and transactions all go through Ash. Background jobs use AshOban triggers when they cover what is needed. Signals are for one of our resources reacting to another inside a transaction. Hand-written versions of these are a smell. Details: `references/ash.md`.
+- **Extension first, core gets only an event.** An extension does everything it needs inside itself: its storage, links, settings, routes and jobs. When core has no way in at the point the extension needs, add only a mishka_installer event to core at that point, and put the logic in a plugin inside the extension. Core never gets a behaviour, adapter or feature that only one extension uses; only what core itself must do lives in core.
 - **Plugins and events go through mishka_installer.** An extension point is an installer event. A plugin is a `use MishkaInstaller.Event.Hook` module. Who is installed, and in which order, comes from the installer's own registry (`MishkaInstaller.Event.Event.get(:event, …)`), not from a parallel registry. Other extensions extend yours only through these events. Details: `references/plugins-and-ui.md`.
 - **Admin UI is mishka_gervaz.** Forms, tables and error display come from gervaz, never hand-written form markup. Errors an admin can see are short, human sentences rendered through gervaz's error handling. Raw Ash or Postgres dumps go to the log only.
 - **Client behaviour is `Phoenix.LiveView.JS` first.** Write a JS hook or a `.js` file only when `JS` truly cannot do the job, and say why.
@@ -76,7 +78,7 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
   - Spark DSL docs (`documentation/dsls/DSL-*.md`) are generated with `mix spark.cheat_sheets`, never edited by hand.
 - **Dead code:**
   - Delete what nothing uses, including code your own change left behind.
-  - Keep a public function that is deliberate API for other developers: it has a real `@doc`, or it is named in the README, guides, usage-rules or CHANGELOG. When unsure, keep it and ask.
+  - Keep a public function that is deliberate API for other developers: it has a real `@doc`, or it is named in the README or CHANGELOG. When unsure, keep it and ask.
 
 ## Tests
 

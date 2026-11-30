@@ -15,6 +15,7 @@
 ## Commits
 
 - Small, with related files only, staged by explicit path (never `git add -A` when others work on the branch).
+- When another agent works in the same worktree, stage and commit in one step (`git commit -m ... -- <paths>`) and never leave files staged: its next `git commit` takes the whole index. The pre-commit hook checks the whole working tree, so wait for its files to be formatted rather than format them for it.
 - The message is `type(scope): what the code now does`. The body says what changed and why.
   - Good: `fix(jobs): retry a job whose progress the database cannot save`.
   - Bad: `step 2 done`, `fix(credo): findings`.
@@ -55,6 +56,10 @@
 - **Mishka Chelekom:** Haiku and Sonnet.
 - **Each brief carries the rules it needs,** since agents inherit nothing.
 - **Deliver in small steps:** stop at the first testable point, say how to test it, and wait for the owner's OK before the next step.
+
+## Scripted edits
+
+Commit a page group before a scripted edit across several files, and read a file before opening it for writing (`open(path, "w")` empties it at once). Use `/bin/cp -f` and `/bin/rm`: the shell aliases ask.
 
 ## Cleanup
 

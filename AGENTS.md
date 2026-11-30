@@ -178,8 +178,9 @@ Before writing a new piece, find the same shape already built and follow it:
 19. **The code style is the `mishka-code-design` skill, always**: load
     `.claude/skills/mishka-code-design/` (its `SKILL.md` and the reference for the area: `ash.md`,
     `plugins-and-ui.md`, `structure.md`, `processes.md`, `telemetry.md`, `testing.md`, `workflow.md`)
-    before writing or changing any Elixir here, even a small fix. It is the same skill Mishka Pay and
-    the CMS use; when theirs changes, copy it here in its own commit so all three stay the same.
+    before writing or changing any Elixir here, even a small fix. It is the newest copy, taken from Mishka
+    File Seller (2026-11-21), which extends the one Mishka Pay and the CMS carry; when a newer copy
+    lands in any Mishka repo, bring it here in its own commit.
 
 ## Planning
 
