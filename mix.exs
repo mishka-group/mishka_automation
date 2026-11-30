@@ -72,6 +72,16 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      # The AI and agent line is Jido 3 (ADR 0002). Jido 3 is one package (actions, signals, AI)
+      # in beta, so it comes from main at the commit ash_jido's release/v3 builds on; a pin moves
+      # only in its own commit, after the suite passes. `override` makes this pin the one Mix uses.
+      {:jido,
+       github: "agentjido/jido", ref: "b9dd510ab80441d69d712f45911a53413933d601", override: true},
+      # Ash resources and actions as Jido actions, for Jido 3. Its Hex 3.0.0-beta.1 pins zoi 0.18.7
+      # and cannot sit beside Jido 3, so the release/v3 branch.
+      {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
+      # CMS actions as tools for agents and MCP, vectors for memory.
+      {:ash_ai, "~> 1.5.6"},
       # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
       {:ash, "~> 3.37"},
       {:ash_postgres, "~> 2.15"},
