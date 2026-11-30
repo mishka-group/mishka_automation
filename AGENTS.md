@@ -111,11 +111,18 @@ Before writing a new piece, find the same shape already built and follow it:
     (`mishka_chelekom/lib/mix/tasks/`: `mishka_chelekom.install.ex`, `mishka.ui.gen.component.ex`,
     `mishka.ui.add.ex`, `mishka.assets.install.ex`, and the rest; repo
     https://github.com/mishka-group/mishka_chelekom), with its docs (`README.md`, `usage-rules.md`,
-    https://hexdocs.pm/mishka_chelekom) and the Igniter docs (https://hexdocs.pm/igniter).
-13. **Read the newest docs first**: before writing Elixir, Phoenix, LiveView, Ash or any extension
+    https://hexdocs.pm/mishka_chelekom) and the Igniter docs (https://igniter.hexdocs.pm/readme.html).
+13. **guarded_struct for every shape, in its advanced form**: every struct and map-shaped value, inside
+    an Ash resource (`GuardedStruct.AshResource`, `auto_wire true`) or outside it, is a
+    guarded_struct; never `defstruct`, a hand-made `new/1` or several small modules for one shape.
+    Nest with `sub_field`, `structs: true` and `conditional_field` instead of two or four related
+    structs; use `derives:`, `auto:`, `from:`, `on:`, `domain:`, `authorized_fields:`,
+    `dynamic_field` and `main_validator` before writing code. Read `docs/agents/guarded-struct.md`
+    and the package's usage rules before declaring data.
+14. **Read the newest docs first**: before writing Elixir, Phoenix, LiveView, Ash or any extension
     code, read the docs of the version in `mix.lock` (its usage rules,
     `mix usage_rules.search_docs <query> -p <package>`, hexdocs.pm). Never write an API from memory.
-14. **Spark DSLs are kept current before every commit**: when the repo defines a Spark DSL (its own
+15. **Spark DSLs are kept current before every commit**: when the repo defines a Spark DSL (its own
     extension, as `mishka_gervaz` and `guarded_struct` do), run `mix spark.formatter --extensions
     <list>` (the `locals_without_parens` in `.formatter.exs`), `mix spark.cheat_sheets --extensions
     <list>` (the DSL cheat sheets in `documentation/dsls/`) and `mix spark.replace_doc_links`, then

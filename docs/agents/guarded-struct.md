@@ -1,0 +1,109 @@
+# guarded_struct: how Mishka Automation shapes data
+
+Every struct and every map-shaped value in this repo is a guarded_struct, inside an Ash resource or
+outside it. Never write `defstruct`, a hand-made `new/1`, or several small modules for one shape.
+Read this page before you declare data; read the package's own rules before you use a feature.
+
+## Where the truth is
+
+- The package's usage rules: `deps/guarded_struct/usage-rules.md` and `usage-rules/*.md` (local
+  checkout: `../guarded_struct/usage-rules/`). One file per topic: `dsl`, `derive`, `conditional`,
+  `core-keys`, `validators`, `ash`, `api`, `errors`, `extensions`.
+- The runnable walkthrough: `../guarded_struct/guidance/guarded-struct.livemd`.
+- Docs: https://hexdocs.pm/guarded_struct. Search: `mix usage_rules.search_docs <q> -p guarded_struct`.
+- Mishka code that uses it: `mishka_cms_core/lib/mishka_cms_core/runtime/resources/page.ex` (in a
+  resource, `auto_wire true`), `mishka_cms_core/lib/mishka_cms_core/sidebar.ex` and
+  `ui_kit/contract.ex` (standalone).
+
+## Pick the feature from the shape
+
+| The data | Use | Not |
+|---|---|---|
+| A flat record with rules | `field` with `derives:` | `defstruct` + a `validate/1` |
+| A record inside a record | `sub_field :x, struct() do … end` | a second module by hand |
+| A list of records | `sub_field :xs, list(struct()), structs: true do … end` | `Enum.map` over a hand-made `new/1` |
+| A shape already defined elsewhere | `field :x, struct(), struct: Mod` / `structs: Mod` | copying its fields |
+| One key, several possible shapes (a step's settings by step type) | `conditional_field` with a `validator:` per child, `hint:` on each | `case` on a type key |
+| Input that must not reach the struct (a confirmation) | `virtual_field` + `main_validator` | dropping it by hand later |
+| Free-form, attacker-controlled maps (webhook payload, metadata) | `dynamic_field` (keys never become atoms) | `field :x, :map` |
+| A value set by the system (id, slug, timestamps) | `auto: {Mod, :fun}` | setting it in the caller |
+| A value copied from elsewhere in the input (site, actor) | `from: "root::site_id"` | copying it in the caller |
+| A field allowed only with another one | `on: "path"`, or `domain: "!role=String[admin]"` to compare | an `if` in a validator |
+| Unknown keys must be refused | `authorized_fields: true` on the section or the `sub_field` | `Map.take` |
+| Rules across fields | `main_validator: {Mod, :fun}` | a check after `builder/1` |
+| A rule used in many places | a derive extension (`use GuardedStruct.Derive.Extension`) | a copied validator |
+| A map attribute of an Ash resource | `extensions: [GuardedStruct.AshResource]`, `guardedstruct do auto_wire true … end` | a custom Ash change |
+
+## One shape, nested: not four modules
+
+A workflow step as data. One declaration builds the step, its retry policy, its list of branches and
+its settings, whose shape depends on the step type:
+
+```elixir
+defmodule MishkaAutomation.Graph.Step do
+  use GuardedStruct
+
+  guardedstruct authorized_fields: true do
+    field :id, :string, auto: {Ecto.UUID, :generate}
+    field :site_id, :string, from: "root::site_id", enforce: true
+
+    field :type, :string,
+      enforce: true,
+      derives: "sanitize(trim, downcase) validate(enum=String[http::cms_action::ai::human])"
+
+    field :name, :string, derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+    sub_field :retry, struct(), authorized_fields: true do
+      field :max_attempts, :integer, default: 3, derives: "validate(integer, min_len=1, max_len=10)"
+      field :backoff_ms, :integer, default: 1_000, derives: "validate(integer)"
+    end
+
+    sub_field :branches, list(struct()), structs: true do
+      field :to, :string, enforce: true, derives: "validate(string, not_empty)"
+      field :when, :string, derives: "sanitize(trim) validate(optional=[string, max_len=500])"
+    end
+
+    conditional_field :settings, any(), priority: true do
+      field :settings, struct(), struct: MishkaAutomation.Steps.HttpSettings,
+        validator: {MishkaAutomation.Graph.Checks, :http_settings}, hint: "http"
+
+      field :settings, struct(), struct: MishkaAutomation.Steps.HumanSettings,
+        validator: {MishkaAutomation.Graph.Checks, :human_settings}, hint: "human"
+    end
+
+    dynamic_field :metadata
+  end
+end
+```
+
+`builder/1` returns `{:ok, %Step{retry: %Step.Retry{}, branches: [%Step.Branches{}], …}}` or
+`{:error, [%{field:, action:, message:}]}`. The submodules (`Step.Retry`, `Step.Branches`) are
+generated; their types are linked in `t()`. Check every op above against `usage-rules/derive.md`
+before copying: the example shows the shape, not a tested contract.
+
+## Inside an Ash resource
+
+```elixir
+use Ash.Resource, domain: MishkaAutomation.Domain, extensions: [GuardedStruct.AshResource]
+
+guardedstruct do
+  auto_wire true
+  field :name, :string, derives: "sanitize(trim) validate(string, not_empty, max_len=200)"
+end
+```
+
+`auto_wire true` adds `GuardedStruct.AshResource.Change`; plain values keep update actions atomic.
+Write `derives:` on the field (the `@derives` decorator is for `use GuardedStruct` only). A map
+attribute that holds a nested shape points at a standalone guarded module (`struct:`), so one
+declaration serves the resource, a step's settings form and an MCP tool's input.
+
+## Rules
+
+1. Sanitize, then validate, in `derives:`; never in the caller, a LiveView or a controller.
+2. Nest with `sub_field` / `structs: true` / `conditional_field`; split into its own module only
+   when another shape reuses it, then point at it with `struct:` / `structs:`.
+3. Every input from outside (webhook, chat, MCP, model output) passes `authorized_fields: true` and
+   `dynamic_field` for its free-form part.
+4. Errors stay in guarded_struct's shape (`{:error, [error_map]}`); show them with their `field`.
+5. A rule needed twice becomes a derive extension, not a copied `validator:`.
+6. `Module.builder/1` is the only way to make the struct; never `%Module{}` with raw input.
