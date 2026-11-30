@@ -1,0 +1,167 @@
+# Mishka Automation: agent rules
+
+`mishka_automation` is a Mishka CMS extension: workflows, durable runs, human decisions, AI agents
+and an MCP hub, built like `mishka_blog` and `mishka_document`. It is plugin-only, wired through
+Mishka Installer, with its own Ash domain and admin pages. No feature code goes into
+`mishka_cms_core`. Today the repo holds the plan (GitHub issues) and the design (`develop/`); the
+Elixir code comes stage by stage.
+
+## Read first
+
+- The plan: issue #2 and its sub-issues. Each page has its own issue; the issues win over the design.
+- `.claude/skills/mishka-code-design/`: how Mishka code is written. Follow it for every change.
+- `.claude/skills/mishka-ci/` and `.claude/skills/mishka-release/` once the package has CI and releases.
+- `docs/INDEX.md`: the handbook (contracts, guardrails), `GLOSSARY.md`, `docs/adr/`, and the newest
+  file in `docs/handoffs/`.
+- The host's own rules: `AGENTS.md`, `FRICTION.md` and `docs/` of `mishka-group/mishka_cms`. Where
+  they and this file disagree, ask.
+- Mishka CMS is the platform this runs on: always read its files and agent structure before
+  designing anything (`mishka-group/mishka_cms`: `AGENTS.md`, `FRICTION.md`, `docs/`,
+  `.claude/skills/`). Its local checkout links this repo in `__extensions/`.
+- UI kit components come from Mishka Chelekom: read its usage rules
+  (https://github.com/mishka-group/mishka_chelekom/blob/master/usage-rules.md) before touching a kit.
+
+## Layout
+
+| Path | Holds |
+|---|---|
+| `develop/mishka_automation_design/` | the clickable design: `site/` (open it), `kit2/` (its sources and tests) |
+| `docs/` | the handbook: contracts, guardrails, ADRs, agent docs, handoffs |
+| `.githooks/` | the commit hook |
+| `.claude/skills/` | Mishka skills (code design, CI, release) and Matt Pocock's engineering skills (MIT) |
+| `.claude/hooks/` | the hook that blocks dangerous git commands |
+
+## Run it
+
+- The design: `cd develop/mishka_automation_design/site && python3 -m http.server 4388`.
+- The design's tests: `cd develop/mishka_automation_design/kit2 && node test.mjs smoke --app ../site/index.html`.
+- Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
+- Local development runs inside the Mishka CMS host, with this repo linked in its `__extensions/`.
+  Local config and local `mix.exs` lines of the host are never committed.
+
+## Dependencies' usage rules
+
+Before using a library, read its usage rules. When the Mix project exists, add `usage_rules` as a
+dev-only dependency at its newest release, a `usage_rules:` entry in `project/0` (see the host's
+`mix.exs`), run `mix usage_rules.sync --yes`, and commit the links it writes at the end of this file.
+
+## Tenants
+
+The words are in `GLOSSARY.md` (Site, Master user, Site user, Global record), the same as the host's.
+
+- Every workflow, run, connection, budget and decision card belongs to one **site** and carries
+  `site_id`.
+- A **master user** (no `site_id`) reaches every site, limited by its permissions; a full dashboard
+  admin can do everything.
+- A **site user** reads and writes only its own site: passing another site's tenant or naming another
+  site reads nothing.
+- A **global record** (no `site_id`, such as a template or a step preset) is seen by every site next
+  to its own rows and written only by a master user.
+- A step, a tool or an MCP call always acts with the acting user's site and permissions, never more.
+
+## Learn from the existing code
+
+Before writing a new piece, find the same shape already built and follow it:
+
+| For | Read |
+|---|---|
+| tenant rules, runtime state, boot, orchestration, provisioning | `mishka_cms_core/lib/mishka_cms_core/runtime/` (`handlers/`, `extension_provision.ex`, `extension_kit.ex`, `_tenant_required_errors.ex`) |
+| an extension's whole wiring: application, routes, sidebar, provision, kit, repo | `mishka_blog/lib/` and `mishka_document/lib/` |
+| plugins on installer events | `mishka_blog/lib/mishka_blog/plugins/` and `mishka_document/lib/mishka_document/plugins/` (`installer.ex`, `agent_operations.ex`, `page_*`, `sitemap_urls.ex`) |
+| custom mishka_gervaz templates | `mishka_blog/lib/mishka_blog_web/templates/` (`post_card.ex`, `collection_card.ex`) and `mishka_document/lib/mishka_document_web/templates/`, with `MishkaCmsCoreWeb.Templates.CardChrome` |
+
+## Hard rules
+
+1. **Think before coding**: state your assumptions; when a request can be read more than one way,
+   ask instead of guessing; push back with reasons.
+2. **Simplicity first**: no unrequested features, abstractions or configurability; if 200 lines could
+   be 50, rewrite. Never cut validation, security or error handling to get there.
+3. **Reuse before you write**: Ash, AshOban, mishka_installer events, mishka_gervaz, guarded_struct,
+   Jido, Ash AI, and `Phoenix.LiveView.JS` before a JS hook.
+4. **Ash for everything**: data, rules and work live in Ash resources and actions (validations,
+   changes, preparations, policies, calculations, aggregates, AshOban triggers). No Ecto query, no
+   context module and no business logic in a LiveView when Ash can say it.
+5. **Plugin-based everywhere**: a step type, trigger, connector, AI provider, check, template,
+   channel, memory provider, bot or MCP server is a plugin on a Mishka Installer event, and every
+   place another package may want to extend fires an event. The core stays small.
+6. **mishka_gervaz for every admin table and form**: declare them in the resource's DSL. When a list
+   needs a shape the stock template cannot draw, write a custom template
+   (`use MishkaGervaz.Table.Behaviours.Template`), as `MishkaBlogWeb.Templates.PostCard` does, not a
+   hand-written page.
+7. **Performance and safety first**: no `rescue`, `try` or `catch` on a path many users hit unless
+   nothing else works; count the queries a change adds.
+8. **Local-only stays local**: an extension linked for development, and its config lines, are never
+   committed.
+9. **Newest versions**: every dependency at its newest release, except the pins the plan names
+   (Jido 2.4, ReqLLM 1.29.x) with their reason.
+10. **Private stays private**: this repo is private; never put its name or details in a public repo.
+11. **No secrets** in files, issues, commits or chat. API keys live in the site's connections.
+12. **Generate with Igniter, never by hand or with plain mix**: every project, dependency, resource,
+    domain, migration and install step comes from an Igniter task, never `mix new`, `mix phx.new`
+    alone or a hand edit of `mix.exs`:
+    - a project: `mix igniter.new <name>` (Phoenix: `mix igniter.new <name> --with phx.new`);
+    - a dependency: `mix igniter.install <package>` (it runs the package's own installer);
+    - Ash: `mix ash.gen.domain`, `mix ash.gen.resource`, `mix ash.codegen <name>` for migrations and
+      snapshots (these are Igniter tasks);
+    - a new mix task of our own: `mix igniter.gen.task`.
+    Edit what the task wrote; never write a migration or a snapshot yourself. Run with `--dry-run`
+    first when the change is large.
+13. **Read the newest docs first**: before writing Elixir, Phoenix, LiveView, Ash or any extension
+    code, read the docs of the version in `mix.lock` (its usage rules,
+    `mix usage_rules.search_docs <query> -p <package>`, hexdocs.pm). Never write an API from memory.
+14. **Spark DSLs are kept current before every commit**: when the repo defines a Spark DSL (its own
+    extension, as `mishka_gervaz` and `guarded_struct` do), run `mix spark.formatter --extensions
+    <list>` (the `locals_without_parens` in `.formatter.exs`), `mix spark.cheat_sheets --extensions
+    <list>` (the DSL cheat sheets in `documentation/dsls/`) and `mix spark.replace_doc_links`, then
+    `mix format`, and commit what they change. CI runs them with `--check`. Pin the extension list
+    once in `mix.exs` as aliases, as `guarded_struct/mix.exs` does.
+
+## Planning
+
+The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
+open issues before starting, and name them in commits and PRs (`Fixes #N`, `Part of #N`).
+
+## The loop
+
+1. Before acting, read the state as text: the server log, page text, the browser console. Not
+   screenshots first.
+2. After acting, prove it independently: a test written from the requirement, or a review by someone
+   who is not the author (`/code-review`).
+3. Every guess or missing tool is a row in `FRICTION.md`.
+4. A stage ends with no `open` row in `FRICTION.md`: each one closed as a check, a rule, a helper or
+   a decision.
+
+## Testing
+
+No sleeps, retries or longer timeouts: wait on messages and telemetry. Run only the tests a change
+touches while working; the full suite runs on CI. Browser tests act like a real user (bad input,
+reload, two tabs, phone size), sign in once per role, read the server log and the console, and every
+control has a `data-testid`.
+
+## Commits and pull requests
+
+The exact shapes are in `docs/contracts.md`.
+
+- One open PR per repo; a new task is a commit in it. Commits are
+  `type(scope): what the code now does`, staged by path. Push only on the owner's word.
+- A PR body is short, for the tester: `## 👀 At a glance` (a Mermaid diagram with emojis), one row
+  per problem (**Before**, **Now**, **Test it**), the change shown small where it helps, one checks
+  line, and `Fixes #N` (or `Part of #N`).
+- Only the owner merges, releases or deploys.
+
+## Task end
+
+Commits, the check results, the guesses (rows in `FRICTION.md`), what is left, and a handoff
+`docs/handoffs/YYYY-MM-DD-<task-slug>.md` written with the `writing-for-agents` skill. There is no
+root handoff file: the newest file in `docs/handoffs/` is the handoff.
+
+## Agent skills
+
+### Issue tracker
+Issues live in GitHub Issues of `mishka-group/mishka_automation`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+The five default labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+Single-context. See `docs/agents/domain.md`.
