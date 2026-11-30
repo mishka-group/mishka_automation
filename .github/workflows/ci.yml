@@ -26,3 +26,7 @@ jobs:
     with:
       credence-task: mishka_automation.credence
       sobelow: true
+      # Postgres for the suite, its schema made from the resources it reaches, the core's included;
+      # the migrations are generated here, never committed.
+      postgres: true
+      pre-test: mix ash.codegen ci

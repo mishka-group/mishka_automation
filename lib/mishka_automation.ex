@@ -4,19 +4,13 @@
 
 defmodule MishkaAutomation do
   @moduledoc """
-  Documentation for `MishkaAutomation`.
+  Mishka Automation's Ash domain: workflows, runs, decisions and the rest, as each stage adds them.
+  It has no resources yet; the admin pages, the sidebar entry and the install plugin are wired
+  (`MishkaAutomationWeb.Routes`, `MishkaAutomationWeb.SidebarMenu`).
   """
 
-  @doc """
-  Hello world.
+  use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
 
-  ## Examples
-
-      iex> MishkaAutomation.hello()
-      :world
-
-  """
-  def hello do
-    :world
+  resources do
   end
 end

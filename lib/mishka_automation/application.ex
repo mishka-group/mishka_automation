@@ -3,22 +3,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Application do
-  # See https://hexdocs.pm/elixir/Application.html
-  # for more information on OTP Applications
-  @moduledoc false
+  @moduledoc """
+  Mishka Automation's OTP application. It supervises the mishka_installer plugins the extension
+  ships; each one registers on its event when it starts.
+  """
 
   use Application
 
+  # The entry in the admin sidebar and every admin page's gate (`sidebar:menus`).
+  @sidebar_menus [MishkaAutomationWeb.SidebarMenu]
+
+  @doc """
+  Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
+  left out of it never registers, so the event it listens on never reaches it.
+  """
+  @spec plugins() :: [module()]
+  def plugins, do: @sidebar_menus
+
   @impl true
   def start(_type, _args) do
-    children = [
-      # Starts a worker by calling: MishkaAutomation.Worker.start_link(arg)
-      # {MishkaAutomation.Worker, arg}
-    ]
-
-    # See https://hexdocs.pm/elixir/Supervisor.html
-    # for other strategies and supported options
-    opts = [strategy: :one_for_one, name: MishkaAutomation.Supervisor]
-    Supervisor.start_link(children, opts)
+    Supervisor.start_link(plugins(), strategy: :one_for_one, name: MishkaAutomation.Supervisor)
   end
 end

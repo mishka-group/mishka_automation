@@ -2,4 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-ExUnit.start()
+# The CMS's test boot, as every extension's suite runs it: the repo and its sandbox, the endpoint,
+# the core's plugins and this extension's (`MishkaAutomation.Application.plugins/0`), awaited by
+# message, and the test plugins a killed run left behind swept first.
+:ok =
+  MishkaCmsCore.Test.Boot.start!(
+    otp_app: :mishka_automation,
+    repo: MishkaAutomation.Repo,
+    endpoint: MishkaAutomation.TestEndpoint,
+    plugins: MishkaCmsCore.Application.plugins() ++ MishkaAutomation.Application.plugins(),
+    sweep: ["Elixir.MishkaAutomation.Test.Plugins."]
+  )
+
+ExUnit.start(assert_receive_timeout: 5_000)
+Ecto.Adapters.SQL.Sandbox.mode(MishkaAutomation.Repo, :manual)

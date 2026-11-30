@@ -26,3 +26,10 @@ mishka_automation-*.tar
 # Personal Claude Code overrides
 /.claude/settings.local.json
 .DS_Store
+
+# Made by `mix ash.codegen` for the standalone test database, the core's tables included.
+/priv/repo/migrations/
+/priv/resource_snapshots/
+# The installer's Mnesia registry and the files the CMS compiler writes while tests set up a site.
+/.mnesia/
+/priv/static/temp/
