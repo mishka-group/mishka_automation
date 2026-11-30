@@ -110,7 +110,9 @@ Before writing a new piece, find the same shape already built and follow it:
    2026-11-30, ADR 0002): `jido` from `agentjido/jido` main at a pinned commit, `ash_jido` from its
    `release/v3` branch, `ash_ai` and `req_llm` from Hex. A pinned commit moves forward only in its
    own commit, after the newer one compiles and the suite passes.
-10. **Private stays private**: this repo is private; never put its name or details in a public repo.
+10. **Private stays private**: Mishka Automation will be public. A sibling extension in
+    `__extensions/` that is not public on GitHub (check with `gh repo view`) is private: take its
+    patterns, never its names, code, text, data or details, into this repo, its issues or commits.
 11. **No secrets** in files, issues, commits or chat. API keys live in the site's connections.
 12. **Generate with Igniter, never by hand or with plain mix**: every project, dependency, resource,
     domain, migration and install step comes from an Igniter task, never `mix new`, `mix phx.new`
@@ -200,6 +202,36 @@ Before writing a new piece, find the same shape already built and follow it:
     here (Ash rows, site isolation, Igniter install). When it does not, write down why in
     `docs/agents/jido.md` ("Ecosystem packages") with the date, and look again when it moves.
     Never copy its code by hand; never write our own copy of what a fitting package already does.
+
+22. **Telemetry wherever it helps, the mishka_installer way**: every step a person or an operator
+    may want to watch, count or alert on emits a `:telemetry` event, so they can build their own
+    tools on it (a dashboard, an alert, an audit, a test that waits on it): a span for work that
+    takes time (a job, a piece, a request, a publish), an event for a moment (a wait opened, a
+    plugin refused, a limit reached). Names are `[:mishka_cms, :automation_<area>, …]`
+    (`mishka-code-design` skill, `references/telemetry.md`); metadata names the subject and the
+    cause, never a secret, a body or personal data; every event is listed under "Telemetry" in
+    the moduledoc of the module that emits it, and a test attaches to it. A new feature without
+    its events is not finished.
+23. **The Ash ecosystem first, checked deeply in the newest docs**: before designing data, rules,
+    reactions, history or jobs, read the newest Ash docs on hexdocs (Ash, AshPostgres, AshOban,
+    AshPaperTrail, AshArchival, AshStateMachine, AshEvents…) and the Ash blog
+    (<https://ash-hq.org/blog>): new features land there first. Use what the ecosystem offers
+    before writing it, and write down in `docs/agents/ash.md` why when it does not fit (with the
+    date and the version). This repo is always multi-tenant (`site_id`, attribute strategy),
+    versioned and event-based, so the ecosystem pieces for those come first. In particular:
+    - **Signals** (Ash 3.36+, `Ash.Signals`, `emit` / `signals_in`, `AshOban.Signals` delivery):
+      a resource reacting to another resource's action is a signal, not an `after_action` hook
+      that calls the other domain. Inline delivery runs in the emitter's transaction and rolls back
+      with it; `AshOban.Signals` delivery runs after commit, as a job that retries. A notifier is
+      only for at-most-once effects after commit (PubSub). Another extension still extends us
+      through mishka_installer events, never our signals.
+    - **Temporal resources** (Ash, experimental; `temporal do … end`, `as_of`): the first choice
+      for "the state at a past time" and "a change that takes effect later", before AshPaperTrail,
+      AshEvents or event sourcing. They need AshPostgres on PostgreSQL 18+; the CMS runs on
+      PostgreSQL 16 today, so see `docs/agents/ash.md` for what is used until it moves.
+24. **Ash's newest features are re-checked at every Ash bump**: when `mix.lock` moves Ash or an
+    Ash extension, read its CHANGELOG and the blog since the last version, and update
+    `docs/agents/ash.md` with what we now use or why we do not yet.
 
 ## Planning
 
