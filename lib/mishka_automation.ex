@@ -5,7 +5,8 @@
 defmodule MishkaAutomation do
   @moduledoc """
   Mishka Automation's Ash domain: workflows, runs, decisions and the rest, as each stage adds them.
-  Today: `MishkaAutomation.Workflow` and its published `MishkaAutomation.Version`s. The admin
+  Today: `MishkaAutomation.Project` with its `MishkaAutomation.ProjectMember`s, and
+  `MishkaAutomation.Workflow` with its published `MishkaAutomation.Version`s. The admin
   pages, the sidebar entry and the install plugin are wired in `MishkaAutomationWeb.Routes` and
   `MishkaAutomationWeb.SidebarMenu`.
   """
@@ -13,6 +14,20 @@ defmodule MishkaAutomation do
   use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
 
   resources do
+    resource MishkaAutomation.Project do
+      define :create_project, action: :create
+      define :get_project, action: :read, get_by: :id
+      define :list_projects, action: :read
+      define :update_project, action: :update
+      define :destroy_project, action: :destroy
+    end
+
+    resource MishkaAutomation.ProjectMember do
+      define :add_member, action: :add
+      define :change_member_role, action: :change_role, args: [:role]
+      define :remove_member, action: :remove
+    end
+
     resource MishkaAutomation.Workflow do
       define :create_workflow, action: :create
       define :get_workflow, action: :read, get_by: :id

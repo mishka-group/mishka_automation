@@ -103,6 +103,8 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:mishka_installer, "~> 0.1.18"),
       # Every admin table and form.
       mishka_dep(:mishka_gervaz, "~> 0.0.13"),
+      # The slug of a project, for its address.
+      mishka_dep(:mishka_slug, "~> 0.0.3"),
       {:igniter, "~> 0.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},

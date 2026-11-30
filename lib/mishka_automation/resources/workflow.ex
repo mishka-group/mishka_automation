@@ -16,6 +16,14 @@ defmodule MishkaAutomation.Workflow do
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
   earlier version again as a new one, so the history only grows.
 
+  ## Who may do what
+
+  The pages and the API open with the workflow area (`admin:dashboard:automation:workflow`). What
+  a person may then do with one workflow is their role in its project
+  (`MishkaAutomation.Resources.Checks.ProjectRole`): a viewer reads it, an editor makes one and
+  saves its draft, a publisher publishes, restores, pauses, archives and deletes it. A master and a
+  person holding all of Automation hold every role.
+
   ## States
 
   `draft` (never published), `active`, `paused` (starts nothing; keeps why and who), `archived`
@@ -44,8 +52,12 @@ defmodule MishkaAutomation.Workflow do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
     table "mishka_automation_workflows"
@@ -53,6 +65,8 @@ defmodule MishkaAutomation.Workflow do
 
     references do
       reference :site, on_delete: :delete
+      reference :project, on_delete: :restrict
+      reference :owner, on_delete: :nilify
       reference :created_by, on_delete: :nilify
       reference :paused_by, on_delete: :nilify
       reference :archived_by, on_delete: :nilify
@@ -61,6 +75,7 @@ defmodule MishkaAutomation.Workflow do
 
     custom_indexes do
       index [:site_id, :state]
+      index [:project_id]
     end
   end
 
@@ -87,14 +102,20 @@ defmodule MishkaAutomation.Workflow do
     create :create do
       description "Starts a workflow as a draft: a name, and a draft from a template or an import."
       primary? true
-      accept [:name]
+      accept [:name, :project_id]
 
       argument :draft, :map do
         description "A definition to start from, as data; a manual trigger and no steps when empty."
       end
 
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
     end
 
     update :save_draft do
@@ -169,13 +190,31 @@ defmodule MishkaAutomation.Workflow do
 
   policies do
     policy always() do
-      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @areas}
+      authorize_if {AccessPermissions, permissions: @areas}
     end
 
     # A master reaches every site's rows; a site user only its own site's.
     policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer}
+    end
+
+    policy action([:create, :save_draft]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor}
+    end
+
+    policy action([:publish, :restore, :pause, :resume, :archive, :unarchive, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :publisher}
     end
   end
 
@@ -248,6 +287,18 @@ defmodule MishkaAutomation.Workflow do
       read_action :read_any
       allow_nil? false
       public? true
+    end
+
+    belongs_to :project, MishkaAutomation.Project do
+      allow_nil? false
+      public? true
+      description "Who may see, run and change it comes from the roles in this project."
+    end
+
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "Hears about failures; the person who made it until another is chosen."
     end
 
     belongs_to :live_version, MishkaAutomation.Version do

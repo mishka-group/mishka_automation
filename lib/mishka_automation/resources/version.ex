@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Version do
   alias MishkaAutomation.Resources.Changes
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
     table "mishka_automation_versions"
@@ -80,6 +81,14 @@ defmodule MishkaAutomation.Version do
     policy action_type(:read) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @all}
+
+      authorize_if {MishkaAutomation.Resources.Checks.ProjectRole,
+                    role: :viewer, through: [:workflow]}
     end
   end
 

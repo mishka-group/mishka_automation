@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Project do
+  @moduledoc """
+  A named space of one site that its workflows belong to. Access is set here, not on each
+  workflow: a member (`MishkaAutomation.ProjectMember`) holds one role in it, and every resource
+  of a project asks `MishkaAutomation.Resources.Checks.ProjectRole`.
+
+  The person who makes a project is its first publisher, written in the same transaction through
+  the `:members` relationship. Managing projects needs the project area
+  (`admin:dashboard:automation:project`); changing one also needs to be its publisher. A project
+  with workflows cannot be deleted: move them first.
+
+  Every change is broadcast on `automation:project:<site_id>:changed`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @areas ["admin:dashboard:automation:project", "admin:api:automation:project"]
+  @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @areas
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  postgres do
+    table "mishka_automation_projects"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=60)"
+
+    field :description, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])"
+  end
+
+  actions do
+    defaults [:read]
+
+    read :read_any do
+      description "Reads a project of any site, for the core's site check (TenantIsolation)."
+      multitenancy :bypass
+    end
+
+    create :create do
+      description "Makes a project; the person who makes it is its first publisher."
+      primary? true
+      accept [:name, :description]
+      change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
+      change MishkaAutomation.Resources.Changes.FirstPublisher
+    end
+
+    update :update do
+      description "Changes its name or description."
+      primary? true
+      require_atomic? false
+      accept [:name, :description]
+    end
+
+    destroy :destroy do
+      description "Deletes a project that has no workflows."
+      primary? true
+      require_atomic? false
+      validate {MishkaAutomation.Resources.Validations.NoWorkflows, []}
+    end
+  end
+
+  policies do
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type([:create, :update, :destroy]) do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if expr(exists(members, user_id == ^actor(:id)))
+    end
+
+    policy action_type([:update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if expr(exists(members, user_id == ^actor(:id) and role == :publisher))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:project"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 60
+    end
+
+    attribute :slug, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 80
+    end
+
+    attribute :description, :string, public?: true, constraints: [max_length: 200]
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    has_many :members, MishkaAutomation.ProjectMember, public?: true
+    has_many :workflows, MishkaAutomation.Workflow, public?: true
+  end
+
+  aggregates do
+    count :workflow_count, :workflows, public?: true
+    count :member_count, :members, public?: true
+  end
+
+  identities do
+    identity :unique_slug, [:site_id, :slug]
+  end
+
+  @doc false
+  @spec roles() :: [atom()]
+  def roles, do: ProjectRole.roles()
+end

@@ -27,22 +27,38 @@ defmodule MishkaAutomation.WorkflowTest do
   setup do
     site = create_site!()
     other = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    publisher = create_user_with_permissions!([@area], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: project.id, user_id: publisher.id, role: :publisher},
+      actor: admin,
+      tenant: site.id
+    )
 
     %{
       site: site,
       other: other,
-      editor: create_user_with_permissions!([@area], site_id: site.id),
+      project: project,
+      publisher: publisher,
       stranger: create_user_with_permissions!([@area], site_id: other.id),
       nobody: create_user!(site_id: site.id),
       master: create_user_with_permissions!(["admin:dashboard:*"])
     }
   end
 
-  defp create(ctx, params, actor \\ nil),
-    do: MishkaAutomation.create_workflow(params, actor: actor || ctx.editor, tenant: ctx.site.id)
+  defp create(ctx, params, actor \\ nil) do
+    in_project = Map.put_new(params, :project_id, ctx.project.id)
+
+    MishkaAutomation.create_workflow(in_project,
+      actor: actor || ctx.publisher,
+      tenant: ctx.site.id
+    )
+  end
 
   defp act(ctx, workflow, action, params \\ %{}, actor \\ nil) do
-    opts = [actor: actor || ctx.editor, tenant: ctx.site.id]
+    opts = [actor: actor || ctx.publisher, tenant: ctx.site.id]
 
     case action do
       :save_draft ->
@@ -84,7 +100,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
   defp versions(ctx, workflow) do
     workflow.id
-    |> MishkaAutomation.list_versions!(actor: ctx.editor, tenant: ctx.site.id)
+    |> MishkaAutomation.list_versions!(actor: ctx.publisher, tenant: ctx.site.id)
     |> Enum.reverse()
   end
 
@@ -93,7 +109,9 @@ defmodule MishkaAutomation.WorkflowTest do
 
     assert workflow.state == :draft
     assert workflow.name == "Morning digest"
-    assert workflow.created_by_id == ctx.editor.id
+    assert workflow.created_by_id == ctx.publisher.id
+    assert workflow.owner_id == ctx.publisher.id
+    assert workflow.project_id == ctx.project.id
     assert workflow.draft["meta"]["name"] == "Morning digest"
     assert workflow.draft["trigger"] == %{"type" => "manual"}
     assert [%{"field" => "steps"} | _] = workflow.draft_problems
@@ -135,7 +153,7 @@ defmodule MishkaAutomation.WorkflowTest do
              versions(ctx, workflow)
 
     assert published.live_version_id == v1.id
-    assert v1.published_by_id == ctx.editor.id
+    assert v1.published_by_id == ctx.publisher.id
 
     changed = put_in(good_draft(), ["steps", Access.at(0), "name"], "Fetch it")
     {:ok, saved} = act(ctx, published, :save_draft, %{draft: changed})
@@ -216,7 +234,7 @@ defmodule MishkaAutomation.WorkflowTest do
     assert {:ok, paused} = act(ctx, workflow, :pause, %{reason: "  Too   noisy "})
     assert paused.state == :paused
     assert paused.paused_reason == "Too noisy"
-    assert paused.paused_by_id == ctx.editor.id
+    assert paused.paused_by_id == ctx.publisher.id
 
     {:ok, still_paused} = act(ctx, paused, :publish, %{})
     assert still_paused.state == :paused
@@ -225,7 +243,7 @@ defmodule MishkaAutomation.WorkflowTest do
     assert active.state == :active and is_nil(active.paused_reason)
 
     assert {:error, _} =
-             MishkaAutomation.destroy_workflow(active, actor: ctx.editor, tenant: ctx.site.id)
+             MishkaAutomation.destroy_workflow(active, actor: ctx.publisher, tenant: ctx.site.id)
 
     assert {:error, _} = act(ctx, active, :archive, %{reason: String.duplicate("x", 501)})
     assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
@@ -238,7 +256,10 @@ defmodule MishkaAutomation.WorkflowTest do
     {:ok, archived} = act(ctx, back, :archive)
 
     assert :ok =
-             MishkaAutomation.destroy_workflow(archived, actor: ctx.editor, tenant: ctx.site.id)
+             MishkaAutomation.destroy_workflow(archived,
+               actor: ctx.publisher,
+               tenant: ctx.site.id
+             )
 
     assert versions(ctx, workflow) == []
   end
@@ -263,7 +284,7 @@ defmodule MishkaAutomation.WorkflowTest do
                MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.other.id)
 
       assert {:ok, []} = MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.site.id)
-      assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "Theirs"}, ctx.stranger)
+      assert {:error, _refused} = create(ctx, %{name: "Theirs"}, ctx.stranger)
     end
 
     test "a master reads every site's workflows under that site", ctx do
