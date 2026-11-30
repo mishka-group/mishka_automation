@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: CI
+
+# The shared Mishka CI (mishka-group/mishka_cms, mishka-ci.yml): hex.audit, compile with warnings as
+# errors, format, credo with ex_slop and jump_credo_checks, Credence, sobelow, deps.audit, unused
+# deps, dialyzer, ex_dna and the tests, each as its own job. `mix ci` runs the same steps locally.
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: mishka-group/mishka_cms/.github/workflows/mishka-ci.yml@ci-v1
+    with:
+      credence-task: mishka_automation.credence
+      sobelow: true

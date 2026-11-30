@@ -33,6 +33,8 @@ Elixir code comes stage by stage.
 
 ## Run it
 
+- The gate: `mix ci` (hex.audit, compile with warnings as errors, format, credo, Credence, sobelow,
+  deps.audit, unused deps, dialyzer, ex_dna, tests). Every step passes before a push.
 - The design: `cd develop/mishka_automation_design/site && python3 -m http.server 4388`.
 - The design's tests: `cd develop/mishka_automation_design/kit2 && node test.mjs smoke --app ../site/index.html`.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).

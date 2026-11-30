@@ -1,8 +1,8 @@
 # Guardrails
 
-How this project keeps written code honest. There is no Mix project yet: the Elixir steps below
-start with the first stage, with the same gate as the host (`mix ci`, and CI running each step as
-its own job through the shared Mishka workflows, see `.claude/skills/mishka-ci/`).
+How this project keeps written code honest. The full gate is `mix ci` (it runs in the test env);
+CI runs the same steps as separate jobs through the shared Mishka workflow
+(`.github/workflows/ci.yml`, see `.claude/skills/mishka-ci/`).
 
 One-time per clone: `git config core.hooksPath .githooks`.
 
@@ -16,11 +16,12 @@ One-time per clone: `git config core.hooksPath .githooks`.
 | Compile | `mix compile --warnings-as-errors` | every warning |
 | Format | `mix format --check-formatted` | style drift |
 | Spark DSL | `mix spark.formatter --check`, `mix spark.cheat_sheets --check` (only when the repo defines a DSL) | stale `locals_without_parens`, stale DSL cheat sheets |
-| Lint | `mix credo --strict` | bugs, smells |
-| Security | `mix sobelow` | unsafe code and config |
-| Types | `mix dialyzer` | wrong shapes |
+| Lint | `mix credo --strict` (with `ex_slop` and `jump_credo_checks`, `.credo.exs`) | bugs, smells, patterns written by habit |
+| Patterns | `mix mishka_automation.credence` (`test/support/mix/tasks/`) | code that works but is written the slow or roundabout way |
+| Security | `mix sobelow --config` (`.sobelow-conf`) | unsafe code and config |
+| Types | `mix dialyzer` (exceptions in `.dialyzer_ignore.exs`, each with its reason) | wrong shapes |
 | Copies | `mix ex_dna --max-clones 0` | copied code |
-| Tests | `mix test` | behaviour |
+| Tests | `mix test --warnings-as-errors` | behaviour |
 
 ## Project checks
 
