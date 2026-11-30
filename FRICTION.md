@@ -12,3 +12,4 @@ closing a row fills the last column with what catches it now, one of:
 | Date | What was missing or guessed | Where | How it is caught now |
 |---|---|---|---|
 | 2026-11-30 | The five triage labels of `docs/agents/triage-labels.md` do not exist on the tracker yet (only `wontfix`) | GitHub labels | decided (labels created on the tracker, 2026-11-30; names in `docs/agents/triage-labels.md`) |
+| 2026-11-30 | Where the translations of a private extension's words live: `mix mishka_cms_core.gettext.extensions` would write them into the core's public `.pot` files, and `mishka_file_seller` has none there | gettext | open (owner decides) |

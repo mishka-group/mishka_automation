@@ -149,6 +149,22 @@ Before writing a new piece, find the same shape already built and follow it:
     user sees gets a line in `CHANGELOG.md`.
 <!-- REUSE-IgnoreEnd -->
 
+18. **Every word a person reads goes through gettext, the CMS's way**: like every CMS extension
+    (`mishka_blog`, `mishka_document`, `mishka_file_seller`), the backend is the core's,
+    `MishkaCmsCore.Gettext`; this repo has no backend and no `priv/gettext` of its own.
+    - A module that shows text: `use Gettext, backend: MishkaCmsCore.Gettext`, then `gettext/1,2`,
+      `ngettext/3`, `dgettext/2` (a domain only when the core has it).
+    - Text declared at compile time (sidebar items, the installer's `extra`, a step type's label,
+      settings): `gettext_noop/1`, translated where it is drawn.
+    - The domain and every resource with gervaz tables or forms:
+      `use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext`.
+    - A refusal or an error a person reads is a translated sentence (`MishkaGervaz.Errors.translate_error/2`
+      for Ash errors), never `inspect/1` or an exception's text.
+    - Never a literal string in a template, a flash or a notice.
+    - The core collects extensions' messages with `mix mishka_cms_core.gettext.extensions <paths>`
+      into its public `.pot` files. This repo is private, so never pass its path to that task; how
+      its translations ship is the owner's decision (`FRICTION.md`).
+
 ## Planning
 
 The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
