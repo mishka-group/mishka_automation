@@ -81,6 +81,41 @@ end
 generated; their types are linked in `t()`. Check every op above against `usage-rules/derive.md`
 before copying: the example shows the shape, not a tested contract.
 
+## The workflow definition: one shape, one way in
+
+The whole workflow (what the Builder page edits and what a version freezes) is **one** guarded
+shape, `MishkaAutomation.Workflow.Definition`, nested to the bottom:
+
+```text
+Definition
+├── meta          sub_field: name, description, tags, owner
+├── trigger       conditional_field by type: manual · schedule · cms_event · webhook · chat
+├── inputs        sub_field list: name, type, required, default
+├── steps         list of Graph.Step (above): id, type, name, retry, timeout,
+│                 settings (conditional_field by step type), branches
+├── edges         sub_field list: from, to, when
+├── limits        sub_field: max_run_time, max_cost, max_steps, autonomy level
+└── metadata      dynamic_field
+```
+
+- **One way in.** The Builder, a template, an import file, the assistant, an MCP tool and a test
+  all make it only through `Definition.builder/1`. No page or tool assembles a definition by hand,
+  so the same field rules and the same error list apply everywhere.
+- **The Builder shows its errors.** `{:error, [%{field:, message:}]}` maps to the field on the
+  Builder page; the page never re-checks with its own rules.
+- **Graph rules live in the shape too**: every edge points at a step that exists, step ids are
+  unique, a `human` step has who-answers and a timeout. They are `main_validator` checks of the
+  Definition, not checks in the engine or the LiveView.
+- **Each step type adds one `conditional_field` branch** with its settings module; nothing else
+  changes. The same settings module is the step's form and its MCP input.
+- **The engine reads only a built Definition.** A version row stores the built map; the run starts
+  from that frozen version.
+- **Tests:** one builder test per step type and trigger type, the graph rules, and a round trip
+  (build, store, load, build again, equal).
+
+This is the plan for #11 and #12 (Way A of the engine spike, pending the owner's choice); write
+it test-first and check every op against `usage-rules/` before copying.
+
 ## Inside an Ash resource
 
 ```elixir
