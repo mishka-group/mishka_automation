@@ -88,6 +88,10 @@ defmodule MishkaAutomation.MixProject do
       {:ash_phoenix, "~> 2.3"},
       # Every struct and map-shaped value, inside a resource or outside it.
       {:guarded_struct, "~> 0.1.11"},
+      # A schedule trigger's cron line is checked when the workflow is saved.
+      {:crontab, "~> 1.2"},
+      # Step types reach other servers through it (`MishkaAutomation.StepTypes.Net`).
+      {:req, "~> 0.7"},
       # LiveView tests read the page through it.
       {:lazy_html, "~> 0.1", only: :test},
       # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin

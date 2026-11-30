@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Step do
+  @moduledoc """
+  One step of a workflow: its id, its step type, its name and the rules the engine runs it by.
+  Its settings are built by `MishkaAutomation.Workflow.Definition` with the step type's own
+  settings module, since only the registry knows which one (`MishkaAutomation.StepTypes`).
+  """
+
+  use GuardedStruct
+
+  alias MishkaAutomation.Workflow.Definition
+
+  defmodule Retry do
+    @moduledoc "How often a failed step is tried again, and how long it waits between tries."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :max_attempts, integer(),
+        default: 3,
+        derives: "validate(integer, min_len=1, max_len=10)"
+
+      field :backoff_seconds, integer(),
+        default: 10,
+        derives: "validate(integer, min_len=1, max_len=3600)",
+        doc: "The wait before the second attempt; it doubles for each one after."
+    end
+  end
+
+  defmodule Position do
+    @moduledoc "Where the Builder draws a step on its canvas."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :x, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+
+      field :y, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+    end
+  end
+
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    field :id, String.t(),
+      enforce: true,
+      derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
+      doc: "Unique in the workflow; edges and later steps' paths (`steps.<id>.output`) name it."
+
+    field :type, String.t(),
+      enforce: true,
+      derives: "sanitize(trim, downcase) validate(string, max_len=120)",
+      doc: "The key of a registered step type."
+
+    field :name, String.t(),
+      enforce: true,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+    field :note, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=1000])"
+
+    dynamic_field :settings, doc: "As given; the Definition builds them with the step type."
+
+    field :timeout_seconds, integer(),
+      default: 300,
+      derives: "validate(integer, min_len=1, max_len=86400)",
+      doc: "How long one attempt may run. A wait for a person or a timer is not counted."
+
+    field :retry, map(),
+      default: %{},
+      doc: "Built with `MishkaAutomation.Workflow.Step.Retry`."
+
+    field :position, map(),
+      default: %{},
+      doc: "Where the Builder draws it; built with `MishkaAutomation.Workflow.Step.Position`."
+  end
+
+  @doc false
+  def check(attrs) do
+    with {:ok, retry} <- Definition.part(attrs, :retry, Retry),
+         {:ok, position} <- Definition.part(attrs, :position, Position) do
+      {:ok, Map.merge(attrs, %{retry: retry, position: position})}
+    end
+  end
+end

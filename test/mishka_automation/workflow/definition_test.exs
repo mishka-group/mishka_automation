@@ -1,0 +1,222 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.DefinitionTest do
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.StepTypes.{Approval, Condition, Http}
+  alias MishkaAutomation.Workflow.{Definition, Edge, Step, Trigger}
+
+  @url "https://example.com/hook"
+
+  defp fetch,
+    do: %{"id" => "fetch", "type" => "http", "name" => "Fetch", "settings" => %{"url" => @url}}
+
+  defp check do
+    %{
+      "id" => "check",
+      "type" => "condition",
+      "name" => "Is it there?",
+      "settings" => %{
+        "rules" => [%{"path" => "steps.fetch.output.status", "op" => "eq", "value" => "200"}]
+      }
+    }
+  end
+
+  defp ask do
+    %{
+      "id" => "ask",
+      "type" => "approval",
+      "name" => "Ask",
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+  end
+
+  defp definition(overrides \\ %{}) do
+    Map.merge(
+      %{
+        "meta" => %{"name" => "  Daily   digest ", "tags" => [" News ", "news", ""]},
+        "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        "steps" => [fetch(), check(), ask()],
+        "edges" => [
+          %{"from" => "fetch", "to" => "check"},
+          %{"from" => "check", "to" => "ask", "on" => "true"}
+        ]
+      },
+      overrides
+    )
+  end
+
+  defp messages({:error, errors}), do: Enum.map_join(errors, " | ", & &1.message)
+
+  test "builds a whole workflow, each part with its own shape" do
+    assert {:ok, %Definition{} = built} = Definition.builder(definition())
+
+    assert built.meta.name == "Daily digest"
+    assert built.meta.tags == ["news"]
+
+    assert %Trigger{type: "schedule", settings: %Trigger.Schedule{cron: "0 9 * * 1"}} =
+             built.trigger
+
+    assert [
+             %Step{settings: %Http.Settings{}},
+             %Step{settings: %Condition.Settings{}},
+             %Step{} = ask
+           ] = built.steps
+
+    assert %MishkaAutomation.StepTypes.Human{} = ask.settings
+    assert [%Edge{on: "ok"}, %Edge{on: "true"}] = built.edges
+    assert built.limits.level == 2
+    assert Definition.start(built).id == "fetch"
+    assert Approval.check_settings(ask.settings) == :ok
+  end
+
+  test "a round trip through storage gives the same definition" do
+    {:ok, built} =
+      Definition.builder(
+        definition(%{
+          "inputs" => %{
+            "fields" => [%{"name" => "topic", "type" => "string", "label" => "Topic"}]
+          }
+        })
+      )
+
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+    assert {:ok, ^built} = Definition.builder(stored)
+  end
+
+  test "refuses an unknown step type and bad settings, naming the step" do
+    unknown = Map.put(fetch(), "type", "teleport")
+
+    assert {:error, [%{step: "fetch"}]} =
+             Definition.builder(definition(%{"steps" => [unknown], "edges" => []}))
+
+    bad = put_in(fetch(), ["settings", "url"], "nope")
+
+    assert {:error, [%{step: "fetch"} | _]} =
+             Definition.builder(definition(%{"steps" => [bad], "edges" => []}))
+  end
+
+  test "runs a step type's own settings check" do
+    with_form =
+      put_in(ask(), ["settings", "form"], %{
+        "fields" => [%{"name" => "why", "type" => "string", "label" => "Why"}]
+      })
+
+    result = Definition.builder(definition(%{"steps" => [with_form], "edges" => []}))
+    assert {:error, [%{step: "ask"}]} = result
+    assert messages(result) =~ "question"
+  end
+
+  test "refuses no steps and two steps with one id" do
+    assert {:error, _} = Definition.builder(definition(%{"steps" => [], "edges" => []}))
+
+    result = Definition.builder(definition(%{"steps" => [fetch(), fetch()], "edges" => []}))
+    assert {:error, [%{step: "fetch"}]} = result
+  end
+
+  test "refuses an edge to a missing step, on a missing outcome, or a second path for one outcome" do
+    to_nowhere = definition(%{"edges" => [%{"from" => "fetch", "to" => "ghost"}]})
+    assert {:error, [%{edge: 1}]} = Definition.builder(to_nowhere)
+
+    wrong_outcome =
+      definition(%{
+        "edges" => [
+          %{"from" => "fetch", "to" => "check", "on" => "maybe"},
+          %{"from" => "check", "to" => "ask", "on" => "true"}
+        ]
+      })
+
+    assert {:error, [%{edge: 1}]} = Definition.builder(wrong_outcome)
+
+    twice =
+      definition(%{
+        "edges" => [
+          %{"from" => "fetch", "to" => "check"},
+          %{"from" => "fetch", "to" => "ask"},
+          %{"from" => "check", "to" => "ask", "on" => "true"}
+        ]
+      })
+
+    assert {:error, [%{edge: 2}]} = Definition.builder(twice)
+  end
+
+  test "an error edge is always allowed" do
+    edges = [
+      %{"from" => "fetch", "to" => "check"},
+      %{"from" => "fetch", "to" => "ask", "on" => "error"},
+      %{"from" => "check", "to" => "ask", "on" => "true"}
+    ]
+
+    assert {:ok, _} = Definition.builder(definition(%{"edges" => edges}))
+  end
+
+  test "refuses a step nothing leads to" do
+    result = Definition.builder(definition(%{"edges" => [%{"from" => "fetch", "to" => "check"}]}))
+    assert {:error, [%{step: "ask"}]} = result
+  end
+
+  test "a loop needs a capped edge" do
+    loop = [
+      %{"from" => "fetch", "to" => "check"},
+      %{"from" => "check", "to" => "ask", "on" => "true"},
+      %{"from" => "check", "to" => "fetch", "on" => "false"}
+    ]
+
+    assert {:error, [%{field: :edges}]} = Definition.builder(definition(%{"edges" => loop}))
+
+    capped = List.update_at(loop, 2, &Map.put(&1, "max_visits", 5))
+    assert {:ok, _} = Definition.builder(definition(%{"edges" => capped}))
+  end
+
+  test "a condition rule must read a step that exists" do
+    wrong =
+      put_in(check(), ["settings", "rules"], [%{"path" => "steps.ghost.output", "op" => "empty"}])
+
+    steps = [fetch(), wrong, ask()]
+    assert {:error, [%{step: "check"}]} = Definition.builder(definition(%{"steps" => steps}))
+
+    outside = put_in(check(), ["settings", "rules"], [%{"path" => "env.secret", "op" => "empty"}])
+
+    assert {:error, [%{step: "check"}]} =
+             Definition.builder(definition(%{"steps" => [fetch(), outside, ask()]}))
+  end
+
+  test "checks the trigger by its type" do
+    for {trigger, ok?} <- [
+          {%{"type" => "manual"}, true},
+          {%{"type" => "manual", "settings" => %{"x" => 1}}, false},
+          {%{"type" => "schedule", "settings" => %{"cron" => "every day"}}, false},
+          {%{
+             "type" => "schedule",
+             "settings" => %{"cron" => "0 9 * * *", "timezone" => "Mars/Base"}
+           }, false},
+          {%{"type" => "webhook"}, true},
+          {%{"type" => "event", "settings" => %{"event" => "blog:post:published"}}, true},
+          {%{"type" => "event", "settings" => %{"event" => "published"}}, false},
+          {%{"type" => "chat", "settings" => %{"channel" => "#ops"}}, true},
+          {%{"type" => "signal", "settings" => %{"name" => "billing.paid"}}, true},
+          {%{"type" => "email"}, false}
+        ] do
+      result = Definition.builder(definition(%{"trigger" => trigger}))
+      assert match?({:ok, _}, result) == ok?, inspect(trigger)
+    end
+  end
+
+  test "needs a name" do
+    assert {:error, _} = Definition.builder(Map.delete(definition(), "meta"))
+    assert {:error, _} = Definition.builder(definition(%{"meta" => %{"name" => "  "}}))
+  end
+
+  test "refuses unknown keys and out-of-range limits" do
+    assert {:error, _} = Definition.builder(Map.put(definition(), "secret", "x"))
+    assert {:error, _} = Definition.builder(definition(%{"limits" => %{"level" => 5}}))
+    assert {:error, _} = Definition.builder(definition(%{"limits" => %{"max_run_seconds" => 10}}))
+  end
+
+  test "keeps metadata keys as given" do
+    {:ok, built} = Definition.builder(definition(%{"metadata" => %{"made_by" => "import"}}))
+    assert built.metadata == %{"made_by" => "import"}
+  end
+end

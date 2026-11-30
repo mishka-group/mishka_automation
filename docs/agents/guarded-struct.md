@@ -106,8 +106,11 @@ Definition
 - **Graph rules live in the shape too**: every edge points at a step that exists, step ids are
   unique, a `human` step has who-answers and a timeout. They are `main_validator` checks of the
   Definition, not checks in the engine or the LiveView.
-- **Each step type adds one `conditional_field` branch** with its settings module; nothing else
-  changes. The same settings module is the step's form and its MCP input.
+- **Each step type brings its own settings module** (`MishkaAutomation.StepType`, `settings:`),
+  and the Definition builds a step's settings with the module its type names. Not a
+  `conditional_field`: step types are plugins an extension adds at runtime
+  (`automation:step_types`), so the list cannot be fixed at compile time. The same settings
+  module is the step's form and its MCP input.
 - **The engine reads only a built Definition.** A version row stores the built map; the run starts
   from that frozen version.
 - **Tests:** one builder test per step type and trigger type, the graph rules, and a round trip
@@ -136,7 +139,8 @@ shape made in the admin is **data that guarded_struct checks at runtime**:
 - One component renders any `Schema` as a form (the same one for workflow inputs, a human step's
   question and a custom step type), so a new admin shape needs no new code.
 
-Built (2026-11-30): `MishkaAutomation.Schema`, `Schema.Field`, `Schema.Option`
+Built (2026-11-30): `MishkaAutomation.Workflow.Definition` (with `Trigger`, `Step`, `Edge`,
+`Definition.Meta`, `Definition.Limits`) and `MishkaAutomation.Schema`, `Schema.Field`, `Schema.Option`
 (`lib/mishka_automation/schema*`). The rules an admin picks are numbers and choices (`min`, `max`,
 `format`, `options`); `Schema.derives/1` turns them into the `derives` string, so no admin text is
 ever parsed as one. `url` is checked by `cast/2` itself, because guarded_struct's `url` op asks DNS.
@@ -149,7 +153,11 @@ Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepar
   trimmed or downcased yet. Clean what you compare inside the validator.
 - It gets **only the keys the input has**: a missing key is not there with its default. Read with
   `Map.get(attrs, key)`, never `%{attrs | key: …}` or a pattern on the key.
-- It does **not** get `sub_field` or `structs:` data. When a rule needs the built children
+- It does **not** get `sub_field` or `structs:` data, and a `sub_field` with `default: %{}` is
+  built only when the key was sent; when it is missing the struct holds the raw `%{}`. So a part
+  that must always be built (a workflow's `meta` and `limits`, a step's `retry`) is a plain
+  `map()` field the main validator builds with its own module (`Definition.part/3`).
+- When a rule needs the built children
   (unique names across a list), make the slot a plain `list()` field and build each item in the
   main validator with the child module's `builder/1`, as `Schema.Field.build_list/1` does.
 - Declare a field's type as a type, `String.t()` or `boolean()`, not `:string`: the second argument

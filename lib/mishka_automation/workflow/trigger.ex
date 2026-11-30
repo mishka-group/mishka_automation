@@ -1,0 +1,154 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Trigger do
+  @moduledoc """
+  How a workflow starts, one of the design's six ways (`MishkaAutomationWeb.Design.trigger_kind/1`),
+  with the settings of that way. `builder/1` checks the type; `MishkaAutomation.Workflow.Definition`
+  builds the settings with the module `settings_module/1` names.
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @types ~w(manual schedule webhook event chat signal)
+
+  guardedstruct authorized_fields: true do
+    field :type, String.t(),
+      enforce: true,
+      derives:
+        "sanitize(trim, downcase) validate(enum=String[manual::schedule::webhook::event::chat::signal])"
+
+    dynamic_field :settings, doc: "The settings of the type, built with `settings_module/1`."
+  end
+
+  @doc "Every trigger type."
+  @spec types() :: [String.t()]
+  def types, do: @types
+
+  @doc "The guarded module of a trigger type's settings, or `nil` when it has none."
+  @spec settings_module(String.t()) :: module() | nil
+  def settings_module("manual"), do: nil
+  def settings_module("schedule"), do: __MODULE__.Schedule
+  def settings_module("webhook"), do: __MODULE__.Webhook
+  def settings_module("event"), do: __MODULE__.Event
+  def settings_module("chat"), do: __MODULE__.Chat
+  def settings_module("signal"), do: __MODULE__.Signal
+
+  @doc """
+  Builds a trigger and its settings. The settings come back as their struct, or `nil` for
+  `manual`, which takes none.
+  """
+  @spec build(term()) :: {:ok, t()} | {:error, [map()]}
+  def build(raw) when is_map(raw) do
+    with {:ok, trigger} <- builder(raw),
+         {:ok, settings} <- build_settings(settings_module(trigger.type), trigger.settings) do
+      {:ok, %{trigger | settings: settings}}
+    end
+  end
+
+  def build(_raw), do: {:error, [error(gettext("The trigger must be a map."))]}
+
+  defp build_settings(nil, settings) when settings in [nil, %{}], do: {:ok, nil}
+
+  defp build_settings(nil, _settings),
+    do: {:error, [error(gettext("A trigger by hand takes no settings."))]}
+
+  defp build_settings(module, settings), do: module.builder(settings || %{})
+
+  defp error(message), do: %{field: :trigger, action: :main_validator, message: message}
+
+  defmodule Schedule do
+    @moduledoc "Starts on a cron line, read in a time zone this server knows."
+    use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    guardedstruct authorized_fields: true do
+      field :cron, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)",
+        validator: {__MODULE__, :cron}
+
+      field :timezone, String.t(),
+        default: "Etc/UTC",
+        derives: "sanitize(trim) validate(string, max_len=64)",
+        validator: {__MODULE__, :timezone}
+    end
+
+    @doc false
+    def cron(name, value) when is_binary(value) do
+      case Crontab.CronExpression.Parser.parse(String.trim(value)) do
+        {:ok, _expression} -> {:ok, name, value}
+        {:error, _reason} -> {:error, name, gettext("This is not a cron line, like 0 9 * * 1.")}
+      end
+    end
+
+    def cron(name, _value),
+      do: {:error, name, gettext("This is not a cron line, like 0 9 * * 1.")}
+
+    @doc false
+    def timezone(name, value) when is_binary(value) do
+      case DateTime.now(String.trim(value)) do
+        {:ok, _now} -> {:ok, name, value}
+        {:error, _reason} -> {:error, name, gettext("This server does not know that time zone.")}
+      end
+    end
+
+    def timezone(name, _value),
+      do: {:error, name, gettext("This server does not know that time zone.")}
+  end
+
+  defmodule Webhook do
+    @moduledoc """
+    Starts when a request reaches the workflow's own address. With `verify` set to
+    `hmac_sha256` the request must be signed with the workflow's secret, which is kept on the
+    workflow, never in its definition.
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :verify, String.t(),
+        default: "hmac_sha256",
+        derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::none])"
+    end
+  end
+
+  defmodule Event do
+    @moduledoc "Starts on a CMS event, such as `blog:post:published`."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :event, String.t(),
+        enforce: true,
+        derives:
+          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)"
+    end
+  end
+
+  defmodule Chat do
+    @moduledoc "Starts on a chat message in a channel, optionally only one that starts with some text."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :channel, String.t(),
+        enforce: true,
+        derives: "sanitize(trim) validate(string, not_empty, max_len=120)"
+
+      field :starts_with, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=120])"
+    end
+  end
+
+  defmodule Signal do
+    @moduledoc "Starts on a named signal another workflow or an extension sends."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :name, String.t(),
+        enforce: true,
+        derives:
+          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$)"
+    end
+  end
+end
