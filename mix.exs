@@ -16,15 +16,46 @@ defmodule MishkaAutomation.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      consolidate_protocols: Mix.env() != :dev,
       aliases: aliases(),
       elixirc_paths: elixirc_paths(Mix.env()),
+      description: description(),
+      package: package(),
+      homepage_url: "https://mishka.tools/cms/extensions/automation",
       source_url: @source_url,
+      docs: [
+        main: "readme",
+        source_ref: "v#{@version}",
+        extras: ["README.md", "CHANGELOG.md", LICENSE: [title: "License"]],
+        source_url: @source_url
+      ],
       # `test/support` is compiled in the test env, where `mix ci` runs dialyzer. It calls `Mix`
       # and, from `mix mishka_automation.credence`, Credence; neither is in the default PLT.
       dialyzer: [
         plt_add_apps: [:mix, :ex_unit, :credence],
         ignore_warnings: ".dialyzer_ignore.exs"
       ]
+    ]
+  end
+
+  defp description do
+    "Workflows, durable runs, human decisions, AI agents and an MCP hub for Mishka CMS, as an extension."
+  end
+
+  # `lib` and nothing generated: `priv/repo` and `priv/resource_snapshots` are made by
+  # `mix ash.codegen` for the standalone test database, with tables this extension does not own, and
+  # `config` and `test` exist only to run the suite on its own.
+  defp package do
+    [
+      licenses: ["Apache-2.0"],
+      maintainers: ["Shahryar Tavakkoli"],
+      files: ~w(lib .formatter.exs mix.exs LICENSE README* CHANGELOG.md),
+      links: %{
+        "Mishka Automation" => "https://mishka.tools/cms/extensions/automation",
+        "GitHub" => @source_url,
+        "Sponsor" => "https://github.com/sponsors/mishka-group",
+        "Contributors" => "#{@source_url}/graphs/contributors"
+      }
     ]
   end
 
@@ -41,7 +72,14 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:lazy_html, "~> 0.1", only: [:test]},
+      # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
+      {:ash, "~> 3.37"},
+      {:ash_postgres, "~> 2.15"},
+      {:ash_phoenix, "~> 2.3"},
+      # Every struct and map-shaped value, inside a resource or outside it.
+      {:guarded_struct, "~> 0.1.11"},
+      # LiveView tests read the page through it.
+      {:lazy_html, "~> 0.1", only: :test},
       # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin
       # LiveView base and the extension provision.
       mishka_dep(:mishka_cms_core, "~> 0.0.7"),
