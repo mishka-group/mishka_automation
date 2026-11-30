@@ -113,8 +113,31 @@ Definition
 - **Tests:** one builder test per step type and trigger type, the graph rules, and a round trip
   (build, store, load, build again, equal).
 
-This is the plan for #11 and #12 (Way A of the engine spike, pending the owner's choice); write
-it test-first and check every op against `usage-rules/` before copying.
+### Admin-defined shapes: schemas as data (owner, 2026-11-30)
+
+An admin can make their own shapes in the admin: a workflow's inputs, a custom trigger payload,
+a form a human step asks, a custom step type's settings. These cannot be compiled modules, so a
+shape made in the admin is **data that guarded_struct checks at runtime**:
+
+- **`Schema` (a guarded_struct module) describes one admin-made shape**: a list of `FieldSpec`
+  (name, type, required, default, label, help, a list of options, nested `FieldSpec`s for a
+  group or a list) and a `derives` string built from the ops the form offers.
+- **The schema of a schema is compiled**, so what an admin saves is itself checked by
+  `Schema.builder/1`: names are unique and safe, types come from a fixed list, and every `derives`
+  string parses (`GuardedStruct.Validate.run/2` returns `:bad_parameters` for a bad one and never
+  raises). Ops come from a list the form offers, never free text.
+- **Values are checked at runtime** by walking the saved `Schema`: each field with
+  `GuardedStruct.Validate.run(derives, value)`, nested groups and lists recursively, with errors
+  in guarded_struct's shape (`%{field:, action:, message:}`) so the form shows them on the field.
+- **Where it sits in a compiled shape**: the slot is a `dynamic_field` (keys kept as given) next
+  to the id of the `Schema` version it follows. A `Definition` stores the `Schema` it uses for its
+  inputs, so a version freezes both.
+- **Never `Code.eval_*`, `Module.create` or atoms from admin input.** Field names stay strings.
+- One component renders any `Schema` as a form (the same one for workflow inputs, a human step's
+  question and a custom step type), so a new admin shape needs no new code.
+
+This is the plan for #10, #11 and #12 (ADR 0003); write it test-first and check every op against
+`usage-rules/` before copying.
 
 ## Inside an Ash resource
 
