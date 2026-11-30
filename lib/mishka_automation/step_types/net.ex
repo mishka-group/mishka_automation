@@ -15,6 +15,12 @@ defmodule MishkaAutomation.StepTypes.Net do
 
   `config :mishka_automation, :req_options` is merged into every request; the suite sets a
   `Req.Test` plug there.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_request, :start | :stop | :exception]` around each request, with
+  `:method` and `:host` (never the path, query, headers or body). `:stop` adds `:outcome`
+  (`:answered` with its `:status`, or `:failed` with its `:reason`, a refused address included).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -42,27 +48,54 @@ defmodule MishkaAutomation.StepTypes.Net do
 
   def web_url?(_url), do: false
 
-  @doc "Sends one request after checking where it goes."
+  @doc "Sends one request after checking where it goes, inside a telemetry span."
   @spec request(request()) :: {:ok, Req.Response.t()} | {:error, String.t()}
   def request(%{method: method, url: url} = request) do
+    metadata = %{method: method, host: host(url)}
+
+    :telemetry.span([:mishka_cms, :automation_request], metadata, fn ->
+      result = checked_request(request)
+      {result, Map.merge(metadata, outcome(result))}
+    end)
+  end
+
+  defp checked_request(%{url: url} = request) do
     with :ok <- check_address(url) do
-      [
-        method: method |> String.downcase() |> String.to_existing_atom(),
-        url: url,
-        headers: Map.to_list(Map.get(request, :headers) || %{}),
-        body: Map.get(request, :body),
-        receive_timeout: Map.get(request, :timeout_ms, 10_000),
-        connect_options: [timeout: Map.get(request, :timeout_ms, 10_000)],
-        retry: false,
-        redirect: false,
-        decode_body: true
-      ]
-      |> Keyword.merge(Application.get_env(:mishka_automation, :req_options, []))
+      request
+      |> req_options()
       |> Req.request()
-      |> case do
-        {:ok, response} -> {:ok, response}
-        {:error, exception} -> {:error, Exception.message(exception)}
-      end
+      |> message()
+    end
+  end
+
+  defp req_options(%{method: method, url: url} = request) do
+    timeout = Map.get(request, :timeout_ms, 10_000)
+
+    options = [
+      method: method |> String.downcase() |> String.to_existing_atom(),
+      url: url,
+      headers: Map.to_list(Map.get(request, :headers) || %{}),
+      body: Map.get(request, :body),
+      receive_timeout: timeout,
+      connect_options: [timeout: timeout],
+      retry: false,
+      redirect: false,
+      decode_body: true
+    ]
+
+    Keyword.merge(options, Application.get_env(:mishka_automation, :req_options, []))
+  end
+
+  defp message({:ok, response}), do: {:ok, response}
+  defp message({:error, exception}), do: {:error, Exception.message(exception)}
+
+  defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
+  defp outcome({:error, reason}), do: %{outcome: :failed, reason: reason}
+
+  defp host(url) do
+    case URI.new(url) do
+      {:ok, %URI{host: host}} -> host
+      {:error, _part} -> nil
     end
   end
 

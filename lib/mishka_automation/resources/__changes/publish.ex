@@ -11,6 +11,12 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   The definition is built with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not
   build, the action fails with its problems and nothing is made. A first publish makes a draft
   workflow active; a paused one stays paused.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_publish, :start | :stop | :exception]` around each publish or
+  restore, with `:site_id`, `:workflow_id` and `:source` (`:draft` or `:version`); `:stop` adds
+  `:outcome`, `:published` or `:refused`.
   """
 
   use Ash.Resource.Change
@@ -24,16 +30,29 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Workflow.Definition
 
   @impl true
-  def change(changeset, opts, context) do
-    Changeset.before_action(changeset, fn changeset ->
-      with {:ok, stored, note} <- source(opts[:source], changeset),
-           {:ok, definition} <- build(stored, changeset) do
-        publish(changeset, Definition.dump(definition), note, context)
-      else
-        {:error, changeset} -> changeset
-      end
+  def change(changeset, opts, context),
+    do: Changeset.before_action(changeset, &span(&1, opts[:source], context))
+
+  defp span(changeset, source, context) do
+    metadata = %{site_id: changeset.tenant, workflow_id: changeset.data.id, source: source}
+
+    :telemetry.span([:mishka_cms, :automation_publish], metadata, fn ->
+      published = run(changeset, source, context)
+      {published, Map.put(metadata, :outcome, outcome(published))}
     end)
   end
+
+  defp run(changeset, source, context) do
+    with {:ok, stored, note} <- source(source, changeset),
+         {:ok, definition} <- build(stored, changeset) do
+      publish(changeset, Definition.dump(definition), note, context)
+    else
+      {:error, changeset} -> changeset
+    end
+  end
+
+  defp outcome(%Changeset{valid?: true}), do: :published
+  defp outcome(%Changeset{}), do: :refused
 
   defp source(:draft, changeset),
     do: {:ok, changeset.data.draft, Changeset.get_argument(changeset, :note)}

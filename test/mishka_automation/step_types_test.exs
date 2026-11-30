@@ -126,6 +126,24 @@ defmodule MishkaAutomation.StepTypesTest do
     test "never reaches an address inside the network" do
       assert {:error, _} = exec(Http, settings(Http, %{"url" => "http://127.0.0.1:4000/admin"}))
     end
+
+    test "each request is a telemetry span with its host and outcome, never its path" do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_request, :stop]])
+
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 201, ""))
+
+      exec(
+        Http,
+        settings(Http, %{"url" => "http://93.184.215.15/secret?token=x", "method" => "PUT"})
+      )
+
+      assert_received {[:mishka_cms, :automation_request, :stop], ^ref, %{duration: _},
+                       %{host: "93.184.215.15", method: "PUT", outcome: :answered, status: 201} =
+                         meta}
+
+      refute Enum.any?(Map.values(meta), &(is_binary(&1) and &1 =~ "secret"))
+    end
   end
 
   describe "health_check" do

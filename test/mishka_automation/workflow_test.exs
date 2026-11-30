@@ -145,6 +145,25 @@ defmodule MishkaAutomation.WorkflowTest do
     assert again.live_version_id == v2.id
   end
 
+  test "each publish is a telemetry span with its outcome", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_publish, :stop]])
+
+    {:ok, broken} = create(ctx, %{name: "Broken"})
+    {:error, _} = act(ctx, broken, :publish)
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    {:ok, _} = act(ctx, workflow, :publish)
+
+    broken_id = broken.id
+    workflow_id = workflow.id
+
+    assert_received {[:mishka_cms, :automation_publish, :stop], ^ref, _,
+                     %{workflow_id: ^broken_id, outcome: :refused, source: :draft}}
+
+    assert_received {[:mishka_cms, :automation_publish, :stop], ^ref, _,
+                     %{workflow_id: ^workflow_id, outcome: :published}}
+  end
+
   test "every change is broadcast for the site's list and for the workflow", ctx do
     endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
     endpoint.subscribe("automation:workflow:#{ctx.site.id}:changed")
