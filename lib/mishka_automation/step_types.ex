@@ -4,9 +4,9 @@
 
 defmodule MishkaAutomation.StepTypes do
   @moduledoc """
-  Every step type a workflow can use, gathered from the `"automation:step_types"` event of
-  mishka_installer. The core's own come from `MishkaAutomation.StepTypes.Core`; an extension adds
-  its own with a plugin of the same shape:
+  Every step type a workflow can use: the core's own (`MishkaAutomation.StepTypes.Core`, always
+  first) and every extension's, gathered from the `"automation:step_types"` event of
+  mishka_installer. An extension adds its own with a plugin:
 
       defmodule MyExtension.AutomationStepTypes do
         use MishkaInstaller.Event.Hook, event: "automation:step_types", initial: %{priority: 50}
@@ -22,6 +22,7 @@ defmodule MishkaAutomation.StepTypes do
   """
 
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepTypes.Core
 
   @event "automation:step_types"
 
@@ -32,15 +33,15 @@ defmodule MishkaAutomation.StepTypes do
   @doc "Every step type module, core first, one per key."
   @spec all() :: [module()]
   def all do
-    @event
-    |> MishkaInstaller.Event.Hook.call(%{types: []})
-    |> case do
-      %{types: types} when is_list(types) -> types
-      _ -> []
-    end
+    extensions = @event |> MishkaInstaller.Event.Hook.call(%{types: []}) |> extension_types()
+
+    (Core.types() ++ extensions)
     |> Enum.filter(&StepType.step_type?/1)
     |> Enum.uniq_by(& &1.__step_type__().key)
   end
+
+  defp extension_types(%{types: types}) when is_list(types), do: types
+  defp extension_types(_reply), do: []
 
   @doc "The step type module of `key`."
   @spec fetch(String.t()) :: {:ok, module()} | :error
