@@ -90,8 +90,14 @@ Before writing a new piece, find the same shape already built and follow it:
    ask instead of guessing; push back with reasons.
 2. **Simplicity first**: no unrequested features, abstractions or configurability; if 200 lines could
    be 50, rewrite. Never cut validation, security or error handling to get there.
-3. **Reuse before you write**: Ash, AshOban, mishka_installer events, mishka_gervaz, guarded_struct,
-   Jido, Ash AI, and `Phoenix.LiveView.JS` before a JS hook.
+3. **Reuse before you write, mishka_cms_core first**: mishka_cms_core is in every Mishka project
+   and already has most helpers an extension needs (permissions and their checks, tenant and site
+   checks, the admin site pick, settings, activity, notifications, install and provision, test
+   factories and boot, gettext, the admin UI adapter and components). Search it (`../mishka_cms_core`
+   or `deps/mishka_cms_core`) before writing any helper, and use what it has; when it lacks a
+   generic one, add it there (on the open core PR, see the handoffs), not here. Then Ash, AshOban,
+   mishka_installer events, mishka_gervaz, guarded_struct, Jido, Ash AI, and `Phoenix.LiveView.JS`
+   before a JS hook.
 4. **Ash for everything**: data, rules and work live in Ash resources and actions (validations,
    changes, preparations, policies, calculations, aggregates, AshOban triggers). No Ecto query, no
    context module and no business logic in a LiveView when Ash can say it.
