@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.RunTest do
+  use MishkaAutomation.DataCase, async: false
+
+  @workflow "admin:dashboard:automation:workflow"
+
+  @draft %{
+    "meta" => %{"name" => "Digest"},
+    "trigger" => %{"type" => "manual"},
+    "inputs" => %{
+      "fields" => [
+        %{"name" => "topic", "type" => "string", "label" => "Topic", "required" => true}
+      ]
+    },
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{
+        "id" => "ask",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+      }
+    ],
+    "edges" => [%{"from" => "fetch", "to" => "ask"}]
+  }
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    people =
+      for role <- [:viewer, :runner], into: %{} do
+        user = create_user_with_permissions!([@workflow], site_id: site.id)
+
+        MishkaAutomation.add_member!(%{project_id: project.id, user_id: user.id, role: role},
+          actor: admin,
+          tenant: site.id
+        )
+
+        {role, user}
+      end
+
+    draft =
+      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    live =
+      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    live = MishkaAutomation.publish_workflow!(live, actor: admin, tenant: site.id)
+
+    %{site: site, admin: admin, people: people, draft: draft, live: live}
+  end
+
+  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
+
+  defp start(ctx, workflow, params, actor),
+    do: MishkaAutomation.start_run(Map.put(params, :workflow_id, workflow.id), opts(ctx, actor))
+
+  test "a runner starts a run of a live workflow, pinned to its version, with its input checked",
+       ctx do
+    runner = ctx.people.runner
+
+    assert {:ok, run} =
+             start(ctx, ctx.live, %{input: %{"topic" => " News "}, reason: "Try it"}, runner)
+
+    assert run.state == :queued
+    assert run.version_id == ctx.live.live_version_id
+    assert run.definition == nil
+    assert run.steps_total == 2
+    assert run.level_at_start == ctx.live.level
+    assert run.input == %{"topic" => "News"}
+    assert run.started_by_id == runner.id
+    assert run.started_by_kind == :person
+  end
+
+  test "an input the workflow refuses starts nothing", ctx do
+    assert {:error, error} = start(ctx, ctx.live, %{input: %{}}, ctx.people.runner)
+    assert Exception.message(error) =~ "topic"
+  end
+
+  test "a draft runs only in the sandbox, from its draft", ctx do
+    runner = ctx.people.runner
+    assert {:error, _} = start(ctx, ctx.draft, %{input: %{"topic" => "x"}}, runner)
+
+    assert {:ok, run} = start(ctx, ctx.draft, %{input: %{"topic" => "x"}, sandbox: true}, runner)
+    assert run.version_id == nil
+    assert run.definition["meta"]["name"] == "Digest"
+  end
+
+  test "a paused workflow starts nothing", ctx do
+    paused = MishkaAutomation.pause_workflow!(ctx.live, opts(ctx, ctx.admin))
+    assert {:error, error} = start(ctx, paused, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    assert Exception.message(error) =~ "paused"
+  end
+
+  test "a viewer reads runs but neither starts nor cancels one", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    viewer = ctx.people.viewer
+
+    assert {:error, _} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, viewer)
+    assert {:ok, [%{id: id}]} = MishkaAutomation.list_runs(opts(ctx, viewer))
+    assert id == run.id
+    assert {:error, %Ash.Error.Forbidden{}} = MishkaAutomation.cancel_run(run, opts(ctx, viewer))
+  end
+
+  test "a runner cancels a run once", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+
+    assert {:ok, cancelled} =
+             MishkaAutomation.cancel_run(
+               run,
+               %{reason: "Wrong input"},
+               opts(ctx, ctx.people.runner)
+             )
+
+    assert cancelled.state == :cancelled
+    assert cancelled.finished_at
+    assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.runner))
+  end
+
+  test "someone outside the project sees no run", ctx do
+    {:ok, _run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    outsider = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
+    assert {:ok, []} = MishkaAutomation.list_runs(opts(ctx, outsider))
+  end
+end

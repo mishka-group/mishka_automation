@@ -103,6 +103,11 @@ defmodule MishkaAutomation.Workflow do
   actions do
     defaults [:read]
 
+    read :read_any do
+      description "Reads a workflow of any site, for the core's site check (TenantIsolation)."
+      multitenancy :bypass
+    end
+
     create :create do
       description "Starts a workflow as a draft: a name, and a draft from a template or an import."
       primary? true
@@ -344,6 +349,8 @@ defmodule MishkaAutomation.Workflow do
       public? true
       description "The version that runs; none until the first publish."
     end
+
+    has_many :runs, MishkaAutomation.Run, public?: true
 
     has_many :versions, MishkaAutomation.Version do
       public? true

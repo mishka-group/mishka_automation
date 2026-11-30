@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.StartRun do
+  @moduledoc """
+  What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
+  one, or for a sandbox run of a never-published draft the draft itself, which must build), the
+  workflow's level, the number of steps, and the input, checked by the workflow's own input shape
+  (`MishkaAutomation.Schema.cast/2`). A paused or archived workflow starts nothing; a draft starts
+  only in the sandbox.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Schema
+  alias MishkaAutomation.Workflow.Definition
+
+  @impl true
+  def change(changeset, _opts, context) do
+    Changeset.before_action(changeset, &start(&1, context))
+  end
+
+  defp start(changeset, context) do
+    workflow_id = Changeset.get_attribute(changeset, :workflow_id)
+    sandbox = Changeset.get_attribute(changeset, :sandbox) == true
+
+    with {:ok, workflow} <- workflow(workflow_id, changeset, context),
+         {:ok, stored, version_id} <- pinned(workflow, sandbox),
+         {:ok, definition} <- Definition.builder(stored) |> built(),
+         {:ok, input} <-
+           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
+      Changeset.force_change_attributes(changeset, %{
+        version_id: version_id,
+        definition: snapshot(version_id, stored),
+        level_at_start: workflow.level,
+        steps_total: length(definition.steps),
+        input: input
+      })
+    else
+      {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+    end
+  end
+
+  defp snapshot(nil, stored), do: stored
+  defp snapshot(_version_id, _stored), do: nil
+
+  defp workflow(id, changeset, context) do
+    id
+    |> MishkaAutomation.get_workflow(
+      actor: context.actor,
+      tenant: changeset.tenant,
+      load: [:live_version]
+    )
+    |> found()
+  end
+
+  defp found({:ok, workflow}), do: {:ok, workflow}
+
+  defp found({:error, _error}),
+    do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
+
+  defp pinned(%{state: :active, live_version: %{id: id, definition: stored}}, _sandbox),
+    do: {:ok, stored, id}
+
+  defp pinned(%{state: :draft, draft: draft}, true), do: {:ok, draft, nil}
+
+  defp pinned(%{state: :draft}, false),
+    do: {:error, :workflow_id, gettext("A draft runs only in the sandbox until it is published.")}
+
+  defp pinned(%{state: :paused}, _sandbox),
+    do: {:error, :workflow_id, gettext("A paused workflow starts nothing. Turn it on first.")}
+
+  defp pinned(_workflow, _sandbox),
+    do: {:error, :workflow_id, gettext("An archived workflow starts nothing.")}
+
+  defp built({:ok, definition}), do: {:ok, definition}
+
+  defp built({:error, _errors}),
+    do: {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+
+  defp input(nil, given), do: {:ok, given}
+
+  defp input(shape, given) do
+    case Schema.cast(shape, given) do
+      {:ok, input} -> {:ok, input}
+      {:error, [first | _]} -> {:error, :input, "#{first.field}: #{first.message}"}
+    end
+  end
+end

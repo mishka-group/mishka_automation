@@ -1,0 +1,205 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Run do
+  @moduledoc """
+  One run of a workflow, the record the Runs, One run and Overview pages read (ADR 0004). It is
+  pinned to the `MishkaAutomation.Version` it started on (or, for a sandbox run of a draft, keeps
+  the draft it ran), so a later publish never changes a run in flight.
+
+  ## States
+
+  `queued` (made, waiting for the engine), `running`, `waiting` (for a person or a timer, in a
+  `MishkaAutomation.Wait`), `succeeded`, `failed`, `cancelled`. The engine moves a run through
+  them; a person starts one and cancels one.
+
+  ## Who may do what
+
+  Starting and cancelling a run needs the `runner` role in its workflow's project; reading needs
+  `viewer` (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all of
+  Automation hold every role. The person who starts a run is kept as its actor; the engine's
+  steps act as them.
+
+  Every change is broadcast on `automation:run:<site_id>:changed` and `automation:run:<id>`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  postgres do
+    table "mishka_automation_runs"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :workflow, on_delete: :delete
+      reference :version, on_delete: :nilify
+      reference :started_by, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:site_id, :state]
+      index [:workflow_id, :inserted_at]
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    dynamic_field :input, doc: "The run's input, checked by the workflow's input shape."
+
+    field :reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
+  end
+
+  actions do
+    defaults [:read]
+
+    create :start do
+      description "Starts a run of a workflow by hand, with its input, optionally in the sandbox."
+      primary? true
+      accept [:workflow_id, :input, :sandbox, :reason]
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      change set_attribute(:started_by_kind, :person)
+      change relate_actor(:started_by, allow_nil?: true)
+      change Changes.StartRun
+    end
+
+    update :cancel do
+      description "Stops a run that has not finished; its open waits close."
+      require_atomic? false
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_in(:state, [:queued, :running, :waiting])
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:error, arg(:reason))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+
+    policy action([:start, :cancel]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:run"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :update, [:id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :queued
+      constraints one_of: [:queued, :running, :waiting, :succeeded, :failed, :cancelled]
+    end
+
+    attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
+
+    attribute :started_by_kind, :atom do
+      allow_nil? false
+      public? true
+      default :person
+      constraints one_of: [:person, :bot, :schedule, :event, :webhook, :chat, :signal]
+    end
+
+    attribute :reason, :string, public?: true, description: "Why, as the person wrote it."
+    attribute :input, :map, allow_nil?: false, default: %{}, public?: true
+
+    attribute :data, :map do
+      allow_nil? false
+      default %{}
+      public? true
+      description "What its steps answered so far: `steps.<id>.outcome` and `.output`."
+    end
+
+    attribute :definition, :map do
+      public? true
+
+      description "The draft a sandbox run of a never-published workflow ran; nil when pinned to a version."
+    end
+
+    attribute :level_at_start, :integer, allow_nil?: false, default: 1, public?: true
+    attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :steps_total, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :piece, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :current_step_id, :string, public?: true
+    attribute :asked, :boolean, allow_nil?: false, default: false, public?: true
+    attribute :error, :string, public?: true
+    attribute :finished_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :workflow, MishkaAutomation.Workflow, allow_nil?: false, public?: true
+    belongs_to :version, MishkaAutomation.Version, public?: true
+
+    belongs_to :started_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    has_many :step_runs, MishkaAutomation.StepRun, public?: true
+    has_many :waits, MishkaAutomation.Wait, public?: true
+  end
+end

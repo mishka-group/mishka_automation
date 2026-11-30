@@ -46,6 +46,16 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.DurableRecord
 
+    resource MishkaAutomation.Run do
+      define :start_run, action: :start
+      define :get_run, action: :read, get_by: :id
+      define :list_runs, action: :read
+      define :cancel_run, action: :cancel
+    end
+
+    resource MishkaAutomation.StepRun
+    resource MishkaAutomation.Wait
+
     resource MishkaAutomation.Version do
       define :get_version, action: :read, get_by: :id
       define :list_versions, action: :for_workflow, args: [:workflow_id]
