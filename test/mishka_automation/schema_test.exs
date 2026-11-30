@@ -269,6 +269,19 @@ defmodule MishkaAutomation.SchemaTest do
                })
     end
 
+    test "a number field takes negative bounds, a length does not" do
+      schema =
+        shape([%{"name" => "t", "type" => "float", "label" => "T", "min" => -10, "max" => 10}])
+
+      assert {:ok, %{"t" => -2.5}} = Schema.cast(schema, %{"t" => "-2.5"})
+      assert {:error, [%{field: "t", action: :min}]} = Schema.cast(schema, %{"t" => -11})
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [%{"name" => "s", "type" => "string", "label" => "S", "min" => -1}]
+               })
+    end
+
     test "never makes an atom from a key it is given", %{schema: schema} do
       key = "never_an_atom_#{System.unique_integer([:positive])}"
       assert {:ok, _} = Schema.cast(schema, %{"title" => "x", key => "y"})

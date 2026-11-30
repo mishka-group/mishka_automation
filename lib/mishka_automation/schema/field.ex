@@ -152,6 +152,14 @@ defmodule MishkaAutomation.Schema.Field do
   defp check_bounds(%{min: min, max: max}) when is_number(min) and is_number(max) and min > max,
     do: error(:min, gettext("The smallest value is larger than the largest."))
 
+  # A length or a count is a whole number from 0; only a number field takes any number.
+  defp check_bounds(%{type: type, min: min, max: max})
+       when type in ~w(string text multi_select list) do
+    if Enum.all?([min, max], &(is_nil(&1) or (is_integer(&1) and &1 >= 0))),
+      do: :ok,
+      else: error(:min, gettext("A length or a count is a whole number from 0."))
+  end
+
   defp check_bounds(%{type: type} = attrs)
        when type in ~w(boolean date datetime select group) do
     if is_nil(Map.get(attrs, :min)) and is_nil(Map.get(attrs, :max)),

@@ -87,8 +87,9 @@ defmodule MishkaAutomation.Schema do
     do: {:error, [%{field: "", action: :map, message: gettext("The value must be a map.")}]}
 
   @doc """
-  The `derives` string of one field's rules: its type, its bounds and its format. Choices and the
-  inner fields of groups and lists are checked by `cast/2` itself.
+  The `derives` string of one field's rules: its type, its length bounds and its format. The
+  bounds of a number, which may be negative, and choices and the inner fields of groups and lists
+  are checked by `cast/2` itself.
   """
   @spec derives(Field.t()) :: String.t()
   def derives(%Field{type: type} = field) do
@@ -106,6 +107,8 @@ defmodule MishkaAutomation.Schema do
   defp type_ops("group"), do: ["map"]
   defp type_ops("select"), do: ["string"]
 
+  defp bound_ops(%Field{type: type}) when type in ~w(integer float), do: []
+
   defp bound_ops(%Field{min: min, max: max}) do
     Enum.reject(
       [min && "min_len=#{format_number(min)}", max && "max_len=#{format_number(max)}"],
@@ -113,8 +116,7 @@ defmodule MishkaAutomation.Schema do
     )
   end
 
-  defp format_number(number) when is_integer(number), do: Integer.to_string(number)
-  defp format_number(number) when is_float(number), do: Float.to_string(number)
+  defp format_number(number), do: Integer.to_string(number)
 
   # `url` is checked in `cast/2`: guarded_struct's `url` op asks DNS, which a form check must not.
   defp format_ops(%Field{format: format}) when format in ~w(email slug hostname uuid hex_color),
@@ -286,6 +288,20 @@ defmodule MishkaAutomation.Schema do
     |> case do
       {acc, []} -> {:ok, Enum.reverse(acc)}
       {_acc, errors} -> {:error, errors}
+    end
+  end
+
+  defp check_content(%Field{type: type, min: min, max: max} = field, value, path)
+       when type in ~w(integer float) do
+    cond do
+      is_number(min) and value < min ->
+        fail(path, :min, gettext("%{label} is at least %{min}.", label: field.label, min: min))
+
+      is_number(max) and value > max ->
+        fail(path, :max, gettext("%{label} is at most %{max}.", label: field.label, max: max))
+
+      true ->
+        {:ok, value}
     end
   end
 
