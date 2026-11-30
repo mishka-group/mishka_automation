@@ -4,11 +4,15 @@
 
 defmodule MishkaAutomation.Wait do
   @moduledoc """
-  What a `MishkaAutomation.Run` waits for, between two pieces (ADR 0004): a timer (`until`) or a
-  person's decision (`decision`: the prompt, who answers, the form, when it expires). Its answer,
-  or its time, starts the next piece. `open` until then; `answered`, `expired` or `cancelled`
-  after. The Decisions page reads the open decisions. Only the engine makes them; reading follows
-  the run's project role.
+  What a `MishkaAutomation.Run` waits for, between two pieces (ADR 0004): a timer (`until`), a
+  person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
+  backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
+  the run (`MishkaAutomation.Resources.Changes.WakeRun`). `open` until then; `answered`,
+  `expired` or `cancelled` after.
+
+  Only the engine opens one. A person answers a decision when it names them
+  (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
+  the open waits whose time has come. Reading follows the run's project role.
   """
 
   use Ash.Resource,
@@ -17,6 +21,7 @@ defmodule MishkaAutomation.Wait do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
   postgres do
@@ -34,8 +39,65 @@ defmodule MishkaAutomation.Wait do
     end
   end
 
+  oban do
+    triggers do
+      trigger :expire do
+        action :expire
+        where expr(state == :open and not is_nil(until) and until <= now())
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(5)
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Expire)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)
+      end
+    end
+  end
+
   actions do
     defaults [:read]
+
+    create :open do
+      description "The engine opens a wait when a step asks for one."
+      accept [:run_id, :step_id, :visit, :kind, :purpose, :until, :decision]
+    end
+
+    update :answer do
+      description "A person answers a decision; its run goes on."
+      require_atomic? false
+      argument :answer, :map, allow_nil?: false
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:state, :answered)
+      change set_attribute(:answer, arg(:answer))
+      change set_attribute(:answered_at, &DateTime.utc_now/0)
+      change relate_actor(:answered_by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.WakeRun
+    end
+
+    update :expire do
+      description "Its time came: a timer ends, a decision times out; its run goes on."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      change set_attribute(:state, :expired)
+      change MishkaAutomation.Resources.Changes.WakeRun
+    end
+  end
+
+  policies do
+    bypass [action([:open, :expire]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:open, :expire]) do
+      forbid_if always()
+    end
+
+    policy action(:answer) do
+      authorize_if always()
+    end
   end
 
   pub_sub do
@@ -69,6 +131,14 @@ defmodule MishkaAutomation.Wait do
       public? true
       default :open
       constraints one_of: [:open, :answered, :expired, :cancelled]
+    end
+
+    attribute :purpose, :atom do
+      allow_nil? false
+      public? true
+      default :step
+      constraints one_of: [:step, :retry]
+      description "`retry`: the backoff before a failed step's next attempt."
     end
 
     attribute :until, :utc_datetime_usec, public?: true

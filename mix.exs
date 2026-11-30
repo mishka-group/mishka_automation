@@ -87,6 +87,9 @@ defmodule MishkaAutomation.MixProject do
       {:ash, "~> 3.37"},
       {:ash_postgres, "~> 2.15"},
       {:ash_phoenix, "~> 2.3"},
+      # The engine's host: it starts, resumes and recovers the pieces of a run (ADR 0004).
+      {:oban, "~> 2.24"},
+      {:ash_oban, "~> 0.10"},
       # Every struct and map-shaped value, inside a resource or outside it.
       {:guarded_struct, "~> 0.1.11"},
       # A schedule trigger's cron line is checked when the workflow is saved.

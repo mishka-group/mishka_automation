@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.PutResume do
+  @moduledoc """
+  Puts a wait's answer in the run's data under `"resume"` (`step_id`, `visit`, `payload`), where
+  `MishkaAutomation.Engine.Advance` hands it to that step when it runs again.
+  """
+
+  use Ash.Resource.Change
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    resume = Ash.Changeset.get_argument(changeset, :resume)
+    data = Map.put(changeset.data.data, "resume", resume)
+    Ash.Changeset.force_change_attribute(changeset, :data, data)
+  end
+end

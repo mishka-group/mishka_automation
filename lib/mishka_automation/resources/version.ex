@@ -70,6 +70,10 @@ defmodule MishkaAutomation.Version do
   end
 
   policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
     policy action_type(:create) do
       forbid_if always()
     end

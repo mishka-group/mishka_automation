@@ -29,6 +29,29 @@ defmodule MishkaAutomation.StepRun do
 
   actions do
     defaults [:read]
+
+    create :record do
+      description "The engine records a piece before it runs; running it again finds the same row."
+      accept [:run_id, :step_id, :type, :visit, :attempt, :key, :execution_id]
+      upsert? true
+      upsert_identity :one_per_execution
+      upsert_fields []
+    end
+
+    update :settle do
+      description "The engine writes how the piece ended."
+      accept [:state, :outcome, :output, :error, :finished_at]
+    end
+  end
+
+  policies do
+    bypass [action([:record, :settle]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:record, :settle]) do
+      forbid_if always()
+    end
   end
 
   pub_sub do
@@ -53,6 +76,7 @@ defmodule MishkaAutomation.StepRun do
     attribute :visit, :integer, allow_nil?: false, default: 1, public?: true
     attribute :attempt, :integer, allow_nil?: false, default: 1, public?: true
     attribute :key, :string, allow_nil?: false, public?: true
+    attribute :execution_id, :string, allow_nil?: false, public?: true
 
     attribute :state, :atom do
       allow_nil? false
@@ -77,5 +101,9 @@ defmodule MishkaAutomation.StepRun do
     end
 
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+  end
+
+  identities do
+    identity :one_per_execution, [:execution_id]
   end
 end

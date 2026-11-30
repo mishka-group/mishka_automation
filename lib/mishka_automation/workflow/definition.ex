@@ -136,15 +136,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   back with `builder/1` gives the same definition, which the round-trip test holds.
   """
   @spec dump(t()) :: map()
-  def dump(%__MODULE__{} = definition), do: to_data(definition)
-
-  defp to_data(%_{} = struct), do: struct |> Map.from_struct() |> to_data()
-
-  defp to_data(map) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {to_string(key), to_data(value)} end)
-
-  defp to_data(list) when is_list(list), do: Enum.map(list, &to_data/1)
-  defp to_data(value), do: value
+  def dump(%__MODULE__{} = definition), do: Shapes.to_data(definition)
 
   @doc "The first step: a run always starts there, so the Builder draws it as the start."
   @spec start(t()) :: Step.t()

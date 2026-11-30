@@ -14,6 +14,15 @@ defmodule MishkaAutomation.Run do
   `MishkaAutomation.Wait`), `succeeded`, `failed`, `cancelled`. The engine moves a run through
   them; a person starts one and cancels one.
 
+  ## The engine
+
+  Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
+  job per run), which runs it as far as it goes (`MishkaAutomation.Engine.Advance`). A wait that
+  ends calls `:wake`, which queues the job again. Every five minutes the trigger's scheduler
+  queues a job for a run that is queued or running and has none, so a run a crashed node left
+  behind goes on. `:advance`, `:progress`, `:wake` and `:fail` are the engine's own: only AshOban's
+  private context passes their policy.
+
   ## Who may do what
 
   Starting and cancelling a run needs the `runner` role in its workflow's project; reading needs
@@ -29,7 +38,7 @@ defmodule MishkaAutomation.Run do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource],
+    extensions: [GuardedStruct.AshResource, AshOban],
     notifiers: [Ash.Notifier.PubSub]
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -68,6 +77,25 @@ defmodule MishkaAutomation.Run do
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
   end
 
+  oban do
+    triggers do
+      trigger :advance do
+        action :advance
+        where expr(state in [:queued, :running])
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(5)
+        backoff(:exponential)
+        timeout :timer.hours(1)
+        on_error :fail
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Advance)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
+      end
+    end
+  end
+
   actions do
     defaults [:read]
 
@@ -84,6 +112,40 @@ defmodule MishkaAutomation.Run do
       change set_attribute(:started_by_kind, :person)
       change relate_actor(:started_by, allow_nil?: true)
       change Changes.StartRun
+      change Changes.EnqueueAdvance
+    end
+
+    update :advance do
+      description "The engine's job: runs the run as far as it goes (MishkaAutomation.Engine.Advance)."
+      require_atomic? false
+      transaction? false
+      change set_attribute(:state, :running)
+      change Changes.Advance
+    end
+
+    update :progress do
+      description "The engine's progress after each step."
+      require_atomic? false
+      accept [:data, :current_step_id, :steps_done]
+    end
+
+    update :wake do
+      description "A wait ended: the run goes on, with the wait's answer for its step."
+      require_atomic? false
+      argument :resume, :map, allow_nil?: false
+      validate attribute_equals(:state, :waiting)
+      change set_attribute(:state, :running)
+      change Changes.PutResume
+      change Changes.EnqueueAdvance
+    end
+
+    update :fail do
+      description "The job failed for good: the run fails with its error."
+      require_atomic? false
+      argument :error, :term
+      change set_attribute(:state, :failed)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      change Changes.PutError
     end
 
     update :cancel do
@@ -98,11 +160,23 @@ defmodule MishkaAutomation.Run do
   end
 
   policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [action([:advance, :progress, :wake, :fail]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:advance, :progress, :wake, :fail]) do
+      forbid_if always()
+    end
+
     policy always() do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action_type([:read, :update]) do
+    policy action([:read, :cancel]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end

@@ -1,0 +1,285 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.AdvanceTest do
+  use MishkaAutomation.DataCase, async: false
+
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.StepTypes.Net
+
+  @workflow "admin:dashboard:automation:workflow"
+  @url "http://93.184.215.14/hook"
+
+  setup :set_req_test_to_shared
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    people =
+      for role <- [:runner, :publisher, :viewer], into: %{} do
+        user = create_user_with_permissions!([@workflow], site_id: site.id)
+
+        MishkaAutomation.add_member!(%{project_id: project.id, user_id: user.id, role: role},
+          actor: admin,
+          tenant: site.id
+        )
+
+        {role, user}
+      end
+
+    %{site: site, admin: admin, project: project, people: people}
+  end
+
+  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
+
+  defp engine(ctx),
+    do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
+
+  defp workflow!(ctx, steps, edges) do
+    draft = %{
+      "meta" => %{"name" => "Engine"},
+      "trigger" => %{"type" => "manual"},
+      "steps" => steps,
+      "edges" => edges
+    }
+
+    workflow =
+      MishkaAutomation.create_workflow!(
+        %{project_id: ctx.project.id, draft: draft},
+        opts(ctx, ctx.admin)
+      )
+
+    MishkaAutomation.publish_workflow!(workflow, opts(ctx, ctx.admin))
+  end
+
+  defp run!(ctx, workflow) do
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+    drain()
+    MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
+  end
+
+  defp drain, do: Oban.drain_queue(queue: :automation, with_recursion: true)
+
+  defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
+
+  defp step_runs(ctx, run) do
+    MishkaAutomation.list_step_runs!(opts(ctx, ctx.admin))
+    |> Enum.filter(&(&1.run_id == run.id))
+    |> Enum.sort_by(& &1.inserted_at, DateTime)
+  end
+
+  defp open_wait(ctx, run) do
+    MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
+    |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
+  end
+
+  defp expire!(ctx, wait) do
+    wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update!()
+    drain()
+  end
+
+  defp http(id, retry \\ %{}),
+    do: %{
+      "id" => id,
+      "type" => "http",
+      "name" => id,
+      "settings" => %{"url" => @url, "method" => "POST"},
+      "retry" => retry
+    }
+
+  defp approval(id),
+    do: %{
+      "id" => id,
+      "type" => "approval",
+      "name" => id,
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  test "a run goes step by step, waits for a person, and finishes after the answer", ctx do
+    calls = :counters.new(1, [])
+
+    Req.Test.stub(Net, fn conn ->
+      :counters.add(calls, 1, 1)
+      Req.Test.json(conn, %{"status" => "ok"})
+    end)
+
+    workflow =
+      workflow!(ctx, [http("fetch"), approval("ask"), http("send")], [
+        %{"from" => "fetch", "to" => "ask"},
+        %{"from" => "ask", "to" => "send", "on" => "approved"}
+      ])
+
+    run = run!(ctx, workflow)
+    assert run.state == :waiting
+    assert run.asked
+    assert run.current_step_id == "ask"
+    assert run.data["steps"]["fetch"]["outcome"] == "ok"
+
+    wait = open_wait(ctx, run)
+    assert wait.kind == :decision
+    assert wait.decision["prompt"] == "Send it?"
+
+    assert {:error, _} =
+             MishkaAutomation.answer_wait(
+               wait,
+               %{"answer" => "approved"},
+               opts(ctx, ctx.people.viewer)
+             )
+
+    assert {:ok, _} =
+             MishkaAutomation.answer_wait(
+               wait,
+               %{"answer" => "approved"},
+               opts(ctx, ctx.people.publisher)
+             )
+
+    drain()
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.finished_at
+    assert run.steps_done == 3
+
+    assert Enum.map(step_runs(ctx, run), &{&1.step_id, &1.state}) ==
+             [{"fetch", :succeeded}, {"ask", :waiting}, {"ask", :succeeded}, {"send", :succeeded}]
+
+    assert :counters.get(calls, 1) == 2
+  end
+
+  test "a failed step is tried again after its backoff, then the run goes on", ctx do
+    calls = :counters.new(1, [])
+
+    Req.Test.stub(Net, fn conn ->
+      :counters.add(calls, 1, 1)
+      status = if :counters.get(calls, 1) == 1, do: 503, else: 200
+      Plug.Conn.send_resp(conn, status, "")
+    end)
+
+    workflow = workflow!(ctx, [http("send", %{"max_attempts" => 2, "backoff_seconds" => 1})], [])
+    run = run!(ctx, workflow)
+
+    assert run.state == :waiting
+    wait = open_wait(ctx, run)
+    assert wait.purpose == :retry
+
+    expire!(ctx, wait)
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+
+    assert Enum.map(step_runs(ctx, run), &{&1.attempt, &1.state}) == [
+             {1, :failed},
+             {2, :succeeded}
+           ]
+  end
+
+  test "a step that keeps failing follows its error edge, or fails the run", ctx do
+    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 500, ""))
+
+    handled =
+      workflow!(ctx, [http("send", %{"max_attempts" => 1}), approval("ask")], [
+        %{"from" => "send", "to" => "ask", "on" => "error"}
+      ])
+
+    run = run!(ctx, handled)
+    assert run.state == :waiting
+    assert run.data["steps"]["send"]["outcome"] == "error"
+
+    unhandled = workflow!(ctx, [http("send", %{"max_attempts" => 1})], [])
+    run = run!(ctx, unhandled)
+    assert run.state == :failed
+    assert run.error =~ "send"
+  end
+
+  test "a loop stops at its cap", ctx do
+    Req.Test.stub(Net, &Req.Test.json(&1, %{}))
+
+    check = %{
+      "id" => "check",
+      "type" => "condition",
+      "name" => "check",
+      "settings" => %{
+        "rules" => [%{"path" => "steps.fetch.output.status", "op" => "eq", "value" => "500"}]
+      }
+    }
+
+    workflow =
+      workflow!(ctx, [http("fetch"), check], [
+        %{"from" => "fetch", "to" => "check"},
+        %{"from" => "check", "to" => "fetch", "on" => "false", "max_visits" => 2}
+      ])
+
+    run = run!(ctx, workflow)
+    assert run.state == :failed
+    assert run.error =~ "limit"
+    assert run.data["visits"]["fetch"] == 3
+  end
+
+  test "a delay waits, and its timer moves the run on", ctx do
+    delay = %{
+      "id" => "wait",
+      "type" => "delay",
+      "name" => "wait",
+      "settings" => %{"seconds" => 60}
+    }
+
+    workflow = workflow!(ctx, [delay], [])
+
+    run = run!(ctx, workflow)
+    assert run.state == :waiting
+    wait = open_wait(ctx, run)
+    assert wait.kind == :timer
+    assert DateTime.compare(wait.until, DateTime.utc_now()) == :gt
+
+    expire!(ctx, wait)
+    assert reload(ctx, run).state == :succeeded
+  end
+
+  test "a job run again after its progress was lost runs no step twice", ctx do
+    calls = :counters.new(1, [])
+
+    Req.Test.stub(Net, fn conn ->
+      :counters.add(calls, 1, 1)
+      Req.Test.json(conn, %{})
+    end)
+
+    workflow =
+      workflow!(ctx, [http("one"), http("two"), http("three")], [
+        %{"from" => "one", "to" => "two"},
+        %{"from" => "two", "to" => "three"}
+      ])
+
+    run = run!(ctx, workflow)
+    assert run.state == :succeeded
+    assert :counters.get(calls, 1) == 3
+
+    lost =
+      run
+      |> Ash.Changeset.for_update(
+        :progress,
+        %{data: %{}, current_step_id: nil, steps_done: 0},
+        engine(ctx)
+      )
+      |> Ash.update!()
+
+    lost
+    |> Ash.Changeset.for_update(:advance, %{}, engine(ctx))
+    |> Ash.update!()
+
+    assert reload(ctx, run).state == :succeeded
+    assert :counters.get(calls, 1) == 3
+  end
+
+  test "nobody but the engine moves a run", ctx do
+    Req.Test.stub(Net, &Req.Test.json(&1, %{}))
+    run = run!(ctx, workflow!(ctx, [http("fetch")], []))
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             run
+             |> Ash.Changeset.for_update(:progress, %{steps_done: 9}, opts(ctx, ctx.admin))
+             |> Ash.update()
+  end
+end

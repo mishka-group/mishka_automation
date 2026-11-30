@@ -53,8 +53,14 @@ defmodule MishkaAutomation do
       define :cancel_run, action: :cancel
     end
 
-    resource MishkaAutomation.StepRun
-    resource MishkaAutomation.Wait
+    resource MishkaAutomation.StepRun do
+      define :list_step_runs, action: :read
+    end
+
+    resource MishkaAutomation.Wait do
+      define :list_waits, action: :read
+      define :answer_wait, action: :answer, args: [:answer]
+    end
 
     resource MishkaAutomation.Version do
       define :get_version, action: :read, get_by: :id

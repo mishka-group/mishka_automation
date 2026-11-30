@@ -37,4 +37,18 @@ defmodule MishkaAutomation.Shapes do
   end
 
   defp in_order(error), do: error
+
+  @doc """
+  A value as plain data for a JSON column: structs become maps, keys become strings, at every
+  depth; everything else is kept.
+  """
+  @spec to_data(term()) :: term()
+  def to_data(%DateTime{} = datetime), do: DateTime.to_iso8601(datetime)
+  def to_data(%_{} = struct), do: struct |> Map.from_struct() |> to_data()
+
+  def to_data(map) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), to_data(value)} end)
+
+  def to_data(list) when is_list(list), do: Enum.map(list, &to_data/1)
+  def to_data(value), do: value
 end
