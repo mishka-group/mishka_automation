@@ -50,6 +50,13 @@ defmodule MishkaAutomation.Version do
   actions do
     defaults [:read]
 
+    read :for_workflow do
+      description "One workflow's versions, the newest first."
+      argument :workflow_id, :uuid, allow_nil?: false
+      filter expr(workflow_id == ^arg(:workflow_id))
+      prepare build(sort: [number: :desc])
+    end
+
     create :create do
       description "Made only by a workflow's publish or restore."
       accept [:workflow_id, :number, :definition, :note, :published_by_id]

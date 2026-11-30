@@ -5,8 +5,6 @@
 defmodule MishkaAutomation.WorkflowTest do
   use MishkaAutomation.DataCase, async: false
 
-  require Ash.Query
-
   alias MishkaAutomation.{Version, Workflow}
 
   @area "admin:dashboard:automation:workflow"
@@ -40,16 +38,39 @@ defmodule MishkaAutomation.WorkflowTest do
     }
   end
 
-  defp create(ctx, params, actor \\ nil) do
-    Workflow
-    |> Ash.Changeset.for_create(:create, params, actor: actor || ctx.editor, tenant: ctx.site.id)
-    |> Ash.create()
-  end
+  defp create(ctx, params, actor \\ nil),
+    do: MishkaAutomation.create_workflow(params, actor: actor || ctx.editor, tenant: ctx.site.id)
 
   defp act(ctx, workflow, action, params \\ %{}, actor \\ nil) do
-    workflow
-    |> Ash.Changeset.for_update(action, params, actor: actor || ctx.editor, tenant: ctx.site.id)
-    |> Ash.update()
+    opts = [actor: actor || ctx.editor, tenant: ctx.site.id]
+
+    case action do
+      :save_draft ->
+        MishkaAutomation.save_draft(workflow, params.draft, opts)
+
+      :restore ->
+        MishkaAutomation.restore_workflow(
+          workflow,
+          params.version_id,
+          Map.delete(params, :version_id),
+          opts
+        )
+
+      :publish ->
+        MishkaAutomation.publish_workflow(workflow, params, opts)
+
+      :pause ->
+        MishkaAutomation.pause_workflow(workflow, params, opts)
+
+      :resume ->
+        MishkaAutomation.resume_workflow(workflow, params, opts)
+
+      :archive ->
+        MishkaAutomation.archive_workflow(workflow, params, opts)
+
+      :unarchive ->
+        MishkaAutomation.unarchive_workflow(workflow, params, opts)
+    end
   end
 
   defp good_draft(name \\ "Digest") do
@@ -62,10 +83,9 @@ defmodule MishkaAutomation.WorkflowTest do
   end
 
   defp versions(ctx, workflow) do
-    Version
-    |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.Query.sort(number: :asc)
-    |> Ash.read!(actor: ctx.editor, tenant: ctx.site.id)
+    workflow.id
+    |> MishkaAutomation.list_versions!(actor: ctx.editor, tenant: ctx.site.id)
+    |> Enum.reverse()
   end
 
   test "starts as a draft with its problems listed, and the person who made it", ctx do
@@ -165,7 +185,8 @@ defmodule MishkaAutomation.WorkflowTest do
     assert {:ok, active} = act(ctx, still_paused, :resume)
     assert active.state == :active and is_nil(active.paused_reason)
 
-    assert {:error, _} = Ash.destroy(active, actor: ctx.editor, tenant: ctx.site.id)
+    assert {:error, _} =
+             MishkaAutomation.destroy_workflow(active, actor: ctx.editor, tenant: ctx.site.id)
 
     assert {:error, _} = act(ctx, active, :archive, %{reason: String.duplicate("x", 501)})
     assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
@@ -176,7 +197,10 @@ defmodule MishkaAutomation.WorkflowTest do
     assert back.state == :paused and is_nil(back.archived_at)
 
     {:ok, archived} = act(ctx, back, :archive)
-    assert :ok = Ash.destroy(archived, actor: ctx.editor, tenant: ctx.site.id)
+
+    assert :ok =
+             MishkaAutomation.destroy_workflow(archived, actor: ctx.editor, tenant: ctx.site.id)
+
     assert versions(ctx, workflow) == []
   end
 
@@ -190,20 +214,25 @@ defmodule MishkaAutomation.WorkflowTest do
     test "a user without the permission can neither make nor see one", ctx do
       assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "No"}, ctx.nobody)
       {:ok, _} = create(ctx, %{name: "Yes"})
-      assert {:ok, []} = Ash.read(Workflow, actor: ctx.nobody, tenant: ctx.site.id)
+      assert {:ok, []} = MishkaAutomation.list_workflows(actor: ctx.nobody, tenant: ctx.site.id)
     end
 
     test "a user of another site sees nothing of this site, and cannot write into it", ctx do
       {:ok, _} = create(ctx, %{name: "Ours"})
 
-      assert {:ok, []} = Ash.read(Workflow, actor: ctx.stranger, tenant: ctx.other.id)
-      assert {:ok, []} = Ash.read(Workflow, actor: ctx.stranger, tenant: ctx.site.id)
+      assert {:ok, []} =
+               MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.other.id)
+
+      assert {:ok, []} = MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.site.id)
       assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "Theirs"}, ctx.stranger)
     end
 
     test "a master reads every site's workflows under that site", ctx do
       {:ok, workflow} = create(ctx, %{name: "Ours"})
-      assert {:ok, [found]} = Ash.read(Workflow, actor: ctx.master, tenant: ctx.site.id)
+
+      assert {:ok, [found]} =
+               MishkaAutomation.list_workflows(actor: ctx.master, tenant: ctx.site.id)
+
       assert found.id == workflow.id
     end
 

@@ -13,7 +13,23 @@ defmodule MishkaAutomation do
   use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
 
   resources do
-    resource MishkaAutomation.Workflow
-    resource MishkaAutomation.Version
+    resource MishkaAutomation.Workflow do
+      define :create_workflow, action: :create
+      define :get_workflow, action: :read, get_by: :id
+      define :list_workflows, action: :read
+      define :save_draft, action: :save_draft, args: [:draft]
+      define :publish_workflow, action: :publish
+      define :restore_workflow, action: :restore, args: [:version_id]
+      define :pause_workflow, action: :pause
+      define :resume_workflow, action: :resume
+      define :archive_workflow, action: :archive
+      define :unarchive_workflow, action: :unarchive
+      define :destroy_workflow, action: :destroy
+    end
+
+    resource MishkaAutomation.Version do
+      define :get_version, action: :read, get_by: :id
+      define :list_versions, action: :for_workflow, args: [:workflow_id]
+    end
   end
 end
