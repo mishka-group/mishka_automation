@@ -31,7 +31,10 @@
 
 ## Next
 
-- [ ] Watch #167's CI; when core is released, take #102 out of draft and bump core in the host.
+- [ ] mishka_cms_core#167 and mishka_cms#102 stay open, unmerged and unreleased until Automation
+      is finished (owner, 2026-11-30); development builds against the sibling checkouts
+      (`mishka_dep` by path). Every further core or host change goes on their branch
+      `feat/extension-oban-queues`, never a new branch.
 - [ ] Raise Jido's cost per piece upstream (100 queries, about 0.5 s) and ask whether a waiting
       execution could resume on Action name and version: done when the answer is on #11.
 - [ ] The host adds the `:ash_signals` compiler (see the signals handoff).

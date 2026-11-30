@@ -20,8 +20,8 @@
 ## Next
 
 - [ ] The CMS host compiles with `compilers: [:ash_signals] ++ Mix.compilers()` so listeners
-      across extensions are found once per build: done when it is in a host PR (rule: generic,
-      no extension named).
+      across extensions are found once per build: done when it is a commit on mishka_cms#102's
+      branch (generic, no extension named).
 - [ ] A Jido agent that should hear a signal later gets a listener with
       `delivery: {AshOban.Signals, queue: :automation}`, written with the AI step (#18).
 
