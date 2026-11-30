@@ -234,6 +234,15 @@ changes something every test sees. Run only the tests a change touches while wor
 runs on CI. Browser tests act like a real user (bad input, reload, two tabs, phone size), sign in
 once per role, read the server log and the console, and every control has a `data-testid`.
 
+**"e2e" means the owner's Chrome, not Playwright**: when the owner says e2e (or "check it in the
+browser"), open the page in the owner's own Chrome through the Claude in Chrome extension
+(`mcp__claude-in-chrome__*` tools), sign in as the dev seed admin, and use the page as a person
+would: every option on the page, bad input, reload, two tabs, phone width, empty state. Compare it
+with its board in the design site. Never write Playwright or Wallaby tests for this, and never
+switch to another browser on your own. Chrome cannot reach a server started inside the agent's
+sandbox (`FRICTION.md`), so the owner starts the server, or it runs outside the sandbox. Report what was checked,
+what broke, and the page's console and server log errors.
+
 **Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
 and refactored before the commit.
 
