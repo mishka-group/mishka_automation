@@ -76,6 +76,16 @@ Before writing a new piece, find the same shape already built and follow it:
 
 ## Hard rules
 
+> **🛑 MIGRATIONS AND RESOURCE SNAPSHOTS ARE NEVER WRITTEN OR EDITED BY HAND.**
+> **Every migration and every snapshot is created or changed only by `mix ash.codegen <name>`**
+> (after the resource changes), and run with `mix ash.migrate` / `mix ash.setup`.
+> **An agent never creates a file in `priv/repo/migrations/` or `priv/resource_snapshots/`, never
+> edits one, never deletes one, and never "fixes" a generated one.** When the generated migration
+> looks wrong, change the resource and run `mix ash.codegen` again; when that cannot fix it, stop
+> and ask the owner. In this repo those folders are only the suite's database, made from the
+> resources and gitignored.
+
+
 1. **Think before coding**: state your assumptions; when a request can be read more than one way,
    ask instead of guessing; push back with reasons.
 2. **Simplicity first**: no unrequested features, abstractions or configurability; if 200 lines could
