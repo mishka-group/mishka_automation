@@ -19,6 +19,12 @@ defmodule MishkaAutomation.Engine.Piece do
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
       was killed); the host tries it again, since every step with an outside effect sends its key.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
+  `:run_id`, `:step_id`, `:type`, `:visit` and `:attempt` (never its settings or data); `:stop`
+  adds `:answer`: `:done`, `:wait`, `:failed` or `:uncertain`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -77,6 +83,21 @@ defmodule MishkaAutomation.Engine.Piece do
   @doc "Runs the piece, or reads its saved answer when it already ran."
   @spec run(piece()) :: answer()
   def run(piece) do
+    metadata = %{
+      run_id: piece.run_id,
+      step_id: piece.step["id"],
+      type: piece.step["type"],
+      visit: piece.visit,
+      attempt: piece.attempt
+    }
+
+    :telemetry.span([:mishka_cms, :automation_piece], metadata, fn ->
+      answer = execute(piece)
+      {answer, Map.put(metadata, :answer, elem(answer, 0))}
+    end)
+  end
+
+  defp execute(piece) do
     id = execution_id(piece)
 
     with :ok <- Engine.ensure_started() do

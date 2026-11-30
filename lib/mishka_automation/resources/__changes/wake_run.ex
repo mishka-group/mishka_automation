@@ -10,6 +10,12 @@ defmodule MishkaAutomation.Resources.Changes.WakeRun do
   nobody answered in time, or nothing before the next attempt of a failed step. The run's `:wake`
   is the engine's own, so it is called with AshOban's private context. A run that is no longer
   waiting refuses to wake, and the wait's action then fails and rolls back.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_wait, :ended]` once the run is woken, with `:site_id`, `:run_id`,
+  `:step_id`, `:kind` and how it ended (`:state`: `:answered` or `:expired`); measurement
+  `:waited_ms`.
   """
 
   use Ash.Resource.Change
@@ -32,7 +38,22 @@ defmodule MishkaAutomation.Resources.Changes.WakeRun do
     end
   end
 
-  defp woken({:ok, _run}, wait), do: {:ok, wait}
+  defp woken({:ok, _run}, wait) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_wait, :ended],
+      %{waited_ms: DateTime.diff(DateTime.utc_now(), wait.inserted_at, :millisecond)},
+      %{
+        site_id: wait.site_id,
+        run_id: wait.run_id,
+        step_id: wait.step_id,
+        kind: wait.kind,
+        state: wait.state
+      }
+    )
+
+    {:ok, wait}
+  end
+
   defp woken({:error, error}, _wait), do: {:error, error}
 
   defp payload(%{purpose: :retry}), do: nil

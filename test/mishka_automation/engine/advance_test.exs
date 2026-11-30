@@ -150,6 +150,45 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert :counters.get(calls, 1) == 2
   end
 
+  test "each job, piece and wait is reported to telemetry", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        [:mishka_cms, :automation_advance, :stop],
+        [:mishka_cms, :automation_piece, :stop],
+        [:mishka_cms, :automation_wait, :opened],
+        [:mishka_cms, :automation_wait, :ended]
+      ])
+
+    delay = %{
+      "id" => "wait",
+      "type" => "delay",
+      "name" => "wait",
+      "settings" => %{"seconds" => 60}
+    }
+
+    run = run!(ctx, workflow!(ctx, [delay], []))
+    run_id = run.id
+
+    assert_received {[:mishka_cms, :automation_piece, :stop], ^ref, %{duration: _},
+                     %{run_id: ^run_id, step_id: "wait", type: "delay", answer: :wait}}
+
+    assert_received {[:mishka_cms, :automation_wait, :opened], ^ref, %{wait_ms: wait_ms},
+                     %{run_id: ^run_id, kind: :timer, purpose: :step}}
+
+    assert wait_ms > 50_000
+
+    assert_received {[:mishka_cms, :automation_advance, :stop], ^ref, _,
+                     %{run_id: ^run_id, state: :waiting}}
+
+    expire!(ctx, open_wait(ctx, run))
+
+    assert_received {[:mishka_cms, :automation_wait, :ended], ^ref, %{waited_ms: _},
+                     %{run_id: ^run_id, state: :expired}}
+
+    assert_received {[:mishka_cms, :automation_advance, :stop], ^ref, _,
+                     %{run_id: ^run_id, state: :succeeded, steps_done: 1}}
+  end
+
   test "a failed step is tried again after its backoff, then the run goes on", ctx do
     calls = :counters.new(1, [])
 

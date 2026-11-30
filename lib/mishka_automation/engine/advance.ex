@@ -29,6 +29,14 @@ defmodule MishkaAutomation.Engine.Advance do
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_advance, :start | :stop | :exception]` around one job, with
+      `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the run's `:state` and `:steps_done`.
+    * `[:mishka_cms, :automation_wait, :opened]` when a run starts to wait, with `:site_id`,
+      `:run_id`, `:step_id`, `:kind` and `:purpose`; measurement `:wait_ms`, the time until it
+      ends by itself (0 when it has no time).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -40,6 +48,20 @@ defmodule MishkaAutomation.Engine.Advance do
   @doc "Runs `run` as far as it goes, and answers the attributes to write on it."
   @spec run(MishkaAutomation.Run.t(), term()) :: map()
   def run(run, actor) do
+    metadata = %{site_id: run.site_id, run_id: run.id, workflow_id: run.workflow_id}
+
+    :telemetry.span([:mishka_cms, :automation_advance], metadata, fn ->
+      attributes = advance(run, actor)
+
+      {attributes,
+       Map.merge(metadata, %{
+         state: attributes.state,
+         steps_done: Map.get(attributes, :steps_done)
+       })}
+    end)
+  end
+
+  defp advance(run, actor) do
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
 
     case definition(run, opts) do
@@ -268,14 +290,36 @@ defmodule MishkaAutomation.Engine.Advance do
   end
 
   defp open_wait!(state, piece, attributes) do
-    MishkaAutomation.Wait
-    |> Ash.Changeset.for_create(
-      :open,
-      Map.merge(attributes, %{run_id: piece.run_id, step_id: piece.step["id"], visit: piece.visit}),
-      state.opts
+    wait =
+      MishkaAutomation.Wait
+      |> Ash.Changeset.for_create(
+        :open,
+        Map.merge(attributes, %{
+          run_id: piece.run_id,
+          step_id: piece.step["id"],
+          visit: piece.visit
+        }),
+        state.opts
+      )
+      |> Ash.create!()
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_wait, :opened],
+      %{wait_ms: wait_ms(wait.until)},
+      %{
+        site_id: wait.site_id,
+        run_id: wait.run_id,
+        step_id: wait.step_id,
+        kind: wait.kind,
+        purpose: wait.purpose
+      }
     )
-    |> Ash.create!()
+
+    wait
   end
+
+  defp wait_ms(nil), do: 0
+  defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
 
   defp progress!(state) do
     state.run
