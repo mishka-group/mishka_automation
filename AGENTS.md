@@ -165,6 +165,12 @@ Before writing a new piece, find the same shape already built and follow it:
       into its public `.pot` files. This repo is private, so never pass its path to that task; how
       its translations ship is the owner's decision (`FRICTION.md`).
 
+19. **The code style is the `mishka-code-design` skill, always**: load
+    `.claude/skills/mishka-code-design/` (its `SKILL.md` and the reference for the area: `ash.md`,
+    `plugins-and-ui.md`, `structure.md`, `processes.md`, `telemetry.md`, `testing.md`, `workflow.md`)
+    before writing or changing any Elixir here, even a small fix. It is the same skill Mishka Pay and
+    the CMS use; when theirs changes, copy it here in its own commit so all three stay the same.
+
 ## Planning
 
 The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
