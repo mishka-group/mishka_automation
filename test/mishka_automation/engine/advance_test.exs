@@ -324,8 +324,17 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run = run!(ctx, workflow!(ctx, [delay], []))
     wait = open_wait(ctx, run)
 
+    run_id = run.id
+
     assert {:ok, %{state: :cancelled}} =
-             MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.runner))
+             assert_emits_signal(
+               MishkaAutomation.Signals,
+               :run_cancelled,
+               %{run_id: ^run_id},
+               fn ->
+                 MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.runner))
+               end
+             )
 
     assert open_wait(ctx, run) == nil
 

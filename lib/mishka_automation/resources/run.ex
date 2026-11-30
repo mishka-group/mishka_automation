@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Run do
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
-      change Changes.CloseWaits
+      emit MishkaAutomation.Signals, :run_cancelled, fields: [run_id: :id]
     end
   end
 

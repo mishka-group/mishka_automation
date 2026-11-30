@@ -30,12 +30,17 @@ post <https://ash-hq.org/blog/introducing-signals/>.
   unknown signal or field. `Ash.Signals.Test.assert_emits_signal/4` in tests.
 - Fire and forget: when the caller needs a result back, call the other resource directly.
 
-**Where it applies here** (to move to signals, one commit each):
+**Where we use it** (`MishkaAutomation.Signals`, done 2026-11-30):
 
-| Today | As a signal |
-|---|---|
-| `Resources.Changes.WakeRun`: `Wait :answer` / `:expire` call `Run :wake` from an `after_action` | `Wait` emits `wait_ended` (run, step, visit, payload); `Run` listens with `:wake` (inline, so a run that refuses rolls the wait back) |
-| `Resources.Changes.CloseWaits`: `Run :cancel` bulk-closes the run's waits | `Run` emits `run_cancelled`; `Wait` listens with `:close` on the run's open waits |
+| Signal | Emitted by | Listened by |
+|---|---|---|
+| `:wait_ended` (run, step, visit, payload) | `Wait :answer`, `Wait :expire` (`Changes.EmitWaitEnded`, dynamic, it computes the payload) | `Run :wake`, inline, `get_by: [id: :run_id]` |
+| `:run_cancelled` (run) | `Run :cancel` | `Wait :close`, inline, on `read_action: :open_of_run` |
+
+The listeners' policies are `signal_in/2` (for the action and the read that selects the records),
+so no person can run them by hand. Both are inline: a listener that refuses rolls the emitter back.
+A slow listener, or one an agent should hear later, uses `delivery: {AshOban.Signals, queue:
+:automation}` (a job after commit, retried); the emitter does not change.
 
 Not a signal: `Changes.Publish` makes a `Version` and needs its id back (a direct call);
 `EnqueueAdvance` queues the run's own AshOban trigger.

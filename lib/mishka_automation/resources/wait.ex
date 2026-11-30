@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Wait do
   the run: it emits `:wait_ended` (`MishkaAutomation.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after.
 
-  Only the engine opens one. A person answers a decision when it names them
+  When its run is cancelled it closes, as the listener of `:run_cancelled`
+  (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
   the open waits whose time has come. Reading follows the run's project role.
   """
@@ -58,6 +59,12 @@ defmodule MishkaAutomation.Wait do
   actions do
     defaults [:read]
 
+    read :open_of_run do
+      description "A run's open waits, the ones `:run_cancelled` closes."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :open)
+    end
+
     create :open do
       description "The engine opens a wait when a step asks for one."
       accept [:run_id, :step_id, :visit, :kind, :purpose, :until, :decision]
@@ -79,7 +86,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     update :close do
-      description "Its run was cancelled: it ends without waking anything."
+      description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
       change set_attribute(:state, :cancelled)
     end
@@ -95,7 +102,14 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
-    bypass [action([:open, :expire, :close]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:open, :expire]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [
+      action([:open_of_run, :close]),
+      signal_in(MishkaAutomation.Signals, :run_cancelled)
+    ] do
       authorize_if always()
     end
 
@@ -169,6 +183,12 @@ defmodule MishkaAutomation.Wait do
     belongs_to :answered_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+    end
+  end
+
+  signals_in do
+    from MishkaAutomation.Signals do
+      on :run_cancelled, :close, read_action: :open_of_run, args: [:run_id]
     end
   end
 end
