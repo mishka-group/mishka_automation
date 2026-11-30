@@ -13,6 +13,11 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   the Builder does, and nothing is made. A first publish makes a draft
   workflow active; a paused one stays paused.
 
+  The version is made with `authorize?: false` inside this change: the workflow action has already
+  been authorized for the actor, and `MishkaAutomation.Version`'s own `:create` refuses every
+  caller, so a version exists only through a publish or a restore. The lookup of the next number
+  and of a restored version reads the same way, for the same workflow.
+
   ## Telemetry
 
   `[:mishka_cms, :automation_publish, :start | :stop | :exception]` around each publish or

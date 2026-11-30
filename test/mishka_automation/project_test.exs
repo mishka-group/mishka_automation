@@ -184,4 +184,65 @@ defmodule MishkaAutomation.ProjectTest do
     assert {:error, _} = MishkaAutomation.destroy_project(ctx.content, opts(ctx, ctx.manager))
     assert :ok = MishkaAutomation.destroy_project(ctx.support, opts(ctx, ctx.manager))
   end
+
+  test "moving needs the publisher role in both projects", ctx do
+    workflow = workflow!(ctx, ctx.content)
+
+    assert {:error, _} =
+             MishkaAutomation.move_workflow(
+               workflow,
+               ctx.support.id,
+               opts(ctx, ctx.people.publisher)
+             )
+
+    assert {:ok, moved} =
+             MishkaAutomation.move_workflow(workflow, ctx.support.id, opts(ctx, ctx.manager))
+
+    assert moved.project_id == ctx.support.id
+  end
+
+  test "lowering a level never raises it, and keeps why", ctx do
+    workflow = workflow!(ctx, ctx.content)
+    publisher = ctx.people.publisher
+    assert workflow.level == 2
+
+    assert {:ok, lowered} =
+             MishkaAutomation.lower_workflow_level(
+               workflow,
+               1,
+               "A check failed",
+               opts(ctx, publisher)
+             )
+
+    assert lowered.level == 1
+    assert lowered.level_reason == "A check failed"
+    assert lowered.draft["limits"]["level"] == 1
+
+    assert {:ok, same} =
+             MishkaAutomation.lower_workflow_level(lowered, 4, "No", opts(ctx, publisher))
+
+    assert same.level == 1
+
+    assert {:error, _} =
+             MishkaAutomation.lower_workflow_level(lowered, 1, "", opts(ctx, publisher))
+  end
+
+  test "many workflows change at once, each by its own rules", ctx do
+    first = workflow!(ctx, ctx.content)
+    second = workflow!(ctx, ctx.content)
+    publisher = ctx.people.publisher
+
+    assert %Ash.BulkResult{status: :success, records: records} =
+             MishkaAutomation.lower_workflow_level(
+               [first, second],
+               1,
+               "Too many cards",
+               opts(ctx, publisher) ++ [bulk_options: [return_records?: true]]
+             )
+
+    assert Enum.map(records, & &1.level) == [1, 1]
+
+    assert %Ash.BulkResult{status: :error} =
+             MishkaAutomation.lower_workflow_level([first], 1, "No", opts(ctx, ctx.people.viewer))
+  end
 end

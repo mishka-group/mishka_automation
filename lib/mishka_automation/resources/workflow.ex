@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Workflow do
   The pages and the API open with the workflow area (`admin:dashboard:automation:workflow`). What
   a person may then do with one workflow is their role in its project
   (`MishkaAutomation.Resources.Checks.ProjectRole`): a viewer reads it, an editor makes one and
-  saves its draft, a publisher publishes, restores, pauses, archives and deletes it. A master and a
+  saves its draft, a publisher publishes, restores, pauses, archives, moves, lowers and deletes
+  it; moving needs the publisher role in both projects. A master and a
   person holding all of Automation hold every role.
 
   ## States
@@ -90,6 +91,9 @@ defmodule MishkaAutomation.Workflow do
         "The Builder's draft as given, keys kept; `MishkaAutomation.Workflow.Definition` checks it."
 
     field :paused_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+
+    field :level_reason, :string,
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
 
     field :archived_reason, :string,
@@ -173,6 +177,29 @@ defmodule MishkaAutomation.Workflow do
       change relate_actor(:archived_by, allow_nil?: true)
     end
 
+    update :move do
+      description "Moves it to another project of the site; publisher in both."
+      require_atomic? false
+      argument :project_id, :uuid, allow_nil?: false
+      validate attribute_does_not_equal(:state, :archived)
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate MishkaAutomation.Resources.Validations.PublisherOfTarget
+      change set_attribute(:project_id, arg(:project_id))
+    end
+
+    update :lower_level do
+      description "Lowers its autonomy level, never raising it, and keeps why."
+      require_atomic? false
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
+      argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
+      change Changes.LowerLevel
+    end
+
     update :unarchive do
       description "Brings it back, paused when it has a version and as a draft when not."
       require_atomic? false
@@ -211,7 +238,17 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {ProjectRole, role: :editor}
     end
 
-    policy action([:publish, :restore, :pause, :resume, :archive, :unarchive, :destroy]) do
+    policy action([
+             :publish,
+             :restore,
+             :pause,
+             :resume,
+             :archive,
+             :unarchive,
+             :destroy,
+             :move,
+             :lower_level
+           ]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
@@ -272,6 +309,8 @@ defmodule MishkaAutomation.Workflow do
 
       description "What `Definition.builder/1` says about the draft: `message`, and `step` or `edge`."
     end
+
+    attribute :level_reason, :string, public?: true
 
     attribute :paused_reason, :string, public?: true
     attribute :archived_reason, :string, public?: true

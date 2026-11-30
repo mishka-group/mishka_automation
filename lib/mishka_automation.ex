@@ -39,6 +39,8 @@ defmodule MishkaAutomation do
       define :resume_workflow, action: :resume
       define :archive_workflow, action: :archive
       define :unarchive_workflow, action: :unarchive
+      define :move_workflow, action: :move, args: [:project_id]
+      define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
       define :destroy_workflow, action: :destroy
     end
 
