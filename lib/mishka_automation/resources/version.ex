@@ -11,6 +11,9 @@ defmodule MishkaAutomation.Version do
 
   It is made only by publishing or restoring a `MishkaAutomation.Workflow`: its own `:create` is
   refused to everyone, and the workflow's actions make it inside their own transaction.
+
+  A new version is broadcast on `automation:version:<workflow_id>:published`, after the
+  transaction commits.
   """
 
   use Ash.Resource,
@@ -18,7 +21,8 @@ defmodule MishkaAutomation.Version do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource]
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Resources.Changes
 
@@ -77,6 +81,13 @@ defmodule MishkaAutomation.Version do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:version"
+
+    publish :create, [:workflow_id, "published"]
   end
 
   multitenancy do

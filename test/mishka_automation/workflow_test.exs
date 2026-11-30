@@ -145,6 +145,26 @@ defmodule MishkaAutomation.WorkflowTest do
     assert again.live_version_id == v2.id
   end
 
+  test "every change is broadcast for the site's list and for the workflow", ctx do
+    endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
+    endpoint.subscribe("automation:workflow:#{ctx.site.id}:changed")
+
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    assert_receive %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{data: %{id: id}}}
+    assert id == workflow.id
+
+    endpoint.subscribe("automation:workflow:#{workflow.id}")
+    endpoint.subscribe("automation:version:#{workflow.id}:published")
+    {:ok, _} = act(ctx, workflow, :publish, %{})
+
+    assert_receive %Phoenix.Socket.Broadcast{topic: "automation:workflow:" <> _, event: "publish"}
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      event: "create",
+      payload: %{data: %Version{number: 1}}
+    }
+  end
+
   test "restoring publishes an old version again as a new one", ctx do
     {:ok, workflow} = create(ctx, %{draft: good_draft("One")})
     {:ok, workflow} = act(ctx, workflow, :publish, %{})

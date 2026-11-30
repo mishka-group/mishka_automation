@@ -21,6 +21,12 @@ defmodule MishkaAutomation.Workflow do
   `draft` (never published), `active`, `paused` (starts nothing; keeps why and who), `archived`
   (hidden from the list, and the only state a workflow can be deleted from). The shown state of
   the pages (failing, waiting, running…) comes from runs, in #11.
+
+  ## Real time
+
+  Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
+  reload: `automation:workflow:<site_id>:changed` for a site's list, and
+  `automation:workflow:<id>` for one workflow's page.
   """
 
   use Ash.Resource,
@@ -28,7 +34,8 @@ defmodule MishkaAutomation.Workflow do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource]
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -166,6 +173,17 @@ defmodule MishkaAutomation.Workflow do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:workflow"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+    publish_all :update, [:id]
+    publish_all :destroy, [:id]
   end
 
   multitenancy do
