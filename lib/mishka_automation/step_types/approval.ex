@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepTypes.Approval do
+  @moduledoc """
+  Stops until a person approves or rejects, then follows `approved` or `rejected`. The engine
+  resumes it with `%{"answer" => "approved" | "rejected"}`, or `%{"timeout" => true}` when nobody
+  answered in time, which ends as `on_timeout` says.
+  """
+
+  use MishkaAutomation.StepType,
+    key: "approval",
+    kind: :human,
+    effect: :none,
+    outcomes: ["approved", "rejected"],
+    settings: MishkaAutomation.StepTypes.Human
+
+  alias MishkaAutomation.StepTypes.Human
+
+  @impl MishkaAutomation.StepType
+  def label, do: gettext("Ask for approval")
+
+  @impl MishkaAutomation.StepType
+  def summary, do: gettext("Stops until a person approves or rejects.")
+
+  @impl MishkaAutomation.StepType
+  @doc "An approval asks yes or no, so it carries no form."
+  @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
+  def check_settings(%Human{form: nil}), do: :ok
+  def check_settings(_settings), do: {:error, gettext("An approval has no form; use a question.")}
+
+  @impl Jido.Action
+  def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)
+
+  def run(%{settings: settings}, context),
+    do: {:ok, %{wait: %{decision: Human.decision("approval", settings, context)}}}
+
+  defp answer(%{"answer" => answer} = resume, _settings) when answer in ["approved", "rejected"],
+    do: {:ok, %{outcome: answer, output: Map.take(resume, ["answer", "note", "by"])}}
+
+  defp answer(%{"timeout" => true}, %Human{on_timeout: "approve"}),
+    do: {:ok, %{outcome: "approved", output: %{"timeout" => true}}}
+
+  defp answer(%{"timeout" => true}, %Human{on_timeout: "reject"}),
+    do: {:ok, %{outcome: "rejected", output: %{"timeout" => true}}}
+
+  defp answer(%{"timeout" => true}, _settings), do: {:error, Human.timed_out()}
+
+  defp answer(_resume, _settings),
+    do: {:error, gettext("The answer is not approved or rejected.")}
+end

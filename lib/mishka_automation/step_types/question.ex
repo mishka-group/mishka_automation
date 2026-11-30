@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepTypes.Question do
+  @moduledoc """
+  Stops until a person fills in a form, then follows `answered` with the answer as its output.
+  The form is an admin-made `MishkaAutomation.Schema`, and the answer is checked by it: the
+  Decisions page checks with the same shape before it sends, and the step checks again, since an
+  answer can come from the API too. With no answer in time it follows `timed_out`, or fails when
+  `on_timeout` is `fail`.
+  """
+
+  use MishkaAutomation.StepType,
+    key: "question",
+    kind: :human,
+    effect: :none,
+    outcomes: ["answered", "timed_out"],
+    settings: MishkaAutomation.StepTypes.Human
+
+  alias MishkaAutomation.Schema
+  alias MishkaAutomation.StepTypes.Human
+
+  @impl MishkaAutomation.StepType
+  def label, do: gettext("Ask a question")
+
+  @impl MishkaAutomation.StepType
+  def summary, do: gettext("Stops until a person fills in a form.")
+
+  @impl MishkaAutomation.StepType
+  @doc "A question needs a form with at least one field."
+  @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
+  def check_settings(%Human{form: %Schema{fields: [_ | _]}, on_timeout: on_timeout})
+      when on_timeout in ["reject", "fail"],
+      do: :ok
+
+  def check_settings(%Human{form: %Schema{fields: [_ | _]}}),
+    do: {:error, gettext("A question cannot approve on its own; it times out or fails.")}
+
+  def check_settings(_settings),
+    do: {:error, gettext("A question needs a form with at least one field.")}
+
+  @impl Jido.Action
+  def run(%{settings: settings}, %{resume: %{"answer" => answer}}) when is_map(answer) do
+    case Schema.cast(settings.form, answer) do
+      {:ok, value} -> {:ok, %{outcome: "answered", output: value}}
+      {:error, errors} -> {:error, {:invalid_answer, errors}}
+    end
+  end
+
+  def run(%{settings: %Human{on_timeout: "fail"}}, %{resume: %{"timeout" => true}}),
+    do: {:error, Human.timed_out()}
+
+  def run(_params, %{resume: %{"timeout" => true}}),
+    do: {:ok, %{outcome: "timed_out", output: %{}}}
+
+  def run(_params, %{resume: _resume}),
+    do: {:error, gettext("The answer is not a filled-in form.")}
+
+  def run(%{settings: settings}, context),
+    do: {:ok, %{wait: %{decision: Human.decision("question", settings, context)}}}
+end

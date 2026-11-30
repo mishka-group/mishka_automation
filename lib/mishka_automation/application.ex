@@ -13,12 +13,15 @@ defmodule MishkaAutomation.Application do
   # The entry in the admin sidebar and every admin page's gate (`sidebar:menus`).
   @sidebar_menus [MishkaAutomationWeb.SidebarMenu]
 
+  # The core's step types (`automation:step_types`, `MishkaAutomation.StepTypes`).
+  @step_types [MishkaAutomation.StepTypes.Core]
+
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
   left out of it never registers, so the event it listens on never reaches it.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @sidebar_menus
+  def plugins, do: @sidebar_menus ++ @step_types
 
   @impl true
   def start(_type, _args) do

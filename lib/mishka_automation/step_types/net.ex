@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepTypes.Net do
+  @moduledoc """
+  The one way a step type reaches another server: a checked address and one Req request.
+
+    * Only `http` and `https`, and never an address inside this network (loopback, private,
+      link-local, carrier NAT), checked on the addresses the name resolves to at the moment of the
+      request, so a name that later points inward is refused too. A host that runs its own
+      services on purpose sets `config :mishka_automation, allow_private_hosts: true`.
+    * Redirects are not followed, since the next address would not be checked; a 3xx is the answer.
+    * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
+
+  `config :mishka_automation, :req_options` is merged into every request; the suite sets a
+  `Req.Test` plug there.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @typedoc "What `request/1` asks."
+  @type request :: %{
+          required(:method) => String.t(),
+          required(:url) => String.t(),
+          optional(:headers) => %{optional(String.t()) => String.t()},
+          optional(:body) => String.t() | nil,
+          optional(:timeout_ms) => pos_integer()
+        }
+
+  @doc "Whether `url` is a web address this module would try: http(s) with a host."
+  @spec web_url?(term()) :: boolean()
+  def web_url?(url) when is_binary(url) do
+    case URI.new(url) do
+      {:ok, %URI{scheme: scheme, host: host}} when scheme in ["http", "https"] ->
+        is_binary(host) and host != ""
+
+      _ ->
+        false
+    end
+  end
+
+  def web_url?(_url), do: false
+
+  @doc "Sends one request after checking where it goes."
+  @spec request(request()) :: {:ok, Req.Response.t()} | {:error, String.t()}
+  def request(%{method: method, url: url} = request) do
+    with :ok <- check_address(url) do
+      [
+        method: method |> String.downcase() |> String.to_existing_atom(),
+        url: url,
+        headers: Map.to_list(Map.get(request, :headers) || %{}),
+        body: Map.get(request, :body),
+        receive_timeout: Map.get(request, :timeout_ms, 10_000),
+        connect_options: [timeout: Map.get(request, :timeout_ms, 10_000)],
+        retry: false,
+        redirect: false,
+        decode_body: true
+      ]
+      |> Keyword.merge(Application.get_env(:mishka_automation, :req_options, []))
+      |> Req.request()
+      |> case do
+        {:ok, response} -> {:ok, response}
+        {:error, exception} -> {:error, Exception.message(exception)}
+      end
+    end
+  end
+
+  @doc """
+  Refuses an address that is not http(s), or whose host resolves to an address inside this
+  network, unless the host allows private hosts.
+  """
+  @spec check_address(String.t()) :: :ok | {:error, String.t()}
+  def check_address(url) do
+    with true <-
+           web_url?(url) || {:error, gettext("The address must start with http:// or https://.")},
+         %URI{host: host} = URI.parse(url),
+         {:ok, addresses} <- resolve(host) do
+      allow? = Application.get_env(:mishka_automation, :allow_private_hosts, false)
+
+      if allow? or not Enum.any?(addresses, &private?/1),
+        do: :ok,
+        else:
+          {:error, gettext("The address points inside this network, which a step may not reach.")}
+    end
+  end
+
+  defp resolve(host) do
+    name = host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()
+
+    addresses =
+      for family <- [:inet, :inet6],
+          {:ok, found} <- [:inet.getaddrs(name, family)],
+          address <- found,
+          do: address
+
+    case addresses do
+      [] -> {:error, gettext("The host %{host} could not be found.", host: host)}
+      found -> {:ok, found}
+    end
+  end
+
+  @doc "Whether an IP address is inside a network: loopback, private, link-local and the like."
+  @spec private?(:inet.ip_address()) :: boolean()
+  def private?({10, _, _, _}), do: true
+  def private?({127, _, _, _}), do: true
+  def private?({0, _, _, _}), do: true
+  def private?({169, 254, _, _}), do: true
+  def private?({172, b, _, _}) when b in 16..31, do: true
+  def private?({192, 168, _, _}), do: true
+  def private?({100, b, _, _}) when b in 64..127, do: true
+  def private?({a, _, _, _}) when a >= 224, do: true
+  def private?({0, 0, 0, 0, 0, 0, 0, 0}), do: true
+  def private?({0, 0, 0, 0, 0, 0, 0, 1}), do: true
+  def private?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private?(from_mapped(a, b))
+  def private?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: true
+  def private?({a, _, _, _, _, _, _, _}) when a in 0xFE80..0xFEBF, do: true
+  def private?({a, _, _, _, _, _, _, _}) when a in 0xFF00..0xFFFF, do: true
+  def private?(_address), do: false
+
+  defp from_mapped(a, b), do: {div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}
+end
