@@ -12,7 +12,12 @@ defmodule MishkaAutomation.Resources.Changes.PutResume do
 
   @impl true
   def change(changeset, _opts, _context) do
-    resume = Ash.Changeset.get_argument(changeset, :resume)
+    resume = %{
+      "step_id" => Ash.Changeset.get_argument(changeset, :step_id),
+      "visit" => Ash.Changeset.get_argument(changeset, :visit),
+      "payload" => Ash.Changeset.get_argument(changeset, :payload)
+    }
+
     data = Map.put(changeset.data.data, "resume", resume)
     Ash.Changeset.force_change_attribute(changeset, :data, data)
   end

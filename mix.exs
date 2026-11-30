@@ -16,6 +16,8 @@ defmodule MishkaAutomation.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      # Finds every listener of each Ash signal once per build (MishkaAutomation.Signals).
+      compilers: [:ash_signals] ++ Mix.compilers(),
       consolidate_protocols: Mix.env() != :dev,
       aliases: aliases(),
       elixirc_paths: elixirc_paths(Mix.env()),

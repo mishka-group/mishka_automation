@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
+  @moduledoc """
+  Emits `:wait_ended` (`MishkaAutomation.Signals`) once a `MishkaAutomation.Wait` has ended, with
+  what the waiting step is handed: the person's answer as they gave it (`%{"answer" => "approved"}`
+  to an approval, `%{"answer" => %{…the form…}}` to a question), `%{}` after a timer,
+  `%{"timeout" => true}` when nobody answered in time, or nothing before the next attempt of a
+  failed step. `MishkaAutomation.Run` wakes on it, in this transaction.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_wait, :ended]` once the signal is delivered, with `:site_id`,
+  `:run_id`, `:step_id`, `:kind` and how it ended (`:state`: `:answered` or `:expired`);
+  measurement `:waited_ms`.
+  """
+
+  use Ash.Resource.Change
+
+  alias MishkaAutomation.Signals
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    Ash.Changeset.after_action(changeset, fn changeset, wait ->
+      fields = %{
+        run_id: wait.run_id,
+        step_id: wait.step_id,
+        visit: wait.visit,
+        payload: payload(wait)
+      }
+
+      with :ok <- Ash.Signals.emit(changeset, Signals, :wait_ended, fields) do
+        report(wait)
+        {:ok, wait}
+      end
+    end)
+  end
+
+  defp payload(%{purpose: :retry}), do: nil
+  defp payload(%{state: :answered, answer: answer}), do: answer
+  defp payload(%{state: :expired, kind: :decision}), do: %{"timeout" => true}
+  defp payload(%{state: :expired, kind: :timer}), do: %{}
+
+  defp report(wait) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_wait, :ended],
+      %{waited_ms: DateTime.diff(DateTime.utc_now(), wait.inserted_at, :millisecond)},
+      %{
+        site_id: wait.site_id,
+        run_id: wait.run_id,
+        step_id: wait.step_id,
+        kind: wait.kind,
+        state: wait.state
+      }
+    )
+  end
+end

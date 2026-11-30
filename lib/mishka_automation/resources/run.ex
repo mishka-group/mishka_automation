@@ -18,10 +18,11 @@ defmodule MishkaAutomation.Run do
 
   Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
   job per run), which runs it as far as it goes (`MishkaAutomation.Engine.Advance`). A wait that
-  ends calls `:wake`, which queues the job again. Every five minutes the trigger's scheduler
+  ends emits `:wait_ended` (`MishkaAutomation.Signals`); the run listens with `:wake`, which
+  queues the job again. Every five minutes the trigger's scheduler
   queues a job for a run that is queued or running and has none, so a run a crashed node left
-  behind goes on. `:advance`, `:progress`, `:wake` and `:fail` are the engine's own: only AshOban's
-  private context passes their policy.
+  behind goes on. `:advance`, `:progress` and `:fail` are the engine's own: only AshOban's private
+  context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
 
   ## Who may do what
 
@@ -130,9 +131,11 @@ defmodule MishkaAutomation.Run do
     end
 
     update :wake do
-      description "A wait ended: the run goes on, with the wait's answer for its step."
+      description "A wait ended (`:wait_ended`): the run goes on, with the answer for its step."
       require_atomic? false
-      argument :resume, :map, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map
       validate attribute_equals(:state, :waiting)
       change set_attribute(:state, :running)
       change Changes.PutResume
@@ -165,7 +168,15 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    bypass [action([:advance, :progress, :wake, :fail]), AshOban.Checks.AshObanInteraction] do
+    bypass [action_type(:read), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action(:wake), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action([:advance, :progress, :fail]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
@@ -276,5 +287,11 @@ defmodule MishkaAutomation.Run do
 
     has_many :step_runs, MishkaAutomation.StepRun, public?: true
     has_many :waits, MishkaAutomation.Wait, public?: true
+  end
+
+  signals_in do
+    from MishkaAutomation.Signals do
+      on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
+    end
   end
 end

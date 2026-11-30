@@ -5,6 +5,7 @@
 defmodule MishkaAutomation.Engine.AdvanceTest do
   use MishkaAutomation.DataCase, async: false
 
+  import Ash.Signals.Test
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.StepTypes.Net
@@ -340,6 +341,33 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
              wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update()
 
     assert reload(ctx, run).state == :cancelled
+  end
+
+  test "an answer is a wait_ended signal the run wakes on, and nobody wakes a run by hand", ctx do
+    workflow = workflow!(ctx, [approval("ask")], [])
+    run = run!(ctx, workflow)
+    wait = open_wait(ctx, run)
+    run_id = run.id
+
+    assert_emits_signal(
+      MishkaAutomation.Signals,
+      :wait_ended,
+      %{run_id: ^run_id, step_id: "ask", payload: %{"answer" => "approved"}},
+      fn ->
+        MishkaAutomation.answer_wait!(
+          wait,
+          %{"answer" => "approved"},
+          opts(ctx, ctx.people.publisher)
+        )
+      end
+    )
+
+    assert reload(ctx, run).state == :running
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             run
+             |> Ash.Changeset.for_update(:wake, %{step_id: "ask", visit: 1}, opts(ctx, ctx.admin))
+             |> Ash.update()
   end
 
   test "nobody but the engine moves a run", ctx do
