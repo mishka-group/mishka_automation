@@ -13,3 +13,5 @@ closing a row fills the last column with what catches it now, one of:
 |---|---|---|---|
 | 2026-11-30 | The five triage labels of `docs/agents/triage-labels.md` do not exist on the tracker yet (only `wontfix`) | GitHub labels | decided (labels created on the tracker, 2026-11-30; names in `docs/agents/triage-labels.md`) |
 | 2026-11-30 | Where the translations of a private extension's words live: `mix mishka_cms_core.gettext.extensions` would write them into the core's public `.pot` files, and `mishka_file_seller` has none there | gettext | open (owner decides) |
+| 2026-11-30 | Hex refused every call on this machine (`Failed to exchange API key for OAuth token`); Hex commands ran with `HEX_HOME` set to an empty folder | local Hex setup | open (owner: `mix hex.user auth`) |
+| 2026-11-30 | Chrome cannot reach a server started inside the agent's sandbox, so the design was read in the built-in browser pane | design review | decided (the pane, through mishka_cms's local `.claude/launch.json`) |
