@@ -141,11 +141,13 @@ Before writing a new piece, find the same shape already built and follow it:
     `defmacro` stays only where Spark has no place (an `ExUnit.CaseTemplate`, a one-line guard).
     Then rule 15 applies.
 
+<!-- REUSE-IgnoreStart -->
 17. **Apache-2.0 and REUSE**: the code is Apache-2.0 (`LICENSE`). Every new source file starts with
     its SPDX header (`SPDX-FileCopyrightText: 2026 Mishka Group contributors <…/mishka_automation/
     graphs/contributors>` and `SPDX-License-Identifier: Apache-2.0`, as in `mix.exs`); a file that
     cannot carry one is listed in `REUSE.toml`. `reuse lint` passes before a push. Every change a
     user sees gets a line in `CHANGELOG.md`.
+<!-- REUSE-IgnoreEnd -->
 
 ## Planning
 
