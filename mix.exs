@@ -16,8 +16,7 @@ defmodule MishkaAutomation.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      # Finds every listener of each Ash signal once per build (MishkaAutomation.Signals).
-      compilers: [:ash_signals] ++ Mix.compilers(),
+      compilers: compilers(Mix.env()),
       consolidate_protocols: Mix.env() != :dev,
       aliases: aliases(),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -39,6 +38,12 @@ defmodule MishkaAutomation.MixProject do
       ]
     ]
   end
+
+  # `:ash_signals` finds every listener of each Ash signal once per build and writes its dispatch
+  # modules into the project that compiles it, so only the top project may run it: the CMS does,
+  # for every extension. This suite, run on its own, is the top project.
+  defp compilers(:test), do: [:ash_signals] ++ Mix.compilers()
+  defp compilers(_env), do: Mix.compilers()
 
   defp description do
     "Workflows, durable runs, human decisions, AI agents and an MCP hub for Mishka CMS, as an extension."
