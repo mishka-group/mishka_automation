@@ -42,3 +42,24 @@ Then check out the commits `mix.lock` names, so what you read is what runs.
   beside Jido 3. Its `release/v3` branch builds on Jido main at a pinned commit.
 - A Hex package cannot depend on a Git dependency, so Mishka Automation cannot be published to
   Hex while it needs these Git pins (it is not released now).
+
+## Ecosystem packages (checked 2026-11-30)
+
+Hard rule 21: use a Jido ecosystem package before writing our own. Refresh this table with
+`gh repo list agentjido --limit 100 --json name,description,pushedAt` and
+<https://jido.run/ecosystem>. "Fits" means it runs on Jido 3, keeps data in Ash rows or behind an
+Ash boundary, and can isolate sites.
+
+| Package | What it is | Where it would serve us | Fits now? |
+|---|---|---|---|
+| `jido` (main) | Agents, Actions, Flows, Signals, Durable, AI, Statechart and Ecto persistence plugins | Every step is a Jido Action; AI agents; signals | Yes (pinned) |
+| `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned) |
+| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#20-ish stage) | Check for Jido 3 before that stage |
+| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels" and chat triggers | Check for Jido 3 before that stage |
+| `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | `release/3.0` is maintainer-only, not on Hex: not yet |
+| `jido_memory` | Memory runtime for agents | AI agent memory | Check before the AI stage |
+| `jido_browser` | Browser actions for agents | A "read a page" step | Check before use |
+| `jido_eval` | Agent and LLM evaluation | Testing AI steps | Check before the AI stage |
+| `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
+| `jizoku` + `kansoku` | Durable workflow runtime (runs, step attempts, retries, approvals, audit in the host's Postgres; the host's workers call `execute_next/1`) and its LiveView dashboard | Could be the engine of #11 | **No, today**: needs `jido ~> 2.4` (we are on 3), own hand-written Ecto migrations and journal tables (not Ash rows), tenancy only as a read-visibility policy. Look again when it moves to Jido 3 |
+| `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |

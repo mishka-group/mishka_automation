@@ -192,6 +192,15 @@ Before writing a new piece, find the same shape already built and follow it:
     The Jido Work System skills (`.claude/skills/jido`, `.claude/skills/tutor`) are how to carry a
     piece of work to a checked result.
 
+21. **The Jido ecosystem first**: before writing a piece that an agent framework would have (chat
+    channels, MCP clients, connectors, memory, browser actions, evaluation, telemetry, dashboards,
+    durable runs), look for it in the Jido ecosystem: <https://jido.run/ecosystem> and the newest
+    repos of <https://github.com/agentjido> (`gh repo list agentjido --limit 100`, sorted by last
+    push; new ones appear every month). Use the package when it runs on Jido 3 and fits the rules
+    here (Ash rows, site isolation, Igniter install). When it does not, write down why in
+    `docs/agents/jido.md` ("Ecosystem packages") with the date, and look again when it moves.
+    Never copy its code by hand; never write our own copy of what a fitting package already does.
+
 ## Planning
 
 The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
