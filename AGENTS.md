@@ -146,10 +146,19 @@ open issues before starting, and name them in commits and PRs (`Fixes #N`, `Part
 
 ## Testing
 
-No sleeps, retries or longer timeouts: wait on messages and telemetry. Run only the tests a change
-touches while working; the full suite runs on CI. Browser tests act like a real user (bad input,
-reload, two tabs, phone size), sign in once per role, read the server log and the console, and every
-control has a `data-testid`.
+A feature comes with the test structure that helps build it, not only tests of its output: a test
+kit in `lib/` (`MishkaAutomation.Test`), a contract case per plugin kind, stand-ins for outside
+services, test resources in `test/support/`, and `Igniter.Test` for every mix task. Mishka Pay
+(`MishkaPay.Test`, `MishkaPay.ProviderCase`) and Igniter are the models. Read
+`docs/agents/testing.md` before the first test of a feature.
+
+No sleeps, retries or longer timeouts: wait on messages and telemetry. `async: true` unless the test
+changes something every test sees. Run only the tests a change touches while working; the full suite
+runs on CI. Browser tests act like a real user (bad input, reload, two tabs, phone size), sign in
+once per role, read the server log and the console, and every control has a `data-testid`.
+
+**Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
+and refactored before the commit.
 
 ## Commits and pull requests
 
