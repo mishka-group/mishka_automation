@@ -136,8 +136,24 @@ shape made in the admin is **data that guarded_struct checks at runtime**:
 - One component renders any `Schema` as a form (the same one for workflow inputs, a human step's
   question and a custom step type), so a new admin shape needs no new code.
 
-This is the plan for #10, #11 and #12 (ADR 0003); write it test-first and check every op against
-`usage-rules/` before copying.
+Built (2026-11-30): `MishkaAutomation.Schema`, `Schema.Field`, `Schema.Option`
+(`lib/mishka_automation/schema*`). The rules an admin picks are numbers and choices (`min`, `max`,
+`format`, `options`); `Schema.derives/1` turns them into the `derives` string, so no admin text is
+ever parsed as one. `url` is checked by `cast/2` itself, because guarded_struct's `url` op asks DNS.
+
+## A main_validator sees the input, not the struct
+
+Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepared/2`):
+
+- It runs **before** the fields' `derives`, on the values as given: a `type` of `" STRING "` is not
+  trimmed or downcased yet. Clean what you compare inside the validator.
+- It gets **only the keys the input has**: a missing key is not there with its default. Read with
+  `Map.get(attrs, key)`, never `%{attrs | key: …}` or a pattern on the key.
+- It does **not** get `sub_field` or `structs:` data. When a rule needs the built children
+  (unique names across a list), make the slot a plain `list()` field and build each item in the
+  main validator with the child module's `builder/1`, as `Schema.Field.build_list/1` does.
+- Declare a field's type as a type, `String.t()` or `boolean()`, not `:string`: the second argument
+  is the typespec, and `:string` makes it the atom, which Dialyzer then reports.
 
 ## Inside an Ash resource
 

@@ -1,0 +1,291 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.SchemaTest do
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.Schema
+  alias MishkaAutomation.Schema.Field
+
+  defp shape(fields) do
+    {:ok, schema} = Schema.builder(%{"fields" => fields})
+    schema
+  end
+
+  describe "saving a shape" do
+    test "builds nested groups and lists with string names" do
+      schema =
+        shape([
+          %{
+            "name" => "title",
+            "type" => "string",
+            "label" => "Title",
+            "required" => true,
+            "max" => 80
+          },
+          %{
+            "name" => "address",
+            "type" => "group",
+            "label" => "Address",
+            "fields" => [%{"name" => "city", "type" => "string", "label" => "City"}]
+          },
+          %{
+            "name" => "items",
+            "type" => "list",
+            "label" => "Items",
+            "max" => 5,
+            "fields" => [
+              %{"name" => "sku", "type" => "string", "label" => "SKU", "required" => true}
+            ]
+          }
+        ])
+
+      assert [%Field{name: "title"}, %Field{fields: [%Field{name: "city"}]}, %Field{type: "list"}] =
+               schema.fields
+    end
+
+    test "refuses unsafe names, unknown types and unknown keys" do
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [%{"name" => "Bad Name", "type" => "string", "label" => "x"}]
+               })
+
+      assert {:error, _} =
+               Schema.builder(%{"fields" => [%{"name" => "a", "type" => "code", "label" => "x"}]})
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{"name" => "a", "type" => "string", "label" => "x", "derives" => "x"}
+                 ]
+               })
+    end
+
+    test "refuses two fields with one name, at any level" do
+      twice = %{"name" => "a", "type" => "string", "label" => "A"}
+      assert {:error, [%{message: message}]} = Schema.builder(%{"fields" => [twice, twice]})
+      assert message =~ "a"
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{"name" => "g", "type" => "group", "label" => "G", "fields" => [twice, twice]}
+                 ]
+               })
+    end
+
+    test "a choice needs unique options, and only a choice has them" do
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [%{"name" => "c", "type" => "select", "label" => "C"}]
+               })
+
+      option = %{"value" => "a", "label" => "A"}
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{
+                     "name" => "c",
+                     "type" => "select",
+                     "label" => "C",
+                     "options" => [option, option]
+                   }
+                 ]
+               })
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{"name" => "c", "type" => "string", "label" => "C", "options" => [option]}
+                 ]
+               })
+    end
+
+    test "refuses bounds that cross, or that the type does not have" do
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{"name" => "n", "type" => "integer", "label" => "N", "min" => 5, "max" => 1}
+                 ]
+               })
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [%{"name" => "b", "type" => "boolean", "label" => "B", "max" => 1}]
+               })
+    end
+
+    test "nests at most three levels" do
+      leaf = %{"name" => "leaf", "type" => "string", "label" => "Leaf"}
+
+      group = fn inner ->
+        %{"name" => "g", "type" => "group", "label" => "G", "fields" => [inner]}
+      end
+
+      assert {:ok, _} = Schema.builder(%{"fields" => [group.(group.(leaf))]})
+
+      assert {:error, [%{message: message}]} =
+               Schema.builder(%{"fields" => [group.(group.(group.(leaf)))]})
+
+      assert message =~ "3"
+    end
+
+    test "a group needs fields, and only a group or list has them" do
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [%{"name" => "g", "type" => "group", "label" => "G"}]
+               })
+
+      assert {:error, _} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{
+                     "name" => "s",
+                     "type" => "string",
+                     "label" => "S",
+                     "fields" => [%{"name" => "x", "type" => "string", "label" => "X"}]
+                   }
+                 ]
+               })
+    end
+
+    test "a default must pass its own field" do
+      assert {:error, [%{message: message}]} =
+               Schema.builder(%{
+                 "fields" => [
+                   %{
+                     "name" => "n",
+                     "type" => "integer",
+                     "label" => "N",
+                     "max" => 3,
+                     "default" => 9
+                   }
+                 ]
+               })
+
+      assert message =~ "n"
+    end
+  end
+
+  describe "checking a value" do
+    setup do
+      schema =
+        shape([
+          %{
+            "name" => "title",
+            "type" => "string",
+            "label" => "Title",
+            "required" => true,
+            "max" => 10
+          },
+          %{
+            "name" => "count",
+            "type" => "integer",
+            "label" => "Count",
+            "min" => 1,
+            "default" => 1
+          },
+          %{"name" => "ratio", "type" => "float", "label" => "Ratio"},
+          %{"name" => "live", "type" => "boolean", "label" => "Live"},
+          %{"name" => "on", "type" => "date", "label" => "On"},
+          %{"name" => "site", "type" => "string", "label" => "Site", "format" => "url"},
+          %{"name" => "mail", "type" => "string", "label" => "Mail", "format" => "email"},
+          %{
+            "name" => "tone",
+            "type" => "select",
+            "label" => "Tone",
+            "options" => [
+              %{"value" => "calm", "label" => "Calm"},
+              %{"value" => "loud", "label" => "Loud"}
+            ]
+          },
+          %{
+            "name" => "items",
+            "type" => "list",
+            "label" => "Items",
+            "max" => 2,
+            "fields" => [
+              %{"name" => "sku", "type" => "string", "label" => "SKU", "required" => true}
+            ]
+          }
+        ])
+
+      %{schema: schema}
+    end
+
+    test "casts form text to each type, keeps string keys and fills defaults", %{schema: schema} do
+      assert {:ok, value} =
+               Schema.cast(schema, %{
+                 "title" => " Hello ",
+                 "ratio" => "0.5",
+                 "live" => "true",
+                 "on" => "2026-11-30",
+                 "site" => "https://mishka.tools",
+                 "mail" => "a@b.io",
+                 "tone" => "calm",
+                 "items" => %{"1" => %{"sku" => "B"}, "0" => %{"sku" => "A"}},
+                 "unknown" => "dropped"
+               })
+
+      assert value == %{
+               "title" => "Hello",
+               "count" => 1,
+               "ratio" => 0.5,
+               "live" => true,
+               "on" => "2026-11-30",
+               "site" => "https://mishka.tools",
+               "mail" => "a@b.io",
+               "tone" => "calm",
+               "items" => [%{"sku" => "A"}, %{"sku" => "B"}]
+             }
+    end
+
+    test "reports every bad field at its path", %{schema: schema} do
+      assert {:error, errors} =
+               Schema.cast(schema, %{
+                 "count" => "zero",
+                 "site" => "ftp://x",
+                 "mail" => "nope",
+                 "tone" => "angry",
+                 "items" => [%{"sku" => "A"}, %{}]
+               })
+
+      fields = errors |> Enum.map(& &1.field) |> Enum.sort()
+      assert fields == Enum.sort(["title", "count", "site", "mail", "tone", "items.1.sku"])
+    end
+
+    test "enforces bounds through guarded_struct", %{schema: schema} do
+      assert {:error, [%{field: "title"}]} =
+               Schema.cast(schema, %{"title" => String.duplicate("x", 11)})
+
+      assert {:error, [%{field: "count"}]} = Schema.cast(schema, %{"title" => "x", "count" => 0})
+
+      assert {:error, [%{field: "items"}]} =
+               Schema.cast(schema, %{
+                 "title" => "x",
+                 "items" => [%{"sku" => "a"}, %{"sku" => "b"}, %{"sku" => "c"}]
+               })
+    end
+
+    test "never makes an atom from a key it is given", %{schema: schema} do
+      key = "never_an_atom_#{System.unique_integer([:positive])}"
+      assert {:ok, _} = Schema.cast(schema, %{"title" => "x", key => "y"})
+      assert_raise ArgumentError, fn -> String.to_existing_atom(key) end
+    end
+
+    test "builds a derives string guarded_struct accepts for every type" do
+      for type <- Field.types() -- ~w(select multi_select group list) do
+        {:ok, field} = Field.builder(%{"name" => "f", "type" => type, "label" => "F"})
+        assert {action, _} = GuardedStruct.Validate.run(Schema.derives(field), nil)
+        assert action in [:ok, :error]
+
+        refute match?(
+                 {:error, [%{action: :bad_parameters} | _]},
+                 GuardedStruct.Validate.run(Schema.derives(field), nil)
+               )
+      end
+    end
+  end
+end
