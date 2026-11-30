@@ -7,7 +7,9 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   Mishka Automation's admin pages and the one sidebar entry that links to them: a `"sidebar:menus"`
   plugin (`MishkaCmsCore.Sidebar`).
 
-  Only `automation` is a link; it lands in the core's **Plugins** section. The core never names
+  `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
+  purpose are entries under it (#75): Workflows (`automation.workflows`), gated by the workflow
+  area. The core never names
   this extension, so removing it removes the entry and nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
   written down. A page reads its own gate from here:
@@ -26,25 +28,34 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   alias MishkaCmsCore.Sidebar.Item
 
   @any_area [{:under, "admin:dashboard:automation"}]
+  @workflow_area ["admin:dashboard:automation:workflow"]
 
-  @items Enum.map(
-           [
-             %{
-               extension: :mishka_automation,
-               key: "automation",
-               label: gettext_noop("Automation"),
-               icon: "hero-bolt",
-               path: "/admin/dashboard/automation",
-               module: MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index,
-               group: "plugins",
-               order: 30,
-               permissions: @any_area,
-               credit_name: "Mishka Automation",
-               credit_url: "https://mishka.tools/cms/extensions/automation"
-             }
-           ],
-           &Item.new!/1
-         )
+  @items Sidebar.items!([
+           %{
+             extension: :mishka_automation,
+             key: "automation",
+             label: gettext_noop("Automation"),
+             icon: "hero-bolt",
+             path: "/admin/dashboard/automation",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index,
+             group: "plugins",
+             order: 30,
+             permissions: @any_area,
+             credit_name: "Mishka Automation",
+             credit_url: "https://mishka.tools/cms/extensions/automation"
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.workflows",
+             label: gettext_noop("Workflows"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/workflows",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
+             parent: "automation",
+             order: 20,
+             permissions: @workflow_area
+           }
+         ])
 
   @doc "This extension's sidebar entry plus every admin page it owns."
   @spec items() :: [Item.t()]

@@ -159,6 +159,14 @@ defmodule MishkaAutomation.Project do
   aggregates do
     count :workflow_count, :workflows, public?: true
     count :member_count, :members, public?: true
+
+    count :active_workflow_count, :workflows do
+      public? true
+      filter expr(state != :archived)
+      multitenancy :bypass
+
+      description "Its workflows that are not archived, as the Workflows page's Project filter counts them."
+    end
   end
 
   identities do

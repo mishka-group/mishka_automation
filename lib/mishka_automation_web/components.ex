@@ -64,13 +64,16 @@ defmodule MishkaAutomationWeb.Components do
       .mk-in{animation:mk-in .22s}
       .mk-tick{display:inline-block;animation:mk-tick .32s}
       .mk-new{animation:mk-new 2.4s}
+      @keyframes mk-stale{to{height:0;overflow:hidden;visibility:hidden}}
+      .mk-late{opacity:0;animation:mk-in .2s .2s forwards}
+      .mk-stale{animation:mk-stale 0s .2s forwards}
       .mk-caret{animation:mk-caret 1s step-end infinite}
       .mk-row{transition:background .15s}.mk-row:hover{background:#faf9f6}
       .mk-card{transition:box-shadow .18s,transform .18s}.mk-card:hover{box-shadow:0 8px 22px rgba(30,28,24,.09);transform:translateY(-1px)}
       .mk-btn{transition:filter .15s,transform .1s}.mk-btn:hover{filter:brightness(1.05)}.mk-btn:active{transform:translateY(1px)}
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
-      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-new,.mk-caret{animation:none}.mk-card:hover{transform:none}}
+      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-new,.mk-caret{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
     </style>
     """
   end
@@ -319,7 +322,7 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
-  @doc "The pill of a workflow state (`:fail`, `:wait`, `:run`, `:ok`, `:pause`, `:draft`)."
+  @doc "The pill of a workflow state (`:failing`, `:waiting`, `:running`, `:healthy`, `:paused`, `:draft`)."
   attr(:state, :atom, required: true)
   attr(:testid, :string, default: "workflow-state")
 

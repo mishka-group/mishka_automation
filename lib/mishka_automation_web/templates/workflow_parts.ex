@@ -1,0 +1,358 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Templates.WorkflowParts do
+  @moduledoc """
+  What a workflow row of the Workflows page (#28) shows, read from the row the list loaded
+  (`MishkaAutomation.Workflow.Lanes.loads/0`), shared by the Lanes and the Board
+  (`MishkaAutomationWeb.Templates.WorkflowLanes`, `MishkaAutomationWeb.Templates.WorkflowBoard`)
+  and the page: the step segments of its newest run, the line under them, its last 20 results,
+  its owner, and who may do what with it. It reads nothing of its own.
+
+  It also holds what the table and the "New workflow" form declare as functions: the options of
+  the form's selects, and `picked/3`, the handler of every bulk action, which hands the page the
+  workflows a selection names.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomationWeb.Design
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.Picked
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  ## Who may do what
+
+  @doc """
+  Whether `user` holds at least `role` in the project of `workflow`: a master and a person
+  holding all of Automation always do, anyone else by the role the row read for them
+  (`actor_role`). It runs no query.
+  """
+  @spec may?(map(), map() | nil, atom()) :: boolean()
+  def may?(_workflow, nil, _role), do: false
+
+  def may?(workflow, user, role) do
+    AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: @all) or
+      Map.get(workflow, :actor_role) in ProjectRole.at_least(role)
+  end
+
+  ## A bulk action's rows
+
+  @doc """
+  The handler of every bulk action of the table: reads the workflows `selected` names through the
+  table's own read and sends them to the page as `{:workflows_picked, kind, workflows}`. The page
+  asks, acts and empties the selection.
+  """
+  @spec picked(atom(), term(), map()) :: :ok | {:error, term()}
+  def picked(kind, selected, state) do
+    case Picked.records(selected, state, load: [:shown_state, :run_count]) do
+      {:ok, workflows} ->
+        send(self(), {:workflows_picked, kind, workflows})
+        :ok
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  ## A row
+
+  @doc "The design's entry of the shown state of `workflow` (`MishkaAutomationWeb.Design`)."
+  @spec state(map()) :: Design.entry()
+  def state(%{shown_state: state}) when state in [:archived, nil],
+    do: Design.workflow_state(:paused)
+
+  def state(%{shown_state: state}), do: Design.workflow_state(state)
+
+  @doc "Whether the workflow moves now: a run is going, or one waits for a person."
+  @spec moving?(map()) :: boolean()
+  def moving?(%{shown_state: state}), do: state in [:running, :waiting]
+
+  @doc """
+  The segments of the newest run, one per step: `:done`, then the step it is at (`:run`, `:wait`
+  or `:fail`), then `:todo`. A paused workflow and a draft show every step `:todo`.
+  """
+  @spec segments(map()) :: [atom()]
+  def segments(%{shown_state: state} = workflow) when state in [:paused, :draft, :archived],
+    do: List.duplicate(:todo, steps(workflow))
+
+  def segments(%{latest_run: %{steps_total: total, steps_done: done} = run} = workflow)
+      when is_integer(total) and total > 0 do
+    current = current(workflow.shown_state, run.state)
+    done = min(done, total)
+
+    for index <- 0..(total - 1) do
+      cond do
+        index < done -> :done
+        index == done -> current
+        true -> :todo
+      end
+    end
+  end
+
+  def segments(workflow), do: List.duplicate(:todo, steps(workflow))
+
+  defp current(:running, _state), do: :run
+  defp current(:waiting, _state), do: :wait
+  defp current(:failing, _state), do: :fail
+  defp current(_healthy, _state), do: :todo
+
+  defp steps(%{step_count: count}) when is_integer(count) and count > 0, do: count
+  defp steps(_workflow), do: 1
+
+  @doc """
+  The line under the segments (#28): where the newest run is, how it ended, or why nothing runs.
+  `viewer` is the person reading, so their own pause reads "Paused by you".
+  """
+  @spec latest_line(map(), map() | nil, DateTime.t()) :: String.t()
+  def latest_line(workflow, viewer, now \\ DateTime.utc_now())
+
+  def latest_line(%{shown_state: :draft, latest_run: nil}, _viewer, _now),
+    do: gettext("Never published")
+
+  def latest_line(%{shown_state: :paused} = workflow, viewer, now) do
+    who = person(workflow.paused_by_id, viewer, Map.get(workflow, :paused_by))
+    gettext("Paused by %{who} %{when}", who: who, when: ago(workflow.paused_at, now))
+  end
+
+  def latest_line(%{shown_state: :running, latest_run: run}, _viewer, _now),
+    do: gettext("Running \"%{step}\"", step: step(run))
+
+  def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
+    do: gettext("Waiting for you at \"%{step}\"", step: step(run))
+
+  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, _now),
+    do: gettext("Failed at \"%{step}\" · %{time}", step: step(run), time: clock(run.updated_at))
+
+  def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),
+    do: gettext("Tried in the sandbox %{when}", when: ago(run.inserted_at, now))
+
+  def latest_line(%{latest_run: nil, paused_at: %DateTime{}}, _viewer, _now),
+    do: gettext("On again. It waits for its next run.")
+
+  def latest_line(%{latest_run: nil}, _viewer, _now),
+    do: gettext("Published. It waits for its first run.")
+
+  def latest_line(%{latest_run: run, paused_at: %DateTime{} = paused}, _viewer, _now)
+      when not is_nil(run) do
+    case DateTime.compare(run.inserted_at, paused) do
+      :lt -> gettext("On again. It waits for its next run.")
+      _later -> finished(run)
+    end
+  end
+
+  def latest_line(%{runs_today: today}, _viewer, _now) when is_integer(today) and today > 1,
+    do: ngettext("%{count} run today", "%{count} runs today", today)
+
+  def latest_line(%{latest_run: run}, _viewer, _now), do: finished(run)
+
+  defp finished(run),
+    do: gettext("Finished %{when}", when: ago(run.finished_at || run.updated_at))
+
+  defp step(%{current_step_name: name}) when is_binary(name), do: name
+  defp step(%{current_step_id: id}) when is_binary(id), do: id
+  defp step(_run), do: gettext("its first step")
+
+  @doc "The text colour of the line under the segments, by the shown state."
+  @spec line_class(map()) :: String.t()
+  def line_class(%{shown_state: :failing}), do: "text-[#a23a52]"
+  def line_class(%{shown_state: :waiting}), do: "text-[#8a5a00]"
+  def line_class(%{shown_state: :running}), do: "text-[#4f4bcc]"
+  def line_class(%{shown_state: :healthy}), do: "text-[#177a53]"
+  def line_class(_quiet), do: "text-[#6f6d68]"
+
+  @doc """
+  The last 20 results, oldest first, and grey squares after them up to 20: `:ok`, `:asked` (it
+  finished after asking a person), `:fail`, `:run` and `:none`.
+  """
+  @spec history(map()) :: [atom()]
+  def history(%{recent_runs: runs}) when is_list(runs) do
+    results = runs |> Enum.reverse() |> Enum.map(&result/1)
+    results ++ List.duplicate(:none, 20 - length(results))
+  end
+
+  def history(_workflow), do: List.duplicate(:none, 20)
+
+  defp result(%{state: :succeeded, asked: true}), do: :asked
+  defp result(%{state: :succeeded}), do: :ok
+  defp result(%{state: :failed}), do: :fail
+  defp result(%{state: state}) when state in [:queued, :running], do: :run
+  defp result(%{state: :waiting}), do: :asked
+  defp result(_cancelled), do: :none
+
+  @doc ~s(The share of runs that finished well, "96%", or "n/a" when none finished yet.)
+  @spec well(map()) :: String.t()
+  def well(%{well_share: share}) when is_float(share), do: percent(share)
+  def well(_workflow), do: gettext("n/a")
+
+  defp percent(share) do
+    rounded = Float.round(share * 100, 1)
+    shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
+    "#{shown}%"
+  end
+
+  @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\"."
+  @spec where(map()) :: String.t()
+  def where(workflow) do
+    steps = ngettext("%{count} step", "%{count} steps", workflow.step_count || 0)
+    Design.trigger_text(workflow.trigger) <> " · " <> steps
+  end
+
+  ## People
+
+  @doc "The owner's whole name as the row can read it: their address, or \"someone\"."
+  @spec owner_name(map()) :: String.t()
+  def owner_name(workflow), do: email(Map.get(workflow, :owner))
+
+  @doc "The owner's short name, the part of the address before the `@`."
+  @spec owner_short(map()) :: String.t()
+  def owner_short(workflow), do: workflow |> owner_name() |> String.split("@") |> hd()
+
+  @doc "The avatar colours of a name: the design's six pairs, picked by the name."
+  @spec avatar_class(String.t()) :: String.t()
+  def avatar_class(name) do
+    Enum.at(
+      [
+        "bg-[#eeedfb] text-[#4f4bcc]",
+        "bg-[#e9f6ef] text-[#177a53]",
+        "bg-[#fbf0e3] text-[#8a5a00]",
+        "bg-[#eef1fb] text-[#3d55b8]",
+        "bg-[#fbeef1] text-[#a23a52]",
+        "bg-[#f2f1ec] text-[#5c5a54]"
+      ],
+      :erlang.phash2(name, 6)
+    )
+  end
+
+  defp person(nil, _viewer, _person), do: gettext("someone")
+  defp person(id, %{id: id}, _person), do: gettext("you")
+  defp person(_id, _viewer, person), do: email(person)
+
+  @doc ~s(A person's address as the row can read it, or "someone" when it may not.)
+  @spec email(map() | nil) :: String.t()
+  def email(%{email: %Ash.CiString{} = email}), do: to_string(email)
+  def email(%{email: email}) when is_binary(email), do: email
+  def email(_person), do: gettext("someone")
+
+  ## Time
+
+  @doc ~s(How long ago `at` was: "just now", "12 s ago", "5 min ago", "3 h ago" or the day.)
+  @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
+  def ago(at, now \\ DateTime.utc_now())
+  def ago(nil, _now), do: gettext("just now")
+
+  def ago(at, now) do
+    case DateTime.diff(now, at) do
+      seconds when seconds < 5 -> gettext("just now")
+      seconds when seconds < 90 -> gettext("%{n} s ago", n: seconds)
+      seconds when seconds < 5400 -> gettext("%{n} min ago", n: div(seconds, 60))
+      seconds when seconds < 86_400 -> gettext("%{n} h ago", n: div(seconds, 3600))
+      _days -> gettext("on %{day}", day: Calendar.strftime(at, "%-d %b"))
+    end
+  end
+
+  defp clock(nil), do: ""
+  defp clock(at), do: Calendar.strftime(at, "%H:%M")
+
+  ## The form's choices
+
+  @doc "The projects the form offers, from the page's `defaults` (`projects`)."
+  @spec project_options(map()) :: [{String.t(), String.t()}]
+  def project_options(state), do: state.defaults[:projects] || []
+
+  @doc "The people the form offers as owner and as who answers, from the page's `defaults`."
+  @spec people_options(map()) :: [{String.t(), String.t()}]
+  def people_options(state), do: state.defaults[:people] || []
+
+  @doc "The ways a new workflow starts, as cards."
+  @spec trigger_options() :: [keyword()]
+  def trigger_options do
+    [
+      {"manual", gettext("By hand"), gettext("Someone presses Run now.")},
+      {"schedule", gettext("On a schedule"), gettext("Every hour, every night, or a cron line.")},
+      {"event", gettext("A CMS event"), gettext("A post is published, an order is paid.")},
+      {"webhook", gettext("A webhook"),
+       gettext("Another service calls an address of this site.")},
+      {"chat", gettext("A chat message"), gettext("Someone writes in a channel.")},
+      {"signal", gettext("A signal"), gettext("Another workflow or an extension sends one.")}
+    ]
+    |> Enum.map(fn {value, label, text} -> [label: label, value: value, description: text] end)
+  end
+
+  @doc "How often a scheduled workflow starts."
+  @spec how_often_options() :: [{String.t(), String.t()}]
+  def how_often_options do
+    [
+      {gettext("Every 15 minutes"), "15m"},
+      {gettext("Every hour"), "hour"},
+      {gettext("Every day"), "day"},
+      {gettext("Every week"), "week"},
+      {gettext("A cron line"), "cron"}
+    ]
+  end
+
+  @doc "The time zones the form offers, those of #28 this server knows, UTC first."
+  @spec timezone_options() :: [String.t()]
+  def timezone_options do
+    Enum.filter(
+      ["Etc/UTC", "Europe/Berlin", "America/New_York", "Asia/Tehran"],
+      &match?({:ok, _now}, DateTime.now(&1))
+    )
+  end
+
+  @doc "The CMS events a workflow may start on."
+  @spec event_options() :: [{String.t(), String.t()}]
+  def event_options do
+    [
+      {gettext("Blog: a post is published"), "blog:post:published"},
+      {gettext("Blog: a comment is created"), "blog:comment:created"},
+      {gettext("Documents: a page is published"), "document:page:published"},
+      {gettext("Shop: an order is paid"), "shop:order:paid"},
+      {gettext("Users: a person signs up"), "user:account:created"},
+      {gettext("Media: a file is uploaded"), "media:file:uploaded"}
+    ]
+  end
+
+  @doc "How a webhook's call is checked."
+  @spec verify_options() :: [{String.t(), String.t()}]
+  def verify_options do
+    [
+      {gettext("A signature in a header (recommended)"), "hmac_sha256"},
+      {gettext("Nothing: anyone with the address can start it"), "none"}
+    ]
+  end
+
+  @doc "The two levels a new workflow may start at."
+  @spec new_level_options() :: [{String.t(), String.t()}]
+  def new_level_options do
+    [
+      {gettext("Level 1 · asks every time"), "1"},
+      {gettext("Level 2 · asks before outside actions"), "2"}
+    ]
+  end
+
+  @doc "How long a card waits."
+  @spec card_wait_options() :: [{String.t(), String.t()}]
+  def card_wait_options do
+    [
+      {gettext("1 hour"), "1h"},
+      {gettext("4 hours"), "4h"},
+      {gettext("24 hours"), "24h"},
+      {gettext("3 days"), "3d"}
+    ]
+  end
+
+  @doc "What happens when nobody answered a card in time."
+  @spec card_then_options() :: [{String.t(), String.t()}]
+  def card_then_options do
+    [
+      {gettext("Stop the run"), "stop"},
+      {gettext("Ask the next person"), "next"},
+      {gettext("Ask the owner"), "owner"}
+    ]
+  end
+end

@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.Routes do
   @impl true
   def routes(:admin) do
     [
-      {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index}
+      {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index},
+      {:live, "/automation/workflows", MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
+       :index}
     ]
   end
 

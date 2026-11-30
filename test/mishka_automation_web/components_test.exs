@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.ComponentsTest do
         title="One workflow"
         crumbs={[%{label: "Workflows", navigate: "/w"}, %{label: "Publish a post"}]}
       >
-        <:pill><C.state_pill state={:ok} /></:pill>
+        <:pill><C.state_pill state={:healthy} /></:pill>
         <:sub>Runs when a post is published.</:sub>
         <:actions><C.action_button variant={:primary} label="Run it" /></:actions>
       </C.page_head>

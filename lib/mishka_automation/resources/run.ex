@@ -42,9 +42,10 @@ defmodule MishkaAutomation.Run do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource, AshOban],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.RunAdmin]
 
-  use Gettext, backend: MishkaCmsCore.Gettext
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole

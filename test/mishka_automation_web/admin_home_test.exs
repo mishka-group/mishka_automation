@@ -41,9 +41,11 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     refute AccessPermissions.match?(blog, %{}, gate)
   end
 
-  test "the entry is one link under Plugins, and every page is gated by it" do
-    assert [%{key: "automation", group: "plugins", path: "/admin/dashboard/automation"}] =
-             MishkaAutomationWeb.SidebarMenu.items()
+  test "the entry is a link under Plugins with its pages under it, and every page is gated" do
+    assert [
+             %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
+             %{key: "automation.workflows", parent: "automation"}
+           ] = MishkaAutomationWeb.SidebarMenu.items()
 
     for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
       assert Enum.any?(

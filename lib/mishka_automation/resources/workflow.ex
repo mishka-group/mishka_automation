@@ -60,9 +60,10 @@ defmodule MishkaAutomation.Workflow do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
+    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    fragments: [MishkaAutomation.Resources.Fragments.WorkflowAdmin]
 
-  use Gettext, backend: MishkaCmsCore.Gettext
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -125,6 +126,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
     end
 
     read :master_read do
@@ -139,6 +141,7 @@ defmodule MishkaAutomation.Workflow do
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
     end
 
     read :read_any do
@@ -155,6 +158,35 @@ defmodule MishkaAutomation.Workflow do
         description "A definition to start from, as data; a manual trigger and no steps when empty."
       end
 
+      argument :start_with, :string do
+        description "How it was started: `empty`, the only way until templates and the assistant come."
+        constraints match: ~r/^empty$/
+      end
+
+      argument :description, :string, constraints: [max_length: 200]
+      argument :level, :integer, constraints: [min: 1, max: 2]
+
+      argument :trigger_type, :string do
+        description "How a workflow started empty starts; with it the answers below build the trigger."
+        constraints match: ~r/^(manual|schedule|webhook|event|chat|signal)$/
+      end
+
+      argument :how_often, :string, constraints: [match: ~r/^(15m|hour|day|week|cron)$/]
+      argument :timezone, :string, constraints: [max_length: 64]
+      argument :cron, :string, constraints: [max_length: 120]
+      argument :event, :string, constraints: [max_length: 120]
+      argument :verify, :string, constraints: [match: ~r/^(hmac_sha256|none)$/]
+      argument :channel, :string, constraints: [max_length: 120]
+      argument :signal, :string, constraints: [max_length: 120]
+
+      argument :owner_id, :uuid do
+        description "Who owns it; the person who makes it when none is given."
+      end
+
+      argument :answered_by, {:array, :uuid}
+      argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
+      argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
+
       validate {TenantIsolation,
                 field: :project_id,
                 resource: MishkaAutomation.Project,
@@ -163,6 +195,7 @@ defmodule MishkaAutomation.Workflow do
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
     end
 
     update :save_draft do
@@ -428,16 +461,22 @@ defmodule MishkaAutomation.Workflow do
     belongs_to :created_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
+      sortable? false
     end
 
     belongs_to :paused_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
+      sortable? false
     end
 
     belongs_to :archived_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
+      sortable? false
     end
   end
 
@@ -516,6 +555,14 @@ defmodule MishkaAutomation.Workflow do
   aggregates do
     count :version_count, :versions, public?: true
 
+    first :actor_role, [:project, :members], :role do
+      public? true
+      filter expr(user_id == ^actor(:id))
+      multitenancy :bypass
+      authorize? false
+      description "The role the reader holds in its project, `nil` for none."
+    end
+
     first :latest_run_state, :runs, :state do
       public? true
       sort inserted_at: :desc
@@ -545,7 +592,7 @@ defmodule MishkaAutomation.Workflow do
 
     count :runs_today, :runs do
       public? true
-      filter expr(inserted_at >= start_of_day(now()))
+      filter expr(inserted_at >= fragment("date_trunc('day', timezone('UTC', now()))"))
       multitenancy :bypass
       authorize? false
     end

@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
   an override is added only where the stock piece is wrong for this design, and each one is named
   below. Every override is a piece of gervaz that stops improving on its own.
 
-    * `icon/1` and `button/1`: the design has its own 86 icons (`MishkaAutomationWeb.Design.Icons`).
+    * `icon/1`, `button/1` and `nav_link/1` (a `:link` row action): the design has its own 86 icons (`MishkaAutomationWeb.Design.Icons`).
       The stock pieces draw heroicons only, and any other name as an empty box. A design icon name
       is drawn here; a `hero-*` name still goes to the stock piece.
 
@@ -56,6 +56,34 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   def button(assigns), do: super(assigns)
 
+  def nav_link(%{icon: icon} = assigns) when is_binary(icon) do
+    if Icons.path(icon) && assigns[:external] != true do
+      assigns = assigns |> assign_new(:class, fn -> nil end) |> assign_new(:label, fn -> nil end)
+
+      ~H"""
+      <.link navigate={@navigate} class={@class} title={@label}>
+        <Components.glyph name={@icon} size={14} />
+        <span :if={@label not in [nil, ""]} class="lbl">{@label}</span>
+      </.link>
+      """
+    else
+      super(assigns)
+    end
+  end
+
+  def nav_link(assigns), do: super(assigns)
+
+  # What a button called through gervaz's `dynamic_component` carries for the page: its `phx-*` and
+  # `data-*` attributes (a row action's `phx-click`, its values, its target) and `disabled`.
+  defp html_attributes(assigns) do
+    for {key, value} <- assigns,
+        is_atom(key),
+        name = Atom.to_string(key),
+        String.starts_with?(name, ["phx-", "data-"]) or key == :disabled,
+        into: %{},
+        do: {key, value}
+  end
+
   # The stock button with its icon swapped for the design's. Its classes come from the stock piece's
   # own variant rule when none are given, so the button keeps its size and colour.
   defp design_button(assigns) do
@@ -63,7 +91,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
       assigns
       |> assign_new(:label, fn -> nil end)
       |> assign_new(:type, fn -> "button" end)
-      |> assign_new(:rest, fn -> %{} end)
+      |> assign_new(:rest, fn -> html_attributes(assigns) end)
       |> assign_new(:class, fn -> nil end)
 
     ~H"""

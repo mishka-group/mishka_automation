@@ -45,6 +45,11 @@ defmodule MishkaAutomation.ProjectMember do
   actions do
     defaults [:read]
 
+    read :read_any do
+      description "Reads the members of any site's projects: the people of every site, for a master on All sites."
+      multitenancy :bypass
+    end
+
     create :first do
       description "The first publisher, written only by the project's own create."
       accept [:user_id, :role]
@@ -146,6 +151,8 @@ defmodule MishkaAutomation.ProjectMember do
       domain MishkaCmsCore.Accounts
       allow_nil? false
       public? true
+      read_action :related
+      sortable? false
     end
   end
 

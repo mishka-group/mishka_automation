@@ -1,0 +1,263 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.WorkflowsPageTest do
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
+
+  @path "/admin/dashboard/automation/workflows"
+  @area "admin:dashboard:automation:workflow"
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "steps" => [
+      %{
+        "id" => "wait",
+        "type" => "delay",
+        "name" => "Wait a bit",
+        "settings" => %{"seconds" => 5}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    %{admin: admin, project: project}
+  end
+
+  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+
+  defp workflow(ctx, name, publish? \\ true, project \\ nil) do
+    draft = Map.put(@draft, "meta", %{"name" => name})
+    project_id = (project || ctx.project).id
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{project_id: project_id, draft: draft}, opts(ctx))
+
+    if publish?, do: MishkaAutomation.publish_workflow!(workflow, opts(ctx)), else: workflow
+  end
+
+  defp open(conn, path \\ @path) do
+    {:ok, view, _html} = live(conn, path)
+    # The rows first, then the counts the table reads once the rows are drawn.
+    render_async(view)
+    render_async(view)
+    view
+  end
+
+  defp names(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=workflow-name]")
+    |> Enum.map(&LazyHTML.text/1)
+    |> Enum.map(&String.trim/1)
+  end
+
+  defp tick(view, workflow) do
+    view
+    |> element("[data-testid=workflow-tick][phx-value-id='#{workflow.id}']")
+    |> render_click()
+  end
+
+  test "the page lists the workflows with their state, newest first", ctx do
+    workflow(ctx, "Older")
+    workflow(ctx, "Newer", false)
+
+    view = open(ctx.conn)
+
+    assert has_element?(view, "h1", "Workflows")
+    assert names(view) == ["Newer", "Older"]
+    assert has_element?(view, "[data-state=draft] [data-testid=workflow-state]", "Draft")
+    assert has_element?(view, "[data-state=healthy] [data-testid=workflow-state]", "Healthy")
+  end
+
+  test "the filters live in the address, as #28 names them", ctx do
+    other = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    workflow(ctx, "Publish a post")
+    workflow(ctx, "Restock", true, other)
+    workflow(ctx, "A draft", false)
+
+    view = open(ctx.conn)
+
+    view |> element("#workflows-search") |> render_submit(%{"q" => "post"})
+    assert_patch(view, @path <> "?q=post")
+    render_async(view)
+    assert names(view) == ["Publish a post"]
+
+    view |> element("[data-testid=workflows-chip-draft]") |> render_click()
+    assert_patch(view, @path <> "?q=post&state=draft&view=lanes")
+    render_async(view)
+    assert names(view) == []
+    assert has_element?(view, "[data-testid=workflows-empty]", "Nothing fits")
+
+    view = open(ctx.conn, @path <> "?project=#{other.id}")
+    assert names(view) == ["Restock"]
+
+    view = open(ctx.conn, @path <> "?state=draft")
+    assert names(view) == ["A draft"]
+  end
+
+  test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
+    workflow(ctx, "Digest")
+    viewer = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    conn = log_in(build_conn_for_host(), viewer)
+    view = open(conn)
+
+    assert names(view) == ["Digest"]
+    refute has_element?(view, "[data-testid=workflow-row] button[title='Pause']")
+    refute has_element?(view, "[data-testid=workflow-row] button[title='Archive']")
+    refute has_element?(view, "[data-testid=workflow-site]")
+
+    outsider = create_user_with_permissions!([@area], site_id: ctx.site.id)
+    view = open(log_in(build_conn_for_host(), outsider))
+    assert names(view) == []
+  end
+
+  test "a master on All sites sees every site's rows, each with its site", ctx do
+    workflow(ctx, "Here")
+    other = create_site!(name: "shop")
+
+    other_admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    project =
+      MishkaAutomation.create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+
+    MishkaAutomation.create_workflow!(%{project_id: project.id, name: "There"},
+      actor: other_admin,
+      tenant: other.id
+    )
+
+    view = open(ctx.conn)
+
+    assert Enum.sort(names(view)) == ["Here", "There"]
+    assert has_element?(view, "[data-testid=workflow-site]", "shop")
+  end
+
+  test "three ticked rows pause together, and Undo turns them on again", ctx do
+    workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
+    workflow(ctx, "Untouched")
+    view = open(ctx.conn)
+
+    Enum.each(workflows, &tick(view, &1))
+    assert has_element?(view, "[data-testid=workflows-selection-count]", "3 selected")
+
+    ref = :telemetry_test.attach_event_handlers(self(), [Index.bulk_event()])
+    view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
+    assert render(view) =~ "Pause 3 workflows?"
+    render_submit(view, "question_confirm", %{})
+
+    assert_received {[:mishka_cms, :automation_bulk], ^ref, %{picked: 3, done: 3},
+                     %{kind: "pause"}}
+
+    states = fn -> Workflow |> Ash.read!(opts(ctx)) |> Map.new(&{&1.name, &1.state}) end
+    assert %{"Lane 1" => :paused, "Lane 2" => :paused, "Lane 3" => :paused} = states.()
+    assert states.()["Untouched"] == :active
+    assert render(view) =~ "3 workflows are paused."
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    render(view)
+    assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
+  end
+
+  test "Select all that match reaches every match, and the bulk question names them", ctx do
+    for n <- 1..21, do: workflow(ctx, "Lane #{n}")
+    view = open(ctx.conn)
+
+    view |> element("[data-testid=workflows-tick-page]") |> render_click()
+    view |> element("[data-testid=workflows-select-all-match]") |> render_click()
+    assert has_element?(view, "[data-testid=workflows-selection-count]", "All 21 that match")
+
+    view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
+    assert render(view) =~ "Pause 21 workflows?"
+  end
+
+  test "a new draft is made from the form and comes first", ctx do
+    workflow(ctx, "Old one")
+    view = open(ctx.conn)
+
+    view
+    |> form("[id^=new-workflow-form] form")
+    |> render_submit(%{
+      "form" => %{"name" => "Answer late parcels", "project_id" => ctx.project.id}
+    })
+
+    assert [%{name: "Answer late parcels", state: :draft}] =
+             Workflow
+             |> Ash.Query.filter_input(%{name: "Answer late parcels"})
+             |> Ash.read!(opts(ctx))
+
+    assert render(view) =~ "was created as a draft."
+  end
+
+  test "Run now opens its form and starts a run", ctx do
+    live = workflow(ctx, "Digest")
+    view = open(ctx.conn)
+
+    view |> element("[data-testid=workflow-row] button[title='Run now']") |> render_click()
+    assert has_element?(view, "[data-testid=run-note]", "Level")
+
+    view
+    |> form("[id^=run-form] form")
+    |> render_submit(%{"form" => %{"reason" => "Try it"}})
+
+    assert [%{reason: "Try it"} = run] = MishkaAutomation.list_runs!(opts(ctx))
+    assert run.workflow_id == live.id
+    assert render(view) =~ "started."
+  end
+
+  test "the Board shows its columns with live counts, and <n> more opens the lanes", ctx do
+    for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
+    workflow(ctx, "Live")
+    view = open(ctx.conn, @path <> "?view=board")
+
+    assert has_element?(view, "[data-testid=board-column-paused]", "5")
+    assert has_element?(view, "[data-testid=board-column-healthy]", "1")
+    assert Enum.count(names_on_board(view), &String.starts_with?(&1, "Draft")) == 4
+
+    view |> element("[data-testid=board-more-paused]", "1 more") |> render_click()
+    assert_patch(view, @path <> "?state=paused&view=lanes")
+  end
+
+  test "an archived workflow is kept apart with its reason, and Restore brings it back paused",
+       ctx do
+    archived = workflow(ctx, "Old import")
+    MishkaAutomation.archive_workflow!(archived, %{reason: "Replaced"}, opts(ctx))
+    workflow(ctx, "Still here")
+
+    view = open(ctx.conn)
+    assert names(view) == ["Still here"]
+    assert has_element?(view, "[data-testid=workflows-scope-archived]", "1")
+
+    view = open(ctx.conn, @path <> "?scope=archived")
+    assert has_element?(view, "[data-testid=archived-row]", "Replaced")
+
+    view |> element("[data-testid=workflow-restore]") |> render_click()
+    assert MishkaAutomation.get_workflow!(archived.id, opts(ctx)).state == :paused
+    assert render(view) =~ "is back in the list, paused."
+  end
+
+  defp names_on_board(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=board-card] span:first-child")
+    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+  end
+end

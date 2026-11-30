@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.PutOwner do
+  @moduledoc """
+  The owner a new workflow is given (`owner_id`), in place of the person who makes it. The owner
+  hears about its failures and may change it, so they must hold a role in its project; anyone
+  else is refused.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias Ash.Changeset
+
+  @impl true
+  def change(changeset, _opts, context) do
+    case Changeset.get_argument(changeset, :owner_id) do
+      nil -> changeset
+      owner_id -> Changeset.before_action(changeset, &owner(&1, owner_id, context))
+    end
+  end
+
+  defp owner(changeset, owner_id, context) do
+    project_id = Changeset.get_attribute(changeset, :project_id)
+
+    member? =
+      MishkaAutomation.ProjectMember
+      |> Ash.Query.filter(project_id == ^project_id and user_id == ^owner_id)
+      |> Ash.exists?(tenant: changeset.tenant, authorize?: false)
+
+    case member? or owner_id == (context.actor && context.actor.id) do
+      true ->
+        Changeset.force_change_attribute(changeset, :owner_id, owner_id)
+
+      false ->
+        Changeset.add_error(changeset,
+          field: :owner_id,
+          message: gettext("The owner must hold a role in the project.")
+        )
+    end
+  end
+end

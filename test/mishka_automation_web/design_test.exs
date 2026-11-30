@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.DesignTest do
     moving =
       for s <- Design.workflow_states(), Design.workflow_state(s).pulse, do: s
 
-    assert moving == [:wait, :run]
+    assert moving == [:waiting, :running]
     assert Design.run_state(:run).pulse == "mk-pulse-i"
     refute Design.run_state(:ok).pulse
   end

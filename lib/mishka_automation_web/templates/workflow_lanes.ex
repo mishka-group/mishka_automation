@@ -1,0 +1,461 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
+  @moduledoc """
+  The Lanes of the Workflows page (#28), the default template of `MishkaAutomation.Workflow`'s
+  table, drawn as the design's board draws them: a lane row of two lines per workflow (its owner,
+  name, project, how it starts, its steps), its level, its state with a dot that pulses while it
+  moves, its newest run as step segments and a line, its last 20 results, the share that finished
+  well and four square actions. A ticked row is tinted, a new one glows once, and the pages are
+  under the rows. With `scope` archived it draws the Archived view instead: who archived each
+  workflow, when and why, and Restore.
+
+  Above the rows it draws the page's filter row (the table's `filter_actions` slot), the view row
+  and the selection bar (`MishkaAutomationWeb.Templates.WorkflowChrome`). While a read runs the
+  rows stay; after 0.2 s six grey rows take their place. A read that fails draws the error block
+  with "Try again".
+
+  There is no Cost column: no run records a cost yet.
+  """
+
+  use MishkaCmsCoreWeb.TableTemplate
+
+  table_template do
+    features [:filter, :select, :bulk_actions, :paginate]
+  end
+
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
+  alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
+  alias MishkaCmsCoreWeb.TableTemplate
+  alias MishkaCmsCoreWeb.Templates.SiteCell
+  alias MishkaGervaz.Table.Templates.Shared
+
+  @grid "grid-cols-[22px_minmax(0,1.7fr)_62px_132px_minmax(0,1fr)_122px_52px_134px]"
+  @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_130px]"
+  @skeleton [
+    {"78%", "70%"},
+    {"62%", "88%"},
+    {"84%", "60%"},
+    {"58%", "76%"},
+    {"72%", "66%"},
+    {"66%", "82%"}
+  ]
+
+  @impl true
+  def name, do: :workflow_lanes
+
+  @impl true
+  def label, do: gettext("Lanes")
+
+  @impl true
+  def icon, do: "hero-bars-3"
+
+  @impl true
+  def description, do: gettext("One lane of two lines per workflow")
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:filter_actions, fn -> [] end)
+      |> assign(:grid, @grid)
+      |> assign(:archived_grid, @archived_grid)
+      |> assign(:archived?, Chrome.archived?(assigns.state))
+      |> assign(:loading?, assigns.state.loading == :loading)
+      |> assign(:skeleton, @skeleton)
+      |> assign(:q, Chrome.filter(assigns.state, :q))
+
+    ~H"""
+    <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-lanes">
+      {render_slot(@filter_actions)}
+      <Chrome.view_row state={@state} view={:lanes} />
+      <Chrome.selection_bar :if={!@archived?} state={@state} static={@static} myself={@myself} />
+
+      <section
+        :if={!@archived?}
+        class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      >
+        <div class="overflow-x-auto">
+          <div class="min-w-[1000px]">
+            <div class={[
+              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              @grid
+            ]}>
+              <button
+                type="button"
+                phx-click={Chrome.tick_page(@state, @myself)}
+                aria-label={gettext("Select every row on this page")}
+                data-testid="workflows-tick-page"
+                class={[
+                  "box-border h-4 w-4 cursor-pointer rounded-[5px] border-[1.5px] p-0",
+                  Chrome.page_ticked?(@state) && "border-[#5b57d6] bg-[#5b57d6]",
+                  !Chrome.page_ticked?(@state) && "border-[#cfcdc6] bg-white"
+                ]}
+              ></button>
+              <span>{gettext("Workflow")}</span>
+              <span>{gettext("Level")}</span>
+              <span>{gettext("State")}</span>
+              <span>{gettext("Latest run")}</span>
+              <span>{gettext("Last 20 runs")}</span>
+              <span class="text-right">{gettext("Well")}</span>
+              <span class="text-right">{gettext("Actions")}</span>
+            </div>
+
+            <div :if={@loading?} class="mk-late" data-testid="workflows-skeleton">
+              <.skeleton_row :for={{a, b} <- @skeleton} grid={@grid} a={a} b={b} />
+            </div>
+
+            <div :if={@failed?}>{render_error(assigns)}</div>
+
+            <div
+              id={"#{@static.id}-rows"}
+              phx-update="stream"
+              class={[@loading? && "mk-stale"]}
+              data-testid="workflows-rows"
+            >
+              <.render_item
+                :for={{id, record} <- @stream}
+                id={id}
+                record={record}
+                static={@static}
+                state={@state}
+                myself={@myself}
+                grid={@grid}
+              />
+            </div>
+
+            <div
+              :if={@empty? and !@failed?}
+              class="flex flex-col items-center gap-2 px-6 py-12 text-center"
+              data-testid="workflows-empty"
+            >
+              <span class="flex h-11 w-11 items-center justify-center rounded-[13px] bg-[#f2f1ec] text-[#5c5a54]">
+                <Components.glyph name="search" size={20} />
+              </span>
+              <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("No workflow matches")}
+              </div>
+              <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">
+                {empty_text(@q)}
+              </div>
+              <button
+                type="button"
+                phx-click="clear"
+                class="mk-b2 mt-1.5 inline-flex h-9 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+              >
+                {gettext("Clear the filters")}
+              </button>
+            </div>
+          </div>
+        </div>
+        <Chrome.pages state={@state} />
+      </section>
+
+      <section
+        :if={@archived?}
+        class="mk-in overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid="workflows-archived"
+      >
+        <div class="px-5 pt-4 pb-3">
+          <h2 class={[
+            "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]",
+            Components.space_font()
+          ]}>
+            {gettext("Archived")}
+          </h2>
+          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "An archived workflow starts nothing and keeps its runs. Restore it at any time. After 90 days it can be deleted."
+            )}
+          </div>
+        </div>
+        <div class={[
+          "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+          @archived_grid
+        ]}>
+          <span>{gettext("Workflow")}</span>
+          <span>{gettext("Archived")}</span>
+          <span>{gettext("Why")}</span>
+          <span class="text-right">{gettext("Actions")}</span>
+        </div>
+        <div :if={@failed?}>{render_error(assigns)}</div>
+        <div id={"#{@static.id}-archived"} phx-update="stream" class={[@loading? && "mk-stale"]}>
+          <.archived_row
+            :for={{id, record} <- @stream}
+            id={id}
+            record={record}
+            state={@state}
+            grid={@archived_grid}
+          />
+        </div>
+        <div
+          :if={@empty? and !@failed?}
+          class="flex flex-col items-center gap-1 px-6 py-12 text-center"
+        >
+          <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing is archived")}</div>
+          <div class="text-xs font-medium text-[#6f6d68]">
+            {gettext("Archive a workflow from its row or from its page.")}
+          </div>
+        </div>
+        <Chrome.pages :if={(@state.total_pages || 1) > 1} state={@state} />
+      </section>
+
+      {Shared.render_overlays(assigns)}
+    </div>
+    """
+  end
+
+  defp empty_text(nil),
+    do: gettext("No workflow has this mix of project, owner, level, trigger and state.")
+
+  defp empty_text(q),
+    do:
+      gettext(
+        "Nothing fits \"%{word}\" with these filters. Try fewer words or clear the filters.",
+        word: q
+      )
+
+  @impl true
+  def render_item(assigns) do
+    record = assigns.record
+    state = assigns.state
+    owner = Parts.owner_name(record)
+    checked? = Shared.record_checked?(state, record.id)
+    ran? = not is_nil(record.latest_run)
+
+    assigns =
+      assigns
+      |> assign(:checked?, checked?)
+      |> assign(:new?, TableTemplate.just_arrived?(record))
+      |> assign(:owner, owner)
+      |> assign(:entry, Parts.state(record))
+      |> assign(:moving?, Parts.moving?(record))
+      |> assign(:path, "/admin/dashboard/automation/workflows/#{record.id}")
+      |> assign(:run_path, ran? && "/admin/dashboard/automation/runs/#{record.latest_run.id}")
+      |> assign(:ran?, ran?)
+      |> assign(:row_actions, assigns.static.row_actions)
+
+    ~H"""
+    <div
+      id={@id}
+      role="row"
+      data-testid="workflow-row"
+      data-state={@record.shown_state}
+      title={@record.state == :paused && @record.paused_reason}
+      class={[
+        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+        @grid,
+        @checked? && "bg-[#faf9ff]",
+        @new? && "mk-new"
+      ]}
+    >
+      <button
+        type="button"
+        phx-click="toggle_select"
+        phx-value-id={@record.id}
+        phx-target={@myself}
+        aria-pressed={to_string(@checked?)}
+        aria-label={gettext("Select this workflow")}
+        data-testid="workflow-tick"
+        class={[
+          "relative z-[1] box-border flex h-4 w-4 cursor-pointer items-center justify-center rounded-[5px] border-[1.5px] p-0 text-white",
+          @checked? && "border-[#5b57d6] bg-[#5b57d6]",
+          !@checked? && "border-[#cfcdc6] bg-white"
+        ]}
+      >
+        <Components.glyph :if={@checked?} name="check" size={10} stroke="3.2" />
+      </button>
+
+      <span class="flex min-w-0 items-center gap-[9px]">
+        <span
+          title={gettext("Owner: %{name}", name: @owner)}
+          class={[
+            "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
+            Parts.avatar_class(@owner)
+          ]}
+        >
+          {initials(@owner)}
+        </span>
+        <span class="min-w-0">
+          <a
+            href={@path}
+            class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
+            data-testid="workflow-name"
+          >
+            {@record.name}
+          </a>
+          <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
+            <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
+              {@record.project && @record.project.name}
+            </span>
+            <span
+              :if={SiteCell.shown?(@state)}
+              data-testid="workflow-site"
+              class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#17161a] bg-[#17161a] px-[7px] py-px text-[10.5px] font-semibold text-white"
+            >
+              {SiteCell.name(@record)}
+            </span>
+            {Parts.where(@record)} · {Parts.owner_short(@record)}
+          </span>
+        </span>
+      </span>
+
+      <a
+        href={@path <> "?tab=trust"}
+        title={gettext("Open its level and evidence")}
+        class="relative z-[1] text-inherit no-underline"
+      >
+        <Chrome.level level={@record.level} />
+      </a>
+
+      <span>
+        <span
+          class={[
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
+            @entry.bg,
+            @entry.fg
+          ]}
+          data-testid="workflow-state"
+        >
+          <span class={["h-1.5 w-1.5 rounded-full", @entry.dot, @moving? && @entry.pulse]}></span>
+          {@entry.label}
+        </span>
+      </span>
+
+      <a
+        href={if @ran?, do: @run_path, else: @path}
+        title={
+          if @ran?,
+            do: gettext("Open its latest run"),
+            else: gettext("It has never run. Open the workflow")
+        }
+        class="relative z-[1] block min-w-0 text-inherit no-underline"
+        data-testid="workflow-latest"
+      >
+        <Chrome.segments segments={Parts.segments(@record)} />
+        <span class={[
+          "mt-[5px] block truncate text-[11px] font-semibold",
+          Parts.line_class(@record)
+        ]}>
+          {Parts.latest_line(@record, @state.current_user)}
+        </span>
+      </a>
+
+      <Chrome.history history={Parts.history(@record)} />
+
+      <span class={[
+        "text-right text-[13.5px] font-semibold tracking-[-0.02em]",
+        Components.space_font(),
+        (@record.shown_state == :failing && "text-[#a23a52]") || "text-[#17161a]"
+      ]}>
+        {Parts.well(@record)}
+      </span>
+
+      <span class="relative z-[1] flex justify-end">
+        {Shared.render_row_actions(assigns)}
+      </span>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:record, :map, required: true)
+  attr(:state, :map, required: true)
+  attr(:grid, :string, required: true)
+
+  defp archived_row(assigns) do
+    record = assigns.record
+
+    who =
+      case record.archived_by do
+        %{id: id} when id == assigns.state.current_user.id -> gettext("you")
+        person -> Parts.email(person)
+      end
+
+    assigns =
+      assigns
+      |> assign(
+        :archived_line,
+        gettext("%{when} by %{who}", when: Parts.ago(record.archived_at), who: who)
+      )
+      |> assign(
+        :sub,
+        ((record.project && record.project.name) || "") <>
+          " · " <> MishkaAutomationWeb.Design.trigger_text(record.trigger)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      class={["mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]", @grid]}
+      data-testid="archived-row"
+    >
+      <span>
+        <span class="block text-[13.5px] font-bold text-[#17161a]">{@record.name}</span>
+        <span class="block text-[11.5px] font-medium text-[#6f6d68]">{@sub}</span>
+      </span>
+      <span class="text-xs font-medium text-[#6f6d68]">{@archived_line}</span>
+      <span class="text-xs font-medium text-[#6f6d68]">{@record.archived_reason}</span>
+      <span class="flex justify-end">
+        <button
+          type="button"
+          phx-click="restore"
+          phx-value-id={@record.id}
+          data-testid="workflow-restore"
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+        >
+          <Components.glyph name="undo" size={13} />
+          {gettext("Restore")}
+        </button>
+      </span>
+    </div>
+    """
+  end
+
+  attr(:grid, :string, required: true)
+  attr(:a, :string, required: true)
+  attr(:b, :string, required: true)
+
+  defp skeleton_row(assigns) do
+    ~H"""
+    <div class={["grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]", @grid]}>
+      <span class="mk-skel h-4 w-4 rounded-[5px]"></span>
+      <span class="mk-skel h-[30px] rounded-lg" style={"width: #{@a}"}></span>
+      <span class="mk-skel h-3.5 rounded-md"></span>
+      <span class="mk-skel h-[22px] rounded-[20px]"></span>
+      <span class="mk-skel h-5 rounded-md" style={"width: #{@b}"}></span>
+      <span class="mk-skel h-[18px] rounded-md"></span>
+      <span class="mk-skel h-3.5 rounded-md"></span>
+      <span class="mk-skel h-7 rounded-lg"></span>
+    </div>
+    """
+  end
+
+  @impl true
+  def render_loading(assigns) do
+    assigns =
+      assigns
+      |> assign(:grid, @grid)
+      |> assign(:skeleton, @skeleton)
+
+    ~H"""
+    <section
+      class="mk-late overflow-hidden rounded-2xl border border-[#ecebe6] bg-white"
+      data-testid="workflows-skeleton"
+    >
+      <.skeleton_row :for={{a, b} <- @skeleton} grid={@grid} a={a} b={b} />
+    </section>
+    """
+  end
+
+  defp initials(name) do
+    name
+    |> String.split(["@", ".", " ", "_", "-"], trim: true)
+    |> Enum.take(2)
+    |> Enum.map_join(&String.first/1)
+    |> String.upcase()
+  end
+end

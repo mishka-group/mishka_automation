@@ -5,9 +5,15 @@
 defmodule MishkaAutomation.Resources.Changes.StartDraft do
   @moduledoc """
   The first draft of a new workflow: the one given (a template or an import), or a workflow
-  started by hand with no steps yet. The name given wins over the draft's own, and a draft with a
+  started empty with no steps yet. The name given wins over the draft's own, and a draft with a
   name needs no other. Only the top two levels, the ones a caller names in code, may have atom
   keys; the rest is kept as given.
+
+  A workflow started empty from the "New workflow" form also gets the form's answers: the
+  sentence of what it does (`meta.description`), its trigger (`trigger_type` and the answers of
+  that type), its level (`limits.level`), and who answers its cards and how long a card waits
+  (`metadata.cards`), kept until the steps that ask read them, and how it was started
+  (`metadata.started`).
   """
 
   use Ash.Resource.Change
@@ -21,6 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
       changeset
       |> Changeset.get_argument(:draft)
       |> first_draft()
+      |> answered(Changeset.get_argument(changeset, :draft), changeset.arguments)
       |> named(Changeset.get_attribute(changeset, :name))
 
     Draft.put(changeset, draft)
@@ -28,6 +35,60 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
 
   defp first_draft(%{} = draft) when map_size(draft) > 0, do: stringify(draft)
   defp first_draft(_draft), do: %{"trigger" => %{"type" => "manual"}, "steps" => []}
+
+  defp answered(draft, given, _arguments) when is_map(given) and map_size(given) > 0, do: draft
+
+  defp answered(draft, _given, arguments) do
+    draft
+    |> put_in_draft(["trigger"], trigger(arguments))
+    |> put_in_draft(["meta", "description"], arguments[:description])
+    |> put_in_draft(["limits", "level"], arguments[:level])
+    |> put_in_draft(["metadata", "cards"], cards(arguments))
+    |> put_in_draft(["metadata", "started"], arguments[:start_with])
+  end
+
+  defp trigger(%{trigger_type: type} = arguments) when is_binary(type),
+    do: %{"type" => type} |> put_in_draft(["settings"], settings(type, arguments))
+
+  defp trigger(_arguments), do: nil
+
+  defp settings("schedule", arguments) do
+    %{
+      "cron" => cron(arguments[:how_often] || "day", arguments[:cron]),
+      "timezone" => arguments[:timezone] || "Etc/UTC"
+    }
+  end
+
+  defp settings("event", %{event: event}) when is_binary(event), do: %{"event" => event}
+  defp settings("webhook", arguments), do: %{"verify" => arguments[:verify] || "hmac_sha256"}
+  defp settings("chat", arguments), do: %{"channel" => arguments[:channel]}
+  defp settings("signal", arguments), do: %{"name" => arguments[:signal]}
+  defp settings(_type, _arguments), do: nil
+
+  defp cron("15m", _cron), do: "*/15 * * * *"
+  defp cron("hour", _cron), do: "0 * * * *"
+  defp cron("week", _cron), do: "0 2 * * 1"
+  defp cron("cron", cron) when is_binary(cron), do: cron
+  defp cron(_day, _cron), do: "0 2 * * *"
+
+  defp cards(arguments) do
+    cards =
+      %{
+        "answered_by" => arguments[:answered_by],
+        "wait" => arguments[:card_wait],
+        "then" => arguments[:card_then]
+      }
+      |> Map.reject(fn {_key, value} -> value in [nil, []] end)
+
+    if cards == %{}, do: nil, else: cards
+  end
+
+  defp put_in_draft(draft, _path, nil), do: draft
+
+  defp put_in_draft(draft, [key], value), do: Map.put(draft, key, value)
+
+  defp put_in_draft(draft, [key | rest], value),
+    do: Map.put(draft, key, put_in_draft(stringify(Map.get(draft, key) || %{}), rest, value))
 
   defp named(draft, name) when is_binary(name),
     do: Map.update(draft, "meta", %{"name" => name}, &Map.put(stringify(&1), "name", name))
