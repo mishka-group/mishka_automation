@@ -32,12 +32,13 @@ around it:
 
 ## The decision
 
-1. **A run is a chain of pieces.** The engine cuts a published `Definition` into pieces: the
-   largest acyclic parts with no wait for a person or a timer inside. A piece ends before a human
-   step, before a delay, and at an edge back to an earlier step. Each piece compiles to a
-   `Jido.Flow` built from data (a step's type is its Jido Action), and runs with
-   `Jido.Durable.start/4` under the id `run:piece:visit`, so starting it again returns its saved
-   result instead of running it twice.
+1. **A run is a chain of pieces.** A piece runs with `Jido.Durable.start/4` under a stable id,
+   so starting it again returns its saved result instead of running it twice. Today a piece is
+   one step (`run:step:visit:attempt`, `MishkaAutomation.Engine.Piece`): one fixed Flow runs
+   `MishkaAutomation.Engine.Step`, which calls the step type by name, so a step type's code change
+   never changes a piece's fingerprint, and branching stays the host's. A Jido `Choice` runs one
+   action per option, not a branch of steps, so a longer piece could only be a chain of steps with
+   one outcome each; that is an optimisation for later, not needed for correctness.
 2. **Waits and loops are ours.** A wait is a `Wait` or `Decision` row; its answer, or its time,
    starts the next piece. A loop is the next piece started at its target with the visit count,
    checked against `max_visits`. No execution waits inside Jido across a deploy, so a code change
@@ -70,6 +71,11 @@ around it:
 - **Effectively once, not exactly once** (as ADR 0003). A step can run again after a crash; a step
   with an outside effect sends `run:step:visit` as its key (`StepTypes.Net` already does).
 - A step's settings and its Action must be portable data, as Jido's store requires.
+- **Measured cost (2026-11-30, Jido `14424fe4`, local Postgres):** one one-step piece makes 100
+  queries (66 reads, 19 inserts, 15 updates of `mishka_automation_durable_records`) and takes about
+  0.5 s, of which 82 ms is in the database; reading a finished piece again takes about 0.3 s. Fine
+  for background runs of a few steps; worth raising upstream before runs of hundreds of steps or
+  thousands of runs an hour.
 - The jido pin moves to main in its own tested commit; the PoC ran on `14424fe4`.
 - Ask upstream whether a waiting execution could resume on matching Action name and version
   (`Jido.Catalog` already maps `{id, vsn}` to modules) instead of MD5. If it can, a piece may span

@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Step do
+  @moduledoc """
+  The one Jido Action a piece runs (ADR 0004): it builds the step's settings from their stored
+  data with the step type's own settings module, and calls the step type's `run/2` with
+  `%{settings:, input:}` and the context the engine hands it (`:run_id`, `:step_id`, `:visit`,
+  `:key`, and `:resume` after a wait; a key with no value is left out, so a step that never
+  waited sees no `:resume`).
+
+  Every piece runs this same Action, and the step type is called by name, so the piece's Flow and
+  its fingerprint do not change when a step type's code does: a deploy strands nothing but a step
+  in flight, which the host tries again.
+  """
+
+  use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.StepTypes
+
+  @impl true
+  def run(%{type: type} = params, _context) do
+    with {:ok, module} <- step_type(StepTypes.fetch(type), type),
+         {:ok, settings} <- settings(module.__step_type__().settings, Map.get(params, :settings)) do
+      module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context(params))
+    end
+  end
+
+  defp step_type({:ok, module}, _type), do: {:ok, module}
+
+  defp step_type(:error, type),
+    do: {:error, gettext("There is no step type %{type}.", type: type)}
+
+  defp settings(nil, _stored), do: {:ok, nil}
+
+  defp settings(module, stored) do
+    case module.builder(stored || %{}) do
+      {:ok, settings} -> {:ok, settings}
+      {:error, _errors} -> {:error, gettext("The step's settings no longer build.")}
+    end
+  end
+
+  defp context(params) do
+    for {key, value} <- Map.get(params, :context) || %{}, not is_nil(value), into: %{} do
+      {context_key(key), value}
+    end
+  end
+
+  defp context_key(key) when key in [:run_id, :step_id, :visit, :key, :resume, :now], do: key
+  defp context_key("run_id"), do: :run_id
+  defp context_key("step_id"), do: :step_id
+  defp context_key("visit"), do: :visit
+  defp context_key("key"), do: :key
+  defp context_key("resume"), do: :resume
+  defp context_key(key), do: key
+end
