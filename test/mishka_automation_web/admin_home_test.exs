@@ -14,6 +14,16 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
 
     assert has_element?(view, "[data-testid=automation-home]")
+    assert has_element?(view, "h1", "Everything that is working for you")
+    assert has_element?(view, "[data-testid=list-empty]", "No workflow yet")
+  end
+
+  test "the page carries the design's motion styles once", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
+
+    # The test host serves no CSP nonce; the real host does, and `design_styles/1` passes it on
+    # (`MishkaAutomationWeb.ComponentsTest`).
+    assert view |> element("style[data-testid=automation-styles]") |> render() =~ "mk-stripes"
   end
 
   test "the entry is one link under Plugins, and every page is gated by it" do

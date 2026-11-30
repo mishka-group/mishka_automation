@@ -4,9 +4,25 @@ SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishk
 SPDX-License-Identifier: Apache-2.0
 --%>
 
-<div data-testid="automation-home">
-  <.header>
-    {gettext("Automation")}
-    <:subtitle>{gettext("Workflows, runs and the decisions waiting for you.")}</:subtitle>
-  </.header>
+<div class="flex flex-col gap-4" data-testid="automation-home">
+  <Components.design_styles nonce={@csp_nonce} />
+
+  <Components.page_head
+    title={gettext("Everything that is working for you")}
+    crumbs={[%{label: gettext("Automation")}]}
+  >
+    <:sub>{gettext("You decide what may run on its own.")}</:sub>
+  </Components.page_head>
+
+  <Components.card testid="automation-home-empty">
+    <Components.list_state
+      status={:empty}
+      title={gettext("No workflow yet")}
+      text={
+        gettext(
+          "When the first workflow is made, its runs and the decisions it waits for show here."
+        )
+      }
+    />
+  </Components.card>
 </div>
