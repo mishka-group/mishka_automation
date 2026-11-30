@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.0.1"
   @source_url "https://github.com/mishka-group/mishka_automation"
 
   def project do
