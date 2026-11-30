@@ -9,6 +9,7 @@ whether it is current.
 | [contracts.md](contracts.md) | fixed shapes: task report, commit, PR, issue, handoff | current |
 | [guardrails.md](guardrails.md) | every check, the tool that runs it and what it catches | current |
 | [agents/](agents/) | how agents read the domain docs, the issue tracker and its labels | current |
+| [agents/jido.md](agents/jido.md) | where to read Jido 3, ash_jido and Ash AI, and how to fetch their source | current |
 | [agents/extension-wiring.md](agents/extension-wiring.md) | how the extension joins the CMS: application plugins, routes, sidebar, install, admin pages | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |

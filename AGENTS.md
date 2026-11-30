@@ -106,8 +106,10 @@ Before writing a new piece, find the same shape already built and follow it:
    nothing else works; count the queries a change adds.
 8. **Local-only stays local**: an extension linked for development, and its config lines, are never
    committed.
-9. **Newest versions**: every dependency at its newest release, except the pins the plan names
-   (Jido 2.4, ReqLLM 1.29.x) with their reason.
+9. **Newest versions**: every dependency at its newest release. The AI line is **Jido 3** (owner,
+   2026-11-30, ADR 0002): `jido` from `agentjido/jido` main at a pinned commit, `ash_jido` from its
+   `release/v3` branch, `ash_ai` and `req_llm` from Hex. A pinned commit moves forward only in its
+   own commit, after the newer one compiles and the suite passes.
 10. **Private stays private**: this repo is private; never put its name or details in a public repo.
 11. **No secrets** in files, issues, commits or chat. API keys live in the site's connections.
 12. **Generate with Igniter, never by hand or with plain mix**: every project, dependency, resource,
@@ -181,6 +183,14 @@ Before writing a new piece, find the same shape already built and follow it:
     before writing or changing any Elixir here, even a small fix. It is the newest copy, taken from Mishka
     File Seller (2026-11-21), which extends the one Mishka Pay and the CMS carry; when a newer copy
     lands in any Mishka repo, bring it here in its own commit.
+
+20. **Jido and Ash AI: read the source and the examples, not memory**: Jido 3 is in beta and changes
+    week by week. Before writing anything with Jido, ash_jido or Ash AI, read the source and its
+    examples in `tmp/refs/` (gitignored; `docs/agents/jido.md` says how to fetch and refresh it):
+    Jido's `examples/` (26 chapters, start with `00_start_here`), its `guides/`, `components.md`
+    and `usage-rules.md`; ash_jido's `release/v3` and its Ash-backed state work; Ash AI's `main`.
+    The Jido Work System skills (`.claude/skills/jido`, `.claude/skills/tutor`) are how to carry a
+    piece of work to a checked result.
 
 ## Planning
 
