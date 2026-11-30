@@ -11,13 +11,14 @@ defmodule MishkaAutomation.Resources.Changes.Unarchive do
 
   @impl true
   def change(changeset, _opts, _context) do
-    state = if changeset.data.live_version_id, do: :paused, else: :draft
-
     Changeset.force_change_attributes(changeset, %{
-      state: state,
+      state: back(changeset.data.live_version_id),
       archived_reason: nil,
       archived_at: nil,
       archived_by_id: nil
     })
   end
+
+  defp back(nil), do: :draft
+  defp back(_live_version_id), do: :paused
 end

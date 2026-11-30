@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   the version named by the `:version_id` argument again, which also becomes the draft.
 
   The definition is built with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not
-  build, the action fails with its problems and nothing is made. A first publish makes a draft
+  build, the action fails with its problems, each an error on `:draft` so a form shows them where
+  the Builder does, and nothing is made. A first publish makes a draft
   workflow active; a paused one stays paused.
 
   ## Telemetry
@@ -63,35 +64,34 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     Version
     |> Ash.Query.filter(id == ^version_id and workflow_id == ^changeset.data.id)
     |> Ash.read_one(tenant: changeset.tenant, authorize?: false)
-    |> case do
-      {:ok, %Version{} = version} ->
-        note =
-          Changeset.get_argument(changeset, :note) ||
-            gettext("Restored from version %{number}.", number: version.number)
-
-        {:ok, version.definition, note}
-
-      _ ->
-        {:error,
-         Changeset.add_error(changeset,
-           field: :version_id,
-           message: gettext("This version is not one of this workflow's.")
-         )}
-    end
+    |> restored(changeset)
   end
 
-  # Each problem becomes an error on `:draft`, so a form shows them where the Builder does.
-  defp build(stored, changeset) do
-    case Definition.builder(stored) do
-      {:ok, definition} ->
-        {:ok, definition}
+  defp restored({:ok, %Version{} = version}, changeset) do
+    note =
+      Changeset.get_argument(changeset, :note) ||
+        gettext("Restored from version %{number}.", number: version.number)
 
-      {:error, _errors} ->
-        {:error,
-         Enum.reduce(Draft.problems(stored), changeset, fn problem, changeset ->
-           Changeset.add_error(changeset, field: :draft, message: message(problem))
-         end)}
-    end
+    {:ok, version.definition, note}
+  end
+
+  defp restored(_read, changeset) do
+    message = gettext("This version is not one of this workflow's.")
+    refused = Changeset.add_error(changeset, field: :version_id, message: message)
+    {:error, refused}
+  end
+
+  defp build(stored, changeset), do: built(Definition.builder(stored), stored, changeset)
+
+  defp built({:ok, definition}, _stored, _changeset), do: {:ok, definition}
+
+  defp built({:error, _errors}, stored, changeset) do
+    refused =
+      stored
+      |> Draft.problems()
+      |> Enum.reduce(changeset, &Changeset.add_error(&2, field: :draft, message: message(&1)))
+
+    {:error, refused}
   end
 
   defp message(%{"step" => step, "message" => message}),
@@ -116,19 +116,22 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       authorize?: false
     )
     |> Ash.create()
-    |> case do
-      {:ok, version} ->
-        changeset
-        |> Draft.put(stored)
-        |> Changeset.force_change_attributes(%{
-          live_version_id: version.id,
-          state: if(changeset.data.state == :draft, do: :active, else: changeset.data.state)
-        })
-
-      {:error, error} ->
-        Changeset.add_error(changeset, error)
-    end
+    |> live(changeset, stored)
   end
+
+  defp live({:ok, version}, changeset, stored) do
+    changeset
+    |> Draft.put(stored)
+    |> Changeset.force_change_attributes(%{
+      live_version_id: version.id,
+      state: running(changeset.data.state)
+    })
+  end
+
+  defp live({:error, error}, changeset, _stored), do: Changeset.add_error(changeset, error)
+
+  defp running(:draft), do: :active
+  defp running(state), do: state
 
   defp next_number(changeset) do
     Version

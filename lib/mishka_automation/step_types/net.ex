@@ -87,7 +87,11 @@ defmodule MishkaAutomation.StepTypes.Net do
   end
 
   defp message({:ok, response}), do: {:ok, response}
-  defp message({:error, exception}), do: {:error, Exception.message(exception)}
+
+  defp message({:error, exception}) do
+    reason = Exception.message(exception)
+    {:error, reason}
+  end
 
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome({:error, reason}), do: %{outcome: :failed, reason: reason}
@@ -104,18 +108,43 @@ defmodule MishkaAutomation.StepTypes.Net do
   network, unless the host allows private hosts.
   """
   @spec check_address(String.t()) :: :ok | {:error, String.t()}
-  def check_address(url) do
-    with true <-
-           web_url?(url) || {:error, gettext("The address must start with http:// or https://.")},
-         %URI{host: host} = URI.parse(url),
-         {:ok, addresses} <- resolve(host) do
-      allow? = Application.get_env(:mishka_automation, :allow_private_hosts, false)
+  def check_address(url), do: check_address(url, web_url?(url))
 
-      if allow? or not Enum.any?(addresses, &private?/1),
-        do: :ok,
-        else:
-          {:error, gettext("The address points inside this network, which a step may not reach.")}
+  defp check_address(url, true) do
+    %URI{host: host} = URI.parse(url)
+
+    with {:ok, addresses} <- resolve(host) do
+      allowed(Application.get_env(:mishka_automation, :allow_private_hosts, false), addresses)
     end
+  end
+
+  defp check_address(_url, false),
+    do: {:error, gettext("The address must start with http:// or https://.")}
+
+  defp allowed(true, _addresses), do: :ok
+  defp allowed(false, addresses), do: inside(Enum.any?(addresses, &private?/1))
+
+  defp inside(false), do: :ok
+
+  defp inside(true),
+    do: {:error, gettext("The address points inside this network, which a step may not reach.")}
+
+  @doc """
+  The main validator of a step type's settings that hold a `:url`: refuses one that is not a web
+  address when the settings are saved, before any request. It runs before the field's `derives`,
+  so it trims the value itself.
+  """
+  @spec url_setting(map()) :: {:ok, map()} | {:error, map()}
+  def url_setting(%{url: url} = attrs) when is_binary(url),
+    do: url_setting(attrs, web_url?(String.trim(url)))
+
+  def url_setting(attrs), do: {:ok, attrs}
+
+  defp url_setting(attrs, true), do: {:ok, attrs}
+
+  defp url_setting(_attrs, false) do
+    message = gettext("The address must start with http:// or https://.")
+    {:error, %{field: :url, action: :url, message: message}}
   end
 
   defp resolve(host) do

@@ -77,6 +77,8 @@ defmodule MishkaAutomation.StepType do
         }
 
   @kinds [:auto, :ai, :tool, :check, :human, :agent, :branch]
+  @outcomes_error "step type outcomes must be names other than \"error\""
+  @key_format ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
   @effects [:none, :undoable, :outside, :permanent]
 
   @doc "The name the Builder shows."
@@ -134,44 +136,50 @@ defmodule MishkaAutomation.StepType do
   """
   @spec check_options!(keyword()) :: map()
   def check_options!(opts) do
-    key = Keyword.fetch!(opts, :key)
-    kind = Keyword.fetch!(opts, :kind)
-    effect = Keyword.fetch!(opts, :effect)
-    outcomes = Keyword.fetch!(opts, :outcomes)
-
-    if !(is_binary(key) and Regex.match?(~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/, key)),
-      do:
-        raise(
-          ArgumentError,
-          "step type key must be like \"http\" or \"ext.name\", got #{inspect(key)}"
-        )
-
-    if kind not in @kinds,
-      do:
-        raise(
-          ArgumentError,
-          "step type kind must be one of #{inspect(@kinds)}, got #{inspect(kind)}"
-        )
-
-    if effect not in @effects,
-      do:
-        raise(
-          ArgumentError,
-          "step type effect must be one of #{inspect(@effects)}, got #{inspect(effect)}"
-        )
-
-    if !(is_list(outcomes) and outcomes != [] and Enum.all?(outcomes, &is_binary/1) and
-           "error" not in outcomes),
-       do: raise(ArgumentError, "step type outcomes must be names other than \"error\"")
-
-    %{
-      key: key,
-      kind: kind,
-      effect: effect,
-      outcomes: outcomes,
+    options = %{
+      key: Keyword.fetch!(opts, :key),
+      kind: Keyword.fetch!(opts, :kind),
+      effect: Keyword.fetch!(opts, :effect),
+      outcomes: Keyword.fetch!(opts, :outcomes),
       settings: Keyword.get(opts, :settings)
     }
+
+    key!(options.key)
+    kind!(options.kind)
+    effect!(options.effect)
+    outcomes!(options.outcomes)
+    options
   end
+
+  defp key!(key) when is_binary(key), do: key!(key, Regex.match?(@key_format, key))
+
+  defp key!(key), do: refuse!(bad_key(key))
+
+  defp key!(_key, true), do: :ok
+  defp key!(key, false), do: refuse!(bad_key(key))
+
+  defp bad_key(key), do: ~s(step type key must be like "http" or "ext.name", got #{inspect(key)})
+
+  defp kind!(kind) when kind in @kinds, do: :ok
+
+  defp kind!(kind),
+    do: refuse!("step type kind must be one of #{inspect(@kinds)}, got #{inspect(kind)}")
+
+  defp effect!(effect) when effect in @effects, do: :ok
+
+  defp effect!(effect),
+    do: refuse!("step type effect must be one of #{inspect(@effects)}, got #{inspect(effect)}")
+
+  defp outcomes!([_ | _] = outcomes),
+    do: outcomes!(outcomes, Enum.all?(outcomes, &is_binary/1) and "error" not in outcomes)
+
+  defp outcomes!(_outcomes), do: refuse!(@outcomes_error)
+
+  defp outcomes!(_outcomes, true), do: :ok
+  defp outcomes!(_outcomes, false), do: refuse!(@outcomes_error)
+
+  @spec refuse!(String.t()) :: no_return()
+  defp refuse!(message), do: raise(ArgumentError, message)
 
   @doc "Whether `module` is a step type."
   @spec step_type?(module()) :: boolean()

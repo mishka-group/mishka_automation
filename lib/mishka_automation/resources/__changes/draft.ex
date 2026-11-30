@@ -55,37 +55,34 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   defp maybe(map, _key, nil), do: map
   defp maybe(map, key, value), do: Map.put(map, key, value)
 
-  defp put_name(changeset, draft) do
-    case get(draft, ["meta", "name"]) do
-      name when is_binary(name) ->
-        case name |> String.split() |> Enum.join(" ") do
-          "" -> changeset
-          clean -> Changeset.force_change_attribute(changeset, :name, String.slice(clean, 0, 120))
-        end
+  defp put_name(changeset, draft), do: name(changeset, get(draft, ["meta", "name"]))
 
-      _ ->
-        changeset
-    end
-  end
+  defp name(changeset, name) when is_binary(name),
+    do: clean_name(changeset, name |> String.split() |> Enum.join(" "))
 
-  defp put_level(changeset, draft) do
-    case get(draft, ["limits", "level"]) do
-      level when level in 1..4 -> Changeset.force_change_attribute(changeset, :level, level)
-      _ -> changeset
-    end
-  end
+  defp name(changeset, _name), do: changeset
+
+  defp clean_name(changeset, ""), do: changeset
+
+  defp clean_name(changeset, name),
+    do: Changeset.force_change_attribute(changeset, :name, String.slice(name, 0, 120))
+
+  defp put_level(changeset, draft), do: level(changeset, get(draft, ["limits", "level"]))
+
+  defp level(changeset, level) when level in 1..4,
+    do: Changeset.force_change_attribute(changeset, :level, level)
+
+  defp level(changeset, _level), do: changeset
 
   @doc "Reads a value of a draft by its string keys, or the same keys as atoms a caller used."
   @spec get(map(), [String.t()]) :: term()
-  def get(draft, keys) do
-    Enum.reduce_while(keys, draft, fn key, current ->
-      case current do
-        %{^key => value} -> {:cont, value}
-        %{} -> {:cont, atom_key(current, key)}
-        _ -> {:halt, nil}
-      end
-    end)
-  end
+  def get(draft, keys), do: Enum.reduce_while(keys, draft, &read/2)
+
+  defp read(key, %{} = current) when is_map_key(current, key),
+    do: {:cont, Map.fetch!(current, key)}
+
+  defp read(key, %{} = current), do: {:cont, atom_key(current, key)}
+  defp read(_key, _current), do: {:halt, nil}
 
   defp atom_key(map, key) do
     Map.get(map, String.to_existing_atom(key))

@@ -46,19 +46,7 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     end
 
     @doc false
-    def check(attrs) do
-      url = Map.get(attrs, :url)
-
-      if not is_binary(url) or Net.web_url?(String.trim(url)),
-        do: {:ok, attrs},
-        else:
-          {:error,
-           %{
-             field: :url,
-             action: :url,
-             message: gettext("The address must start with http:// or https://.")
-           }}
-    end
+    def check(attrs), do: Net.url_setting(attrs)
   end
 
   @impl MishkaAutomation.StepType
@@ -73,38 +61,48 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     started = System.monotonic_time(:millisecond)
     result = Net.request(%{method: "GET", url: settings.url, timeout_ms: settings.timeout_ms})
     latency = System.monotonic_time(:millisecond) - started
-
-    {outcome, output} =
-      case result do
-        {:ok, response} -> judge(response, latency, settings)
-        {:error, reason} -> {"unhealthy", %{"reason" => reason}}
-      end
-
-    {:ok, %{outcome: outcome, output: Map.put(output, "latency_ms", latency)}}
+    {outcome, output} = judge(result, latency, settings)
+    answer = %{outcome: outcome, output: Map.put(output, "latency_ms", latency)}
+    {:ok, answer}
   end
 
-  defp judge(response, latency, settings) do
-    reason =
-      cond do
-        not status_ok?(response.status, settings.expect_status) ->
-          gettext("The server answered %{status}.", status: response.status)
+  defp judge({:error, reason}, _latency, _settings), do: {"unhealthy", %{"reason" => reason}}
 
-        latency > settings.max_latency_ms ->
-          gettext("The answer took %{ms} ms.", ms: latency)
-
-        settings.contains && not body_has?(response.body, settings.contains) ->
-          gettext("The answer does not hold the expected text.")
-
-        true ->
-          nil
-      end
-
+  defp judge({:ok, response}, latency, settings) do
+    reason = problem(response, latency, settings)
     output = %{"status" => response.status, "reason" => reason}
-    {if(reason, do: "unhealthy", else: "healthy"), output}
+    {health(reason), output}
   end
 
-  defp status_ok?(status, []), do: status in 200..399
-  defp status_ok?(status, expected), do: status in expected
+  defp problem(response, latency, settings) do
+    with :ok <- status(response.status, settings.expect_status),
+         :ok <- speed(latency, settings.max_latency_ms),
+         :ok <- body(response.body, settings.contains) do
+      nil
+    end
+  end
+
+  defp status(status, expected), do: status(status, expected?(status, expected), :checked)
+
+  defp status(_status, true, :checked), do: :ok
+
+  defp status(status, false, :checked),
+    do: gettext("The server answered %{status}.", status: status)
+
+  defp expected?(status, []), do: status in 200..399
+  defp expected?(status, expected), do: status in expected
+
+  defp speed(latency, most) when latency <= most, do: :ok
+  defp speed(latency, _most), do: gettext("The answer took %{ms} ms.", ms: latency)
+
+  defp body(_body, nil), do: :ok
+  defp body(body, text), do: holds(body_has?(body, text))
+
+  defp holds(true), do: :ok
+  defp holds(false), do: gettext("The answer does not hold the expected text.")
+
+  defp health(nil), do: "healthy"
+  defp health(_reason), do: "unhealthy"
 
   defp body_has?(body, text) when is_binary(body), do: String.contains?(body, text)
   defp body_has?(body, text), do: body |> JSON.encode!() |> String.contains?(text)

@@ -10,7 +10,9 @@ defmodule MishkaAutomation.StepTypes.Condition do
   `steps.fetch.output.status`, or `steps.fetch.output.items.0.sku` for a list item. It compares
   the value with `Jido.Expr`, so the operators are a fixed, data-only set and nothing is evaluated.
   A rule's value comes from a form as text, so it takes the type of the value it is compared with
-  (`"200"` against a status of `200`).
+  (`"200"` against a status of `200`). Ordering across types (a number against text) would follow
+  Erlang's term order in `Jido.Expr`, which a person would not expect, so such a comparison is
+  false.
   """
 
   use MishkaAutomation.StepType,
@@ -120,8 +122,6 @@ defmodule MishkaAutomation.StepTypes.Condition do
   defp operator("lt"), do: :<
   defp operator("lte"), do: :<=
 
-  # Ordering across types (a number against text) holds by term order in Jido.Expr, which a
-  # person would not expect; such a comparison is false instead.
   defp expr(op, [left, right])
        when op in [:>, :>=, :<, :<=] and not (is_number(left) and is_number(right)) and
               not (is_binary(left) and is_binary(right)),
@@ -129,26 +129,25 @@ defmodule MishkaAutomation.StepTypes.Condition do
 
   defp expr(op, operands) do
     with {:ok, expression} <- Jido.Expr.new(op, operands),
-         {:ok, result} <- Jido.Expr.evaluate(expression) do
-      result == true
+         {:ok, true} <- Jido.Expr.evaluate(expression) do
+      true
     else
-      _ -> false
+      _other -> false
     end
   end
 
-  defp like(left, value) when is_number(left) and is_binary(value) do
-    case Float.parse(String.trim(value)) do
-      {number, ""} ->
-        if is_integer(left) and number == trunc(number), do: trunc(number), else: number
-
-      _ ->
-        value
-    end
-  end
+  defp like(left, value) when is_number(left) and is_binary(value),
+    do: number_like(left, Float.parse(String.trim(value)), value)
 
   defp like(left, "true") when is_boolean(left), do: true
   defp like(left, "false") when is_boolean(left), do: false
   defp like(_left, value), do: value
+
+  defp number_like(left, {number, ""}, _value) when is_integer(left) and number == trunc(number),
+    do: trunc(number)
+
+  defp number_like(_left, {number, ""}, _value), do: number
+  defp number_like(_left, _parsed, value), do: value
 
   defp to_text(value) when is_binary(value), do: value
   defp to_text(value) when is_number(value) or is_boolean(value), do: to_string(value)

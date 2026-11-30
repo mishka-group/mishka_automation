@@ -20,6 +20,19 @@ defmodule MishkaAutomation.Schema do
 
   An error of `cast/2` has guarded_struct's shape, with `:field` the path of the field as a string
   (`"address.city"`, `"items.2.sku"`), so a form shows it on the field it belongs to.
+
+  ## How a value is read
+
+    * A form sends text, and an API or a trigger may send typed values; both end as the field's
+      type. A form sends a list as a map keyed `"0"`, `"1"`…, read in the order of its keys.
+    * A key is read as given, or as an atom only when that atom already exists, so no lookup ever
+      makes one.
+    * Dates and times are kept as ISO text; their check is the parse, since the `date` and
+      `datetime` ops expect structs.
+    * `url` is checked here, not by guarded_struct's `url` op, which asks DNS.
+    * Fields are built by the main validator, not by `structs:`, because guarded_struct hands a
+      main validator only the plain fields and the names are compared once built. A default must
+      pass its own field, so a shape never offers a value it would refuse.
   """
 
   use GuardedStruct
@@ -42,36 +55,32 @@ defmodule MishkaAutomation.Schema do
         "The top level of the shape, in the order the form shows them, each built with `MishkaAutomation.Schema.Field`."
   end
 
-  # The fields are built here, not by `structs:`: guarded_struct hands a main validator the plain
-  # fields only, and the names must be compared once the fields are built.
   @doc false
   def check(attrs) do
     with {:ok, fields} <- Field.build_list(Map.get(attrs, :fields) || []) do
-      check_defaults(Map.put(attrs, :fields, fields))
+      attrs
+      |> Map.put(:fields, fields)
+      |> check_defaults()
     end
   end
 
-  # A default must pass its own field's rules, so a shape never offers a value it would refuse.
   defp check_defaults(attrs) do
     attrs.fields
     |> Enum.reject(&is_nil(&1.default))
-    |> Enum.find_value({:ok, attrs}, fn field ->
-      case cast_field(field, field.default, field.name) do
-        {:ok, _value} ->
-          nil
+    |> Enum.find_value({:ok, attrs}, &default_error/1)
+  end
 
-        {:error, [%{message: message} | _]} ->
-          {:error,
-           [
-             %{
-               field: :fields,
-               action: :main_validator,
-               message:
-                 gettext("The default of %{name}: %{message}", name: field.name, message: message)
-             }
-           ]}
-      end
-    end)
+  defp default_error(field) do
+    field
+    |> cast_field(field.default, field.name)
+    |> default_error(field)
+  end
+
+  defp default_error({:ok, _value}, _field), do: nil
+
+  defp default_error({:error, [%{message: message} | _]}, field) do
+    text = gettext("The default of %{name}: %{message}", name: field.name, message: message)
+    {:error, [%{field: :fields, action: :main_validator, message: text}]}
   end
 
   @doc """
@@ -97,7 +106,7 @@ defmodule MishkaAutomation.Schema do
     "validate(" <> Enum.join(ops, ", ") <> ")"
   end
 
-  defp type_ops(type) when type in ~w(string text), do: ["string"]
+  defp type_ops(type) when type in ~w(string text select), do: ["string"]
   defp type_ops("integer"), do: ["integer"]
   defp type_ops("float"), do: ["number"]
   defp type_ops("boolean"), do: ["boolean"]
@@ -105,53 +114,49 @@ defmodule MishkaAutomation.Schema do
   defp type_ops("datetime"), do: ["datetime"]
   defp type_ops(type) when type in ~w(multi_select list), do: ["list"]
   defp type_ops("group"), do: ["map"]
-  defp type_ops("select"), do: ["string"]
 
   defp bound_ops(%{type: type}) when type in ~w(integer float), do: []
+  defp bound_ops(%{min: min, max: max}), do: bound_op("min_len", min) ++ bound_op("max_len", max)
 
-  defp bound_ops(%{min: min, max: max}) do
-    Enum.reject(
-      [min && "min_len=#{format_number(min)}", max && "max_len=#{format_number(max)}"],
-      &is_nil/1
-    )
-  end
+  defp bound_op(_op, nil), do: []
+  defp bound_op(op, number), do: ["#{op}=#{number}"]
 
-  defp format_number(number), do: Integer.to_string(number)
+  defp format_ops(%{format: "email"}), do: ["email_r"]
 
-  # `url` is checked in `cast/2`: guarded_struct's `url` op asks DNS, which a form check must not.
-  defp format_ops(%{format: format}) when format in ~w(email slug hostname uuid hex_color),
-    do: [if(format == "email", do: "email_r", else: format)]
+  defp format_ops(%{format: format}) when format in ~w(slug hostname uuid hex_color),
+    do: [format]
 
   defp format_ops(_field), do: []
 
   defp cast_fields(fields, value, prefix) do
-    Enum.reduce(fields, {%{}, []}, fn field, {acc, errors} ->
-      path = join(prefix, field.name)
+    fields
+    |> Enum.reduce({%{}, []}, &cast_into(&1, &2, value, prefix))
+    |> collected()
+  end
 
-      case cast_field(field, fetch(value, field.name), path) do
-        {:ok, cast} -> {Map.put(acc, field.name, cast), errors}
-        {:error, more} -> {acc, errors ++ more}
-      end
-    end)
-    |> case do
-      {acc, []} -> {:ok, acc}
-      {_acc, errors} -> {:error, errors}
+  defp cast_into(field, {acc, errors}, value, prefix) do
+    path = join(prefix, field.name)
+
+    case cast_field(field, fetch(value, field.name), path) do
+      {:ok, cast} -> {Map.put(acc, field.name, cast), errors}
+      {:error, more} -> {acc, errors ++ more}
     end
   end
 
-  defp cast_field(field, raw, path) do
-    case blank?(raw) do
-      true when field.required and is_nil(field.default) ->
-        fail(path, :required_fields, gettext("%{label} is required.", label: field.label))
+  defp collected({acc, []}), do: {:ok, acc}
+  defp collected({_acc, errors}), do: {:error, errors}
 
-      true ->
-        {:ok, empty(field)}
+  defp cast_field(field, raw, path), do: cast_field(field, raw, path, blank?(raw))
 
-      false ->
-        with {:ok, value} <- coerce(field, raw, path),
-             {:ok, value} <- run_derives(field, value, path) do
-          check_content(field, value, path)
-        end
+  defp cast_field(%{required: true, default: nil, label: label}, _raw, path, true),
+    do: fail(path, :required_fields, gettext("%{label} is required.", label: label))
+
+  defp cast_field(field, _raw, _path, true), do: {:ok, empty(field)}
+
+  defp cast_field(field, raw, path, false) do
+    with {:ok, value} <- coerce(field, raw, path),
+         {:ok, value} <- run_derives(field, value, path) do
+      check_content(field, value, path)
     end
   end
 
@@ -162,111 +167,115 @@ defmodule MishkaAutomation.Schema do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_value), do: false
 
-  # A form sends text; a value from an API or a trigger may already be typed. Both end as the type.
-  defp coerce(%{type: type}, raw, path) when type in ~w(string text select),
-    do: if(is_binary(raw), do: {:ok, String.trim(raw)}, else: not_type(path))
+  defp coerce(%{type: type}, raw, _path) when type in ~w(string text select) and is_binary(raw) do
+    trimmed = String.trim(raw)
+    {:ok, trimmed}
+  end
 
   defp coerce(%{type: "integer"}, raw, _path) when is_integer(raw), do: {:ok, raw}
 
-  defp coerce(%{type: "integer"}, raw, path) when is_binary(raw) do
-    case Integer.parse(String.trim(raw)) do
-      {number, ""} -> {:ok, number}
-      _ -> not_type(path)
-    end
-  end
+  defp coerce(%{type: "integer"}, raw, path) when is_binary(raw),
+    do: parsed(Integer.parse(String.trim(raw)), path)
 
   defp coerce(%{type: "float"}, raw, _path) when is_number(raw), do: {:ok, raw}
 
-  defp coerce(%{type: "float"}, raw, path) when is_binary(raw) do
-    case Float.parse(String.trim(raw)) do
-      {number, ""} -> {:ok, number}
-      _ -> not_type(path)
-    end
-  end
+  defp coerce(%{type: "float"}, raw, path) when is_binary(raw),
+    do: parsed(Float.parse(String.trim(raw)), path)
 
   defp coerce(%{type: "boolean"}, raw, _path) when is_boolean(raw), do: {:ok, raw}
+  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"], do: {:ok, true}
+  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["false", "off", "0"], do: {:ok, false}
+  defp coerce(%{type: "date"}, raw, path) when is_binary(raw), do: date(String.trim(raw), path)
 
-  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"],
-    do: {:ok, true}
+  defp coerce(%{type: "datetime"}, raw, path) when is_binary(raw),
+    do: datetime(String.trim(raw), path)
 
-  defp coerce(%{type: "boolean"}, raw, _path) when raw in ["false", "off", "0"],
-    do: {:ok, false}
-
-  defp coerce(%{type: "date"}, raw, path) when is_binary(raw) do
-    case Date.from_iso8601(String.trim(raw)) do
-      {:ok, _date} -> {:ok, String.trim(raw)}
-      _ -> not_type(path)
-    end
-  end
-
-  defp coerce(%{type: "datetime"}, raw, path) when is_binary(raw) do
-    case DateTime.from_iso8601(String.trim(raw)) do
-      {:ok, datetime, _offset} -> {:ok, DateTime.to_iso8601(datetime)}
-      _ -> not_type(path)
-    end
-  end
-
-  defp coerce(%{type: "multi_select"}, raw, path) when is_list(raw) do
-    if Enum.all?(raw, &is_binary/1), do: {:ok, Enum.uniq(raw)}, else: not_type(path)
-  end
+  defp coerce(%{type: "multi_select"}, raw, path) when is_list(raw),
+    do: texts(raw, Enum.all?(raw, &is_binary/1), path)
 
   defp coerce(%{type: "group"}, raw, _path) when is_map(raw), do: {:ok, raw}
   defp coerce(%{type: "list"}, raw, _path) when is_list(raw), do: {:ok, raw}
 
-  # A form sends a list as a map keyed "0", "1"…, in the order of its keys.
-  defp coerce(%{type: type}, raw, _path)
-       when type in ~w(list multi_select) and is_map(raw) do
-    {:ok,
-     raw
-     |> Enum.sort_by(fn {key, _} -> index_of(key) end)
-     |> Enum.map(fn {_key, item} -> item end)}
+  defp coerce(%{type: type}, raw, _path) when type in ~w(list multi_select) and is_map(raw) do
+    items =
+      raw
+      |> Enum.sort_by(fn {key, _item} -> index_of(key) end)
+      |> Enum.map(fn {_key, item} -> item end)
+
+    {:ok, items}
   end
 
   defp coerce(_field, _raw, path), do: not_type(path)
 
-  defp index_of(key) do
-    case Integer.parse(to_string(key)) do
-      {n, ""} -> n
-      _ -> :infinity
+  defp parsed({number, ""}, _path), do: {:ok, number}
+  defp parsed(_result, path), do: not_type(path)
+
+  defp date(text, path) do
+    case Date.from_iso8601(text) do
+      {:ok, _date} -> {:ok, text}
+      {:error, _reason} -> not_type(path)
     end
   end
 
-  # Dates are kept as their ISO text, so the guard is a parse, done above; the derive ops for
-  # them expect structs.
+  defp datetime(text, path) do
+    case DateTime.from_iso8601(text) do
+      {:ok, datetime, _offset} -> {:ok, DateTime.to_iso8601(datetime)}
+      {:error, _reason} -> not_type(path)
+    end
+  end
+
+  defp texts(raw, true, _path) do
+    unique = Enum.uniq(raw)
+    {:ok, unique}
+  end
+
+  defp texts(_raw, false, path), do: not_type(path)
+
+  defp index_of(key) do
+    case Integer.parse(to_string(key)) do
+      {n, ""} -> n
+      _other -> :infinity
+    end
+  end
+
   defp run_derives(%{type: type}, value, _path) when type in ~w(date datetime),
     do: {:ok, value}
 
   defp run_derives(field, value, path) do
-    case Validate.run(derives(field), value) do
-      {:ok, value} -> {:ok, value}
-      {:error, errors} -> {:error, Enum.map(errors, &at(&1, path))}
-    end
+    field
+    |> derives()
+    |> Validate.run(value)
+    |> placed(path)
   end
 
-  defp check_content(%{type: "select", options: options}, value, path) do
-    if Enum.any?(options, &(&1.value == value)),
-      do: {:ok, value},
-      else: fail(path, :enum, gettext("Pick one of the offered options."))
+  defp placed({:ok, value}, _path), do: {:ok, value}
+
+  defp placed({:error, errors}, path) do
+    at_path = Enum.map(errors, &%{&1 | field: path})
+    {:error, at_path}
   end
+
+  defp check_content(%{type: "select", options: options}, value, path),
+    do:
+      chosen(
+        Enum.any?(options, &(&1.value == value)),
+        value,
+        path,
+        gettext("Pick one of the offered options.")
+      )
 
   defp check_content(%{type: "multi_select", options: options}, values, path) do
     allowed = MapSet.new(options, & &1.value)
 
-    if Enum.all?(values, &MapSet.member?(allowed, &1)),
-      do: {:ok, values},
-      else: fail(path, :enum, gettext("Pick only the offered options."))
+    chosen(
+      Enum.all?(values, &MapSet.member?(allowed, &1)),
+      values,
+      path,
+      gettext("Pick only the offered options.")
+    )
   end
 
-  defp check_content(%{format: "url"}, value, path) do
-    case URI.new(value) do
-      {:ok, %URI{scheme: scheme, host: host}}
-      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
-        {:ok, value}
-
-      _ ->
-        fail(path, :url, gettext("Enter a web address that starts with http:// or https://."))
-    end
-  end
+  defp check_content(%{format: "url"}, value, path), do: web(URI.new(value), value, path)
 
   defp check_content(%{type: "group", fields: fields}, value, path),
     do: cast_fields(fields, value, path)
@@ -274,56 +283,57 @@ defmodule MishkaAutomation.Schema do
   defp check_content(%{type: "list", fields: fields}, items, path) do
     items
     |> Stream.with_index()
-    |> Enum.reduce({[], []}, fn {item, index}, {acc, errors} ->
-      item_path = join(path, Integer.to_string(index))
-
-      result =
-        if is_map(item), do: cast_fields(fields, item, item_path), else: not_type(item_path)
-
-      case result do
-        {:ok, cast} -> {[cast | acc], errors}
-        {:error, more} -> {acc, errors ++ more}
-      end
-    end)
-    |> case do
-      {acc, []} -> {:ok, Enum.reverse(acc)}
-      {_acc, errors} -> {:error, errors}
-    end
+    |> Enum.reduce({[], []}, &cast_item(&1, &2, fields, path))
+    |> collected_list()
   end
 
-  defp check_content(%{type: type, min: min, max: max} = field, value, path)
-       when type in ~w(integer float) do
-    cond do
-      is_number(min) and value < min ->
-        fail(path, :min, gettext("%{label} is at least %{min}.", label: field.label, min: min))
+  defp check_content(%{type: type, min: min} = field, value, path)
+       when type in ~w(integer float) and is_number(min) and value < min,
+       do: fail(path, :min, gettext("%{label} is at least %{min}.", label: field.label, min: min))
 
-      is_number(max) and value > max ->
-        fail(path, :max, gettext("%{label} is at most %{max}.", label: field.label, max: max))
-
-      true ->
-        {:ok, value}
-    end
-  end
+  defp check_content(%{type: type, max: max} = field, value, path)
+       when type in ~w(integer float) and is_number(max) and value > max,
+       do: fail(path, :max, gettext("%{label} is at most %{max}.", label: field.label, max: max))
 
   defp check_content(_field, value, _path), do: {:ok, value}
 
-  # A value's keys are strings from a form, or atoms from code that built the map itself. The
-  # atom is looked up only when it already exists, so no lookup ever makes one.
-  defp fetch(value, name) do
-    case Map.fetch(value, name) do
-      {:ok, found} ->
-        found
+  defp chosen(true, value, _path, _message), do: {:ok, value}
+  defp chosen(false, _value, path, message), do: fail(path, :enum, message)
 
-      :error ->
-        try do
-          Map.get(value, String.to_existing_atom(name))
-        rescue
-          ArgumentError -> nil
-        end
+  defp web({:ok, %URI{scheme: scheme, host: host}}, value, _path)
+       when scheme in ["http", "https"] and is_binary(host) and host != "",
+       do: {:ok, value}
+
+  defp web(_uri, _value, path),
+    do: fail(path, :url, gettext("Enter a web address that starts with http:// or https://."))
+
+  defp cast_item({item, index}, {acc, errors}, fields, path) do
+    item_path = join(path, Integer.to_string(index))
+
+    case cast_list_item(item, fields, item_path) do
+      {:ok, cast} -> {[cast | acc], errors}
+      {:error, more} -> {acc, errors ++ more}
     end
   end
 
-  defp at(error, path), do: %{error | field: path}
+  defp cast_list_item(item, fields, path) when is_map(item), do: cast_fields(fields, item, path)
+  defp cast_list_item(_item, _fields, path), do: not_type(path)
+
+  defp collected_list({acc, []}) do
+    items = Enum.reverse(acc)
+    {:ok, items}
+  end
+
+  defp collected_list({_acc, errors}), do: {:error, errors}
+
+  defp fetch(value, name) when is_map_key(value, name), do: Map.fetch!(value, name)
+  defp fetch(value, name), do: Map.get(value, existing_atom(name))
+
+  defp existing_atom(name) do
+    String.to_existing_atom(name)
+  rescue
+    ArgumentError -> nil
+  end
 
   defp join(nil, name), do: name
   defp join(prefix, name), do: prefix <> "." <> name

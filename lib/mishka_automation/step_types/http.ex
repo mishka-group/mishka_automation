@@ -49,25 +49,11 @@ defmodule MishkaAutomation.StepTypes.Http do
 
     @doc false
     def check(attrs) do
-      with :ok <- check_url(Map.get(attrs, :url)),
+      with {:ok, attrs} <- Net.url_setting(attrs),
            :ok <- MishkaAutomation.StepTypes.Http.check_headers(Map.get(attrs, :headers)) do
         {:ok, attrs}
       end
     end
-
-    defp check_url(url) when is_binary(url) do
-      if Net.web_url?(String.trim(url)),
-        do: :ok,
-        else:
-          {:error,
-           %{
-             field: :url,
-             action: :url,
-             message: gettext("The address must start with http:// or https://.")
-           }}
-    end
-
-    defp check_url(_url), do: :ok
   end
 
   @impl MishkaAutomation.StepType
@@ -81,12 +67,15 @@ defmodule MishkaAutomation.StepTypes.Http do
   def check_headers(nil), do: :ok
 
   def check_headers(headers) when is_map(headers) and map_size(headers) <= 50 do
-    if Enum.all?(headers, fn {name, value} -> header_name?(name) and header_value?(value) end),
-      do: :ok,
-      else: headers_error()
+    headers
+    |> Enum.all?(fn {name, value} -> header_name?(name) and header_value?(value) end)
+    |> plain_headers()
   end
 
   def check_headers(_headers), do: headers_error()
+
+  defp plain_headers(true), do: :ok
+  defp plain_headers(false), do: headers_error()
 
   defp header_name?(name),
     do: is_binary(name) and Regex.match?(~r/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/, name)
@@ -106,39 +95,41 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   @impl Jido.Action
   def run(%{settings: settings}, context) do
-    headers = idempotency(settings, context)
+    request = %{
+      method: settings.method,
+      url: settings.url,
+      headers: idempotency(settings, context),
+      body: settings.body,
+      timeout_ms: settings.timeout_ms
+    }
 
-    case Net.request(%{
-           method: settings.method,
-           url: settings.url,
-           headers: headers,
-           body: settings.body,
-           timeout_ms: settings.timeout_ms
-         }) do
-      {:ok, response} ->
-        output = %{
-          "status" => response.status,
-          "headers" =>
-            Map.new(response.headers, fn {name, values} -> {name, Enum.join(values, ", ")} end),
-          "body" => response.body
-        }
-
-        if expected?(response.status, settings.expect_status),
-          do: {:ok, %{outcome: "ok", output: output}},
-          else: {:error, gettext("The server answered %{status}.", status: response.status)}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
+    request
+    |> Net.request()
+    |> answered(settings.expect_status)
   end
 
-  defp idempotency(%{method: method, headers: headers}, context)
-       when method not in ["GET", "HEAD"] do
-    case Map.get(context, :key) do
-      key when is_binary(key) -> Map.put_new(headers || %{}, "idempotency-key", key)
-      _ -> headers || %{}
-    end
+  defp answered({:ok, response}, expected),
+    do: answered(response, expected?(response.status, expected))
+
+  defp answered({:error, reason}, _expected), do: {:error, reason}
+
+  defp answered(response, true) do
+    output = %{
+      "status" => response.status,
+      "headers" =>
+        Map.new(response.headers, fn {name, values} -> {name, Enum.join(values, ", ")} end),
+      "body" => response.body
+    }
+
+    {:ok, %{outcome: "ok", output: output}}
   end
+
+  defp answered(response, false),
+    do: {:error, gettext("The server answered %{status}.", status: response.status)}
+
+  defp idempotency(%{method: method, headers: headers}, %{key: key})
+       when method not in ["GET", "HEAD"] and is_binary(key),
+       do: Map.put_new(headers || %{}, "idempotency-key", key)
 
   defp idempotency(%{headers: headers}, _context), do: headers || %{}
 

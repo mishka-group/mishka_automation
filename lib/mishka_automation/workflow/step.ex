@@ -81,7 +81,8 @@ defmodule MishkaAutomation.Workflow.Step do
   def check(attrs) do
     with {:ok, retry} <- Definition.part(attrs, :retry, Retry),
          {:ok, position} <- Definition.part(attrs, :position, Position) do
-      {:ok, Map.merge(attrs, %{retry: retry, position: position})}
+      checked = Map.merge(attrs, %{retry: retry, position: position})
+      {:ok, checked}
     end
   end
 end
