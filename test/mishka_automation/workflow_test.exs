@@ -182,19 +182,31 @@ defmodule MishkaAutomation.WorkflowTest do
                      %{workflow_id: ^workflow_id, outcome: :published}}
   end
 
-  test "every change is broadcast for the site's list and for the workflow", ctx do
+  test "every change is broadcast in gervaz's realtime shape and for the workflow", ctx do
     endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
-    endpoint.subscribe("automation:workflow:#{ctx.site.id}:changed")
+    site_topic = "automation:workflow:#{ctx.site.id}:created"
+    endpoint.subscribe(site_topic)
+    endpoint.subscribe("automation:workflow:created")
+    endpoint.subscribe("automation:workflow:#{ctx.site.id}:updated")
 
     {:ok, workflow} = create(ctx, %{draft: good_draft()})
-    assert_receive %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{data: %{id: id}}}
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      topic: ^site_topic,
+      payload: %Ash.Notifier.Notification{data: %{id: id}}
+    }
+
     assert id == workflow.id
+    assert_receive %Phoenix.Socket.Broadcast{topic: "automation:workflow:created"}
 
     endpoint.subscribe("automation:workflow:#{workflow.id}")
     endpoint.subscribe("automation:version:#{workflow.id}:published")
     {:ok, _} = act(ctx, workflow, :publish, %{})
 
-    assert_receive %Phoenix.Socket.Broadcast{topic: "automation:workflow:" <> _, event: "publish"}
+    one = "automation:workflow:#{workflow.id}"
+    updated = "automation:workflow:#{ctx.site.id}:updated"
+    assert_receive %Phoenix.Socket.Broadcast{topic: ^one, event: "publish"}
+    assert_receive %Phoenix.Socket.Broadcast{topic: ^updated, event: "publish"}
 
     assert_receive %Phoenix.Socket.Broadcast{
       event: "create",

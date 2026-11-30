@@ -31,7 +31,9 @@ defmodule MishkaAutomation.Run do
   Automation hold every role. The person who starts a run is kept as its actor; the engine's
   steps act as them.
 
-  Every change is broadcast on `automation:run:<site_id>:changed` and `automation:run:<id>`.
+  Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
+  every site and `automation:run:<site_id>:created|updated` for one (the Workflows list reads the
+  run's workflow row again on them), and on `automation:run:<id>` for one run's page.
   """
 
   use Ash.Resource,
@@ -99,6 +101,11 @@ defmodule MishkaAutomation.Run do
 
   actions do
     defaults [:read]
+
+    read :read_any do
+      description "Reads runs of any site: the runs of the workflows a list shows, for a master on All sites."
+      multitenancy :bypass
+    end
 
     create :start do
       description "Starts a run of a workflow by hand, with its input, optionally in the sandbox."
@@ -210,8 +217,8 @@ defmodule MishkaAutomation.Run do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:run"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
     publish_all :update, [:id]
   end
 
@@ -278,7 +285,11 @@ defmodule MishkaAutomation.Run do
     end
 
     belongs_to :workflow, MishkaAutomation.Workflow, allow_nil?: false, public?: true
-    belongs_to :version, MishkaAutomation.Version, public?: true
+
+    belongs_to :version, MishkaAutomation.Version do
+      public? true
+      read_action :read_any
+    end
 
     belongs_to :started_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
@@ -292,6 +303,22 @@ defmodule MishkaAutomation.Run do
   signals_in do
     from MishkaAutomation.Signals do
       on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
+    end
+  end
+
+  calculations do
+    calculate :current_step_name,
+              :string,
+              expr(
+                fragment(
+                  "(SELECT s ->> 'name' FROM jsonb_array_elements(COALESCE(?, ?) -> 'steps') AS s WHERE s ->> 'id' = ? LIMIT 1)",
+                  definition,
+                  version.definition,
+                  current_step_id
+                )
+              ) do
+      public? true
+      description "The name of the step it is at, from the definition it runs."
     end
   end
 end

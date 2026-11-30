@@ -55,6 +55,11 @@ defmodule MishkaAutomation.Version do
   actions do
     defaults [:read]
 
+    read :read_any do
+      description "Reads a version of any site: a workflow's live one, for a master on All sites."
+      multitenancy :bypass
+    end
+
     read :for_workflow do
       description "One workflow's versions, the newest first."
       argument :workflow_id, :uuid, allow_nil?: false

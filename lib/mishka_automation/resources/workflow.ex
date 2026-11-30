@@ -27,14 +27,26 @@ defmodule MishkaAutomation.Workflow do
 
   ## States
 
-  `draft` (never published), `active`, `paused` (starts nothing; keeps why and who), `archived`
-  (hidden from the list, and the only state a workflow can be deleted from). The shown state of
-  the pages (failing, waiting, running…) comes from runs, in #11.
+  `draft` (never published), `active`, `paused` (starts nothing; keeps why, who and when),
+  `archived` (hidden from the list, and the only state a workflow can be deleted from).
+
+  The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
+  and an active workflow by its newest run: `running` (queued or running), `waiting`, `failing`
+  (it failed), else `healthy`. The Workflows list reads it with the newest run (`latest_run`), the
+  last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
+  `trigger_kind`) and its steps (`step_count`), all in the page's own read: aggregates and
+  calculations, and two relationship loads for the whole page.
+
+  The list reads with `:lanes` (one site) or `:master_read` (every site, for a master on All
+  sites), a page at a time. Both take `per_state`, which keeps
+  the newest few of each shown state, the Board's columns
+  (`MishkaAutomation.Resources.Preparations.FirstOfEachState`).
 
   ## Real time
 
   Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
-  reload: `automation:workflow:<site_id>:changed` for a site's list, and
+  reload, in mishka_gervaz's realtime shape: `automation:workflow:created|updated|destroyed` for
+  every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
   `automation:workflow:<id>` for one workflow's page.
 
   Another extension reacts to a workflow through mishka_installer: every action fires
@@ -103,6 +115,32 @@ defmodule MishkaAutomation.Workflow do
   actions do
     defaults [:read]
 
+    read :lanes do
+      description "Reads the workflows of one site, a page at a time: the Workflows list."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :per_state, :integer do
+        description "Only the newest this many of each shown state, the Board's columns."
+        constraints min: 1, max: 20
+      end
+
+      prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+    end
+
+    read :master_read do
+      description "Reads the workflows of every site at once: a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :per_state, :integer do
+        description "Only the newest this many of each shown state, the Board's columns."
+        constraints min: 1, max: 20
+      end
+
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+    end
+
     read :read_any do
       description "Reads a workflow of any site, for the core's site check (TenantIsolation)."
       multitenancy :bypass
@@ -159,6 +197,7 @@ defmodule MishkaAutomation.Workflow do
       validate attribute_equals(:state, :active)
       change set_attribute(:state, :paused)
       change set_attribute(:paused_reason, arg(:reason))
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
     end
 
@@ -264,9 +303,9 @@ defmodule MishkaAutomation.Workflow do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:workflow"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
     publish_all :update, [:id]
     publish_all :destroy, [:id]
   end
@@ -318,6 +357,12 @@ defmodule MishkaAutomation.Workflow do
     attribute :level_reason, :string, public?: true
 
     attribute :paused_reason, :string, public?: true
+
+    attribute :paused_at, :utc_datetime_usec do
+      public? true
+      description "When it was last paused; kept after it is turned on again."
+    end
+
     attribute :archived_reason, :string, public?: true
     attribute :archived_at, :utc_datetime_usec, public?: true
 
@@ -336,21 +381,44 @@ defmodule MishkaAutomation.Workflow do
     belongs_to :project, MishkaAutomation.Project do
       allow_nil? false
       public? true
+      read_action :read_any
       description "Who may see, run and change it comes from the roles in this project."
     end
 
     belongs_to :owner, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
+      sortable? false
       description "Hears about failures; the person who made it until another is chosen."
     end
 
     belongs_to :live_version, MishkaAutomation.Version do
       public? true
+      read_action :read_any
       description "The version that runs; none until the first publish."
     end
 
-    has_many :runs, MishkaAutomation.Run, public?: true
+    has_many :runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+    end
+
+    has_one :latest_run, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      from_many? true
+      sort inserted_at: :desc
+      description "Its newest run, the one the Workflows list draws."
+    end
+
+    has_many :recent_runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      sort inserted_at: :desc
+      limit 20
+      description "Its last 20 runs, newest first."
+    end
 
     has_many :versions, MishkaAutomation.Version do
       public? true
@@ -373,7 +441,113 @@ defmodule MishkaAutomation.Workflow do
     end
   end
 
+  calculations do
+    calculate :shown_state,
+              :atom,
+              expr(
+                cond do
+                  state == :draft -> :draft
+                  state == :paused -> :paused
+                  state == :archived -> :archived
+                  latest_run_state in [:queued, :running] -> :running
+                  latest_run_state == :waiting -> :waiting
+                  latest_run_state == :failed -> :failing
+                  true -> :healthy
+                end
+              ) do
+      public? true
+      constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
+
+      description "The state the pages show (#75): its own state, and for one that runs, its newest run's."
+    end
+
+    calculate :trigger,
+              :map,
+              expr(
+                if is_nil(live_version_id) do
+                  draft[:trigger]
+                else
+                  live_version.definition[:trigger]
+                end
+              ) do
+      public? true
+
+      description "How it starts: the live version's trigger, or the draft's before the first publish."
+    end
+
+    calculate :trigger_kind,
+              :string,
+              expr(
+                if is_nil(live_version_id) do
+                  draft[:trigger][:type]
+                else
+                  live_version.definition[:trigger][:type]
+                end
+              ) do
+      public? true
+    end
+
+    calculate :step_count,
+              :integer,
+              expr(
+                if is_nil(live_version_id) do
+                  fragment("jsonb_array_length(COALESCE(? -> 'steps', '[]'::jsonb))", draft)
+                else
+                  live_version.step_count
+                end
+              ) do
+      public? true
+    end
+
+    calculate :well_share,
+              :float,
+              expr(
+                if finished_run_count == 0 do
+                  nil
+                else
+                  type(succeeded_run_count, :float) / finished_run_count
+                end
+              ) do
+      public? true
+      description "The share of its finished runs that finished well, `nil` before the first."
+    end
+  end
+
   aggregates do
     count :version_count, :versions, public?: true
+
+    first :latest_run_state, :runs, :state do
+      public? true
+      sort inserted_at: :desc
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :run_count, :runs do
+      public? true
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :finished_run_count, :runs do
+      public? true
+      filter expr(state in [:succeeded, :failed])
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :succeeded_run_count, :runs do
+      public? true
+      filter expr(state == :succeeded)
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :runs_today, :runs do
+      public? true
+      filter expr(inserted_at >= start_of_day(now()))
+      multitenancy :bypass
+      authorize? false
+    end
   end
 end
