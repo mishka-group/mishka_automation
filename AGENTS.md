@@ -233,6 +233,14 @@ Before writing a new piece, find the same shape already built and follow it:
     Ash extension, read its CHANGELOG and the blog since the last version, and update
     `docs/agents/ash.md` with what we now use or why we do not yet.
 
+25. **Read the library's source before writing a helper for it**: before any helper, wrapper,
+    query, worker, check or plugin around a library (Oban, Ash and its extensions, Jido, Phoenix,
+    LiveView, Req…), read that library's own code in `deps/<pkg>` (and its companions: Oban Web
+    and Oban's plugins for Oban, the Ash extensions and their guides for Ash) for a function,
+    plugin or pattern that already does it. When it exists, call it. When it does not, take the
+    idea and the shape from how they solved the nearest problem, so ours reads like theirs. The
+    commit or the handoff names what you checked (`deps/oban/lib/oban/...`).
+
 ## Planning
 
 The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
