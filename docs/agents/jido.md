@@ -54,12 +54,12 @@ Ash boundary, and can isolate sites.
 |---|---|---|---|
 | `jido` (main) | Agents, Actions, Flows, Signals, Durable, AI, Statechart and Ecto persistence plugins | Every step is a Jido Action; AI agents; signals | Yes (pinned) |
 | `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned) |
-| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#20-ish stage) | Check for Jido 3 before that stage |
-| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels" and chat triggers | Check for Jido 3 before that stage |
+| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#19, Stage 3) | Check for Jido 3 before #19 |
+| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels", bots and chat triggers (#22, Stage 6) | Check for Jido 3 before #22 |
 | `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | `release/3.0` is maintainer-only, not on Hex: not yet |
-| `jido_memory` | Memory runtime for agents | AI agent memory | Check before the AI stage |
+| `jido_memory` | Memory runtime for agents | Knowledge and memory (#23, Stage 7) | Check before #23 |
 | `jido_browser` | Browser actions for agents | A "read a page" step | Check before use |
-| `jido_eval` | Agent and LLM evaluation | Testing AI steps | Check before the AI stage |
+| `jido_eval` | Agent and LLM evaluation | Checks and evals (#25, Stage 9) | Check before #25 |
 | `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
 | `jizoku` + `kansoku` | Durable workflow runtime (runs, step attempts, retries, approvals, audit in the host's Postgres; the host's workers call `execute_next/1`) and its LiveView dashboard | Could be the engine of #11 | **No, today**: needs `jido ~> 2.4` (we are on 3), own hand-written Ecto migrations and journal tables (not Ash rows), tenancy only as a read-visibility policy. Look again when it moves to Jido 3 |
 | `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |
