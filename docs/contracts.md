@@ -27,6 +27,33 @@ One open PR per repo; each task is a commit in it. Title in commit style. Body:
 
 Only the owner merges.
 
+## Labels, milestones and what blocks what (every issue and every PR)
+
+GitHub is the plan's history, so every issue and PR carries it, set when it is opened, not later:
+
+- **Labels**: only the repository's existing labels (`gh label list`); never invent one. The kind
+  (`enhancement`, `bug`, `documentation`, `question`) and the triage state (`needs-triage`,
+  `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`; see `docs/agents/triage-labels.md`).
+  A missing label is asked for, not created.
+- **Milestone**: the version it ships in, from the existing milestones
+  (`gh api "repos/<owner>/<repo>/milestones?state=all"`). The first PR, #88, is `0.0.1`. A new
+  version's milestone is created only when the owner names that version. A PR takes the milestone
+  of the issue it closes.
+- **What blocks what**: when an issue cannot start before another, it is written in the body
+  (`Blocked by #N`) **and** set on GitHub as a dependency, so both views agree:
+
+      id=$(gh api repos/<owner>/<repo>/issues/<blocker> --jq .id)
+      gh api repos/<owner>/<repo>/issues/<blocked>/dependencies/blocked_by -F issue_id=$id
+
+  A step of a larger issue is a sub-issue of it on GitHub
+  (`gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child id>`), besides
+  `Part of #N` in the body.
+- **History**: one commit per task, `type(scope): what the code now does`; a PR's body names its
+  issue (`Fixes #N` / `Part of #N`); a merged PR leaves its milestone and labels in place; a changed
+  decision is written on the issue as a dated comment, never by rewriting the old text.
+- `gh pr edit` fails on this repository (Projects classic); set a PR's milestone and labels through
+  REST: `gh api -X PATCH repos/<owner>/<repo>/issues/<pr> -F milestone=<number> -f "labels[]=<name>"`.
+
 ## Issue
 
 Title `<Area>: <what a person can do when it is done>`. Body: `Part of #N`, the goal in one or two

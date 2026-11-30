@@ -221,6 +221,9 @@ and refactored before the commit.
 
 The exact shapes are in `docs/contracts.md`.
 
+- Every issue and PR gets the existing labels and its version's milestone, and a blocking issue is
+  set as a GitHub dependency too (`docs/contracts.md`, "Labels, milestones and what blocks what").
+
 - One open PR per repo; a new task is a commit in it. Commits are
   `type(scope): what the code now does`, staged by path. Push only on the owner's word.
 - A PR body is short, for the tester: `## 👀 At a glance` (a Mermaid diagram with emojis), one row
