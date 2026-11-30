@@ -22,6 +22,7 @@ One-time per clone: `git config core.hooksPath .githooks`.
 | Types | `mix dialyzer` (exceptions in `.dialyzer_ignore.exs`, each with its reason) | wrong shapes |
 | Copies | `mix ex_dna --max-clones 0` | copied code |
 | Tests | `mix test --warnings-as-errors` | behaviour |
+| Licenses | `reuse lint` (`REUSE.toml`; the REUSE workflow runs it by hand from Actions) | a file with no SPDX header or entry |
 
 ## Project checks
 

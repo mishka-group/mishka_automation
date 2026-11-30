@@ -1,5 +1,25 @@
 version = 1
 
+# Files that cannot carry an SPDX comment header: Markdown, JSON, YAML, lock and tool files, the
+# license texts, the agent pointer files and the design site and its sources. Source files carry
+# their header in place.
+[[annotations]]
+path = [
+  "REUSE.toml",
+  "LICENSE",
+  "LICENSES/**",
+  ".gitignore",
+  ".tool-versions",
+  ".cursorrules",
+  "mix.lock",
+  "**/*.md",
+  "**/*.json",
+  "**/*.yml",
+  "develop/**",
+]
+SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
+SPDX-License-Identifier = "Apache-2.0"
+
 # The agent skills by Matt Pocock (github.com/mattpocock/skills), kept as he wrote them.
 [[annotations]]
 path = [
