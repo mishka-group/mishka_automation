@@ -101,8 +101,8 @@ Before writing a new piece, find the same shape already built and follow it:
     alone or a hand edit of `mix.exs`:
     - a project: `mix igniter.new <name>` (Phoenix: `mix igniter.new <name> --with phx.new`);
     - a dependency: `mix igniter.install <package>` (it runs the package's own installer);
-    - Ash: `mix ash.gen.domain`, `mix ash.gen.resource`, `mix ash.codegen <name>` for migrations and
-      snapshots (these are Igniter tasks);
+    - Ash: `mix ash.gen.domain` and `mix ash.gen.resource` (Igniter tasks), then
+      `mix ash.codegen <name>` for migrations and snapshots;
     - a new mix task of our own: `mix igniter.gen.task`.
     Edit what the task wrote; never write a migration or a snapshot yourself. Run with `--dry-run`
     first when the change is large.
