@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.TestRouter do
+  @moduledoc """
+  The routes this extension's suite drives, mirroring the CMS's admin and public scopes: the site
+  of the request's host, the signed-in user, and the CMS's entry gate (anything under
+  `admin:dashboard`) before each page's own gate. Dropping any of them changes what a page does, so
+  the suite tests the tenancy and permissions a real host enforces.
+  """
+
+  use Phoenix.Router
+
+  # `extension_routes/1` expands to `live/3`.
+  import Phoenix.LiveView.Router
+  use AshAuthentication.Phoenix.Router
+
+  import MishkaCmsCore.ExtensionRouter
+  import MishkaCmsCore.Runtime.Plugs.SiteLookupPlug, only: [confirm_tenant: 2]
+
+  pipeline :browser do
+    plug(:accepts, ["html"])
+    plug(:fetch_session)
+    plug(:fetch_live_flash)
+    plug(:put_root_layout, html: {MishkaAutomation.TestLayouts, :root})
+    plug(:protect_from_forgery)
+    plug(:put_secure_browser_headers)
+    plug(MishkaCmsCore.Runtime.Plugs.SiteLookupPlug)
+    plug(:load_from_session)
+    plug(:confirm_tenant)
+    plug(:set_actor, :user)
+  end
+
+  scope "/admin/dashboard" do
+    pipe_through([:browser])
+
+    ash_authentication_live_session :test_authenticated_routes,
+      on_mount: [
+        {MishkaCmsCore.LiveUserAuth, :live_user_required},
+        {MishkaCmsCore.LiveUserAuth, {:require_permission, [{:under, "admin:dashboard"}]}}
+      ] do
+      extension_routes(:admin)
+    end
+  end
+end

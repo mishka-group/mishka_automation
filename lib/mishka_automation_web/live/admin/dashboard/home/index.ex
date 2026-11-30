@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
+  @moduledoc """
+  The Automation dashboard at `/admin/dashboard/automation`, the page the sidebar entry opens. It
+  holds the page's frame today; each stage adds what it shows.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation")}}
+  )
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok, assign(socket, :page_title, gettext("Automation"))}
+  end
+end

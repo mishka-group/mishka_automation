@@ -1,0 +1,73 @@
+# Mishka Automation
+
+Workflows, durable runs, human decisions and AI agents for a Mishka CMS site. The tenant words are
+the host's own (`mishka_cms` `GLOSSARY.md` and `AGENTS.md`); they are repeated here so no one guesses.
+
+## Tenants
+
+**Site**:
+One tenant, served on its own host; every tenant resource here carries `site_id`.
+_Avoid_: tenant (in UI text), workspace, account, organization
+
+**Master user**:
+A user with no `site_id` (`MishkaCmsCore.Accounts.Helper.master_user?/1`); it reaches every site,
+limited by its permissions, and signs in at `/auth?master_user=true`.
+_Avoid_: admin, superuser, root, global user
+
+**Site user**:
+A user with a `site_id`; it reads and writes only its own site, whatever it holds.
+_Avoid_: tenant user, local user, customer
+
+**Global record**:
+A row with no `site_id` on a resource that allows it, seen by every site next to its own rows
+(`Preparations.SiteWithGlobals`) and written only by a master user.
+_Avoid_: shared record, default record, system record
+
+**Extension**:
+A package the host installs and wires through Mishka Installer; Mishka Automation is one.
+_Avoid_: module, app, add-on
+
+**Plugin**:
+A module registered on a Mishka Installer event (`use MishkaInstaller.Event.Hook`) that adds or
+changes behaviour without touching the code that fires the event.
+_Avoid_: hook (for the module), callback, integration
+
+## Building
+
+**Workflow**:
+A versioned graph stored as data: steps, branches, capped loops, waits, fan-out and human steps.
+_Avoid_: flow, pipeline, automation, scenario
+
+**Step**:
+One node of a workflow; its type is a Jido Action with a schema, registered on `automation:steps`.
+_Avoid_: node, task, action (when meaning the node)
+
+**CMS action**:
+An action an extension declares once with the Ash AI `tools` DSL; it is a step, an agent tool and an
+MCP tool at once.
+_Avoid_: CMS tool, command
+
+**Trigger**:
+What starts a run: schedule, webhook, CMS event, chat message, button or MCP client, turned into one
+signal shape.
+_Avoid_: hook, starter, event (when meaning the trigger)
+
+## Running
+
+**Run**:
+One execution of one workflow version; every step run is a row written before and after the step.
+_Avoid_: execution, job, instance
+
+**Human step**:
+A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
+_Avoid_: approval step, manual step
+
+**Decision card**:
+What a person sees and answers for a human step; it survives restarts and can expire.
+_Avoid_: task card, approval request, ticket
+
+## Trust
+
+**Autonomy level**:
+A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
+_Avoid_: trust level, mode
