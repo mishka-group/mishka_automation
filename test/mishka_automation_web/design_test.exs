@@ -8,20 +8,19 @@ defmodule MishkaAutomationWeb.DesignTest do
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
 
-  @vocabularies [
-    {:workflow_state, Design.workflow_states()},
-    {:run_state, Design.run_states()},
-    {:step_kind, Design.step_kinds()},
-    {:level, Design.levels()},
-    {:card_kind, Design.card_kinds()},
-    {:trigger_kind, Design.trigger_kinds()}
-  ]
-
   test "every entry of every vocabulary has words and whole colour classes" do
-    for {fun, keys} <- @vocabularies, key <- keys do
-      entry = apply(Design, fun, [key])
+    entries =
+      Enum.map(Design.workflow_states(), &Design.workflow_state/1) ++
+        Enum.map(Design.run_states(), &Design.run_state/1) ++
+        Enum.map(Design.step_kinds(), &Design.step_kind/1) ++
+        Enum.map(Design.levels(), &Design.level/1) ++
+        Enum.map(Design.card_kinds(), &Design.card_kind/1) ++
+        Enum.map(Design.trigger_kinds(), &Design.trigger_kind/1)
 
-      assert is_binary(entry.label) and entry.label != "", "#{fun}(#{inspect(key)}) has no label"
+    assert length(entries) == 34
+
+    for entry <- entries do
+      assert is_binary(entry.label) and entry.label != ""
       assert entry.bg =~ ~r/^bg-\[#[0-9a-f]{6}\]$/
       assert entry.fg =~ ~r/^text-(\[#[0-9a-f]{6}\]|white)$/
       assert entry.dot =~ ~r/^bg-\[#[0-9a-f]{6}\]$/
@@ -44,11 +43,11 @@ defmodule MishkaAutomationWeb.DesignTest do
   end
 
   test "every kind and trigger icon is a design icon" do
-    for {fun, keys} <- [step_kind: Design.step_kinds(), trigger_kind: Design.trigger_kinds()],
-        key <- keys do
-      icon = apply(Design, fun, [key]).icon
-      assert Icons.path(icon), "#{fun}(#{inspect(key)}) names a missing icon #{icon}"
-    end
+    icons =
+      Enum.map(Design.step_kinds(), &Design.step_kind(&1).icon) ++
+        Enum.map(Design.trigger_kinds(), &Design.trigger_kind(&1).icon)
+
+    for icon <- icons, do: assert(Icons.path(icon), "missing design icon #{icon}")
   end
 
   test "the icon set is the design's 86, and an unknown name has no path" do
