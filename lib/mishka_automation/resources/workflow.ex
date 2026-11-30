@@ -27,6 +27,10 @@ defmodule MishkaAutomation.Workflow do
   Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
   reload: `automation:workflow:<site_id>:changed` for a site's list, and
   `automation:workflow:<id>` for one workflow's page.
+
+  Another extension reacts to a workflow through mishka_installer: every action fires
+  `MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook.event_name(MishkaAutomation.Workflow, action)`,
+  such as the one after `:publish`.
   """
 
   use Ash.Resource,
@@ -35,7 +39,7 @@ defmodule MishkaAutomation.Workflow do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
