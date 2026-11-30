@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsCore.Sidebar.Item
 
-  @any_area ["admin:dashboard:automation:*"]
+  @any_area [{:under, "admin:dashboard:automation"}]
 
   @items Enum.map(
            [

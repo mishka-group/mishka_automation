@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Application do
   # The entry in the admin sidebar and every admin page's gate (`sidebar:menus`).
   @sidebar_menus [MishkaAutomationWeb.SidebarMenu]
 
+  # Setting Automation up on a site: its permission names (`installer:extension:install`).
+  @provision [MishkaAutomation.Provision]
+
   # The core's step types (`automation:step_types`, `MishkaAutomation.StepTypes`).
   @step_types [MishkaAutomation.StepTypes.Core]
 
@@ -21,7 +24,7 @@ defmodule MishkaAutomation.Application do
   left out of it never registers, so the event it listens on never reaches it.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @sidebar_menus ++ @step_types
+  def plugins, do: @provision ++ @sidebar_menus ++ @step_types
 
   @impl true
   def start(_type, _args) do

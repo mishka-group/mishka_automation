@@ -8,6 +8,8 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
   setup :serve_localhost!
 
   test "the sidebar entry opens the Automation dashboard for an admin", %{conn: conn} do
@@ -24,6 +26,19 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     # The test host serves no CSP nonce; the real host does, and `design_styles/1` passes it on
     # (`MishkaAutomationWeb.ComponentsTest`).
     assert view |> element("style[data-testid=automation-styles]") |> render() =~ "mk-stripes"
+  end
+
+  test "any Automation area opens the pages, and nothing else does" do
+    site = create_site!()
+    gate = [permissions: MishkaAutomationWeb.SidebarMenu.permissions("automation")]
+
+    workflows =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: site.id)
+
+    blog = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
+
+    assert AccessPermissions.match?(workflows, %{}, gate)
+    refute AccessPermissions.match?(blog, %{}, gate)
   end
 
   test "the entry is one link under Plugins, and every page is gated by it" do
