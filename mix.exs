@@ -65,7 +65,11 @@ defmodule MishkaAutomation.MixProject do
   def application do
     [
       extra_applications: [:logger],
-      mod: {MishkaAutomation.Application, []}
+      mod: {MishkaAutomation.Application, []},
+      # The engine's Oban queue. The CMS adds every extension's declared queues to its own Oban
+      # config (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
+      # triggers have their queue without the host naming Automation; the host's own entry wins.
+      env: [oban_queues: [automation: 10]]
     ]
   end
 
