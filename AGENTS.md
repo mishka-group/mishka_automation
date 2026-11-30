@@ -129,6 +129,14 @@ Before writing a new piece, find the same shape already built and follow it:
     `mix format`, and commit what they change. CI runs them with `--check`. Pin the extension list
     once in `mix.exs` as aliases, as `guarded_struct/mix.exs` does.
 
+16. **Every macro is a Spark DSL, an Ash extension when it can be**: a DSL, a `use` that writes code
+    or any `defmacro` that declares something is built with Spark (`Spark.Dsl`,
+    `Spark.Dsl.Extension`: sections, entities, transformers, verifiers, an `Info` module), never
+    hand-written macros. When it configures a resource or a domain, make it an Ash extension
+    (`extensions: [...]`), as `GuardedStruct.AshResource` and `MishkaGervaz.Resource` are. Plain
+    `defmacro` stays only where Spark has no place (an `ExUnit.CaseTemplate`, a one-line guard).
+    Then rule 15 applies.
+
 ## Planning
 
 The plan is issues in this repository: a plan issue with sub-issues, research as comments. Read the
@@ -148,9 +156,14 @@ open issues before starting, and name them in commits and PRs (`Fixes #N`, `Part
 
 A feature comes with the test structure that helps build it, not only tests of its output: a test
 kit in `lib/` (`MishkaAutomation.Test`), a contract case per plugin kind, stand-ins for outside
-services, test resources in `test/support/`, and `Igniter.Test` for every mix task. Mishka Pay
-(`MishkaPay.Test`, `MishkaPay.ProviderCase`) and Igniter are the models. Read
-`docs/agents/testing.md` before the first test of a feature.
+services, test resources in `test/support/`, and `Igniter.Test` for every mix task. The models:
+- **Igniter**: it built its own test framework, `Igniter.Test` (an in-memory project, assertions that
+  take and return the igniter so a test is one pipe, asserts on effects as diffs, `puts_diff` on
+  failure). Read its source and build ours the same way.
+- **Mishka Pay**: `MishkaPay.Test` (setup, plugins awaited by message, per-test stubs) and
+  `MishkaPay.ProviderCase` (one `use` line runs a plugin's whole contract).
+
+Read `docs/agents/testing.md` before the first test of a feature.
 
 No sleeps, retries or longer timeouts: wait on messages and telemetry. `async: true` unless the test
 changes something every test sees. Run only the tests a change touches while working; the full suite

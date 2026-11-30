@@ -14,6 +14,26 @@ as Mishka Pay and Igniter do. Read this page before writing the first test of a 
 | Test resources and plugins | `mishka_pay/test/support/` (`ash/`, `providers/`, `listeners/`, `gates/`, `credentials/`) | small real Ash resources and plugins made for tests, a `DataCase` with the SQL sandbox |
 | Testing a mix task or installer | `mishka_pay/test/mix/tasks/mishka_pay.install_test.exs`, Igniter's `Igniter.Test` (https://igniter.hexdocs.pm/Igniter.Test.html) | `phx_test_project()` / `test_project()`, `assert_creates/2`, `assert_has_patch/3`, `assert_unchanged/1`; run twice, assert nothing changes; all `async: true`, no files written |
 
+## Learn how Igniter built its own test framework, and build ours the same way
+
+Igniter did not test its tasks by their output files. It made a test framework for itself,
+`Igniter.Test` (source: `deps/igniter/lib/igniter/test.ex`, docs:
+https://igniter.hexdocs.pm/Igniter.Test.html), and every Igniter task is tested with it. Read the
+source before writing our kit. What it does, and what ours copies:
+
+| Igniter.Test | What it gives | Ours (`MishkaAutomation.Test`) |
+|---|---|---|
+| `test_project(files: …)`, `phx_test_project()` | a whole project in memory, nothing on disk, `async: true` | `test_world(sites: …, plugins: …)`: sites, actors and plugins in the sandbox, ready in one call |
+| every assertion takes the igniter and returns it | tests read as one pipe | `test_world() \|> run!(workflow) \|> assert_step(:fetch, :ok) \|> answer_card!(:approve) \|> assert_run(:done)` |
+| `assert_creates`, `assert_has_patch`, `assert_moves`, `assert_rms`, `refute_creates`, `assert_unchanged` | assert on the effect, as a diff, not on the whole output | assert on journal rows, decision cards, signals and events, not on a whole struct |
+| `assert_has_notice`, `assert_has_warning`, `assert_has_issue`, `assert_has_task` | what the task told the user and queued | `assert_notified`, `assert_refused(reason)`, `assert_enqueued(step)` |
+| `apply_igniter/1` | carry the result into the next step of the test | `continue!/1`: the run goes on from its rows, as after a restart |
+| `diff/1`, `puts_diff/1` | show what changed when a test fails | `puts_journal/1`: the run as text, step by step |
+| run twice, `assert_unchanged` | proves the task is idempotent | a retried step with the same key changes nothing |
+
+The names in the right column are a starting point for the first stage; the shape is the rule: an
+in-memory world, pipeable assertions on effects, a text view for failures.
+
 ## The structure for Mishka Automation
 
 ```
@@ -36,7 +56,8 @@ the first stage settles them.
 
 ## Rules
 
-1. A feature lands with its test kit functions, contract case and stand-ins, not only its tests.
+1. A feature lands with its test kit functions, contract case and stand-ins, not only its tests;
+   the kit follows `Igniter.Test`'s shape (in-memory world, pipeable assertions on effects).
 2. Wait on messages and telemetry (`assert_receive`), never `Process.sleep`, retries or a longer
    timeout.
 3. `async: true` by default. A test is `async: false` only when it changes something every test sees
