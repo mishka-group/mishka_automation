@@ -10,6 +10,8 @@ Elixir code comes stage by stage.
 
 - The plan: issue #2 and its sub-issues. Each page has its own issue; the issues win over the design.
 - `.claude/skills/mishka-code-design/`: how Mishka code is written. Follow it for every change.
+- `docs/agents/extension-wiring.md`: how this extension joins the CMS (`_web`, routes, the sidebar,
+  the install plugin, admin pages). Read it before adding a page, a route, a menu entry or a plugin.
 - `.claude/skills/mishka-ci/` and `.claude/skills/mishka-release/` once the package has CI and releases.
 - `docs/INDEX.md`: the handbook (contracts, guardrails), `GLOSSARY.md`, `docs/adr/`, and the newest
   file in `docs/handoffs/`.
