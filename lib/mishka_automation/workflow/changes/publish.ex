@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Changes.Publish do
+  @moduledoc """
+  Makes the next `MishkaAutomation.Version` of a workflow and lets it run, in the action's own
+  transaction. With `source: :draft` it publishes the draft; with `source: :version` it publishes
+  the version named by the `:version_id` argument again, which also becomes the draft.
+
+  The definition is built with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not
+  build, the action fails with its problems and nothing is made. A first publish makes a draft
+  workflow active; a paused one stays paused.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Version
+  alias MishkaAutomation.Workflow.Changes.Draft
+  alias MishkaAutomation.Workflow.Definition
+
+  @impl true
+  def change(changeset, opts, context) do
+    Changeset.before_action(changeset, fn changeset ->
+      with {:ok, stored, note} <- source(opts[:source], changeset),
+           {:ok, definition} <- build(stored, changeset) do
+        publish(changeset, Definition.dump(definition), note, context)
+      else
+        {:error, changeset} -> changeset
+      end
+    end)
+  end
+
+  defp source(:draft, changeset),
+    do: {:ok, changeset.data.draft, Changeset.get_argument(changeset, :note)}
+
+  defp source(:version, changeset) do
+    version_id = Changeset.get_argument(changeset, :version_id)
+
+    Version
+    |> Ash.Query.filter(id == ^version_id and workflow_id == ^changeset.data.id)
+    |> Ash.read_one(tenant: changeset.tenant, authorize?: false)
+    |> case do
+      {:ok, %Version{} = version} ->
+        note =
+          Changeset.get_argument(changeset, :note) ||
+            gettext("Restored from version %{number}.", number: version.number)
+
+        {:ok, version.definition, note}
+
+      _ ->
+        {:error,
+         Changeset.add_error(changeset,
+           field: :version_id,
+           message: gettext("This version is not one of this workflow's.")
+         )}
+    end
+  end
+
+  # Each problem becomes an error on `:draft`, so a form shows them where the Builder does.
+  defp build(stored, changeset) do
+    case Definition.builder(stored) do
+      {:ok, definition} ->
+        {:ok, definition}
+
+      {:error, _errors} ->
+        {:error,
+         Enum.reduce(Draft.problems(stored), changeset, fn problem, changeset ->
+           Changeset.add_error(changeset, field: :draft, message: message(problem))
+         end)}
+    end
+  end
+
+  defp message(%{"step" => step, "message" => message}),
+    do: gettext("Step %{step}: %{message}", step: step, message: message)
+
+  defp message(%{"message" => message}), do: message
+
+  defp publish(changeset, stored, note, context) do
+    number = next_number(changeset)
+
+    Version
+    |> Changeset.for_create(
+      :create,
+      %{
+        workflow_id: changeset.data.id,
+        number: number,
+        definition: stored,
+        note: note,
+        published_by_id: actor_id(context)
+      },
+      tenant: changeset.tenant,
+      authorize?: false
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, version} ->
+        changeset
+        |> Draft.put(stored)
+        |> Changeset.force_change_attributes(%{
+          live_version_id: version.id,
+          state: if(changeset.data.state == :draft, do: :active, else: changeset.data.state)
+        })
+
+      {:error, error} ->
+        Changeset.add_error(changeset, error)
+    end
+  end
+
+  defp next_number(changeset) do
+    Version
+    |> Ash.Query.filter(workflow_id == ^changeset.data.id)
+    |> Ash.max(:number, tenant: changeset.tenant, authorize?: false)
+    |> case do
+      {:ok, nil} -> 1
+      {:ok, number} -> number + 1
+    end
+  end
+
+  defp actor_id(%{actor: %{id: id}}), do: id
+  defp actor_id(_context), do: nil
+end

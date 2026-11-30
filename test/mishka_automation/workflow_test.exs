@@ -1,0 +1,223 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.WorkflowTest do
+  use MishkaAutomation.DataCase, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Version, Workflow}
+
+  @area "admin:dashboard:automation:workflow"
+
+  @steps [
+    %{
+      "id" => "fetch",
+      "type" => "http",
+      "name" => "Fetch",
+      "settings" => %{"url" => "https://example.com"}
+    },
+    %{
+      "id" => "ask",
+      "type" => "approval",
+      "name" => "Ask",
+      "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+    }
+  ]
+
+  setup do
+    site = create_site!()
+    other = create_site!()
+
+    %{
+      site: site,
+      other: other,
+      editor: create_user_with_permissions!([@area], site_id: site.id),
+      stranger: create_user_with_permissions!([@area], site_id: other.id),
+      nobody: create_user!(site_id: site.id),
+      master: create_user_with_permissions!(["admin:dashboard:*"])
+    }
+  end
+
+  defp create(ctx, params, actor \\ nil) do
+    Workflow
+    |> Ash.Changeset.for_create(:create, params, actor: actor || ctx.editor, tenant: ctx.site.id)
+    |> Ash.create()
+  end
+
+  defp act(ctx, workflow, action, params \\ %{}, actor \\ nil) do
+    workflow
+    |> Ash.Changeset.for_update(action, params, actor: actor || ctx.editor, tenant: ctx.site.id)
+    |> Ash.update()
+  end
+
+  defp good_draft(name \\ "Digest") do
+    %{
+      "meta" => %{"name" => name},
+      "trigger" => %{"type" => "manual"},
+      "steps" => @steps,
+      "edges" => [%{"from" => "fetch", "to" => "ask"}]
+    }
+  end
+
+  defp versions(ctx, workflow) do
+    Version
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.read!(actor: ctx.editor, tenant: ctx.site.id)
+  end
+
+  test "starts as a draft with its problems listed, and the person who made it", ctx do
+    assert {:ok, workflow} = create(ctx, %{name: "  Morning digest  "})
+
+    assert workflow.state == :draft
+    assert workflow.name == "Morning digest"
+    assert workflow.created_by_id == ctx.editor.id
+    assert workflow.draft["meta"]["name"] == "Morning digest"
+    assert workflow.draft["trigger"] == %{"type" => "manual"}
+    assert [%{"field" => "steps"} | _] = workflow.draft_problems
+  end
+
+  test "starts from a given draft, whose name it takes when none is given", ctx do
+    assert {:ok, workflow} = create(ctx, %{draft: good_draft("Imported")})
+    assert workflow.name == "Imported"
+    assert workflow.draft_problems == []
+  end
+
+  test "saving a draft keeps it even when it does not build yet, and reads name and level", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Digest"})
+    broken = put_in(good_draft("Renamed"), ["edges"], [%{"from" => "fetch", "to" => "ghost"}])
+    broken = Map.put(broken, "limits", %{"level" => 3})
+
+    assert {:ok, saved} = act(ctx, workflow, :save_draft, %{draft: broken})
+    assert saved.draft == broken
+    assert saved.name == "Renamed"
+    assert saved.level == 3
+    assert [%{"edge" => 1, "message" => message}] = saved.draft_problems
+    assert message =~ "ghost"
+  end
+
+  test "publishing refuses a draft that does not build, and makes nothing", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Digest"})
+    assert {:error, error} = act(ctx, workflow, :publish, %{note: "first"})
+    assert Exception.message(error) =~ "step"
+    assert versions(ctx, workflow) == []
+  end
+
+  test "publishing makes numbered versions with counts, and a draft becomes active", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+
+    assert {:ok, published} = act(ctx, workflow, :publish, %{note: "First"})
+    assert published.state == :active
+
+    assert [%Version{number: 1, note: "First", step_count: 2, tool_count: 1} = v1] =
+             versions(ctx, workflow)
+
+    assert published.live_version_id == v1.id
+    assert v1.published_by_id == ctx.editor.id
+
+    changed = put_in(good_draft(), ["steps", Access.at(0), "name"], "Fetch it")
+    {:ok, saved} = act(ctx, published, :save_draft, %{draft: changed})
+    {:ok, again} = act(ctx, saved, :publish, %{})
+
+    assert [%Version{number: 1}, %Version{number: 2} = v2] = versions(ctx, workflow)
+    assert again.live_version_id == v2.id
+  end
+
+  test "restoring publishes an old version again as a new one", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft("One")})
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+    [v1] = versions(ctx, workflow)
+    {:ok, workflow} = act(ctx, workflow, :save_draft, %{draft: good_draft("Two")})
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+
+    assert {:ok, restored} = act(ctx, workflow, :restore, %{version_id: v1.id})
+    assert [_, _, %Version{number: 3, note: note} = v3] = versions(ctx, workflow)
+    assert note =~ "1"
+    assert v3.definition == v1.definition
+    assert restored.live_version_id == v3.id
+    assert restored.name == "One"
+  end
+
+  test "restoring refuses another workflow's version", ctx do
+    {:ok, first} = create(ctx, %{draft: good_draft()})
+    {:ok, first} = act(ctx, first, :publish, %{})
+    [version] = versions(ctx, first)
+    {:ok, second} = create(ctx, %{draft: good_draft()})
+
+    assert {:error, _} = act(ctx, second, :restore, %{version_id: version.id})
+  end
+
+  test "pause, resume, archive, unarchive and delete follow the states", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    assert {:error, _} = act(ctx, workflow, :pause, %{reason: "x"})
+
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+    assert {:ok, paused} = act(ctx, workflow, :pause, %{reason: "Too noisy"})
+    assert paused.state == :paused
+    assert paused.paused_reason == "Too noisy"
+    assert paused.paused_by_id == ctx.editor.id
+
+    {:ok, still_paused} = act(ctx, paused, :publish, %{})
+    assert still_paused.state == :paused
+
+    assert {:ok, active} = act(ctx, still_paused, :resume)
+    assert active.state == :active and is_nil(active.paused_reason)
+
+    assert {:error, _} = Ash.destroy(active, actor: ctx.editor, tenant: ctx.site.id)
+
+    assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
+    assert archived.state == :archived and archived.archived_at
+    assert {:error, _} = act(ctx, archived, :save_draft, %{draft: good_draft()})
+
+    assert {:ok, back} = act(ctx, archived, :unarchive)
+    assert back.state == :paused and is_nil(back.archived_at)
+
+    {:ok, archived} = act(ctx, back, :archive)
+    assert :ok = Ash.destroy(archived, actor: ctx.editor, tenant: ctx.site.id)
+    assert versions(ctx, workflow) == []
+  end
+
+  test "a draft that was never published comes back from the archive as a draft", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Idea"})
+    {:ok, archived} = act(ctx, workflow, :archive)
+    assert {:ok, %Workflow{state: :draft}} = act(ctx, archived, :unarchive)
+  end
+
+  describe "who may do what" do
+    test "a user without the permission can neither make nor see one", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "No"}, ctx.nobody)
+      {:ok, _} = create(ctx, %{name: "Yes"})
+      assert {:ok, []} = Ash.read(Workflow, actor: ctx.nobody, tenant: ctx.site.id)
+    end
+
+    test "a user of another site sees nothing of this site, and cannot write into it", ctx do
+      {:ok, _} = create(ctx, %{name: "Ours"})
+
+      assert {:ok, []} = Ash.read(Workflow, actor: ctx.stranger, tenant: ctx.other.id)
+      assert {:ok, []} = Ash.read(Workflow, actor: ctx.stranger, tenant: ctx.site.id)
+      assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "Theirs"}, ctx.stranger)
+    end
+
+    test "a master reads every site's workflows under that site", ctx do
+      {:ok, workflow} = create(ctx, %{name: "Ours"})
+      assert {:ok, [found]} = Ash.read(Workflow, actor: ctx.master, tenant: ctx.site.id)
+      assert found.id == workflow.id
+    end
+
+    test "no one makes a version except by publishing", ctx do
+      {:ok, workflow} = create(ctx, %{draft: good_draft()})
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Version
+               |> Ash.Changeset.for_create(
+                 :create,
+                 %{workflow_id: workflow.id, number: 9, definition: good_draft()},
+                 actor: ctx.master,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+    end
+  end
+end
