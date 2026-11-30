@@ -7,7 +7,7 @@ defmodule MishkaAutomation.StepTypes.Http do
   Sends one HTTP request and passes on the answer: status, headers and body (decoded when it is
   JSON). A status outside `expect_status` (2xx when empty) fails the step. A request other than
   GET or HEAD carries the step's stable key as `idempotency-key`, so a server that honours it
-  does the work once when the engine repeats a step after a crash (ADR 0003).
+  does the work once when the engine repeats a step after a crash (ADR 0004).
   """
 
   use MishkaAutomation.StepType,

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.StepType do
   @moduledoc """
   A kind of step a workflow can use: one Jido 3 Action plus the guarded_struct shape of its
-  settings (ADR 0003). The core ships the basic ones (`MishkaAutomation.StepTypes.Core`); an
+  settings (ADR 0004). The core ships the basic ones (`MishkaAutomation.StepTypes.Core`); an
   extension adds its own on the `"automation:step_types"` event (`MishkaAutomation.StepTypes`).
 
       defmodule MyExtension.StepTypes.Ping do
@@ -43,8 +43,8 @@ defmodule MishkaAutomation.StepType do
 
   ## Running
 
-  The engine calls the Action through `Jido.Exec.run/3` with `%{settings: built_settings, input:
-  map}` and a context that carries `:run_id`, `:step_id`, `:visit` and `:key`, the stable
+  The engine runs the Action as one step of a piece, a `Jido.Flow` started with
+  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context that carries `:run_id`, `:step_id`, `:visit` and `:key`, the stable
   `run:step:visit` key a step with an outside effect sends so a repeat does nothing. It returns:
 
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
@@ -53,7 +53,8 @@ defmodule MishkaAutomation.StepType do
       in #11); the answer becomes the outcome.
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
 
-  A step that waited is called again with `:resume` in the context: `%{}` after a timer, the
+  A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
+  again with `:resume` in the context: `%{}` after a timer, the
   person's answer (`%{"answer" => …}`) after a decision, or `%{"timeout" => true}` when nobody
   answered in time.
   """

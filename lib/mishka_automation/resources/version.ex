@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Version do
   One published version of a workflow: its number, the built `MishkaAutomation.Workflow.Definition`
   as stored JSON (`Definition.dump/1`), the note written when it was published, who published it,
   and the counts the Workflows page shows. A version never changes; a run is pinned to the version
-  it started on (ADR 0003).
+  it started on (ADR 0004).
 
   It is made only by publishing or restoring a `MishkaAutomation.Workflow`: its own `:create` is
   refused to everyone, and the workflow's actions make it inside their own transaction.
