@@ -77,6 +77,12 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.WakeRun
     end
 
+    update :close do
+      description "Its run was cancelled: it ends without waking anything."
+      validate attribute_equals(:state, :open)
+      change set_attribute(:state, :cancelled)
+    end
+
     update :expire do
       description "Its time came: a timer ends, a decision times out; its run goes on."
       require_atomic? false
@@ -87,11 +93,11 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
-    bypass [action([:open, :expire]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:open, :expire, :close]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:open, :expire]) do
+    policy action([:open, :expire, :close]) do
       forbid_if always()
     end
 

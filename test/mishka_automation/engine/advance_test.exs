@@ -273,6 +273,36 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert :counters.get(calls, 1) == 3
   end
 
+  test "cancelling a waiting run closes its wait, so nothing wakes it", ctx do
+    delay = %{
+      "id" => "wait",
+      "type" => "delay",
+      "name" => "wait",
+      "settings" => %{"seconds" => 60}
+    }
+
+    run = run!(ctx, workflow!(ctx, [delay], []))
+    wait = open_wait(ctx, run)
+
+    assert {:ok, %{state: :cancelled}} =
+             MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.runner))
+
+    assert open_wait(ctx, run) == nil
+
+    closed = Enum.find(MishkaAutomation.list_waits!(opts(ctx, ctx.admin)), &(&1.id == wait.id))
+    assert closed.state == :cancelled
+
+    assert {:error, error} =
+             closed |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update()
+
+    assert Exception.message(error) =~ "open"
+
+    assert {:error, _stale} =
+             wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update()
+
+    assert reload(ctx, run).state == :cancelled
+  end
+
   test "nobody but the engine moves a run", ctx do
     Req.Test.stub(Net, &Req.Test.json(&1, %{}))
     run = run!(ctx, workflow!(ctx, [http("fetch")], []))
