@@ -106,6 +106,12 @@ Before writing a new piece, find the same shape already built and follow it:
     - a new mix task of our own: `mix igniter.gen.task`.
     Edit what the task wrote; never write a migration or a snapshot yourself. Run with `--dry-run`
     first when the change is large.
+    **Before writing any Igniter code** (our own task, an installer, a generator), read how
+    Mishka Chelekom does it: its mix tasks are the best source to learn Igniter from
+    (`mishka_chelekom/lib/mix/tasks/`: `mishka_chelekom.install.ex`, `mishka.ui.gen.component.ex`,
+    `mishka.ui.add.ex`, `mishka.assets.install.ex`, and the rest; repo
+    https://github.com/mishka-group/mishka_chelekom), with its docs (`README.md`, `usage-rules.md`,
+    https://hexdocs.pm/mishka_chelekom) and the Igniter docs (https://hexdocs.pm/igniter).
 13. **Read the newest docs first**: before writing Elixir, Phoenix, LiveView, Ash or any extension
     code, read the docs of the version in `mix.lock` (its usage rules,
     `mix usage_rules.search_docs <query> -p <package>`, hexdocs.pm). Never write an API from memory.
