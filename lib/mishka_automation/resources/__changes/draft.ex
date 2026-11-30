@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Workflow.Changes.Draft do
+defmodule MishkaAutomation.Resources.Changes.Draft do
   @moduledoc """
   Puts a draft on a workflow changeset: the draft itself, what
   `MishkaAutomation.Workflow.Definition.builder/1` says about it (`draft_problems`), and the name

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Workflow.Changes.Publish do
+defmodule MishkaAutomation.Resources.Changes.Publish do
   @moduledoc """
   Makes the next `MishkaAutomation.Version` of a workflow and lets it run, in the action's own
   transaction. With `source: :draft` it publishes the draft; with `source: :version` it publishes
@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Workflow.Changes.Publish do
 
   alias Ash.Changeset
   alias MishkaAutomation.Version
-  alias MishkaAutomation.Workflow.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Workflow.Definition
 
   @impl true

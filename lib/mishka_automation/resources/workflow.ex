@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Workflow do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Workflow.Changes
+  alias MishkaAutomation.Resources.Changes
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
 

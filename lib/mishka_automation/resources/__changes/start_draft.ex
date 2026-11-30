@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Workflow.Changes.StartDraft do
+defmodule MishkaAutomation.Resources.Changes.StartDraft do
   @moduledoc """
   The first draft of a new workflow: the one given (a template or an import), or a workflow
   started by hand with no steps yet. The name given wins over the draft's own, and a draft with a
@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Workflow.Changes.StartDraft do
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Workflow.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.Draft
 
   @impl true
   def change(changeset, _opts, _context) do

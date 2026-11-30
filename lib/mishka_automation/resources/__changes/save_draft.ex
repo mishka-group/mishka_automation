@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Workflow.Changes.SaveDraft do
+defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   @moduledoc "Keeps the Builder's draft as it is, with what is still wrong with it."
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Workflow.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.Draft
 
   @impl true
   def change(changeset, _opts, _context),

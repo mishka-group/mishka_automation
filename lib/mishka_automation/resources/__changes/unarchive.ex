@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Workflow.Changes.Unarchive do
+defmodule MishkaAutomation.Resources.Changes.Unarchive do
   @moduledoc "Brings an archived workflow back: paused when it has a version, a draft when not."
 
   use Ash.Resource.Change
