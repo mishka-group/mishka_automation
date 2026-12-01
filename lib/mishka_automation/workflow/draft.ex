@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Defaults
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
 
   @made "__"
@@ -504,6 +505,51 @@ defmodule MishkaAutomation.Workflow.Draft do
         {:ok, definition} -> {:ok, definition}
         {:error, errors} -> {:error, Enum.map(errors, &locate(&1, attrs))}
       end
+    end
+  end
+
+  @doc """
+  What may surprise a person in a draft that builds, without stopping it from being published:
+  a group that starts over when it fails (an in-order group with `retry.times` above 0) and holds
+  a step whose effect cannot be undone (`effect: :permanent`) runs that step again. One map per
+  warning, with `:group`, `:step` and `:message`.
+  """
+  @spec warnings(map() | t()) :: [map()]
+  def warnings(%__MODULE__{} = draft) do
+    for %{mode: "in_order"} = group <- draft.groups,
+        retried?(group),
+        step <- draft.steps,
+        step.group == group.key,
+        permanent?(step) do
+      %{
+        group: group.key,
+        step: step.id,
+        message:
+          gettext(
+            "Group %{group} starts over when it fails, and runs %{step} again, which cannot be undone.",
+            group: group.name,
+            step: step.name
+          )
+      }
+    end
+  end
+
+  def warnings(draft) when is_map(draft) do
+    case builder(draft) do
+      {:ok, built} -> warnings(built)
+      {:error, _errors} -> []
+    end
+  end
+
+  defp retried?(%{rules: %{retry: %{times: times}}}) when is_integer(times) and times > 0,
+    do: true
+
+  defp retried?(_group), do: false
+
+  defp permanent?(%{type: type}) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().effect == :permanent
+      :error -> false
     end
   end
 

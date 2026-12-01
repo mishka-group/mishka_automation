@@ -24,14 +24,22 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   @doc """
   What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
-  `"step"` or `"pipe"` when the problem has one), or `[]` when it builds.
+  `"step"` or `"pipe"` when the problem has one). A draft that builds has only its warnings
+  (`Workflow.Draft.warnings/1`, marked `"warning" => true`), or `[]`.
   """
   @spec problems(map()) :: [map()]
   def problems(draft) do
     case Workflow.Draft.definition(draft) do
-      {:ok, _definition} -> []
+      {:ok, _definition} -> draft |> Workflow.Draft.warnings() |> Enum.map(&warning/1)
       {:error, errors} -> listed(errors)
     end
+  end
+
+  # a warning is shown with the problems, marked so, and never stops a publish
+  defp warning(found) do
+    found
+    |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
+    |> Map.put("warning", true)
   end
 
   @doc "guarded_struct errors as the plain problem maps of `problems/1`."
