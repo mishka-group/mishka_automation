@@ -57,9 +57,11 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
   @doc "The trigger its node holds."
   @spec of_node(map()) :: map()
+  def of_node(%_{} = node), do: node |> Map.from_struct() |> of_node()
+
   def of_node(node) do
-    data = Map.get(node, :data) || Map.get(node, "data") || %{}
-    of_draft(%{"trigger" => stringified(data["trigger"] || data[:trigger])})
+    data = stringified(node)["data"] || %{}
+    of_draft(%{"trigger" => data["trigger"]})
   end
 
   # The graph keeps what an op put in a node's data with the keys it was given, atoms or text; the
@@ -118,7 +120,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
     end
   end
 
-  defp nodes(document), do: Map.get(document, :nodes) || Map.get(document, "nodes") || []
+  defp nodes(%{nodes: nodes}) when is_list(nodes), do: nodes
+  defp nodes(%{"nodes" => nodes}) when is_list(nodes), do: nodes
+  defp nodes(_document), do: []
 
   @doc "The name of a way to start, as the library's tile and the card say it."
   @spec label(String.t() | nil) :: String.t()
