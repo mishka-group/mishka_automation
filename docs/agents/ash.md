@@ -45,6 +45,17 @@ A slow listener, or one an agent should hear later, uses `delivery: {AshOban.Sig
 Not a signal: `Changes.Publish` makes a `Version` and needs its id back (a direct call);
 `EnqueueAdvance` queues the run's own AshOban trigger.
 
+## AshOban triggers on site rows
+
+A trigger's scheduler runs with no tenant (`list_tenants` defaults to `[nil]`), so on a
+`global? false` resource it fails with "require a tenant". Ours (`Wait :expire`, `Run :advance`)
+read through an `:engine_read` action (`multitenancy :allow_global`, keyset pagination) with
+`use_tenant_from_record? true`: one query over every site per tick, and each job carries its row's
+site, so the worker's read and action run in that site. Only AshOban's private context passes
+`:engine_read`'s policy. Not `list_tenants`: a function returning every site id is a query per
+site per tick, most of them empty, and one returning only sites with due rows is the same query
+run twice (`deps/ash_oban/lib/transformers/define_schedulers.ex`, `AshOban.build_trigger/3`).
+
 ## Temporal resources (Ash, experimental)
 
 `deps/ash/documentation/topics/advanced/temporal-resources.md`, the AshPostgres guide

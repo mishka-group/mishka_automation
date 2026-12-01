@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Wait do
   When its run is cancelled it closes, as the listener of `:run_cancelled`
   (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
-  the open waits whose time has come. Reading follows the run's project role.
+  the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
+  taken from each wait for its job). Reading follows the run's project role.
   """
 
   use Ash.Resource,
@@ -44,6 +45,8 @@ defmodule MishkaAutomation.Wait do
     triggers do
       trigger :expire do
         action :expire
+        read_action :engine_read
+        use_tenant_from_record?(true)
         where expr(state == :open and not is_nil(until) and until <= now())
         queue(:automation)
         scheduler_cron("* * * * *")
@@ -58,6 +61,12 @@ defmodule MishkaAutomation.Wait do
 
   actions do
     defaults [:read]
+
+    read :engine_read do
+      description "The `:expire` trigger's read: every site's waits in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
 
     read :open_of_run do
       description "A run's open waits, the ones `:run_cancelled` closes."
@@ -102,7 +111,7 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
-    bypass [action([:open, :expire]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:engine_read, :open, :expire]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
@@ -113,7 +122,7 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:open, :expire, :close]) do
+    policy action([:engine_read, :open, :expire, :close]) do
       forbid_if always()
     end
 

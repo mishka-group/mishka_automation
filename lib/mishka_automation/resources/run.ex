@@ -19,10 +19,10 @@ defmodule MishkaAutomation.Run do
   Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
   job per run), which runs it as far as it goes (`MishkaAutomation.Engine.Advance`). A wait that
   ends emits `:wait_ended` (`MishkaAutomation.Signals`); the run listens with `:wake`, which
-  queues the job again. Every five minutes the trigger's scheduler
-  queues a job for a run that is queued or running and has none, so a run a crashed node left
-  behind goes on. `:advance`, `:progress` and `:fail` are the engine's own: only AshOban's private
-  context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
+  queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
+  queued or running and has none, so a run a crashed node left behind goes on: one query over
+  every site (`:engine_read`), each job with its run's site. `:advance`, `:progress` and `:fail`
+  are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
 
   ## Who may do what
 
@@ -85,6 +85,8 @@ defmodule MishkaAutomation.Run do
     triggers do
       trigger :advance do
         action :advance
+        read_action :engine_read
+        use_tenant_from_record?(true)
         where expr(state in [:queued, :running])
         queue(:automation)
         scheduler_cron("*/5 * * * *")
@@ -102,6 +104,12 @@ defmodule MishkaAutomation.Run do
 
   actions do
     defaults [:read]
+
+    read :engine_read do
+      description "The `:advance` trigger's read: every site's runs in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
 
     read :read_any do
       description "Reads runs of any site: the runs of the workflows a list shows, for a master on All sites."
@@ -186,6 +194,10 @@ defmodule MishkaAutomation.Run do
 
     bypass [action([:advance, :progress, :fail]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
+    end
+
+    policy action(:engine_read) do
+      forbid_if always()
     end
 
     policy action([:advance, :progress, :wake, :fail]) do
