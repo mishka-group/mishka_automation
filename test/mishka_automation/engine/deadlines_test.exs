@@ -98,7 +98,14 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
     assert reload(ctx, run).state == :succeeded
   end
 
-  test "a person's card ends with the run's time, and the run fails when it passes", ctx do
+  test "a person's card ends with the run's time when waiting counts, and the run fails when it passes",
+       ctx do
+    MishkaCmsCore.Settings.put(
+      MishkaAutomation.Defaults.setting_keys().count_waiting,
+      true,
+      site_id: ctx.site.id
+    )
+
     main = [%{"key" => "main", "name" => "Main"}]
     run = start!(ctx, main, [approval("ask", "main")], %{"max_run_seconds" => 600})
     drain()

@@ -186,6 +186,13 @@ defmodule MishkaAutomation.Run do
       change Changes.EnqueueAdvance
     end
 
+    update :spare_waiting do
+      description "A person's card of this run ended and waiting does not count: its limit moves by the time it waited."
+      require_atomic? false
+      argument :seconds, :integer, allow_nil?: false, constraints: [min: 0]
+      change Changes.SpareWaiting
+    end
+
     update :forget_pieces do
       description "Its Jido.Durable records are deleted once it has ended (`MishkaAutomation.Engine.DurableCleanup`)."
       require_atomic? false
@@ -336,7 +343,15 @@ defmodule MishkaAutomation.Run do
 
     attribute :deadline_at, :utc_datetime_usec,
       public?: true,
-      description: "When `limits.max_run_seconds` passes; nil for no limit."
+      description:
+        "When its time limit passes (`MishkaAutomation.Defaults.run_limit/2`); nil for no limit."
+
+    attribute :waiting_counts, :boolean,
+      allow_nil?: false,
+      default: true,
+      public?: true,
+      description:
+        "Whether time waiting for a person counts against its limit (`automation.runs.count_waiting`); when not, each answered or expired card moves `deadline_at` by the time it waited."
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true

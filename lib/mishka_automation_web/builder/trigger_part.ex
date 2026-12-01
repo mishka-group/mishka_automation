@@ -40,9 +40,12 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   def of_draft(%{"trigger" => %{"type" => type} = trigger}) when is_binary(type), do: trigger
   def of_draft(_draft), do: %{"type" => "manual"}
 
-  @doc "The trigger's node: in `group`, first, with the trigger in its data."
-  @spec node(map(), String.t()) :: map()
-  def node(trigger, group) do
+  @doc """
+  The trigger's node: in `group`, first, with the trigger in its data, and the workflow's own time
+  limit for a run (`limits.max_run_seconds`, `nil` for the site's), which is set up beside it.
+  """
+  @spec node(map(), String.t(), integer() | nil) :: map()
+  def node(trigger, group, run_limit \\ nil) do
     %{
       id: @id,
       container: group,
@@ -51,8 +54,19 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
       line: line(trigger),
       icon: icon(trigger["type"]),
       tone: "trigger",
-      data: %{"trigger" => trigger}
+      data: %{"trigger" => trigger, "max_run_seconds" => run_limit}
     }
+  end
+
+  @doc "The workflow's own time limit for a run its node holds, or `nil` for the site's."
+  @spec run_limit(map()) :: non_neg_integer() | nil
+  def run_limit(%_{} = node), do: node |> Map.from_struct() |> run_limit()
+
+  def run_limit(node) do
+    case stringified(node)["data"] do
+      %{"max_run_seconds" => seconds} when is_integer(seconds) and seconds >= 0 -> seconds
+      _none -> nil
+    end
   end
 
   @doc "The trigger its node holds."

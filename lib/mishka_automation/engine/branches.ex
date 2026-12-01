@@ -363,7 +363,7 @@ defmodule MishkaAutomation.Engine.Branches do
         gate_id: gate.id,
         parent_id: gate.branch_id,
         depth: depth(state),
-        deadline_at: earliest(gate.deadline_at, deadline(state)),
+        deadline_at: earliest(gate.deadline_at, own_deadline(state)),
         index: index,
         key: start.key,
         scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
@@ -398,6 +398,11 @@ defmodule MishkaAutomation.Engine.Branches do
   defp earliest(nil, other), do: other
   defp earliest(other, nil), do: other
   defp earliest(one, other), do: if(DateTime.compare(one, other) == :gt, do: other, else: one)
+
+  # A branch keeps its gate's limit and the one of the branch it sits in, never its run's: the run's
+  # is read live (`deadline/1`), since it moves when time waiting for a person is not counted.
+  defp own_deadline(%{branch: %{deadline_at: deadline}}), do: deadline
+  defp own_deadline(_run_cursor), do: nil
 
   defp depth(%{branch: %{depth: depth}}), do: depth + 1
   defp depth(_run_cursor), do: 1

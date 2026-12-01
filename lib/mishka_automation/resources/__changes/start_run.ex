@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   alias Ash.Changeset
   alias MishkaAutomation.Schema
+  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox),
          {:ok, definition} <- stored |> build(version_id) |> built(),
+         defaults = Defaults.get(workflow.site_id),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
       Changeset.force_change_attributes(changeset, %{
@@ -38,7 +40,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         definition: snapshot(version_id, definition),
         level_at_start: workflow.level,
         steps_total: length(definition.steps),
-        deadline_at: deadline(definition.limits.max_run_seconds),
+        deadline_at: deadline(definition.limits.max_run_seconds, defaults),
+        waiting_counts: defaults.runs.count_waiting,
         input: input
       })
     else
@@ -47,8 +50,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  defp deadline(0), do: nil
-  defp deadline(seconds), do: DateTime.add(DateTime.utc_now(), seconds, :second)
+  # The workflow's own limit, else the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  defp deadline(own, defaults) do
+    case Defaults.run_limit(own, defaults) do
+      nil -> nil
+      seconds -> DateTime.add(DateTime.utc_now(), seconds, :second)
+    end
+  end
 
   defp build(draft, nil), do: Draft.definition(draft)
   defp build(stored, _version_id), do: Definition.builder(stored)

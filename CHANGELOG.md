@@ -23,4 +23,5 @@
 - The builder's address names the chosen step and group as #33 does: `?step=fetch`, `?group=collect`.
 - The builder is drawn as the design draws it: a library 292 px wide whose tiles keep their whole name, amber loop pipes (green, red and grey for the rest), and forms in the design's window, 620 px wide with 20 px corners, in the middle of the page.
 - On a phone the workflow builder says it needs a wide screen, and what a phone can do instead (#78).
+- A run's time limit is an Automation setting (Settings, Automation, Runs: one day unless set, 0 for none), which a site may change for itself and a workflow's own limit overrides (set in the builder beside its trigger); the order is the workflow, the site's setting, the app config, one day. "Count time spent waiting for a person" (off unless set) decides whether a person's card counts: off, the card keeps its own expiry and the run's limit moves by the time it waited.
 - The Logs chip of a step: what it did in its latest runs, newest first, streamed ten at a time, with how many finished well and its usual time.

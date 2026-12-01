@@ -109,8 +109,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
         false -> groups
       end
 
+    plain_draft = stringified(draft)
+
     trigger =
-      draft |> stringified() |> TriggerPart.of_draft() |> TriggerPart.node(first_key(groups))
+      plain_draft
+      |> TriggerPart.of_draft()
+      |> TriggerPart.node(first_key(groups), get_in(plain_draft, ["limits", "max_run_seconds"]))
 
     %{
       containers: Enum.map(groups, &container/1),
@@ -262,11 +266,25 @@ defmodule MishkaAutomationWeb.Builder.Document do
     kept
     |> Map.merge(%{
       "trigger" => trigger(triggers, kept),
+      "limits" => limits(triggers, kept),
       "groups" => groups,
       "steps" => steps,
       "pipes" => Enum.map(document.edges, &pipe/1)
     })
   end
+
+  # The workflow's own run limit is set where its trigger is (`TriggerPart`), the rest of its
+  # limits ride in the graph's meta.
+  defp limits([node | _rest], kept) do
+    rest = Map.delete(kept["limits"] || %{}, "max_run_seconds")
+
+    case TriggerPart.run_limit(plain(node)) do
+      nil -> rest
+      seconds -> Map.put(rest, "max_run_seconds", seconds)
+    end
+  end
+
+  defp limits([], kept), do: kept["limits"] || %{}
 
   defp trigger([node | _rest], _kept), do: TriggerPart.of_node(plain(node))
   defp trigger([], kept), do: TriggerPart.of_draft(kept)

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Builder.Typed do
   @moduledoc """
   The builder's forms that save as you type (#33: "both are saved as you type"): the Setup and
-  Guard of a step, and the rules of a group. Each is a gervaz form over a resource with no table,
+  Guard of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
   which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
   the builder's graph and makes them in the open editor's session
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
@@ -90,6 +90,19 @@ defmodule MishkaAutomation.Builder.Typed do
       Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
       end)
+  end
+
+  def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
+    case values["max_run_seconds"] do
+      blank when blank in [nil, ""] ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["max_run_seconds"], "value" => nil}]
+
+      typed ->
+        case number(typed) do
+          n when is_integer(n) and n >= 0 and n <= 2_592_000 -> put(id, ["max_run_seconds"], n)
+          _out_of_bounds -> []
+        end
+    end
   end
 
   def ops(_resource, _id, _values, _defaults), do: []
@@ -275,5 +288,78 @@ defmodule MishkaAutomation.Builder.StepGuard do
     uuid_primary_key :id
     attribute :timeout_seconds, :integer, public?: true
     attribute :attempts, :integer, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.RunLimit do
+  @moduledoc """
+  The workflow's own time limit for a run (`limits.max_run_seconds`), set where its trigger is
+  set up and saved as you type (`MishkaAutomation.Builder.Typed`). Empty takes the site's
+  Automation setting (`MishkaAutomation.Defaults.run_limit/2`); `0` is no limit.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Typed
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :run_limit
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :max_run_seconds, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time limit for a run (seconds)") end
+
+            description fn state ->
+              dgettext(
+                "mishka_gervaz",
+                "Empty takes the site's: %{site}. 0 is no limit. At most 30 days (2592000).",
+                site: state.defaults[:site_limit]
+              )
+            end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:max_run_seconds]
+      manual Typed.Kept
+
+      validate compare(:max_run_seconds,
+                 greater_than_or_equal_to: 0,
+                 less_than_or_equal_to: 2_592_000
+               ),
+               message: dgettext_noop("mishka_gervaz", "From 0 (no limit) to 30 days.")
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :max_run_seconds, :integer, public?: true
   end
 end

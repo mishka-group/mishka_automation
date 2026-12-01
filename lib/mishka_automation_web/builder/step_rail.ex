@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
   When the trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
-  starts on ("Starts as"): the settings of its kind, saved as you type. It has no Rename, Move or
+  starts on ("Starts as"): the settings of its kind, and the workflow's own time limit for a run
+  (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no Rename, Move or
   Remove: a Triggers tile in the library sets another way to start.
 
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
@@ -82,6 +83,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     assign(socket, :kept, %{
       key: kept_key(step),
       id: step.id,
+      run_limit:
+        Map.merge(base, %{
+          max_run_seconds: TriggerPart.run_limit(step),
+          site_limit: site_limit(session)
+        }),
       setup: Map.merge(base, setup(step, data)),
       guard:
         Map.merge(base, %{
@@ -89,6 +95,25 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           attempts: get_in(data, ["retry", "max_attempts"]) || 3
         })
     })
+  end
+
+  # The site's run limit, as the workflow's own field says what empty takes.
+  defp site_limit(session) do
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+
+    case MishkaAutomation.Defaults.get(site_id).runs.max_seconds do
+      0 ->
+        gettext("no limit")
+
+      seconds when rem(seconds, 86_400) == 0 ->
+        ngettext("1 day", "%{count} days", div(seconds, 86_400))
+
+      seconds when rem(seconds, 3600) == 0 ->
+        ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+
+      seconds ->
+        ngettext("1 second", "%{count} seconds", seconds)
+    end
   end
 
   # The forms start over when another step is chosen, or when the trigger becomes another kind.
@@ -216,6 +241,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           current_user={@current_user}
           submit={:external}
           defaults={@kept.setup}
+        />
+      </div>
+
+      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id="trigger-run-limit"
+          resource={MishkaAutomation.Builder.RunLimit}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@kept.run_limit}
         />
       </div>
     </div>

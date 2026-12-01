@@ -428,7 +428,7 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp open_wait!(state, piece, attributes) do
-    attributes = Map.update(attributes, :until, nil, &earliest(&1, state.owner.deadline(state)))
+    attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
 
     wait =
       MishkaAutomation.Wait
@@ -459,6 +459,17 @@ defmodule MishkaAutomation.Engine.Walk do
 
     wait
   end
+
+  # A person's card keeps its own expiry when the run does not count time waiting for a person
+  # (`MishkaAutomation.Defaults`, `runs.count_waiting`): only a branch's own limit holds it. Every
+  # other wait ends by the cursor's nearest limit.
+  defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
+    do: state |> Map.get(:branch) |> branch_deadline()
+
+  defp wait_cap(state, _attributes), do: state.owner.deadline(state)
+
+  defp branch_deadline(%{deadline_at: deadline}), do: deadline
+  defp branch_deadline(_none), do: nil
 
   defp earliest(until, nil), do: until
   defp earliest(nil, deadline), do: deadline

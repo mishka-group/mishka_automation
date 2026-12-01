@@ -17,6 +17,10 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
+  # Its settings on the Settings page: a run's time limit and whether waiting counts
+  # (`settings:register`).
+  @settings [MishkaAutomation.Plugins.AutomationSettings]
+
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
@@ -27,7 +31,7 @@ defmodule MishkaAutomation.Application do
   left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @provision ++ @sidebar_menus ++ builder(builder?())
+  def plugins, do: @provision ++ @settings ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

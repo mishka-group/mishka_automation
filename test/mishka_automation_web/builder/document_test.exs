@@ -134,6 +134,35 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:error, _} = Document.new_node(%{trigger: "carrier_pigeon"}, plain, ctx(ctx))
   end
 
+  test "the workflow's own run limit is set beside its trigger and saved into its limits", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert MishkaAutomationWeb.Builder.TriggerPart.run_limit(Graph.get(graph, "trigger")) == nil
+
+    [op] =
+      MishkaAutomation.Builder.Typed.ops(
+        MishkaAutomation.Builder.RunLimit,
+        "trigger",
+        %{"max_run_seconds" => "600"},
+        %{}
+      )
+
+    {:ok, op} = MishkaCmsBuilder.Graph.Op.build(op)
+    {:ok, graph} = MishkaCmsBuilder.Graph.Op.apply_to(op, graph)
+    assert Document.to_draft(Graph.dump(graph))["limits"]["max_run_seconds"] == 600
+
+    [clear] =
+      MishkaAutomation.Builder.Typed.ops(
+        MishkaAutomation.Builder.RunLimit,
+        "trigger",
+        %{"max_run_seconds" => ""},
+        %{}
+      )
+
+    {:ok, clear} = MishkaCmsBuilder.Graph.Op.build(clear)
+    {:ok, graph} = MishkaCmsBuilder.Graph.Op.apply_to(clear, graph)
+    refute Map.has_key?(Document.to_draft(Graph.dump(graph))["limits"], "max_run_seconds")
+  end
+
   test "a step in no group opens in a group Start, and unplaced groups are laid out", ctx do
     draft = %{"steps" => [%{"id" => "a", "type" => "delay", "name" => "Wait"}]}
 

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   to an approval, `%{"answer" => %{…the form…}}` to a question), `%{}` after a timer,
   `%{"timeout" => true}` when nobody answered in time, or nothing before the next attempt of a
   failed step. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
-  transaction.
+  transaction. A person's card then gives its run back the time it waited, when the run does not
+  count waiting (`MishkaAutomation.Run :spare_waiting`).
 
   ## Telemetry
 
@@ -28,7 +29,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
     Ash.Changeset.after_action(changeset, fn changeset, wait ->
       {signal, fields} = ended(wait)
 
-      with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields) do
+      with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
+           :ok <- spare(wait) do
         report(wait)
         {:ok, wait}
       end
@@ -49,6 +51,31 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
          visit: wait.visit,
          payload: payload(wait)
        }}
+
+  # A person's card that ended gives its run back the time it waited, when the run does not count
+  # waiting (`MishkaAutomation.Run :spare_waiting`). After the wake, so the run is locked after the
+  # branch, in the engine's lock order (ADR 0005). The engine's own adjustment, not the answerer's.
+  defp spare(%{kind: :decision} = wait) do
+    seconds = DateTime.diff(DateTime.utc_now(), wait.inserted_at, :second)
+
+    with {:ok, run} <-
+           Ash.get(MishkaAutomation.Run, wait.run_id,
+             action: :engine_read,
+             tenant: wait.site_id,
+             authorize?: false
+           ),
+         {:ok, _run} <-
+           run
+           |> Ash.Changeset.for_update(:spare_waiting, %{seconds: max(seconds, 0)},
+             tenant: wait.site_id,
+             authorize?: false
+           )
+           |> Ash.update() do
+      :ok
+    end
+  end
+
+  defp spare(_wait), do: :ok
 
   defp payload(%{purpose: :retry}), do: nil
   defp payload(%{state: :answered, answer: answer}), do: answer

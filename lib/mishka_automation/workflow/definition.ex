@@ -93,9 +93,9 @@ defmodule MishkaAutomation.Workflow.Definition do
         doc: "The autonomy level, 1 (asks every time) to 4 (runs alone)."
 
       field :max_run_seconds, integer(),
-        default: 86_400,
-        derives: "validate(integer, min_len=0, max_len=2592000)",
-        doc: "How long a run may take, waits included, up to 30 days; `0` is no limit."
+        derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
+        doc:
+          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Defaults.run_limit/2`)."
 
       field :max_steps, integer(),
         default: 1_000,
