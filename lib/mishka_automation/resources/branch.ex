@@ -192,6 +192,18 @@ defmodule MishkaAutomation.Branch do
       change Changes.EmitBranchEnded
     end
 
+    update :wake do
+      description "A wait of the branch ended (`:branch_wait_ended`): it goes on, with the answer for its step."
+      require_atomic? false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map
+      validate attribute_equals(:state, :waiting)
+      change set_attribute(:state, :ready)
+      change Changes.PutResume
+      change Changes.EnqueueBranch
+    end
+
     update :release do
       description "A slot of its gate's window is free (`:slot_freed`): the branch may start."
       require_atomic? false
@@ -223,6 +235,14 @@ defmodule MishkaAutomation.Branch do
       authorize_if always()
     end
 
+    bypass [action_type(:read), signal_in(Signals, :branch_wait_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action(:wake), signal_in(Signals, :branch_wait_ended)] do
+      authorize_if always()
+    end
+
     bypass [action([:next_pending, :release]), signal_in(Signals, :slot_freed)] do
       authorize_if always()
     end
@@ -239,6 +259,7 @@ defmodule MishkaAutomation.Branch do
              :park,
              :finish,
              :release,
+             :wake,
              :skip
            ]) do
       forbid_if always()
@@ -338,6 +359,10 @@ defmodule MishkaAutomation.Branch do
     from Signals do
       on :gate_closed, :skip, read_action: :open_of_gate, args: [:gate_id]
       on :slot_freed, :release, read_action: :next_pending, args: [:gate_id]
+
+      on :branch_wait_ended, :wake,
+        get_by: [id: :branch_id],
+        inputs: [:step_id, :visit, :payload]
     end
   end
 

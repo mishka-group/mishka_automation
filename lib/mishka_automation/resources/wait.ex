@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.Wait do
   @moduledoc """
-  What a `MishkaAutomation.Run` waits for, between two pieces (ADR 0004): a timer (`until`), a
+  What a `MishkaAutomation.Run`, or one of its branches (`branch_id`), waits for, between two
+  pieces (ADR 0004): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Signals`), which the run listens to. `open` until then; `answered`,
@@ -97,6 +98,7 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:answered_at, &DateTime.utc_now/0)
       change relate_actor(:answered_by, allow_nil?: true)
       emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
 
@@ -112,6 +114,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       change set_attribute(:state, :expired)
       emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
   end

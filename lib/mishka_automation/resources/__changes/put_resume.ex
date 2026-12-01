@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Resources.Changes.PutResume do
   @moduledoc """
-  Puts a wait's answer in the run's data under `"resume"` (`step_id`, `visit`, `payload`), where
-  `MishkaAutomation.Engine.Advance` hands it to that step when it runs again.
+  Puts a wait's answer in the data of the run (or the branch) that waited, under `"resume"`
+  (`step_id`, `visit`, `payload`), where `MishkaAutomation.Engine.Walk` hands it to that step when
+  it runs again.
   """
 
   use Ash.Resource.Change

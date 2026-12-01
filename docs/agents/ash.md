@@ -37,6 +37,7 @@ post <https://ash-hq.org/blog/introducing-signals/>.
 | `:wait_ended` (run, step, visit, payload) | `Wait :answer`, `Wait :expire` (`Changes.EmitWaitEnded`, dynamic, it computes the payload) | `Run :wake`, inline, `get_by: [id: :run_id]` |
 | `:run_cancelled` (run) | `Run :cancel` | `Wait :close`, inline, on `read_action: :open_of_run` |
 | `:wait_ended` (as above, payload `%{"gate_id" => …}`) | `StepRun :close_gate` (`Changes.WakeJoin`), unless cancelled | `Run :wake`, inline |
+| `:branch_wait_ended` (branch, step, visit, payload) | `Wait :answer`, `Wait :expire` for a wait with a branch (`Changes.EmitWaitEnded`) | `Branch :wake`, inline, `get_by: [id: :branch_id]` |
 | `:branch_ended` (gate, ok, failed) | `Branch :finish` (`Changes.EmitBranchEnded`, after `Changes.LockGate` took the gate's row lock) | `StepRun :count_branch`, inline, `get_by: [id: :gate_id]` |
 | `:slot_freed` (gate) | `StepRun :count_branch` when the gate stays open (`Changes.CloseGate`) | `Branch :release`, inline, on `read_action: :next_pending` |
 | `:gate_closed` (gate) | `StepRun :close_gate` | `Branch :skip` on `:open_of_gate` and `StepRun :skip` on `:open_in_gate`, inline |

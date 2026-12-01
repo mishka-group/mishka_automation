@@ -12,6 +12,10 @@ defmodule MishkaAutomation.Signals do
       came), or a gate closed (`MishkaAutomation.StepRun :close_gate`, the payload names the
       gate). `MishkaAutomation.Run` listens with `:wake`, inline, in the emitter's own
       transaction: a run that refuses to wake rolls the emitter back.
+    * `:branch_wait_ended`: a `MishkaAutomation.Wait` opened inside a branch ended.
+      `MishkaAutomation.Branch` listens with `:wake`, inline: a branch the gate already skipped
+      refuses, and the answer rolls back. `:wait_ended` never carries a branch's wait, so a run
+      is never woken by one.
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
       run's open waits with `:close`, inline.
     * `:branch_ended`: a `MishkaAutomation.Branch` ended, with how many of its items succeeded
@@ -46,6 +50,14 @@ defmodule MishkaAutomation.Signals do
     signal :run_cancelled do
       description "A run was cancelled; its open waits close and its open gates close."
       argument :run_id, :uuid, allow_nil?: false
+    end
+
+    signal :branch_wait_ended do
+      description "A wait of a branch ended; the branch goes on with the answer for its step."
+      argument :branch_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map, description: "What the step is handed; nil before a retry."
     end
 
     signal :branch_ended do

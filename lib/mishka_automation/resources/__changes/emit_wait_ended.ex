@@ -4,11 +4,13 @@
 
 defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   @moduledoc """
-  Emits `:wait_ended` (`MishkaAutomation.Signals`) once a `MishkaAutomation.Wait` has ended, with
+  Emits `:wait_ended` (`MishkaAutomation.Signals`) once a `MishkaAutomation.Wait` of a run has
+  ended, or `:branch_wait_ended` for a wait opened inside a branch, with
   what the waiting step is handed: the person's answer as they gave it (`%{"answer" => "approved"}`
   to an approval, `%{"answer" => %{…the form…}}` to a question), `%{}` after a timer,
   `%{"timeout" => true}` when nobody answered in time, or nothing before the next attempt of a
-  failed step. `MishkaAutomation.Run` wakes on it, in this transaction.
+  failed step. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
+  transaction.
 
   ## Telemetry
 
@@ -24,19 +26,29 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn changeset, wait ->
-      fields = %{
-        run_id: wait.run_id,
-        step_id: wait.step_id,
-        visit: wait.visit,
-        payload: payload(wait)
-      }
+      {signal, fields} = ended(wait)
 
-      with :ok <- Ash.Signals.emit(changeset, Signals, :wait_ended, fields) do
+      with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields) do
         report(wait)
         {:ok, wait}
       end
     end)
   end
+
+  defp ended(%{branch_id: nil} = wait),
+    do:
+      {:wait_ended,
+       %{run_id: wait.run_id, step_id: wait.step_id, visit: wait.visit, payload: payload(wait)}}
+
+  defp ended(wait),
+    do:
+      {:branch_wait_ended,
+       %{
+         branch_id: wait.branch_id,
+         step_id: wait.step_id,
+         visit: wait.visit,
+         payload: payload(wait)
+       }}
 
   defp payload(%{purpose: :retry}), do: nil
   defp payload(%{state: :answered, answer: answer}), do: answer
