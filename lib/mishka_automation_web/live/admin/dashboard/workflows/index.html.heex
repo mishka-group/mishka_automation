@@ -132,19 +132,24 @@ SPDX-License-Identifier: Apache-2.0
       :if={@all_sites}
       id="new-workflow-site"
       phx-change="new_site"
-      class="mb-9 flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]"
+      class="mb-9 flex flex-col gap-[5px]"
     >
-      <label for="new-workflow-site-pick">{gettext("Site")}</label>
+      <label
+        for="new-workflow-site-pick"
+        class="text-xs leading-[1.45] font-bold text-[#3a382f]"
+      >
+        {gettext("Site")}
+      </label>
       <select
         id="new-workflow-site-pick"
         name="site"
-        class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
+        class="mk-field h-[42px] rounded-[11px] border border-[#e2e0d9] bg-white px-2.5 text-[13px] font-semibold text-[#17161a]"
       >
         <option :for={site <- @choices.sites} value={site.id} selected={site.id == @new_site}>
           {site.name}
         </option>
       </select>
-      <span class="font-medium text-[#6f6d68]">
+      <span class="text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]">
         {gettext("A workflow lives on one site. Only a master sees this field.")}
       </span>
     </form>
