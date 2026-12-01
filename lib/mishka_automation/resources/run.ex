@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Run do
   queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
   queued or running and has none, so a run a crashed node left behind goes on: one query over
   every site (`:engine_read`, keyset on `id` through a partial index on live runs), each job with
-  its run's site. `:advance`, `:progress` and `:fail`
+  its run's site. Once a run has ended, `:forget_pieces` (every ten minutes, at a low priority)
+  deletes its Jido.Durable records (`MishkaAutomation.Engine.DurableCleanup`).
+  `:advance`, `:progress` and `:fail`
   are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
 
   ## Who may do what
@@ -105,6 +107,21 @@ defmodule MishkaAutomation.Run do
         worker_module_name(MishkaAutomation.Engine.Workers.Advance)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
       end
+
+      trigger :forget_pieces do
+        action :forget_pieces
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state in [:succeeded, :failed, :cancelled] and is_nil(pieces_forgotten_at))
+        queue(:automation)
+        worker_priority(3)
+        scheduler_cron("*/10 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        timeout :timer.minutes(25)
+        worker_module_name(MishkaAutomation.Engine.Workers.ForgetPieces)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
+      end
     end
   end
 
@@ -169,6 +186,13 @@ defmodule MishkaAutomation.Run do
       change Changes.EnqueueAdvance
     end
 
+    update :forget_pieces do
+      description "Its Jido.Durable records are deleted once it has ended (`MishkaAutomation.Engine.DurableCleanup`)."
+      require_atomic? false
+      transaction? false
+      change Changes.ForgetPieces
+    end
+
     update :fail do
       description "The job failed for good: the run fails with its error."
       require_atomic? false
@@ -203,7 +227,10 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    bypass [action([:advance, :progress, :ask, :fail]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:advance, :progress, :ask, :forget_pieces, :fail]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -211,7 +238,7 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy action([:advance, :progress, :ask, :wake, :fail]) do
+    policy action([:advance, :progress, :ask, :forget_pieces, :wake, :fail]) do
       forbid_if always()
     end
 
@@ -295,6 +322,10 @@ defmodule MishkaAutomation.Run do
     attribute :asked, :boolean, allow_nil?: false, default: false, public?: true
     attribute :error, :string, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
+
+    attribute :pieces_forgotten_at, :utc_datetime_usec,
+      public?: true,
+      description: "When its Jido.Durable records were deleted, after it ended."
 
     attribute :deadline_at, :utc_datetime_usec,
       public?: true,

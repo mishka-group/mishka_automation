@@ -83,6 +83,12 @@ defmodule MishkaAutomation.StepRun do
       filter expr(id == ^arg(:id))
     end
 
+    read :of_run do
+      description "A run's step runs: the execution ids whose Jido.Durable records are deleted once it ended."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id))
+    end
+
     read :open_in_gate do
       description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
       argument :gate_id, :uuid, allow_nil?: false
