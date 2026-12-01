@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Wait do
     references do
       reference :site, on_delete: :delete
       reference :run, on_delete: :delete
+      reference :branch, on_delete: :delete
       reference :answered_by, on_delete: :nilify
     end
 
@@ -81,7 +82,7 @@ defmodule MishkaAutomation.Wait do
 
     create :open do
       description "The engine opens a wait when a step asks for one."
-      accept [:run_id, :step_id, :visit, :kind, :purpose, :until, :decision]
+      accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision]
     end
 
     update :answer do
@@ -193,6 +194,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :branch, MishkaAutomation.Branch, public?: true
 
     belongs_to :answered_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts

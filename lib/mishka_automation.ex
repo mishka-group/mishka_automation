@@ -57,6 +57,11 @@ defmodule MishkaAutomation do
       define :list_step_runs, action: :read
     end
 
+    resource MishkaAutomation.Branch do
+      define :list_branches, action: :read
+      define :list_branches_of_gate, action: :of_gate, args: [:gate_id]
+    end
+
     resource MishkaAutomation.Wait do
       define :list_waits, action: :read
       define :answer_wait, action: :answer, args: [:answer]

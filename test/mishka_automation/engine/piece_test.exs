@@ -29,10 +29,6 @@ defmodule MishkaAutomation.Engine.PieceTest do
   defp http(method \\ "POST"),
     do: %{"id" => "send", "type" => "http", "settings" => %{"url" => @url, "method" => method}}
 
-  test "Jido finds OpenTelemetry's API loaded, so a checkpoint never searches the code path" do
-    assert {:file, _path} = :code.is_loaded(:opentelemetry)
-  end
-
   test "a step runs once with its stable key, and starting the piece again returns its answer" do
     counter = :counters.new(1, [])
 

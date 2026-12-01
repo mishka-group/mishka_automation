@@ -317,6 +317,7 @@ defmodule MishkaAutomation.Run do
 
     has_many :step_runs, MishkaAutomation.StepRun, public?: true
     has_many :waits, MishkaAutomation.Wait, public?: true
+    has_many :branches, MishkaAutomation.Branch, public?: true
   end
 
   signals_in do

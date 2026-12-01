@@ -6,7 +6,15 @@ defmodule MishkaAutomation.StepRun do
   @moduledoc """
   One attempt of one step of a `MishkaAutomation.Run`, at one visit: its state, outcome, output,
   error, the stable key it ran under (`run:step:visit`) and its times. A later attempt or a loop's
-  next visit is a new row. Only the engine writes them; reading follows the run's project role.
+  next visit is a new row. A step run made inside a branch of a group carries its `branch_id`.
+  Only the engine writes them; reading follows the run's project role.
+
+  ## The gate
+
+  The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
+  branches it opened (`branches_total`), how many must succeed (`branches_needed`, the join's
+  `count`), how many may run at once (`window`), what a failure does (`on_failure`), the counts so
+  far (`branches_ok`, `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
   """
 
   use Ash.Resource,
@@ -24,6 +32,7 @@ defmodule MishkaAutomation.StepRun do
     references do
       reference :site, on_delete: :delete
       reference :run, on_delete: :delete
+      reference :branch, on_delete: :delete
     end
   end
 
@@ -32,7 +41,30 @@ defmodule MishkaAutomation.StepRun do
 
     create :record do
       description "The engine records a piece before it runs; running it again finds the same row."
-      accept [:run_id, :step_id, :type, :visit, :attempt, :key, :execution_id]
+      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id]
+      upsert? true
+      upsert_identity :one_per_execution
+      upsert_fields []
+    end
+
+    create :open_gate do
+      description "The engine opens a fan-out's or for-each's gate: its own step run, which counts its branches."
+
+      accept [
+        :run_id,
+        :step_id,
+        :type,
+        :visit,
+        :key,
+        :execution_id,
+        :join_step_id,
+        :branches_total,
+        :branches_needed,
+        :window,
+        :on_failure
+      ]
+
+      change set_attribute(:state, :waiting)
       upsert? true
       upsert_identity :one_per_execution
       upsert_fields []
@@ -45,11 +77,11 @@ defmodule MishkaAutomation.StepRun do
   end
 
   policies do
-    bypass [action([:record, :settle]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:record, :open_gate, :settle]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:record, :settle]) do
+    policy action([:record, :open_gate, :settle]) do
       forbid_if always()
     end
   end
@@ -82,13 +114,33 @@ defmodule MishkaAutomation.StepRun do
       allow_nil? false
       public? true
       default :running
-      constraints one_of: [:running, :succeeded, :failed, :waiting, :skipped]
+      constraints one_of: [:running, :succeeded, :failed, :waiting, :skipped, :cancelled]
     end
 
     attribute :outcome, :string, public?: true
     attribute :output, :map, public?: true
     attribute :error, :string, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
+
+    attribute :join_step_id, :string, public?: true, description: "A gate's: its join step."
+    attribute :branches_total, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_needed, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_ok, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_failed, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :window, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :on_failure, :atom do
+      public? true
+      constraints one_of: [:fail, :continue]
+
+      description "A gate's: a failed branch fails the join (`fail`), or is handed on (`continue`)."
+    end
+
+    attribute :closed_as, :atom,
+      public?: true,
+      constraints: [one_of: [:succeeded, :failed, :cancelled]]
+
+    attribute :closed_at, :utc_datetime_usec, public?: true
     create_timestamp :inserted_at, public?: true
   end
 
@@ -101,6 +153,8 @@ defmodule MishkaAutomation.StepRun do
     end
 
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :branch, MishkaAutomation.Branch, public?: true
+    has_many :branches, MishkaAutomation.Branch, destination_attribute: :gate_id, public?: true
   end
 
   identities do

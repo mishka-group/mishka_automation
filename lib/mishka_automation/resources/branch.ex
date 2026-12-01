@@ -1,0 +1,175 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Branch do
+  @moduledoc """
+  One branch of a group that runs side by side (ADR 0005): one step of a "together" group, or one
+  item of a "for each" group, with its own cursor (`current_step_id`, `data`, `steps_done`) and
+  the gate it reports to (`gate_id`, the fan-out's or for-each's `MishkaAutomation.StepRun`). A
+  step run made inside it carries its `branch_id`. Its outcome stays here (`output`, `error`):
+  the join's output on the run is a reference to its gate, resolved to the merged list when a
+  later step reads it.
+
+  ## States
+
+  `pending` (made, waiting for a free slot of its gate's window), `ready` (its job may run),
+  `running`, `waiting` (for a timer, a person or a retry's backoff, in a `MishkaAutomation.Wait`),
+  `succeeded`, `failed`, `skipped` (its gate closed first). Every move is its own guarded action.
+
+  Only the engine makes and moves branches (AshOban's private context); reading follows the
+  run's project role (`MishkaAutomation.Resources.Fragments.RunRecordPolicies`). Every change is
+  broadcast on `automation:branch:<run_id>` for the One run page.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+
+  @open [:pending, :ready, :running, :waiting]
+
+  postgres do
+    table "mishka_automation_branches"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :run, on_delete: :delete
+      reference :gate, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:gate_id, :state]
+
+      index [:id],
+        name: "mishka_automation_branches_live_id_index",
+        where: "state IN ('ready', 'running')",
+        all_tenants?: true
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :engine_read do
+      description "The engine's read of branches: every site's when no tenant is given, one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    read :of_gate do
+      description "A gate's branches in fan-out order: what its join merges."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(gate_id == ^arg(:gate_id))
+      prepare build(sort: [index: :asc])
+    end
+
+    read :open_of_gate do
+      description "A gate's branches that have not ended."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(gate_id == ^arg(:gate_id) and state in ^@open)
+    end
+
+    create :open do
+      description "The engine opens a gate's branches; opening them again adds nothing."
+      accept [:run_id, :gate_id, :index, :key, :scope, :item, :current_step_id, :state]
+      upsert? true
+      upsert_identity :one_per_index
+      upsert_fields []
+    end
+  end
+
+  policies do
+    bypass [
+      action([:engine_read, :of_gate, :open_of_gate, :open]),
+      AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    policy action([:engine_read, :open_of_gate, :open]) do
+      forbid_if always()
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:branch"
+
+    publish_all :create, [:run_id]
+    publish_all :update, [:run_id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :index, :integer,
+      allow_nil?: false,
+      public?: true,
+      description: "Its place in the fan-out, from 0."
+
+    attribute :key, :string do
+      allow_nil? false
+      public? true
+      description "The step it runs (together), or its item's index as text (for each)."
+    end
+
+    attribute :scope, :string do
+      allow_nil? false
+      public? true
+      description "What its pieces' ids and stable keys start with: `<run>:g<gate visit>:<key>`."
+    end
+
+    attribute :item, :map,
+      public?: true,
+      description: "`%{\"value\" => item}` for an item of a for-each."
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :ready
+      constraints one_of: [:pending, :ready, :running, :waiting, :succeeded, :failed, :skipped]
+    end
+
+    attribute :current_step_id, :string, allow_nil?: false, public?: true
+
+    attribute :data, :map,
+      allow_nil?: false,
+      default: %{},
+      public?: true,
+      description: "What its own steps answered: `steps.<id>.outcome` and `.output`."
+
+    attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :output, :map, public?: true
+    attribute :error, :string, public?: true
+    attribute :started_at, :utc_datetime_usec, public?: true
+    attribute :finished_at, :utc_datetime_usec, public?: true
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :gate, MishkaAutomation.StepRun, allow_nil?: false, public?: true
+  end
+
+  identities do
+    identity :one_per_index, [:gate_id, :index]
+  end
+end
