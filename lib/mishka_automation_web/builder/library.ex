@@ -11,12 +11,15 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   `steps/1` is the Steps tab of the library: every step type, in the section of the first step
   family that claims it (`MishkaAutomation.StepFamily`, `MishkaAutomation.Plugins`), the families in
-  their order and the step types in theirs. A family that claims none is not shown.
+  their order and the step types in theirs. A family that claims none is not shown. The Triggers
+  family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
+  there sets the workflow's trigger, it adds no step.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
 
@@ -59,21 +62,35 @@ defmodule MishkaAutomationWeb.Builder.Library do
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
     for family <- families,
-        info <- Map.get(by_family, family, []) do
+        entry <- own(family) ++ Enum.map(Map.get(by_family, family, []), &step_entry/1) do
       {tile, ink} = Map.get(@colours, family.tone(), @colours.action)
 
-      %{
-        type: info.key,
-        label: info.label,
-        icon: icon(info.key),
+      Map.merge(entry, %{
         section: family.key(),
         section_label: family.label(),
         tile: tile,
-        ink: ink,
-        svg: Icons.path(icon(info.key)),
-        line: info.summary
-      }
+        ink: ink
+      })
     end
+  end
+
+  # The Triggers family holds the ways a workflow starts, which set its trigger
+  # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
+  defp own(family) do
+    case family.key() do
+      "triggers" -> TriggerPart.entries()
+      _other -> []
+    end
+  end
+
+  defp step_entry(info) do
+    %{
+      type: info.key,
+      label: info.label,
+      icon: icon(info.key),
+      svg: Icons.path(icon(info.key)),
+      line: info.summary
+    }
   end
 
   @doc "The tile colours `{background, ink}` of a tone `tone/1` gives."

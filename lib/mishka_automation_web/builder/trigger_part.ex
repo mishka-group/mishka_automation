@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.TriggerPart do
+  @moduledoc """
+  How a workflow starts, as its own part on the builder's canvas (#33): the first card of the first
+  group, drawn in the Triggers colour ("A URL arrives" in the design). It is the draft's `trigger`
+  (`MishkaAutomation.Workflow.Trigger`), never a step: the engine never runs it, it has no status of
+  its own, and it cannot be moved, removed or renamed by hand.
+
+  On the builder's graph it is a node with the id `"trigger"` and the type `"trigger"`, whose
+  `data` holds the trigger as the draft keeps it (`%{"trigger" => %{"type", "settings"}}`);
+  `MishkaAutomationWeb.Builder.Document` puts it there on load and takes it out on save. The
+  library's Triggers family (`entries/0`) sets it: pressing "Schedule" makes the trigger a schedule
+  as one undo step (`MishkaCmsCore.Builder.Kind.Document`'s `{:ops, ops, label}`), and the Step tab
+  sets up what it starts on ("Starts as").
+  """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Workflow.Trigger
+  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Design.Icons
+
+  @id "trigger"
+  @order ~w(schedule webhook event chat signal manual)
+
+  @doc "The id and the type of the trigger's node on the builder's graph."
+  @spec id() :: String.t()
+  def id, do: @id
+
+  @doc "Whether a node of the builder's graph is the trigger."
+  @spec trigger?(map() | nil) :: boolean()
+  def trigger?(%{type: @id}), do: true
+  def trigger?(%{"type" => @id}), do: true
+  def trigger?(_node), do: false
+
+  @doc "The trigger a draft keeps, or a trigger by hand when it keeps none."
+  @spec of_draft(map()) :: map()
+  def of_draft(%{"trigger" => %{"type" => type} = trigger}) when is_binary(type), do: trigger
+  def of_draft(_draft), do: %{"type" => "manual"}
+
+  @doc "The trigger's node: in `group`, first, with the trigger in its data."
+  @spec node(map(), String.t()) :: map()
+  def node(trigger, group) do
+    %{
+      id: @id,
+      container: group,
+      type: @id,
+      label: label(trigger["type"]),
+      line: line(trigger),
+      icon: icon(trigger["type"]),
+      tone: "trigger",
+      data: %{"trigger" => trigger}
+    }
+  end
+
+  @doc "The trigger its node holds."
+  @spec of_node(map()) :: map()
+  def of_node(node) do
+    data = Map.get(node, :data) || Map.get(node, "data") || %{}
+    of_draft(%{"trigger" => stringified(data["trigger"] || data[:trigger])})
+  end
+
+  # The graph keeps what an op put in a node's data with the keys it was given, atoms or text; the
+  # draft keeps text.
+  defp stringified(%{} = map) when not is_struct(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), stringified(value)} end)
+
+  defp stringified(value), do: value
+
+  @doc """
+  The Triggers family of the library: one tile per way a workflow starts, pressed to set it
+  (`pick: false`).
+  """
+  @spec entries() :: [map()]
+  def entries do
+    for type <- @order do
+      %{
+        key: "trigger." <> type,
+        trigger: type,
+        label: label(type),
+        icon: icon(type),
+        svg: Icons.path(icon(type)),
+        line: Design.trigger_text(%{"type" => type}),
+        pick: false
+      }
+    end
+  end
+
+  @doc """
+  The ops that make `type` the workflow's trigger, and the name of that undo step. Settings of
+  the same type are kept; another type starts with none.
+  """
+  @spec set(String.t(), map()) :: {:ops, [map()], String.t()} | {:error, String.t()}
+  def set(type, document) do
+    case type in Trigger.types() and Enum.find(nodes(document), &trigger?/1) do
+      false ->
+        {:error, gettext("This way to start is not known.")}
+
+      nil ->
+        {:error, gettext("This workflow has no group to start in. Add a group first.")}
+
+      node ->
+        current = of_node(node)
+
+        trigger =
+          case current["type"] do
+            ^type -> current
+            _other -> %{"type" => type}
+          end
+
+        {:ops,
+         [
+           %{"kind" => "set_data", "id" => @id, "path" => ["trigger"], "value" => trigger},
+           %{"kind" => "rename", "id" => @id, "label" => label(type)}
+         ], gettext("The workflow starts: %{how}", how: label(type))}
+    end
+  end
+
+  defp nodes(document), do: Map.get(document, :nodes) || Map.get(document, "nodes") || []
+
+  @doc "The name of a way to start, as the library's tile and the card say it."
+  @spec label(String.t() | nil) :: String.t()
+  def label("schedule"), do: gettext("Schedule")
+  def label("webhook"), do: gettext("Webhook")
+  def label("event"), do: gettext("CMS event")
+  def label("chat"), do: gettext("Chat message")
+  def label("signal"), do: gettext("Signal")
+  def label(_manual), do: gettext("By hand")
+
+  @doc "The design icon of a way to start."
+  @spec icon(String.t() | nil) :: String.t()
+  def icon(type) do
+    case Enum.find(Design.trigger_kinds(), &(Atom.to_string(&1) == type)) do
+      nil -> "play"
+      kind -> Design.trigger_kind(kind).icon
+    end
+  end
+
+  @doc ~s(The small line under the trigger's name: what it starts on, "On a schedule · 0 9 * * 1".)
+  @spec line(map()) :: String.t()
+  def line(trigger), do: Design.trigger_text(trigger)
+
+  @doc "The guarded module of the trigger's settings, or `nil` when it takes none."
+  @spec settings_module(map()) :: module() | nil
+  def settings_module(%{"type" => type}) when is_binary(type) do
+    case type in Trigger.types() do
+      true -> Trigger.settings_module(type)
+      false -> nil
+    end
+  end
+
+  def settings_module(_trigger), do: nil
+end

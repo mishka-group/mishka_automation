@@ -16,8 +16,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
   | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (`id` `p<n>`, the same) | `condition`, `at_cap` |
 
-  The draft's `meta`, `trigger`, `inputs`, `limits` and `metadata` ride in the graph's `meta`
-  under `"draft"`, untouched, and go back as they came. A draft whose groups were never placed is
+  The draft's `trigger` is its own part on the canvas (`MishkaAutomationWeb.Builder.TriggerPart`):
+  the node `"trigger"`, first in the first group, which goes back to the draft's `trigger` and is
+  never a step. Its `meta`, `inputs`, `limits` and `metadata` ride in the graph's `meta` under
+  `"draft"`, untouched, and go back as they came. A draft whose groups were never placed is
   laid out in columns on load (`MishkaCmsBuilder.Graph.Layout.tidy/2`), and a step that sits in
   no group goes into a group "Start".
 
@@ -42,7 +44,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.{Defaults, Plugins, StepTypes, Workflow}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
-  alias MishkaAutomationWeb.Builder.Library
+  alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
 
@@ -101,21 +103,26 @@ defmodule MishkaAutomationWeb.Builder.Document do
     steps = Enum.map(list(draft, "steps"), &homed(&1, keys))
 
     groups =
-      case Enum.any?(steps, &(&1["group"] == start_key())) and
+      case (groups == [] or Enum.any?(steps, &(&1["group"] == start_key()))) and
              not MapSet.member?(keys, start_key()) do
         true -> groups ++ [%{"key" => start_key(), "name" => gettext("Start")}]
         false -> groups
       end
 
+    trigger =
+      draft |> stringified() |> TriggerPart.of_draft() |> TriggerPart.node(first_key(groups))
+
     %{
       containers: Enum.map(groups, &container/1),
-      nodes: Enum.map(steps, &step_node/1),
+      nodes: [trigger | Enum.map(steps, &step_node/1)],
       edges: draft |> list("pipes") |> Enum.with_index(1) |> Enum.map(&edge/1),
-      meta: %{"draft" => Map.take(stringified(draft), ~w(meta trigger inputs limits metadata))}
+      meta: %{"draft" => Map.take(stringified(draft), ~w(meta inputs limits metadata))}
     }
   end
 
   defp start_key, do: "start"
+
+  defp first_key([group | _rest]), do: text(group, "key")
 
   defp homed(step, keys) do
     step = stringified(step)
@@ -245,18 +252,24 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     groups = Enum.map(document.containers, &group/1)
 
+    {triggers, nodes} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
+
     steps =
       for container <- document.containers,
-          node <- Enum.filter(document.nodes, &(field(&1, :container) == container.id)),
+          node <- Enum.filter(nodes, &(field(&1, :container) == field(container, :id))),
           do: step(node)
 
     kept
     |> Map.merge(%{
+      "trigger" => trigger(triggers, kept),
       "groups" => groups,
       "steps" => steps,
       "pipes" => Enum.map(document.edges, &pipe/1)
     })
   end
+
+  defp trigger([node | _rest], _kept), do: TriggerPart.of_node(plain(node))
+  defp trigger([], kept), do: TriggerPart.of_draft(kept)
 
   defp group(container) do
     data = plain(field(container, :data))
@@ -357,8 +370,20 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  defp rule(%{kind: kind, id: "trigger"}, _document) when kind in [:remove_node, :move_node],
+    do:
+      {:error,
+       gettext(
+         "The trigger stays at the start of the first group. Choose another way to start in the library's Triggers."
+       )}
+
   defp rule(%{kind: :remove_container, id: id}, document) do
-    case Enum.count(document.nodes, &(field(&1, :container) == id)) do
+    {triggers, steps} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
+
+    case Enum.count(steps, &(field(&1, :container) == id)) do
+      0 when triggers != [] and hd(triggers).container == id ->
+        {:error, gettext("The group the workflow starts in stays. Its trigger is there.")}
+
       0 ->
         :ok
 
@@ -451,6 +476,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  def new_node(%{trigger: type}, document, _ctx), do: TriggerPart.set(type, document)
+
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
   # A step id is the type's last word, then the first free number: `http`, `http_2`.
@@ -482,7 +509,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     [
       "workflow: #{title(ctx, meta)}",
       "level: #{get_in(meta, ["limits", "level"]) || 2}",
-      "trigger: #{get_in(meta, ["trigger", "type"]) || "manual"}",
+      "trigger: #{draft["trigger"]["type"]}",
       "groups:",
       Enum.map(draft["groups"], &group_code(&1, draft["steps"])),
       "pipes:",

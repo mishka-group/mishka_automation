@@ -15,6 +15,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
     * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
+  When the trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
+  starts on ("Starts as"): the settings of its kind, saved as you type. It has no Rename, Move or
+  Remove: a Triggers tile in the library sets another way to start.
+
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
   """
@@ -24,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.{StepType, StepTypes}
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library}
+  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
@@ -58,10 +62,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   # comes back from the session does not start them over under the person typing.
   defp keep_defaults(%{assigns: %{step: nil}} = socket), do: assign(socket, :kept, nil)
 
-  defp keep_defaults(%{assigns: %{step: %{id: id}, kept: %{id: id}}} = socket), do: socket
+  defp keep_defaults(%{assigns: %{step: step, kept: %{key: key}}} = socket) when key != nil do
+    case kept_key(step) do
+      ^key -> socket
+      _other -> keep_defaults(assign(socket, :kept, nil))
+    end
+  end
 
   defp keep_defaults(%{assigns: %{step: step, session: session, current_user: user}} = socket) do
-    module = settings_module(step.type)
     data = step.data || %{}
 
     base = %{
@@ -72,8 +80,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     }
 
     assign(socket, :kept, %{
+      key: kept_key(step),
       id: step.id,
-      setup: Map.merge(base, %{settings_module: module, settings: data["settings"] || %{}}),
+      setup: Map.merge(base, setup(step, data)),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
@@ -81,6 +90,23 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         })
     })
   end
+
+  # The forms start over when another step is chosen, or when the trigger becomes another kind.
+  defp kept_key(%{type: "trigger"} = step), do: {step.id, TriggerPart.of_node(step)["type"]}
+  defp kept_key(step), do: {step.id, step.type}
+
+  defp setup(%{type: "trigger"} = step, _data) do
+    trigger = TriggerPart.of_node(step)
+
+    %{
+      settings_module: TriggerPart.settings_module(trigger),
+      settings: trigger["settings"] || %{},
+      path: ["trigger", "settings"]
+    }
+  end
+
+  defp setup(step, data),
+    do: %{settings_module: settings_module(step.type), settings: data["settings"] || %{}}
 
   defp settings_module(type) do
     case StepTypes.fetch(type) do
@@ -133,6 +159,65 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     ~H"""
     <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="step-rail-empty">
       {gettext("Choose a step on the canvas to set it up.")}
+    </div>
+    """
+  end
+
+  def render(%{step: %{type: "trigger"}} = assigns) do
+    trigger = TriggerPart.of_node(assigns.step)
+    group = Graph.get(assigns.session.document, assigns.step.container)
+    {tile, ink} = Library.colours("trigger")
+
+    assigns =
+      assign(assigns,
+        trigger: trigger,
+        group: group,
+        tile: tile,
+        ink: ink,
+        icon: TriggerPart.icon(trigger["type"])
+      )
+
+    ~H"""
+    <div id={@id} data-testid="trigger-rail" class="flex flex-col">
+      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3.5">
+        <span
+          class="grid size-9 flex-none place-items-center rounded-[10px]"
+          style={"background:#{@tile};color:#{@ink}"}
+        >
+          <Components.glyph name={@icon} size={17} />
+        </span>
+        <div class="min-w-0 flex-1">
+          <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="step-rail-name">
+            {@step.label}
+          </h3>
+          <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
+            {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
+          </p>
+        </div>
+      </div>
+
+      <div class="px-4 py-3" data-testid="trigger-setup">
+        <p class="mb-2 text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext(
+            "How a run of this workflow starts. To start it another way, press one of the Triggers in the library."
+          )}
+        </p>
+        <p
+          :if={is_nil(@kept.setup.settings_module)}
+          class="text-[12px] font-medium text-[#6f6d68]"
+        >
+          {gettext("A person starts it by hand, or another workflow does. It has nothing to set up.")}
+        </p>
+        <.live_component
+          :if={@kept.setup.settings_module}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"trigger-setup-#{@trigger["type"]}"}
+          resource={MishkaAutomation.Builder.StepSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@kept.setup}
+        />
+      </div>
     </div>
     """
   end

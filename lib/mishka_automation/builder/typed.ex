@@ -53,14 +53,14 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc "The ops a form's typed values make, for its resource."
   @spec ops(module(), String.t(), map(), map()) :: [map()]
-  def ops(MishkaAutomation.Builder.StepSetup, id, values, %{settings_module: module}) do
+  def ops(MishkaAutomation.Builder.StepSetup, id, values, %{settings_module: module} = defaults) do
     settings =
       case values["settings"] do
         %{} = typed when is_atom(module) and not is_nil(module) -> GuardedKeys.cast(typed, module)
         _none -> nil
       end
 
-    put(id, ["settings"], settings)
+    put(id, Map.get(defaults, :path, ["settings"]), settings)
   end
 
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
@@ -129,7 +129,8 @@ defmodule MishkaAutomation.Builder.StepSetup do
   The Setup of a step (#33, "What it does"): its step type's own settings, one row per field of
   the type's guarded_struct (`MishkaCmsCoreWeb.Forms.GuardedKeys`), saved as you type
   (`MishkaAutomation.Builder.Typed`). The form is opened with `settings_module` and the step's
-  `settings` in its defaults.
+  `settings` in its defaults, and `path` when the settings sit elsewhere in the node's data (the
+  trigger's, `["trigger", "settings"]`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext

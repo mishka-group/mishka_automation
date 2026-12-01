@@ -17,14 +17,22 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert sections == Enum.filter(~w(triggers ai logic actions people), &(&1 in sections))
 
     assert %{section: "actions", section_label: "Actions"} =
-             Enum.find(entries, &(&1.type == "http"))
+             Enum.find(entries, &(&1[:type] == "http"))
 
-    assert %{section: "people"} = Enum.find(entries, &(&1.type == "approval"))
-    assert %{section: "logic"} = Enum.find(entries, &(&1.type == "condition"))
+    assert %{section: "people"} = Enum.find(entries, &(&1[:type] == "approval"))
+    assert %{section: "logic"} = Enum.find(entries, &(&1[:type] == "condition"))
+  end
+
+  test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
+    triggers = Enum.filter(Library.steps(%{}), &(&1.section == "triggers"))
+
+    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1.trigger) == []
+    assert Enum.all?(triggers, &(&1.pick == false and not Map.has_key?(&1, :type)))
+    assert %{label: "Schedule"} = Enum.find(triggers, &(&1.trigger == "schedule"))
   end
 
   test "the steps a group's rules make are not offered" do
-    types = Enum.map(Library.steps(%{}), & &1.type)
+    types = Enum.map(Library.steps(%{}), & &1[:type])
     refute "caught" in types
     refute "recover" in types
   end

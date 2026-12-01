@@ -76,8 +76,11 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
              graph.containers
 
-    assert [%{id: "fetch", container: "collect"}, %{id: "approve", container: "decide"}] =
-             graph.nodes
+    assert [
+             %{id: "trigger", type: "trigger", container: "collect", label: "By hand"},
+             %{id: "fetch", container: "collect"},
+             %{id: "approve", container: "decide"}
+           ] = graph.nodes
 
     assert [%{id: "p1", from: "collect"}, %{id: "p2", label: "Redo, max 2", tone: :loop}] =
              graph.edges
@@ -93,6 +96,44 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
   end
 
+  test "the trigger is its own part: first in the first group, never a step, set from the library",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    plain = Graph.dump(graph)
+
+    assert {:ops, ops, _label} = Document.new_node(%{trigger: "schedule"}, plain, ctx(ctx))
+
+    {:ok, graph} =
+      Enum.reduce(ops, {:ok, graph}, fn op, {:ok, graph} ->
+        {:ok, op} = MishkaCmsBuilder.Graph.Op.build(op)
+
+        case MishkaCmsBuilder.Graph.Op.apply_to(op, graph) do
+          {:ok, graph} -> {:ok, graph}
+          {:ok, graph, _id} -> {:ok, graph}
+        end
+      end)
+
+    assert %{label: "Schedule"} = Graph.get(graph, "trigger")
+
+    draft = Document.to_draft(Graph.dump(graph))
+    assert draft["trigger"] == %{"type" => "schedule"}
+    refute Enum.any?(draft["steps"], &(&1["id"] == "trigger"))
+
+    assert {:error, _} = Document.check(%{kind: :remove_node, id: "trigger"}, plain, ctx(ctx))
+
+    assert {:error, _} =
+             Document.check(
+               %{kind: :move_node, id: "trigger", container: "decide"},
+               plain,
+               ctx(ctx)
+             )
+
+    assert {:error, _} =
+             Document.check(%{kind: :remove_container, id: "collect"}, plain, ctx(ctx))
+
+    assert {:error, _} = Document.new_node(%{trigger: "carrier_pigeon"}, plain, ctx(ctx))
+  end
+
   test "a step in no group opens in a group Start, and unplaced groups are laid out", ctx do
     draft = %{"steps" => [%{"id" => "a", "type" => "delay", "name" => "Wait"}]}
 
@@ -101,16 +142,16 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     assert [%{id: "start", label: "Start"}] = graph.containers
-    assert [%{id: "a", container: "start"}] = graph.nodes
+    assert [%{id: "trigger", container: "start"}, %{id: "a", container: "start"}] = graph.nodes
   end
 
   test "save writes the draft as the actor and pins what is wrong", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
-    [fetch | _rest] = graph.nodes
+    [trigger, fetch | rest] = graph.nodes
 
     graph = %{
       graph
-      | nodes: [%{fetch | data: Map.put(fetch.data, "settings", %{})} | tl(graph.nodes)]
+      | nodes: [trigger, %{fetch | data: Map.put(fetch.data, "settings", %{})} | rest]
     }
 
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))

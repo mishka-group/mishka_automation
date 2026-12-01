@@ -9,13 +9,14 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   drag and the selection; these draw what is inside:
 
     * `step/1`: a step's icon tile in its family's colour, its name, its small line and its status
-      dot (grey until a run is shown over it);
+      dot (grey until a run is shown over it); the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
+      the same, in the Triggers colour, with what it starts on as its line;
     * `group/1`: a group's grip, its name and the badge of its mode;
     * `pipe_label/1`: the words on a pipe, after a diamond.
   """
   use Phoenix.Component
 
-  alias MishkaAutomationWeb.Builder.{Document, Library}
+  alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
 
   attr(:node, :map, required: true)
@@ -24,10 +25,12 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   @doc "A step: its tile, its name, its small line and its dot."
   def step(assigns) do
-    {tile, ink} = Library.colours(assigns.node.tone || "action")
+    node = face(assigns.node)
+    {tile, ink} = Library.colours(node.tone || "action")
 
     assigns =
       assign(assigns,
+        node: node,
         tile: tile,
         ink: ink,
         dot: dot(assigns.overlay, assigns.node.id)
@@ -62,6 +65,21 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     </span>
     """
   end
+
+  # The trigger's icon and line follow the trigger it holds, which the library sets with ops on its
+  # data (`MishkaAutomationWeb.Builder.TriggerPart`).
+  defp face(%{type: "trigger"} = node) do
+    trigger = TriggerPart.of_node(node)
+
+    %{
+      node
+      | icon: TriggerPart.icon(trigger["type"]),
+        line: TriggerPart.line(trigger),
+        tone: "trigger"
+    }
+  end
+
+  defp face(node), do: node
 
   # The dot of a step: grey until a run is drawn over the canvas (`MishkaAutomationWeb.Builder.Live`).
   defp dot(%{shown?: true, steps: steps}, id) when is_map_key(steps, id), do: dot_of(steps[id])
