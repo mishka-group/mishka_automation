@@ -32,6 +32,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   graph do
     zoom(min: 60, max: 130, step: 10)
     container_width(262)
+    node_component({MishkaAutomationWeb.Builder.Nodes, :step})
+    container_component({MishkaAutomationWeb.Builder.Nodes, :group})
+    edge_label_component({MishkaAutomationWeb.Builder.Nodes, :pipe_label})
+  end
+
+  palette do
+    tab(:steps, label: "Steps", entries: {MishkaAutomationWeb.Builder.Library, :steps})
   end
 
   toolbar do

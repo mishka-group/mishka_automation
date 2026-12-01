@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Nodes do
+  @moduledoc """
+  How the workflow builder draws its parts on the builder's graph canvas (#33), named in
+  `MishkaAutomationWeb.Builder.WorkflowKind`'s `graph` section. The canvas draws the card, the
+  drag and the selection; these draw what is inside:
+
+    * `step/1`: a step's icon tile in its family's colour, its name, its small line and its status
+      dot (grey until a run is shown over it);
+    * `group/1`: a group's grip, its name and the badge of its mode;
+    * `pipe_label/1`: the words on a pipe, after a diamond.
+  """
+  use Phoenix.Component
+
+  alias MishkaAutomationWeb.Builder.{Document, Library}
+  alias MishkaAutomationWeb.Components
+
+  attr(:node, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+  attr(:overlay, :map, default: %{})
+
+  @doc "A step: its tile, its name, its small line and its dot."
+  def step(assigns) do
+    {tile, ink} = Library.colours(assigns.node.tone || "action")
+
+    assigns =
+      assign(assigns,
+        tile: tile,
+        ink: ink,
+        dot: dot(assigns.overlay, assigns.node.id)
+      )
+
+    ~H"""
+    <span
+      data-testid="automation-step"
+      data-step={@node.id}
+      class={[
+        "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
+        @selected? && "bg-[#faf9ff]"
+      ]}
+    >
+      <span
+        class="grid size-7 flex-none place-items-center rounded-lg"
+        style={"background:#{@tile};color:#{@ink}"}
+      >
+        <Components.glyph name={@node.icon || "bolt"} size={15} stroke="1.7" />
+      </span>
+      <span class="block min-w-0 flex-1">
+        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@node.label}</span>
+        <span :if={@node.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+          {@node.line}
+        </span>
+      </span>
+      <span
+        data-testid="automation-step-dot"
+        data-state={@dot.state}
+        class={["size-2 flex-none rounded-full", @dot.class]}
+      />
+    </span>
+    """
+  end
+
+  # The dot of a step: grey until a run is drawn over the canvas (`MishkaAutomationWeb.Builder.Live`).
+  defp dot(%{shown?: true, steps: steps}, id) when is_map_key(steps, id), do: dot_of(steps[id])
+  defp dot(_overlay, _id), do: dot_of(:not_reached)
+
+  @doc false
+  @spec dot_of(atom()) :: %{state: atom(), class: String.t()}
+  def dot_of(:done), do: %{state: :done, class: "bg-[#1f9d6b]"}
+  def dot_of(:running), do: %{state: :running, class: "bg-[#6d69e6] animate-pulse"}
+  def dot_of(:waiting), do: %{state: :waiting, class: "bg-[#e0a23a] animate-pulse"}
+  def dot_of(:failed), do: %{state: :failed, class: "bg-[#c8546d]"}
+  def dot_of(_state), do: %{state: :not_reached, class: "bg-[#cfcdc6]"}
+
+  attr(:container, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+
+  @doc "A group's header: the grip, the name and the badge of its mode."
+  def group(assigns) do
+    mode = Map.get(assigns.container.data || %{}, "mode", "in_order")
+    assigns = assign(assigns, :badge, Document.mode_label(mode))
+
+    ~H"""
+    <span class="flex min-w-0 flex-1 items-center gap-2" data-testid="automation-group">
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        class="flex-none fill-[#8a877f]"
+      >
+        <path d="M8 5h2v2H8zM14 5h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 17h2v2H8zM14 17h2v2h-2z" />
+      </svg>
+      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-[#17161a]">
+        {@container.label}
+      </span>
+      <span class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]">
+        {@badge}
+      </span>
+    </span>
+    """
+  end
+
+  attr(:edge, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+
+  @doc "The words on a pipe, after a diamond."
+  def pipe_label(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-1.5">
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        class="fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2.2]"
+      >
+        <path d="M12 3l9 9-9 9-9-9z" />
+      </svg>
+      {@edge.label}
+    </span>
+    """
+  end
+end
