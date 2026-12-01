@@ -14,6 +14,10 @@ defmodule MishkaAutomation do
   use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
 
   resources do
+    resource MishkaAutomation.Builder.Rename
+    resource MishkaAutomation.Builder.MoveStep
+    resource MishkaAutomation.Builder.AddPipe
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

@@ -43,6 +43,15 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
 
   toolbar do
     action :add_group, label: "+ Group", run: {:op, :add_container}
+
+    action :add_pipe,
+      label: "+ Condition",
+      run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddPipe}
+
+    action :add_loop,
+      label: "+ Loop",
+      run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
+
     action :tidy, label: "Tidy up", run: :tidy
   end
 

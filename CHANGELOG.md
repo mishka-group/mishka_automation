@@ -9,3 +9,4 @@
 - An ended run's Durable records are deleted; no engine job outlives Oban's Lifeline.
 - A workflow opens in the builder at `/admin/dashboard/automation/workflows/:id/edit` (the "Open in the builder" row action): its groups, steps and pipes are edited on the builder's canvas, saved after each change, with #33's rules and the draft's problems on their steps and pipes.
 - The builder's library lists every step type under its family (Triggers, AI, Logic, Actions, People and checks), the families being plugins on `automation:step_families`; steps, groups and pipes are drawn as the design draws them.
+- The builder's forms (#33): rename a step or a group, move a step, add a condition and a pipe, add a loop with its cap; each is a gervaz form whose Ash validations say #33's errors, and its change goes into the draft as one undo step.
