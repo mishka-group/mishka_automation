@@ -544,6 +544,11 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     caught = MapSet.new(catches, & &1.key)
 
+    carried =
+      draft.groups
+      |> Enum.reject(&MapSet.member?(caught, &1.key))
+      |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+
     {pipe_steps, pipe_edges} =
       draft.pipes
       |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
@@ -566,7 +571,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
-          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges)
+          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
@@ -620,6 +625,37 @@ defmodule MishkaAutomation.Workflow.Draft do
       steps: [step | fall.steps],
       edges: failures(group, part, rules, step.id) ++ back ++ fall.edges
     }
+  end
+
+  # An in-order group whose failure rule carries on (`chain: :skip`): a member that failed for good
+  # goes on to the next member, the last one to where the group's pipes go; its output is
+  # `%{"error" => message}`, which later steps read. A together or for-each group carries on
+  # through its gate instead.
+  defp carry_on_edges(_group, %{entry: nil}, _rules, _pipes, _by_key), do: []
+
+  defp carry_on_edges(group, part, rules, pipes, by_key) do
+    with false <- gate?(part),
+         {:ok, rule} <- Plugins.fetch(:failure_rules, rules["on_failure"] || "fail"),
+         :skip <- rule.chain() do
+      links = Enum.map(part.members, &Parts.link/1)
+      targets = pipe_targets(group, part, pipes, by_key)
+      # an "If it fails" pipe already leads the last member's failure
+      after_last = if targets.error_pipe, do: nil, else: targets.carry_on
+      nexts = Enum.map(Enum.drop(links, 1), & &1.entry) ++ [after_last]
+
+      for {link, to} <- Enum.zip(links, nexts),
+          not is_nil(to),
+          do: Parts.edge(link.exit, to, "error", group: group.key)
+    else
+      _no -> []
+    end
+  end
+
+  defp gate?(part) do
+    match?(
+      %{type: type} when type in ["fan_out", "for_each"],
+      Enum.find(part.steps, &(&1.id == part.entry))
+    )
   end
 
   # where a failure of the group enters its catch step: the join's error, or each member's

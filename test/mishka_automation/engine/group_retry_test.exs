@@ -146,4 +146,15 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
     assert {:error, [%{group: "each"}]} =
              Draft.compile(draft(each(%{"then" => "nobody.knows"}), [work("get", "each")]))
   end
+
+  test "an in-order group that carries on hands a failed step on and goes to its next one", ctx do
+    group = %{"key" => "main", "name" => "Main", "rules" => %{"on_failure" => "continue"}}
+    steps = [work("one", "main"), work("two", "main")]
+    run = run!(ctx, draft(group, steps), %{"fail_steps" => ["one", "two"]})
+
+    assert run.state == :succeeded
+    assert run.data["steps"]["one"]["output"]["error"] =~ "one"
+    assert run.data["steps"]["two"]["outcome"] == "error"
+    assert run.data["steps"]["last"]["outcome"] == "ok"
+  end
 end
