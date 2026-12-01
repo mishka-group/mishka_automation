@@ -18,7 +18,7 @@ defmodule MishkaAutomation.GroupModes.InOrder do
   @impl true
   def settings, do: nil
   @impl true
-  def compile(group, members), do: Parts.in_order(group, members)
+  def compile(group, members, _context), do: Parts.in_order(group, members)
 end
 
 defmodule MishkaAutomation.GroupModes.Together do
@@ -37,8 +37,7 @@ defmodule MishkaAutomation.GroupModes.Together do
   @impl true
   def settings, do: nil
   @impl true
-  def compile(group, members),
-    do: Parts.together(group, members, Map.get(group, :join_settings, %{}))
+  def compile(group, members, %{rules: rules}), do: Parts.together(group, members, rules)
 end
 
 defmodule MishkaAutomation.GroupModes.ForEach do
@@ -58,8 +57,8 @@ defmodule MishkaAutomation.GroupModes.ForEach do
   def settings, do: nil
 
   @impl true
-  def compile(group, members),
-    do: Parts.for_each(group, members, items(group), Map.get(group, :join_settings, %{}))
+  def compile(group, members, %{rules: rules}),
+    do: Parts.for_each(group, members, items(group), rules)
 
   @impl true
   def check(group, _members) do

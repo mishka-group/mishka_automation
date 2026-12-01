@@ -25,8 +25,8 @@ defmodule MishkaAutomation.PluginsTest do
     def summary, do: "Every step at once; the first good answer wins."
     def settings, do: nil
 
-    def compile(group, members),
-      do: Parts.together(group, members, %{"join" => "count", "count" => 1})
+    def compile(group, members, %{rules: rules}),
+      do: Parts.together(group, members, Map.merge(rules, %{"join" => "count", "count" => 1}))
   end
 
   defmodule Majority do
@@ -109,7 +109,9 @@ defmodule MishkaAutomation.PluginsTest do
 
     assert {:ok, attrs} = Draft.compile(draft("test.race"))
     assert Enum.map(attrs["steps"], & &1["id"]) == ["share__together", "a", "b", "share__join"]
-    assert hd(Enum.reverse(attrs["steps"]))["settings"] == %{"join" => "count", "count" => 1}
+
+    assert %{"join" => "count", "count" => 1, "on_failure" => "fail"} =
+             hd(Enum.reverse(attrs["steps"]))["settings"]
   end
 
   test "a draft whose group mode no plugin adds is refused on that group" do

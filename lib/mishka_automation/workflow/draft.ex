@@ -50,9 +50,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.Workflow.{Definition, Parts, Step}
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
 
   @made "__"
 
@@ -90,6 +91,36 @@ defmodule MishkaAutomation.Workflow.Draft do
             "sanitize(trim) validate(optional=[string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$])",
           doc:
             "For a group that runs for each item: the path of the list, `steps.fetch.output.items`."
+
+        field :on_failure, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+          doc:
+            "The key of a failure rule: what one failed step or branch does; `fail` when empty."
+
+        field :join, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+          doc:
+            "The key of a join rule: when a together or for-each group is done; `all` when empty."
+
+        field :count, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=100000])",
+          doc: "How many branches must succeed, for the `count` join rule."
+
+        field :max_parallel, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=1000])",
+          doc: "How many branches run at once."
+
+        field :max_items, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
+          doc: "How long a for-each list may be."
+
+        field :time_limit_seconds, integer(),
+          derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
+          doc:
+            "How long the group may take, waits included; `0` is no limit, empty the workflow's."
+
+        field :join_options, map(), doc: "The join rule's own options."
+        field :failure_options, map(), doc: "The failure rule's own options."
       end
     end
   end
@@ -201,11 +232,53 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp check_groups(groups, steps) do
+    ceilings = Defaults.get().ceilings
+
     Enum.find_value(groups, :ok, fn group ->
       members = Enum.filter(steps, &(&1.group == group.key))
-      group_error(Plugins.fetch(:group_modes, group.mode), group, members)
+
+      group_error(Plugins.fetch(:group_modes, group.mode), group, members) ||
+        rule_error(group) || ceiling_error(group, ceilings)
     end)
   end
+
+  defp rule_error(%{rules: %{} = rules} = group) do
+    Enum.find_value([join_rules: rules.join, failure_rules: rules.on_failure], fn
+      {_kind, nil} ->
+        nil
+
+      {kind, key} ->
+        case Plugins.fetch(kind, key) do
+          {:ok, _module} ->
+            nil
+
+          :error ->
+            error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
+        end
+    end)
+  end
+
+  defp rule_error(_group), do: nil
+
+  defp ceiling_error(%{rules: %{} = rules} = group, ceilings) do
+    Enum.find_value([:max_parallel, :max_items], fn key ->
+      value = Map.get(rules, key)
+      max = Map.fetch!(ceilings, key)
+
+      if value && value > max do
+        error(
+          :groups,
+          gettext("This group asks for %{value}; this app allows at most %{max}.",
+            value: value,
+            max: max
+          ),
+          group: group.key
+        )
+      end
+    end)
+  end
+
+  defp ceiling_error(_group, _ceilings), do: nil
 
   defp group_error(:error, group, _members),
     do:
@@ -323,11 +396,14 @@ defmodule MishkaAutomation.Workflow.Draft do
   def made?(_step), do: false
 
   defp compiled(draft) do
+    {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
+    defaults = Defaults.get()
+
     parts =
-      Enum.map(
-        draft.groups,
-        &group_part(&1, Enum.filter(draft.steps, fn s -> s.group == &1.key end))
-      )
+      Enum.map(draft.groups, fn group ->
+        members = Enum.filter(draft.steps, &(&1.group == group.key))
+        group_part(group, members, %{rules: GroupRules.resolve(group, limits, defaults)})
+      end)
 
     by_key = Map.new(parts, &{&1.key, &1})
 
@@ -354,11 +430,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Shapes.to_data()
   end
 
-  defp group_part(group, []), do: Parts.empty(group)
+  defp group_part(group, [], _context), do: Parts.empty(group)
 
-  defp group_part(group, members) do
+  defp group_part(group, members, context) do
     {:ok, mode} = Plugins.fetch(:group_modes, group.mode)
-    mode.compile(group, members)
+    mode.compile(group, members, context)
   end
 
   defp pipe_chain(pipes, on, by_key) do

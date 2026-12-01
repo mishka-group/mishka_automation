@@ -106,6 +106,36 @@ defmodule MishkaAutomation.Workflow.Definition do
         derives: "validate(optional=[number, min_len=0, max_len=1000000])",
         doc:
           "The most one run may spend on paid calls, in the site's currency; no limit when empty."
+
+      field :max_parallel, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000])",
+        doc:
+          "How many branches of a group run at once, unless the group says; the app's when empty."
+
+      field :max_items, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
+        doc: "How long a for-each list may be, unless the group says; the app's when empty."
+
+      field :max_depth, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=20])",
+        doc: "How many groups a step may sit inside; the app's when empty."
+
+      field :max_branches, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=10000000])",
+        doc: "How many branch rows one run may make, every gate together; the app's when empty."
+
+      field :step_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=31536000])",
+        doc:
+          "How long a step may run over all its calls, unless it says itself; `0` is no limit, empty is 300."
+
+      field :loop_default, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=100])",
+        doc: "The cap a new loop of this workflow starts with; the app's when empty."
+
+      field :group_defaults, map(),
+        doc:
+          "Rules every group of this workflow takes when it sets none (`MishkaAutomation.Workflow.GroupRules`)."
     end
   end
 

@@ -6,15 +6,51 @@ defmodule MishkaAutomation.StepTypes.Join do
   @moduledoc """
   Waits for the steps a `MishkaAutomation.StepTypes.FanOut` or a
   `MishkaAutomation.StepTypes.ForEach` started, then goes on as `ok`. A group whose steps run
-  together or for each item ends in one (`MishkaAutomation.Workflow.Draft.compile/1`). Waiting
-  for a count and what a failed branch does come with the engine's branches (#12).
+  together or for each item ends in one (`MishkaAutomation.Workflow.Draft.compile/1`), with the
+  group's rules as its settings: when it is done (`join`, `count`), what a failed branch does
+  (`on_failure`), how many branches run at once, how many items a list may have, and the group's
+  time limit.
   """
 
   use MishkaAutomation.StepType,
     key: "join",
     kind: :branch,
     effect: :none,
-    outcomes: ["ok"]
+    outcomes: ["ok"],
+    settings: MishkaAutomation.StepTypes.Join.Settings
+
+  defmodule Settings do
+    @moduledoc """
+    A join's rules, written by \`MishkaAutomation.Workflow.Draft.compile/1\` from its group's
+    rules with every empty one filled (\`MishkaAutomation.Workflow.GroupRules\`); the gate copies
+    them when it opens.
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :join, String.t(),
+        default: "all",
+        derives: "sanitize(trim) validate(string, max_len=80)"
+
+      field :on_failure, String.t(),
+        default: "fail",
+        derives: "sanitize(trim) validate(string, max_len=80)"
+
+      field :count, integer(), derives: "validate(optional=[integer, min_len=1, max_len=100000])"
+
+      field :max_parallel, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000])"
+
+      field :max_items, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000000])"
+
+      field :time_limit_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=2592000])"
+
+      field :join_options, map(), default: %{}
+      field :failure_options, map(), default: %{}
+    end
+  end
 
   @impl MishkaAutomation.StepType
   def label, do: gettext("Join")
