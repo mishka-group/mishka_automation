@@ -31,6 +31,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       for the chosen one. The stock pieces box each group, draw a small grey label and two cards
       to a row with a glow. Every Automation form (New workflow, Run now) draws them so; the core's
       pages keep the stock ones.
+    * `step_indicator/1` with `tabs: true`: the stock strip scrolls sideways, and its tabs reach one
+      pixel under it onto its border, so it scrolls up and down too and shows a scrollbar beside
+      the tabs. The strip here keeps a pixel of room under its tabs.
 
   Pages that are not gervaz tables or forms (the Run board, the Builder, Overview) are drawn with
   `MishkaAutomationWeb.Components`, which uses the same icons and vocabulary.
@@ -339,6 +342,18 @@ defmodule MishkaAutomationWeb.UIAdapter do
     </div>
     """
   end
+
+  @doc """
+  The stock tabs of a `:tabs` form, in a strip with a pixel of room under its tabs: they reach one
+  pixel down onto the strip's border, which made the stock strip scroll up and down.
+  """
+  def step_indicator(%{tabs: true} = assigns) do
+    assigns
+    |> assign_new(:class, fn -> "flex gap-1 overflow-x-auto border-b border-[#ecebe6] pb-px" end)
+    |> super()
+  end
+
+  def step_indicator(assigns), do: super(assigns)
 
   # What a button called through gervaz's `dynamic_component` carries for the page: its `phx-*` and
   # `data-*` attributes (a row action's `phx-click`, its values, its target) and `disabled`.
