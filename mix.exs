@@ -83,6 +83,10 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      # Jido asks whether OpenTelemetry is there at every Durable checkpoint; with no module the
+      # code server searches every code path each time (87 times per run). The API alone, with no
+      # SDK, answers at once and records nothing (ADR 0005).
+      {:opentelemetry_api, "~> 1.5"},
       # The AI and agent line is Jido 3 (ADR 0002). Jido 3 is one package (actions, signals, AI)
       # in beta, so it comes from main at a pinned commit, ahead of the one ash_jido's release/v3
       # names: the engine needs Jido.Durable as it is on main (ADR 0004). A pin moves only in its
