@@ -85,6 +85,14 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       field :note, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=200])"
 
+      field :parent, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[string, max_len=24])",
+        doc: "The key of the group it sits inside; empty for a top-level group."
+
+      field :place, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=500])",
+        doc: "Where it sits among its parent's steps: after that many of them; last when empty."
+
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
           derives:
@@ -211,6 +219,7 @@ defmodule MishkaAutomation.Workflow.Draft do
          :ok <- unique_keys(groups),
          by_key = Map.new(groups, &{&1.key, &1}),
          :ok <- check_groups(groups, steps),
+         :ok <- check_nesting(groups, by_key, Map.get(attrs, :limits)),
          :ok <- check_steps(steps, by_key),
          :ok <- check_pipes(pipes, by_key, steps) do
       checked = Map.merge(attrs, %{groups: groups, steps: steps, pipes: pipes})
@@ -262,6 +271,70 @@ defmodule MishkaAutomation.Workflow.Draft do
         rule_error(group) || ceiling_error(group, ceilings)
     end)
   end
+
+  # A group inside a group names a parent that exists, never comes back to itself, sits no
+  # deeper than `max_depth`, and has no pipes of its own: its result goes back to its parent.
+  defp check_nesting(groups, by_key, limits) do
+    defaults = Defaults.get()
+    asked = limits_value(limits, :max_depth) || defaults.groups.max_depth
+    max = min(asked, defaults.ceilings.max_depth)
+    Enum.find_value(groups, :ok, &nesting_error(&1, by_key, max))
+  end
+
+  defp limits_value(%{} = limits, key),
+    do: Map.get(limits, key) || Map.get(limits, Atom.to_string(key))
+
+  defp limits_value(_limits, _key), do: nil
+
+  defp nesting_error(%{parent: nil}, _by_key, _max), do: nil
+
+  defp nesting_error(group, by_key, max) do
+    group
+    |> depth(by_key, MapSet.new())
+    |> nesting_message(group, max)
+    |> nesting_found(group)
+  end
+
+  defp nesting_message(:missing, group, _max),
+    do:
+      gettext("Group %{key} sits in %{parent}, which is not a group.",
+        key: group.key,
+        parent: group.parent
+      )
+
+  defp nesting_message(:cycle, group, _max),
+    do: gettext("Group %{key} sits inside itself.", key: group.key)
+
+  defp nesting_message(depth, _group, max) when depth > max,
+    do: gettext("Groups may sit at most %{max} deep.", max: max)
+
+  defp nesting_message(_depth, _group, _max), do: nil
+
+  defp nesting_found(nil, _group), do: nil
+  defp nesting_found(message, group), do: error(:groups, message, group: group.key)
+
+  @doc false
+  @spec depth(map(), map(), MapSet.t()) :: pos_integer() | :missing | :cycle
+  def depth(%{parent: nil}, _by_key, _seen), do: 1
+
+  def depth(group, by_key, seen) do
+    cond do
+      MapSet.member?(seen, group.key) ->
+        :cycle
+
+      not Map.has_key?(by_key, group.parent) ->
+        :missing
+
+      true ->
+        group.parent
+        |> then(&by_key[&1])
+        |> depth(by_key, MapSet.put(seen, group.key))
+        |> deeper()
+    end
+  end
+
+  defp deeper(depth) when is_integer(depth), do: depth + 1
+  defp deeper(other), do: other
 
   defp rule_error(%{rules: %{} = rules} = group) do
     Enum.find_value(
@@ -352,7 +425,18 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp pipe_error(pipe, n, by_key, filled),
-    do: loop_error(pipe, n, loop_ceiling()) || joins_error(pipe, n, by_key, filled)
+    do:
+      loop_error(pipe, n, loop_ceiling()) || child_error(pipe, n, by_key) ||
+        joins_error(pipe, n, by_key, filled)
+
+  defp child_error(pipe, n, by_key) do
+    if child?(by_key[pipe.from]) or child?(by_key[pipe.to]) do
+      message =
+        gettext("A group inside a group has no pipes; its result goes back to its parent.")
+
+      error(:pipes, message, pipe: n)
+    end
+  end
 
   defp loop_error(%{max_visits: visits}, n, max) when is_integer(visits) and visits > max,
     do: error(:pipes, gettext("A loop may go round at most %{max} times.", max: max), pipe: n)
@@ -380,6 +464,9 @@ defmodule MishkaAutomation.Workflow.Draft do
         nil
     end
   end
+
+  defp child?(%{parent: parent}) when is_binary(parent), do: true
+  defp child?(_group), do: false
 
   defp loop_ceiling do
     %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
@@ -441,13 +528,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})
 
-    parts =
-      Enum.map(draft.groups, fn group ->
-        members = Enum.filter(draft.steps, &(&1.group == group.key))
-        group |> group_part(members, %{rules: rules[group.key]}) |> Map.put(:members, members)
-      end)
-
-    by_key = Map.new(parts, &{&1.key, &1})
+    all_parts = compile_groups(draft, rules)
+    parts = Enum.filter(all_parts, &is_nil(&1.parent))
+    by_key = Map.new(all_parts, &{&1.key, &1})
 
     catches =
       draft.groups
@@ -535,15 +618,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   # where a failure of the group enters its catch step: the join's error, or each member's
-  defp failures(group, %{entry: entry, exit: exit} = part, _rules, to) when entry != exit do
-    case Enum.any?(part.steps, &(&1.type in ["fan_out", "for_each"])) do
-      true -> [Parts.edge(exit, to, "error", group: group.key)]
-      false -> Enum.map(part.members, &Parts.edge(&1.id, to, "error", group: group.key))
+  defp failures(group, part, _rules, to) do
+    case Enum.find(part.steps, &(&1.id == part.entry)) do
+      %{type: type} when type in ["fan_out", "for_each"] ->
+        [Parts.edge(part.exit, to, "error", group: group.key)]
+
+      _in_order ->
+        Enum.map(part.members, &Parts.edge(Parts.link(&1).exit, to, "error", group: group.key))
     end
   end
-
-  defp failures(group, part, _rules, to),
-    do: Enum.map(part.members, &Parts.edge(&1.id, to, "error", group: group.key))
 
   defp pipe_targets(group, part, pipes, by_key) do
     target = fn on ->
@@ -559,6 +642,37 @@ defmodule MishkaAutomation.Workflow.Draft do
       error_pipe: target.("error"),
       name: group.name
     }
+  end
+
+  # Bottom-up: a group's members are its steps and the groups inside it (each compiled first),
+  # in place order; the parent's mode treats a child's part like one step.
+  defp compile_groups(draft, rules) do
+    children = Enum.group_by(draft.groups, & &1.parent)
+    Enum.map(draft.groups, &compiled_group(&1, draft, children, rules))
+  end
+
+  defp compiled_group(group, draft, children, rules) do
+    steps = Enum.filter(draft.steps, &(&1.group == group.key))
+
+    inner =
+      children
+      |> Map.get(group.key, [])
+      |> Enum.map(&{&1.place || length(steps), compiled_group(&1, draft, children, rules)})
+
+    members = place(steps, inner)
+
+    group
+    |> group_part(members, %{rules: rules[group.key]})
+    |> Map.merge(%{members: members, parent: group.parent})
+  end
+
+  defp place(steps, inner) do
+    inner
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.reverse()
+    |> Enum.reduce(steps, fn {at, part}, members ->
+      List.insert_at(members, min(at, length(steps)), part)
+    end)
   end
 
   defp group_part(group, [], _context), do: Parts.empty(group)

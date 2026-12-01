@@ -28,24 +28,37 @@ defmodule MishkaAutomation.Workflow.Parts do
   @spec empty(map()) :: MishkaAutomation.GroupMode.part()
   def empty(group), do: %{key: group.key, steps: [], edges: [], entry: nil, exit: nil, on: "ok"}
 
-  @doc "The members one after the other, each going on with its step type's first outcome."
+  @doc """
+  A member as a link of a part: a step is entered and left at itself, on its first outcome; a
+  group sitting inside this one (its compiled part) is entered at its entry and left at its exit.
+  """
+  @spec link(map()) :: map()
+  def link(%{entry: _entry, exit: _exit, steps: _steps} = part), do: part
+
+  def link(step),
+    do: %{entry: step.id, exit: step.id, on: first_outcome(step), steps: [step], edges: []}
+
+  @doc "The members one after the other, each going on with its first outcome."
   @spec in_order(map(), [map()]) :: MishkaAutomation.GroupMode.part()
   def in_order(group, members) do
-    last = List.last(members)
+    links = Enum.map(members, &link/1)
+    last = List.last(links)
 
     %{
       key: group.key,
-      steps: members,
-      edges: chain(members, group.key),
-      entry: hd(members).id,
-      exit: last.id,
-      on: first_outcome(last)
+      steps: Enum.flat_map(links, & &1.steps),
+      edges: Enum.flat_map(links, & &1.edges) ++ link_chain(links, group.key),
+      entry: hd(links).entry,
+      exit: last.exit,
+      on: last.on
     }
   end
 
   @doc "Every member at once, after a made `fan_out` step, gathered by a made `join` step."
   @spec together(map(), [map()], map()) :: MishkaAutomation.GroupMode.part()
   def together(group, members, join_settings \\ %{}) do
+    links = Enum.map(members, &link/1)
+
     fan =
       made_step(
         group,
@@ -60,17 +73,17 @@ defmodule MishkaAutomation.Workflow.Parts do
       |> settings(join_settings)
 
     edges =
-      Enum.flat_map(members, fn member ->
+      Enum.flat_map(links, fn member ->
         [
-          edge(fan.id, member.id, "ok", group: group.key),
-          edge(member.id, join.id, first_outcome(member), group: group.key)
+          edge(fan.id, member.entry, "ok", group: group.key),
+          edge(member.exit, join.id, member.on, group: group.key)
         ]
       end)
 
     %{
       key: group.key,
-      steps: [fan | members] ++ [join],
-      edges: edges,
+      steps: [fan | Enum.flat_map(links, & &1.steps)] ++ [join],
+      edges: Enum.flat_map(links, & &1.edges) ++ edges,
       entry: fan.id,
       exit: join.id,
       on: "ok"
@@ -90,16 +103,22 @@ defmodule MishkaAutomation.Workflow.Parts do
       |> made_step("join", "join", gettext("%{group}: gather the items", group: group.name))
       |> settings(join_settings)
 
-    all = [each | members] ++ [join]
+    links = Enum.map([each | members] ++ [join], &link/1)
 
     %{
       key: group.key,
-      steps: all,
-      edges: chain(all, group.key),
+      steps: Enum.flat_map(links, & &1.steps),
+      edges: Enum.flat_map(links, & &1.edges) ++ link_chain(links, group.key),
       entry: each.id,
       exit: join.id,
       on: "ok"
     }
+  end
+
+  defp link_chain(links, key) do
+    links
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> edge(from.exit, to.entry, from.on, group: key) end)
   end
 
   defp settings(step, settings) when settings == %{}, do: step
