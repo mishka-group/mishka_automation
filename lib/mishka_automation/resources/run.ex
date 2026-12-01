@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Run do
         lock_for_update?(false)
         max_attempts(5)
         backoff(:exponential)
-        timeout :timer.hours(1)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         on_error :fail
         actor_persister(MishkaAutomation.Engine.Actor)
         worker_module_name(MishkaAutomation.Engine.Workers.Advance)
@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Run do
         scheduler_cron("*/10 * * * *")
         lock_for_update?(false)
         max_attempts(3)
-        timeout :timer.minutes(25)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         worker_module_name(MishkaAutomation.Engine.Workers.ForgetPieces)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
       end

@@ -19,12 +19,19 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueBranch do
     end)
   end
 
-  @doc "Queues the `:advance` job of each branch."
-  @spec enqueue([MishkaAutomation.Branch.t()], term()) :: :ok
-  def enqueue([], _actor), do: :ok
+  @doc "Queues the `:advance` job of each branch; `successor: true` as `EnqueueAdvance.enqueue/3`."
+  @spec enqueue([MishkaAutomation.Branch.t()], term(), keyword()) :: :ok
+  def enqueue(branches, actor, opts \\ [])
+  def enqueue([], _actor, _opts), do: :ok
 
-  def enqueue([first | _] = branches, actor) do
-    AshOban.run_triggers(branches, :advance, actor: actor, tenant: first.site_id)
+  def enqueue([first | _] = branches, actor, opts) do
+    AshOban.run_triggers(
+      branches,
+      :advance,
+      [actor: actor, tenant: first.site_id] ++
+        MishkaAutomation.Resources.Changes.EnqueueAdvance.unique(opts)
+    )
+
     :ok
   end
 end

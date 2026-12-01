@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   @moduledoc """
   The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
   as it can go, then this action writes where it stopped. When the run opened a group, its ready
-  branches' jobs are queued after that write, so a branch that ends at once finds its run waiting.
+  branches' jobs are queued after that write, so a branch that ends at once finds its run waiting;
+  a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way.
   """
 
   use Ash.Resource.Change
@@ -20,8 +21,11 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
         |> MishkaAutomation.Engine.Advance.run(context.actor)
         |> Map.pop(:branches, [])
 
+      {yield, attributes} = Map.pop(attributes, :yield, false)
+
       changeset
       |> Ash.Changeset.put_context(:branches, branches)
+      |> Ash.Changeset.put_context(:yield, yield)
       |> Ash.Changeset.force_change_attributes(attributes)
     end)
     |> Ash.Changeset.after_action(fn changeset, run ->
@@ -29,6 +33,12 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
         changeset.context[:branches] || [],
         context.actor
       )
+
+      if changeset.context[:yield],
+        do:
+          MishkaAutomation.Resources.Changes.EnqueueAdvance.enqueue(run, context.actor,
+            successor: true
+          )
 
       {:ok, run}
     end)

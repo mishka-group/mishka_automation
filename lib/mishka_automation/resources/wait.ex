@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Wait do
         scheduler_cron("* * * * *")
         lock_for_update?(false)
         max_attempts(5)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         actor_persister(MishkaAutomation.Engine.Actor)
         worker_module_name(MishkaAutomation.Engine.Workers.Expire)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)

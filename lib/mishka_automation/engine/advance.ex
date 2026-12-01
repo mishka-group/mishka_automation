@@ -49,11 +49,21 @@ defmodule MishkaAutomation.Engine.Advance do
   end
 
   defp advance(run, actor) do
+    :ok = safe!()
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
 
     case definition(run, opts) do
       {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
       {:error, message} -> failed(message)
+    end
+  end
+
+  @doc false
+  @spec safe!() :: :ok
+  def safe! do
+    case MishkaAutomation.Engine.Limits.check() do
+      :ok -> :ok
+      {:error, reason} -> raise ArgumentError, "Automation refuses to run jobs: " <> reason
     end
   end
 
@@ -88,6 +98,7 @@ defmodule MishkaAutomation.Engine.Advance do
       edges: definition.edges,
       data: run.data,
       current: run.current_step_id || Definition.start(definition).id,
+      started_ms: System.monotonic_time(:millisecond),
       steps_done: run.steps_done,
       asked: run.asked
     }
@@ -129,6 +140,9 @@ defmodule MishkaAutomation.Engine.Advance do
 
   @impl Walk
   def asked(state), do: %{state | asked: true}
+
+  @impl Walk
+  def yielded(state), do: state |> attributes(%{state: :running}) |> Map.put(:yield, true)
 
   @impl Walk
   def waiting(state),

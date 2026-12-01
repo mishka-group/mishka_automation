@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Engine.Branches do
       `:step_id`; measurements `:total`, `:needed` and `:window`.
     * `[:mishka_cms, :automation_branch, :start | :stop | :exception]` around a branch's job,
       with `:site_id`, `:run_id`, `:gate_id`, `:branch_id`; `:stop` adds `:answer`: `:finished`,
-      `:waiting` or `:skipped`.
+      `:waiting`, `:yielded` or `:skipped`.
   """
 
   @behaviour MishkaAutomation.Engine.Walk
@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Engine.Branches do
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Defaults
   alias MishkaAutomation.Engine.{Advance, Data, Piece, Walk}
+  alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepTypes.Condition
   alias MishkaAutomation.Workflow.Definition
@@ -381,8 +382,8 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp failed_sentence(nil), do: gettext("Too few branches succeeded.")
 
-  @doc "Runs one branch's job: answers `:finished`, `:waiting` or `:skipped`."
-  @spec advance(Branch.t(), term()) :: :finished | :waiting | :skipped
+  @doc "Runs one branch's job: answers `:finished`, `:waiting`, `:yielded` or `:skipped`."
+  @spec advance(Branch.t(), term()) :: :finished | :waiting | :yielded | :skipped
   def advance(branch, actor) do
     opts = [actor: actor, tenant: branch.site_id, context: %{private: %{ash_oban?: true}}]
 
@@ -400,6 +401,8 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   defp walk(branch, opts) do
+    :ok = Advance.safe!()
+
     with {:ok, branch} <- start(branch, opts),
          {:ok, run} <- MishkaAutomation.get_run(branch.run_id, opts),
          {:ok, definition} <- Advance.definition(run, opts) do
@@ -446,6 +449,7 @@ defmodule MishkaAutomation.Engine.Branches do
       data: branch.data,
       current: branch.current_step_id,
       steps_done: branch.steps_done,
+      started_ms: System.monotonic_time(:millisecond),
       last: nil
     }
   end
@@ -497,6 +501,13 @@ defmodule MishkaAutomation.Engine.Branches do
     |> moved()
 
     :ok
+  end
+
+  @impl Walk
+  def yielded(state) do
+    :ok = progress!(state)
+    EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true)
+    :yielded
   end
 
   @impl Walk

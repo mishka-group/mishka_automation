@@ -19,10 +19,22 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
     end)
   end
 
-  @doc "Queues the `:advance` job of `run`."
-  @spec enqueue(MishkaAutomation.Run.t(), term()) :: :ok
-  def enqueue(run, actor) do
-    AshOban.run_trigger(run, :advance, actor: actor, tenant: run.site_id)
+  @doc """
+  Queues the `:advance` job of `run`. `successor: true` is a job queuing the one that goes on
+  after it: its own row is still executing, so uniqueness looks only at jobs not yet started.
+  """
+  @spec enqueue(MishkaAutomation.Run.t(), term(), keyword()) :: :ok
+  def enqueue(run, actor, opts \\ []) do
+    AshOban.run_trigger(run, :advance, [actor: actor, tenant: run.site_id] ++ unique(opts))
     :ok
+  end
+
+  @doc false
+  @spec unique(keyword()) :: keyword()
+  def unique(opts) do
+    case Keyword.get(opts, :successor, false) do
+      true -> [unique: [period: :infinity, states: [:available, :scheduled, :retryable]]]
+      false -> []
+    end
   end
 end

@@ -22,6 +22,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
   ## Rules on the way
 
+    * One job never outlives Oban's Lifeline: before a step, a job that ran past
+      `slice_seconds`, or that has no room left for one more attempt, writes where it is and
+      queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
+      `attempt_max_seconds`.
     * A step's outcome follows the one edge with that `on`; with none, the cursor has ended.
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error.
@@ -33,6 +37,9 @@ defmodule MishkaAutomation.Engine.Walk do
 
   ## Telemetry
 
+  `[:mishka_cms, :automation_walk, :yielded]` when a job stops before a step and queues its
+  successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
+
   `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
   its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
@@ -43,7 +50,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.Piece
+  alias MishkaAutomation.Engine.{Limits, Piece}
   alias MishkaAutomation.Shapes
 
   @typedoc """
@@ -71,6 +78,9 @@ defmodule MishkaAutomation.Engine.Walk do
   @doc "A step asked a person: the run shows it waits for one."
   @callback asked(state()) :: state()
 
+  @doc "The job stops before its next step and queues its successor; answers what it ends with."
+  @callback yielded(state()) :: term()
+
   @doc "The cursor waits; answers what the owner's job ends with."
   @callback waiting(state()) :: term()
 
@@ -81,7 +91,8 @@ defmodule MishkaAutomation.Engine.Walk do
   @spec walk(state()) :: term()
   def walk(%{owner: owner, current: id} = state) do
     with :go <- owner.check(state),
-         :walk <- owner.own(state.steps[id]["type"], state) do
+         :walk <- owner.own(state.steps[id]["type"], state),
+         :go <- fits(state) do
       visit = get_in(state.data, ["visits", id]) || 1
       attempt = get_in(state.data, ["attempts", id]) || 1
 
@@ -92,7 +103,38 @@ defmodule MishkaAutomation.Engine.Walk do
     else
       {:stop, answer} -> answer
       {:done, answer} -> answer
+      :yield -> yield(state)
     end
+  end
+
+  # A job yields before a step once it ran past its slice, or when one more attempt would not
+  # end before the job's timeout (`MishkaAutomation.Engine.Limits`).
+  defp fits(state) do
+    started = Map.get_lazy(state, :started_ms, fn -> System.monotonic_time(:millisecond) end)
+
+    case Limits.yield?(
+           started,
+           Map.get(state, :stepped, false),
+           System.monotonic_time(:millisecond)
+         ) do
+      true -> :yield
+      false -> :go
+    end
+  end
+
+  defp yield(state) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_walk, :yielded],
+      %{steps_done: state.steps_done},
+      %{
+        site_id: state.run.site_id,
+        run_id: state.run.id,
+        branch_id: state.owner.place(state).branch_id,
+        step_id: state.current
+      }
+    )
+
+    state.owner.yielded(state)
   end
 
   defp run_step(%{current: id, data: data, owner: owner} = state, visit, attempt) do
@@ -107,11 +149,12 @@ defmodule MishkaAutomation.Engine.Walk do
       attempt: attempt,
       data: owner.given(state),
       resume: resume(data["resume"], id, visit),
-      timeout_ms: step["timeout_seconds"] * 1000
+      timeout_ms: Limits.attempt_ms(step, state.limits)
     }
 
     step_run = record!(state, piece, place)
-    answered(Piece.run(piece), step_run, piece, Map.put(state, :place, place))
+    state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
+    answered(Piece.run(piece), step_run, piece, state)
   end
 
   defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
