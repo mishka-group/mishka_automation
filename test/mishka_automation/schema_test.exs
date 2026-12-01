@@ -256,6 +256,28 @@ defmodule MishkaAutomation.SchemaTest do
       assert fields == Enum.sort(["title", "count", "site", "mail", "tone", "items.1.sku"])
     end
 
+    test "a value of the wrong type says what its field expects, by its label", %{schema: schema} do
+      assert {:error, errors} =
+               Schema.cast(schema, %{
+                 "title" => "x",
+                 "count" => "many",
+                 "ratio" => "half",
+                 "live" => "maybe",
+                 "on" => "soon",
+                 "items" => ["sku"]
+               })
+
+      said = Map.new(errors, &{&1.field, &1.message})
+
+      assert said == %{
+               "count" => "Count must be a whole number.",
+               "ratio" => "Ratio must be a number.",
+               "live" => "Live must be true or false.",
+               "on" => "On must be a date, such as 2026-12-01.",
+               "items.0" => "Each entry of Items must be a group of fields."
+             }
+    end
+
     test "enforces bounds through guarded_struct", %{schema: schema} do
       assert {:error, [%{field: "title"}]} =
                Schema.cast(schema, %{"title" => String.duplicate("x", 11)})

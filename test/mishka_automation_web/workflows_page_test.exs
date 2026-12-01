@@ -396,8 +396,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert [topic] = under.("topic")
       assert topic =~ "Topic"
-      assert [count] = under.("count")
-      refute count =~ "Topic"
+      assert under.("count") == ["Count must be a whole number."]
     end
 
     test "Cancel closes it at once, and asks first once something was typed", ctx do

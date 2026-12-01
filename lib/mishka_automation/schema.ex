@@ -174,24 +174,26 @@ defmodule MishkaAutomation.Schema do
 
   defp coerce(%{type: "integer"}, raw, _path) when is_integer(raw), do: {:ok, raw}
 
-  defp coerce(%{type: "integer"}, raw, path) when is_binary(raw),
-    do: parsed(Integer.parse(String.trim(raw)), path)
+  defp coerce(%{type: "integer"} = field, raw, path) when is_binary(raw),
+    do: parsed(Integer.parse(String.trim(raw)), field, path)
 
   defp coerce(%{type: "float"}, raw, _path) when is_number(raw), do: {:ok, raw}
 
-  defp coerce(%{type: "float"}, raw, path) when is_binary(raw),
-    do: parsed(Float.parse(String.trim(raw)), path)
+  defp coerce(%{type: "float"} = field, raw, path) when is_binary(raw),
+    do: parsed(Float.parse(String.trim(raw)), field, path)
 
   defp coerce(%{type: "boolean"}, raw, _path) when is_boolean(raw), do: {:ok, raw}
   defp coerce(%{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"], do: {:ok, true}
   defp coerce(%{type: "boolean"}, raw, _path) when raw in ["false", "off", "0"], do: {:ok, false}
-  defp coerce(%{type: "date"}, raw, path) when is_binary(raw), do: date(String.trim(raw), path)
 
-  defp coerce(%{type: "datetime"}, raw, path) when is_binary(raw),
-    do: datetime(String.trim(raw), path)
+  defp coerce(%{type: "date"} = field, raw, path) when is_binary(raw),
+    do: date(String.trim(raw), field, path)
 
-  defp coerce(%{type: "multi_select"}, raw, path) when is_list(raw),
-    do: texts(raw, Enum.all?(raw, &is_binary/1), path)
+  defp coerce(%{type: "datetime"} = field, raw, path) when is_binary(raw),
+    do: datetime(String.trim(raw), field, path)
+
+  defp coerce(%{type: "multi_select"} = field, raw, path) when is_list(raw),
+    do: texts(raw, Enum.all?(raw, &is_binary/1), field, path)
 
   defp coerce(%{type: "group"}, raw, _path) when is_map(raw), do: {:ok, raw}
   defp coerce(%{type: "list"}, raw, _path) when is_list(raw), do: {:ok, raw}
@@ -205,31 +207,31 @@ defmodule MishkaAutomation.Schema do
     {:ok, items}
   end
 
-  defp coerce(_field, _raw, path), do: not_type(path)
+  defp coerce(field, _raw, path), do: not_type(field, path)
 
-  defp parsed({number, ""}, _path), do: {:ok, number}
-  defp parsed(_result, path), do: not_type(path)
+  defp parsed({number, ""}, _field, _path), do: {:ok, number}
+  defp parsed(_result, field, path), do: not_type(field, path)
 
-  defp date(text, path) do
+  defp date(text, field, path) do
     case Date.from_iso8601(text) do
       {:ok, _date} -> {:ok, text}
-      {:error, _reason} -> not_type(path)
+      {:error, _reason} -> not_type(field, path)
     end
   end
 
-  defp datetime(text, path) do
+  defp datetime(text, field, path) do
     case DateTime.from_iso8601(text) do
       {:ok, datetime, _offset} -> {:ok, DateTime.to_iso8601(datetime)}
-      {:error, _reason} -> not_type(path)
+      {:error, _reason} -> not_type(field, path)
     end
   end
 
-  defp texts(raw, true, _path) do
+  defp texts(raw, true, _field, _path) do
     unique = Enum.uniq(raw)
     {:ok, unique}
   end
 
-  defp texts(_raw, false, path), do: not_type(path)
+  defp texts(_raw, false, field, path), do: not_type(field, path)
 
   defp index_of(key) do
     case Integer.parse(to_string(key)) do
@@ -280,10 +282,10 @@ defmodule MishkaAutomation.Schema do
   defp check_content(%{type: "group", fields: fields}, value, path),
     do: cast_fields(fields, value, path)
 
-  defp check_content(%{type: "list", fields: fields}, items, path) do
+  defp check_content(%{type: "list"} = field, items, path) do
     items
     |> Stream.with_index()
-    |> Enum.reduce({[], []}, &cast_item(&1, &2, fields, path))
+    |> Enum.reduce({[], []}, &cast_item(&1, &2, field, path))
     |> collected_list()
   end
 
@@ -307,17 +309,25 @@ defmodule MishkaAutomation.Schema do
   defp web(_uri, _value, path),
     do: fail(path, :url, gettext("Enter a web address that starts with http:// or https://."))
 
-  defp cast_item({item, index}, {acc, errors}, fields, path) do
+  defp cast_item({item, index}, {acc, errors}, field, path) do
     item_path = join(path, Integer.to_string(index))
 
-    case cast_list_item(item, fields, item_path) do
+    case cast_list_item(item, field, item_path) do
       {:ok, cast} -> {[cast | acc], errors}
       {:error, more} -> {acc, errors ++ more}
     end
   end
 
-  defp cast_list_item(item, fields, path) when is_map(item), do: cast_fields(fields, item, path)
-  defp cast_list_item(_item, _fields, path), do: not_type(path)
+  defp cast_list_item(item, %{fields: fields}, path) when is_map(item),
+    do: cast_fields(fields, item, path)
+
+  defp cast_list_item(_item, %{label: label}, path),
+    do:
+      fail(
+        path,
+        :type,
+        gettext("Each entry of %{label} must be a group of fields.", label: label)
+      )
 
   defp collected_list({acc, []}) do
     items = Enum.reverse(acc)
@@ -338,8 +348,25 @@ defmodule MishkaAutomation.Schema do
   defp join(nil, name), do: name
   defp join(prefix, name), do: prefix <> "." <> name
 
-  defp not_type(path),
-    do: fail(path, :type, gettext("This value is not of the field's type."))
+  defp not_type(%{label: label} = field, path),
+    do: fail(path, :type, expected(field.type, label))
+
+  defp expected("integer", label), do: gettext("%{label} must be a whole number.", label: label)
+  defp expected("float", label), do: gettext("%{label} must be a number.", label: label)
+  defp expected("boolean", label), do: gettext("%{label} must be true or false.", label: label)
+
+  defp expected("date", label),
+    do: gettext("%{label} must be a date, such as 2026-12-01.", label: label)
+
+  defp expected("datetime", label),
+    do: gettext("%{label} must be a date and time, such as 2026-12-01T09:00:00Z.", label: label)
+
+  defp expected("multi_select", label),
+    do: gettext("%{label} must be a list of choices.", label: label)
+
+  defp expected("group", label), do: gettext("%{label} must be a group of fields.", label: label)
+  defp expected("list", label), do: gettext("%{label} must be a list of entries.", label: label)
+  defp expected(_text, label), do: gettext("%{label} must be text.", label: label)
 
   defp fail(path, action, message),
     do: {:error, [%{field: path, action: action, message: message}]}
