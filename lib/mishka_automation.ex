@@ -17,6 +17,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.Rename
     resource MishkaAutomation.Builder.MoveStep
     resource MishkaAutomation.Builder.AddPipe
+    resource MishkaAutomation.Builder.StepSetup
+    resource MishkaAutomation.Builder.StepGuard
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create

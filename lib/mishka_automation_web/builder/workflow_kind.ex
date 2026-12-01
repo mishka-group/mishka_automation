@@ -41,6 +41,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     tab(:steps, label: "Steps", entries: {MishkaAutomationWeb.Builder.Library, :steps})
   end
 
+  rail do
+    tab(:step, label: "Step", selection: :node, render: MishkaAutomationWeb.Builder.StepRail)
+  end
+
   toolbar do
     action :add_group, label: "+ Group", run: {:op, :add_container}
 

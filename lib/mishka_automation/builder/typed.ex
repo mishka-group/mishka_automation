@@ -1,0 +1,278 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.Typed do
+  @moduledoc """
+  The builder's forms that save as you type (#33: "both are saved as you type"): the Setup and
+  Guard of a step, and the rules of a group. Each is a gervaz form over a resource with no table,
+  which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
+  the builder's graph and makes them in the open editor's session
+  (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
+  and the item in its `defaults`: `token`, `actor`, `workflow_id`, `subject`.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :typed]` when a change of such a form was made or
+      refused, with the measurement `:ops` and the metadata `:form`, `:workflow_id` and `:outcome`
+      (`:made` or `:refused`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsCoreWeb.Forms.GuardedKeys
+
+  @doc """
+  The forms' `on_validate` hook: the ops the typed values ask for, made in the session. Returns the
+  params unchanged, so gervaz still checks what was typed.
+  """
+  @spec changed(map(), map()) :: map()
+  def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
+    values = Map.get(params, "form", params)
+    ops = ops(state.static.resource, subject, values, defaults)
+
+    if ops != [] do
+      outcome =
+        DocumentSession.apply_ops(token, ops, gettext("Changed the setup"),
+          actor: defaults[:actor],
+          params: %{"id" => defaults[:workflow_id]}
+        )
+
+      :telemetry.execute([:mishka_cms, :automation_builder, :typed], %{ops: length(ops)}, %{
+        form: state.static.resource,
+        workflow_id: defaults[:workflow_id],
+        outcome: if(match?({:ok, _}, outcome), do: :made, else: :refused)
+      })
+    end
+
+    params
+  end
+
+  def changed(params, _state), do: params
+
+  @doc "The ops a form's typed values make, for its resource."
+  @spec ops(module(), String.t(), map(), map()) :: [map()]
+  def ops(MishkaAutomation.Builder.StepSetup, id, values, %{settings_module: module}) do
+    settings =
+      case values["settings"] do
+        %{} = typed when is_atom(module) and not is_nil(module) -> GuardedKeys.cast(typed, module)
+        _none -> nil
+      end
+
+    put(id, ["settings"], settings)
+  end
+
+  def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
+    put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
+      put(id, ["retry", "max_attempts"], number(values["attempts"]))
+  end
+
+  def ops(MishkaAutomation.Builder.GroupSetup, id, values, _defaults) do
+    mode = blank(values["mode"])
+
+    rules =
+      for key <- ~w(items on_failure join), value = blank(values[key]), do: {[key], value}
+
+    numbers =
+      for key <- ~w(count max_parallel max_items time_limit_seconds),
+          value = number(values[key]),
+          do: {[key], value}
+
+    retry =
+      [
+        {["retry", "times"], number(values["retry_times"])},
+        {["retry", "then"], blank(values["retry_then"])}
+      ]
+      |> Enum.reject(fn {_path, value} -> is_nil(value) end)
+
+    put(id, ["mode"], mode) ++
+      Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
+        put(id, ["rules" | path], value)
+      end)
+  end
+
+  def ops(_resource, _id, _values, _defaults), do: []
+
+  defp put(_id, _path, nil), do: []
+
+  defp put(id, path, value),
+    do: [%{"kind" => "set_data", "id" => id, "path" => path, "value" => value}]
+
+  defp number(value) when is_integer(value), do: value
+
+  defp number(value) when is_binary(value) do
+    case Integer.parse(String.trim(value)) do
+      {n, ""} -> n
+      _not_a_number -> nil
+    end
+  end
+
+  defp number(_value), do: nil
+
+  defp blank(value) when value in [nil, ""], do: nil
+  defp blank(value) when is_binary(value), do: value
+  defp blank(_value), do: nil
+end
+
+defmodule MishkaAutomation.Builder.Typed.Kept do
+  @moduledoc "The create of a typed form, which is never submitted: it keeps nothing."
+  use Ash.Resource.ManualCreate
+
+  @impl true
+  def create(changeset, _opts, _context),
+    do: {:ok, struct(changeset.resource, %{id: Ash.UUID.generate()})}
+end
+
+defmodule MishkaAutomation.Builder.StepSetup do
+  @moduledoc """
+  The Setup of a step (#33, "What it does"): its step type's own settings, one row per field of
+  the type's guarded_struct (`MishkaCmsCoreWeb.Forms.GuardedKeys`), saved as you type
+  (`MishkaAutomation.Builder.Typed`). The form is opened with `settings_module` and the step's
+  `settings` in its defaults.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Typed
+  alias MishkaCmsCoreWeb.Forms.GuardedKeys
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :step_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :settings, :key_map do
+          live_errors true
+          options fn state -> GuardedKeys.keys(state.defaults[:settings_module]) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What it does") end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:settings]
+      manual Typed.Kept
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :settings, :map, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.StepGuard do
+  @moduledoc """
+  The Guard of a step (#33): how long one attempt may run and how often it is tried, saved as you
+  type (`MishkaAutomation.Builder.Typed`), within `MishkaAutomation.Workflow.Step`'s bounds.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Typed
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :step_guard
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :guard do
+          fields [:timeout_seconds, :attempts]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :timeout_seconds, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Timeout") end
+            description fn -> dgettext("mishka_gervaz", "Seconds one attempt may run.") end
+          end
+        end
+
+        field :attempts, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Tries") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The first one and its retries, with backoff.")
+            end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:timeout_seconds, :attempts]
+      manual Typed.Kept
+
+      validate compare(:timeout_seconds,
+                 greater_than_or_equal_to: 1,
+                 less_than_or_equal_to: 86_400
+               ),
+               message: dgettext_noop("mishka_gervaz", "From 1 second to one day.")
+
+      validate compare(:attempts, greater_than_or_equal_to: 1, less_than_or_equal_to: 10),
+        message: dgettext_noop("mishka_gervaz", "From 1 to 10.")
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :timeout_seconds, :integer, public?: true
+    attribute :attempts, :integer, public?: true
+  end
+end
