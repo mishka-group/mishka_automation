@@ -24,7 +24,9 @@ defmodule MishkaAutomation.Resources.Changes.ForgetPieces do
           context: %{private: %{ash_oban?: true}}
         )
         |> Ash.read!()
-        |> Enum.map(& &1.execution_id)
+        |> Enum.flat_map(
+          &[&1.execution_id | for(n <- 1..&1.slices//1, do: "#{&1.execution_id}:s#{n}")]
+        )
 
       :ok = MishkaAutomation.Engine.DurableCleanup.delete(run, ids)
       Ash.Changeset.force_change_attribute(changeset, :pieces_forgotten_at, DateTime.utc_now())

@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Engine.Piece do
     * `{:done, %{outcome:, output:}}`: the step finished.
     * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
+    * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
+      with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
       was killed); the host tries it again, since every step with an outside effect sends its key.
 
@@ -60,12 +62,19 @@ defmodule MishkaAutomation.Engine.Piece do
           required(:attempt) => pos_integer(),
           optional(:data) => map(),
           optional(:resume) => map() | nil,
+          optional(:slice) => non_neg_integer(),
+          optional(:checkpoint) => map() | nil,
+          optional(:ran_ms) => integer(),
           optional(:timeout_ms) => pos_integer()
         }
 
   @typedoc "What a piece answers."
   @type answer ::
-          {:done, map()} | {:wait, map()} | {:failed, String.t()} | {:uncertain, String.t()}
+          {:done, map()}
+          | {:wait, map()}
+          | {:continue, map()}
+          | {:failed, String.t()}
+          | {:uncertain, String.t()}
 
   @doc "The stable key of a step at a visit, the one a step with an outside effect sends."
   @spec key(String.t(), String.t(), pos_integer()) :: String.t()
@@ -83,6 +92,13 @@ defmodule MishkaAutomation.Engine.Piece do
   @spec scope(piece()) :: String.t()
   def scope(%{scope: scope}) when is_binary(scope), do: scope
   def scope(%{run_id: run_id}), do: run_id
+
+  @doc "The Durable execution of one call of a piece: its id, and `:s<n>` for a checkpointed call."
+  @spec durable_id(piece()) :: String.t()
+  def durable_id(%{slice: slice} = piece) when is_integer(slice) and slice > 0,
+    do: "#{execution_id(piece)}:s#{slice}"
+
+  def durable_id(piece), do: execution_id(piece)
 
   defp resumed(%{resume: resume}) when is_map(resume), do: ":resume"
   defp resumed(_piece), do: ""
@@ -105,7 +121,7 @@ defmodule MishkaAutomation.Engine.Piece do
   end
 
   defp execute(piece) do
-    id = execution_id(piece)
+    id = durable_id(piece)
 
     with :ok <- Engine.ensure_started() do
       Engine.instance()
@@ -128,7 +144,8 @@ defmodule MishkaAutomation.Engine.Piece do
           step_id: step_id,
           visit: visit,
           key: key(scope(piece), step_id, visit),
-          resume: Map.get(piece, :resume)
+          resume: Map.get(piece, :resume),
+          checkpoint: Map.get(piece, :checkpoint)
         }
       },
       source: "/mishka/automation",
@@ -156,6 +173,7 @@ defmodule MishkaAutomation.Engine.Piece do
     do: {:done, %{outcome: outcome, output: output}}
 
   defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
+  defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}
 
   defp step_answer({:ok, _other}),
     do: {:failed, gettext("The step answered nothing the engine knows.")}

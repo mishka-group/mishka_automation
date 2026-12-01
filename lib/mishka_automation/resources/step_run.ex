@@ -181,6 +181,16 @@ defmodule MishkaAutomation.StepRun do
       change set_attribute(:finished_at, &DateTime.utc_now/0)
     end
 
+    update :slice do
+      description "A checkpointing step did a part of its work: its checkpoint, its calls and its time so far."
+      require_atomic? false
+      argument :checkpoint, :map
+      argument :ran_ms, :integer, allow_nil?: false
+      change set_attribute(:checkpoint, arg(:checkpoint))
+      change atomic_update(:slices, expr(slices + 1))
+      change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
+    end
+
     update :settle do
       description "The engine writes how the piece ended."
       accept [:state, :outcome, :output, :error, :finished_at]
@@ -193,7 +203,7 @@ defmodule MishkaAutomation.StepRun do
     end
 
     bypass [
-      action([:record, :open_gate, :settle, :close_gate]),
+      action([:record, :open_gate, :slice, :settle, :close_gate]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -224,6 +234,7 @@ defmodule MishkaAutomation.StepRun do
              :open_in_gate,
              :record,
              :open_gate,
+             :slice,
              :settle,
              :count_branch,
              :close_gate,

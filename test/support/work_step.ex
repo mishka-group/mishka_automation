@@ -5,7 +5,9 @@
 defmodule MishkaAutomation.Test.Plugins.WorkSteps do
   @moduledoc false
   def call(%{types: types} = data),
-    do: {:reply, %{data | types: types ++ [MishkaAutomation.Test.Work]}}
+    do:
+      {:reply,
+       %{data | types: types ++ [MishkaAutomation.Test.Work, MishkaAutomation.Test.Slices]}}
 end
 
 defmodule MishkaAutomation.Test.Work do
@@ -66,4 +68,35 @@ defmodule MishkaAutomation.Test.Work do
   @spec effects() :: %{String.t() => pos_integer()}
   def effects,
     do: for({key, calls} <- :ets.tab2list(@table), is_binary(key), into: %{}, do: {key, calls})
+end
+
+defmodule MishkaAutomation.Test.Slices do
+  @moduledoc """
+  A step type that does its work in five checkpointed calls: each call counts itself under its
+  stable key and offset in `MishkaAutomation.Test.Work.effects/0`, and answers `continue` with
+  the next offset until the fifth.
+  """
+  use MishkaAutomation.StepType,
+    key: "test.slices",
+    kind: :tool,
+    effect: :outside,
+    outcomes: ["ok"]
+
+  @impl MishkaAutomation.StepType
+  def label, do: "Slices"
+
+  @impl MishkaAutomation.StepType
+  def summary, do: "Works in five calls."
+
+  @impl Jido.Action
+  def run(_params, context) do
+    offset = get_in(context, [:checkpoint, "offset"]) || 0
+    key = "#{context[:key]}:o#{offset}"
+    :ets.update_counter(:automation_test_effects, key, 1, {key, 0})
+
+    case offset do
+      4 -> {:ok, %{outcome: "ok", output: %{"offset" => offset}}}
+      _more -> {:ok, %{continue: %{"offset" => offset + 1}}}
+    end
+  end
 end

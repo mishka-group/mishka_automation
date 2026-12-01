@@ -22,6 +22,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
   ## Rules on the way
 
+    * A step that answers `continue` (a checkpoint) is called again with it, each call its own
+      Durable execution; between calls the job may yield, and the next job goes on from the
+      checkpoint its step run keeps. Its time limit counts all its calls; one call is held to
+      `attempt_max_seconds`. Calls are not steps: they do not count toward `max_steps`.
     * Before each step the cursor's nearest time limit (`deadline/1`) is compared with the clock,
       with no query; past it, the owner says what happens (`timed_out/1`). One attempt ends by
       that limit, and a wait (a person, a timer, a retry's pause) ends by it too, so the expire
@@ -40,6 +44,9 @@ defmodule MishkaAutomation.Engine.Walk do
   policies accept (`AshOban.Checks.AshObanInteraction`).
 
   ## Telemetry
+
+  `[:mishka_cms, :automation_piece, :sliced]` after each call of a checkpointing step, with
+  `:run_id`, `:step_id` and `:branch_id`; measurements `:slice` and `:run_ms` (its time so far).
 
   `[:mishka_cms, :automation_walk, :yielded]` when a job stops before a step and queues its
   successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
@@ -182,8 +189,32 @@ defmodule MishkaAutomation.Engine.Walk do
     }
 
     step_run = record!(state, piece, place)
+    piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
-    answered(Piece.run(piece), step_run, piece, state)
+
+    case over_time(step_run, step, state) do
+      nil ->
+        started = System.monotonic_time(:millisecond)
+        answer = Piece.run(piece)
+        ran = System.monotonic_time(:millisecond) - started
+        answered(answer, step_run, Map.put(piece, :ran_ms, ran), state)
+
+      message ->
+        answered({:failed, message}, step_run, piece, state)
+    end
+  end
+
+  # A step's own time limit counts every one of its checkpointed calls together.
+  defp over_time(%{slices: 0}, _step, _state), do: nil
+
+  defp over_time(step_run, step, state) do
+    case Limits.step_ms(step, state.limits) do
+      limit when is_integer(limit) and step_run.run_ms >= limit ->
+        gettext("The step ran past its time limit.")
+
+      _within ->
+        nil
+    end
   end
 
   defp min_left(nil, ms), do: ms
@@ -199,6 +230,25 @@ defmodule MishkaAutomation.Engine.Walk do
     state
     |> put_step(piece.step["id"], outcome, output)
     |> follow(outcome)
+  end
+
+  defp answered({:continue, checkpoint}, step_run, piece, state) do
+    sliced =
+      step_run
+      |> Ash.Changeset.for_update(
+        :slice,
+        %{checkpoint: Shapes.to_data(checkpoint), ran_ms: piece.ran_ms},
+        state.opts
+      )
+      |> Ash.update!()
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_piece, :sliced],
+      %{slice: sliced.slices, run_ms: sliced.run_ms},
+      %{run_id: state.run.id, step_id: piece.step["id"], branch_id: state.place.branch_id}
+    )
+
+    walk(state)
   end
 
   defp answered({:wait, %{until: until}}, step_run, piece, state) do

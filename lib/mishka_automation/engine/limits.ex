@@ -95,6 +95,15 @@ defmodule MishkaAutomation.Engine.Limits do
     :timer.seconds(seconds)
   end
 
+  @doc "A step's own time limit over all its calls, in milliseconds, or nil for no limit."
+  @spec step_ms(map(), map()) :: pos_integer() | nil
+  def step_ms(step, limits) do
+    case step["timeout_seconds"] || Map.get(limits, :step_seconds) || 300 do
+      0 -> nil
+      seconds -> :timer.seconds(seconds)
+    end
+  end
+
   @doc """
   Whether a job that started at `started` (monotonic milliseconds) and has run a step already
   should stop before the next one: past its slice, or with no room left for one more attempt.
