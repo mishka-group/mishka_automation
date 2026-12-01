@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
     )
 
     on_exit(fn -> :telemetry.detach(handler) end)
-    %{site: site, run: run, engine: engine}
+    %{site: site, admin: admin, run: run, engine: engine}
   end
 
   defp open!(ctx, needed, on_failure) do
@@ -291,5 +291,30 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
       assert gate(ctx, gate).closed_as == :succeeded
       assert Ash.get!(MishkaAutomation.Branch, parent.id, ctx.engine).state == :ready
     end
+  end
+
+  test "a cancel arriving while the last branches close the gate: no deadlock, the run stays cancelled",
+       ctx do
+    {gate, branches} = open!(ctx, @n, "fail")
+    run = run(ctx)
+
+    cancel =
+      Task.async(fn ->
+        run
+        |> Ash.Changeset.for_update(:cancel, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update()
+      end)
+
+    results = finish_all(ctx, branches, fn _ -> :succeeded end)
+    assert {:ok, %{state: :cancelled}} = Task.await(cancel, 15_000)
+
+    for {:error, error} <- results do
+      refute Exception.message(error) =~ "deadlock"
+      assert %Ash.Error.Invalid{} = error
+    end
+
+    assert run(ctx).state == :cancelled
+    gate = gate(ctx, gate)
+    assert gate.branches_ok + gate.branches_failed == Enum.count(results, &match?({:ok, _}, &1))
   end
 end
