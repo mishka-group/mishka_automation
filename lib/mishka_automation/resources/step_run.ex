@@ -61,7 +61,10 @@ defmodule MishkaAutomation.StepRun do
         :branches_total,
         :branches_needed,
         :window,
-        :on_failure
+        :join,
+        :on_failure,
+        :rule_options,
+        :deadline_at
       ]
 
       change set_attribute(:state, :waiting)
@@ -129,12 +132,50 @@ defmodule MishkaAutomation.StepRun do
     attribute :branches_failed, :integer, allow_nil?: false, default: 0, public?: true
     attribute :window, :integer, allow_nil?: false, default: 0, public?: true
 
-    attribute :on_failure, :atom do
+    attribute :join, :string do
+      allow_nil? false
+      default "all"
       public? true
-      constraints one_of: [:fail, :continue]
-
-      description "A gate's: a failed branch fails the join (`fail`), or is handed on (`continue`)."
+      description "A gate's: the key of its join rule (`MishkaAutomation.JoinRule`)."
     end
+
+    attribute :on_failure, :string do
+      allow_nil? false
+      default "fail"
+      public? true
+      description "A gate's: the key of its failure rule (`MishkaAutomation.FailureRule`)."
+    end
+
+    attribute :rule_options, :map do
+      allow_nil? false
+      default %{}
+      public? true
+      description "A gate's: its join and failure rules' own options."
+    end
+
+    attribute :deadline_at, :utc_datetime_usec,
+      public?: true,
+      description: "A gate's: when its group's time limit passes; nil for none."
+
+    attribute :closed_reason, :atom,
+      public?: true,
+      constraints: [one_of: [:rule, :timed_out, :cancelled]]
+
+    attribute :slices, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "How many checkpointed calls the step made so far."
+
+    attribute :checkpoint, :map,
+      public?: true,
+      description: "The state a checkpointing step handed back, for its next call."
+
+    attribute :run_ms, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "The time the step ran, over all its slices."
 
     attribute :closed_as, :atom,
       public?: true,

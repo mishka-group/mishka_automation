@@ -291,6 +291,10 @@ defmodule MishkaAutomation.Run do
     attribute :error, :string, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
 
+    attribute :deadline_at, :utc_datetime_usec,
+      public?: true,
+      description: "When `limits.max_run_seconds` passes; nil for no limit."
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end

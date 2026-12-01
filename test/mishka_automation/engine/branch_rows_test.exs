@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Engine.BranchRowsTest do
   test "a gate and its branches opened twice add nothing", ctx do
     {:ok, gate} = gate!(ctx, engine(ctx))
     assert gate.state == :waiting
-    assert {gate.branches_total, gate.window, gate.on_failure} == {2, 1, :fail}
+    assert {gate.branches_total, gate.window, gate.join, gate.on_failure} == {2, 1, "all", "fail"}
     assert {:ok, %{id: same}} = gate!(ctx, engine(ctx))
     assert same == gate.id
 

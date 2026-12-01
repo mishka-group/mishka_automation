@@ -40,10 +40,12 @@ defmodule MishkaAutomation.Branch do
       reference :site, on_delete: :delete
       reference :run, on_delete: :delete
       reference :gate, on_delete: :delete
+      reference :parent, on_delete: :delete
     end
 
     custom_indexes do
       index [:gate_id, :state]
+      index [:run_id]
 
       index [:id],
         name: "mishka_automation_branches_live_id_index",
@@ -76,7 +78,21 @@ defmodule MishkaAutomation.Branch do
 
     create :open do
       description "The engine opens a gate's branches; opening them again adds nothing."
-      accept [:run_id, :gate_id, :index, :key, :scope, :item, :current_step_id, :state]
+
+      accept [
+        :run_id,
+        :gate_id,
+        :parent_id,
+        :depth,
+        :deadline_at,
+        :index,
+        :key,
+        :scope,
+        :item,
+        :current_step_id,
+        :state
+      ]
+
       upsert? true
       upsert_identity :one_per_index
       upsert_fields []
@@ -152,6 +168,18 @@ defmodule MishkaAutomation.Branch do
     attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
     attribute :output, :map, public?: true
     attribute :error, :string, public?: true
+
+    attribute :depth, :integer do
+      allow_nil? false
+      default 1
+      public? true
+      description "How many gates it sits under: 1 for a branch of a run's own gate."
+    end
+
+    attribute :deadline_at, :utc_datetime_usec,
+      public?: true,
+      description: "The nearest time limit of its gate and every gate above; nil for none."
+
     attribute :started_at, :utc_datetime_usec, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
     create_timestamp :inserted_at, public?: true
@@ -167,6 +195,10 @@ defmodule MishkaAutomation.Branch do
 
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
     belongs_to :gate, MishkaAutomation.StepRun, allow_nil?: false, public?: true
+
+    belongs_to :parent, MishkaAutomation.Branch,
+      public?: true,
+      description: "The branch whose own gate this one sits under; nil under the run's gate."
   end
 
   identities do
