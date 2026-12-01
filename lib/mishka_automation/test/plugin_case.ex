@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.PluginCase do
+  @moduledoc """
+  The contract of a group rule plugin (`MishkaAutomation.Plugins`) as one `use` line in a
+  developer's own suite:
+
+      defmodule MyExtension.MajorityTest do
+        use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRules.Majority
+      end
+
+  Every kind is checked for its key (a core key, or an extension's with its name and a dot), its
+  label and summary, and its settings module. Then by kind:
+
+    * `:join_rules`: `met?/2` answers a boolean and `unmet/2` (when given) `:succeeded` or
+      `:failed`, for a spread of counts, a thousand times with no database query, since the gate
+      asks it under its row lock.
+    * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way, and `chain/0` is
+      `:stop` or `:skip`.
+    * `:group_modes`: `compile/3` of a group of two steps answers a part whose entry and exit are
+      among its steps, every edge joins two of its steps, and every step it makes has a
+      registered step type.
+    * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
+      type.
+  """
+
+  use ExUnit.CaseTemplate
+
+  using opts do
+    kind = Keyword.fetch!(opts, :kind)
+    module = Keyword.fetch!(opts, :module)
+
+    quote do
+      @plugin unquote(module)
+      @kind unquote(kind)
+
+      test "#{inspect(@plugin)} names itself as a #{@kind} plugin" do
+        MishkaAutomation.Test.PluginCase.check_names!(@plugin)
+      end
+
+      test "#{inspect(@plugin)} keeps the #{@kind} contract" do
+        MishkaAutomation.Test.PluginCase.check!(@kind, @plugin)
+      end
+    end
+  end
+
+  import ExUnit.Assertions
+
+  alias MishkaAutomation.{Defaults, StepTypes}
+  alias MishkaAutomation.Workflow.GroupRules
+
+  @key ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
+
+  @doc false
+  def check_names!(plugin) do
+    assert is_binary(plugin.key()) and Regex.match?(@key, plugin.key()),
+           "a key like \"all\" or \"ext.name\""
+
+    assert is_binary(plugin.label())
+    assert is_binary(plugin.summary())
+    settings!(plugin.settings())
+  end
+
+  defp settings!(nil), do: :ok
+  defp settings!(module), do: assert(function_exported?(module, :builder, 1))
+
+  @counts for total <- [1, 3, 5],
+              ok <- 0..total,
+              failed <- 0..(total - ok),
+              do: %{
+                total: total,
+                needed: max(div(total, 2), 1),
+                ok: ok,
+                failed: failed,
+                open: total - ok - failed
+              }
+
+  @doc false
+  def check!(:join_rules, plugin) do
+    pure!(fn counts ->
+      assert is_boolean(plugin.met?(counts, %{}))
+
+      if function_exported?(plugin, :unmet, 2),
+        do: assert(plugin.unmet(counts, %{}) in [:succeeded, :failed])
+    end)
+  end
+
+  def check!(:failure_rules, plugin) do
+    assert plugin.chain() in [:stop, :skip]
+    pure!(fn counts -> assert plugin.on_failed(counts, %{}) in [:close, :open] end)
+  end
+
+  def check!(:group_modes, plugin) do
+    group = %{key: "probe", name: "Probe", mode: plugin.key(), rules: %{items: "input.items"}}
+
+    members =
+      for id <- ["one", "two"],
+          do: %{id: id, type: "condition", name: id, group: "probe", settings: %{"rules" => []}}
+
+    rules = GroupRules.resolve(group, %{}, Defaults.get())
+    part = plugin.compile(group, members, %{rules: rules})
+    ids = MapSet.new(part.steps, & &1.id)
+
+    assert MapSet.member?(ids, part.entry) and MapSet.member?(ids, part.exit)
+    assert Enum.all?(part.edges, &(MapSet.member?(ids, &1.from) and MapSet.member?(ids, &1.to)))
+    registered!(part.steps)
+  end
+
+  def check!(:fallbacks, plugin) do
+    group = %{key: "probe", name: "Probe"}
+
+    fall =
+      plugin.compile(group, %{again: "start", carry_on: "next", error_pipe: nil, name: "Probe"})
+
+    assert is_binary(fall.entry)
+    registered!(fall.steps)
+  end
+
+  defp registered!(steps) do
+    for step <- steps,
+        do: assert({:ok, _module} = StepTypes.fetch(step.type), "no step type #{step.type}")
+  end
+
+  @doc false
+  # only this process's queries: other tests run beside it
+  def queried(_event, _measurements, _metadata, parent) when parent == self(),
+    do: send(parent, :queried)
+
+  def queried(_event, _measurements, _metadata, _parent), do: :ok
+
+  # a rule the gate asks under its row lock may not touch the database
+  defp pure!(check) do
+    handler = "plugin-case-#{inspect(self())}"
+    parent = self()
+
+    :telemetry.attach(
+      handler,
+      [:mishka_automation, :repo, :query],
+      &__MODULE__.queried/4,
+      parent
+    )
+
+    try do
+      for _round <- 1..20, counts <- @counts, do: check.(counts)
+    after
+      :telemetry.detach(handler)
+    end
+
+    refute_received :queried, "a rule the gate asks under its row lock read the database"
+  end
+end
