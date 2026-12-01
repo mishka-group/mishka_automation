@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   ## The form
 
   "New workflow" makes a draft through `:create` in five tabs: Start, Basics, Trigger, Trust and
-  People. The answers that are not the workflow's own fields are arguments of `:create`, which
+  People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
+  `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
   """
 
@@ -377,6 +378,31 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             label fn -> dgettext("mishka_gervaz", "People") end
           end
         end
+
+        notice :start_empty do
+          position {:after_group, :start}
+          type :neutral
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "You get an empty canvas with the trigger you choose here. Add steps by dragging them from the library."
+            )
+          end
+
+          show_when fn state -> FormState.value(state, :start_with, "empty") == "empty" end
+        end
+
+        notice :by_hand do
+          position {:after_group, :trigger}
+          type :neutral
+
+          content fn ->
+            dgettext("mishka_gervaz", "It runs only when someone presses Run now, in the admin.")
+          end
+
+          show_when fn state -> FormState.value(state, :trigger_type, "manual") == "manual" end
+        end
       end
 
       groups do
@@ -430,13 +456,6 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "You get an empty canvas with the trigger you choose here. Add steps by dragging them from the library."
-              )
-            end
           end
         end
 
@@ -625,6 +644,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           options &WorkflowParts.people_options/1
 
           ui do
+            span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
 
             description fn ->

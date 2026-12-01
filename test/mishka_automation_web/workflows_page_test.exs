@@ -382,6 +382,69 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  describe "the New workflow window's tabs" do
+    defp go_to(view, step) do
+      view
+      |> element("[id^=new-workflow-form] [role=tab][data-step=#{step}]")
+      |> render_click()
+
+      view
+    end
+
+    defp new_window(conn) do
+      view = open(conn)
+      render_click(view, "window_opened", %{"id" => "new-workflow-window"})
+      view
+    end
+
+    test "starting empty and starting by hand each explain themselves in an info box", ctx do
+      view = new_window(ctx.conn)
+      assert has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+
+      go_to(view, "trigger")
+      assert has_element?(view, "[data-role=automation-info]", "presses Run now")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"trigger_type" => "schedule"}})
+
+      refute has_element?(view, "[data-role=automation-info]", "presses Run now")
+    end
+
+    test "levels 3 and 4 are shown but closed, and level 2 can be picked", ctx do
+      view = go_to(new_window(ctx.conn), "trust")
+
+      for level <- ~w(3 4),
+          do: assert(has_element?(view, "input[name='form[level]'][value='#{level}'][disabled]"))
+
+      refute has_element?(view, "input[name='form[level]'][value='2'][disabled]")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{
+        "form" => %{"name" => "Level two", "project_id" => ctx.project.id, "level" => "2"}
+      })
+
+      assert [%{level: 2}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Level two"})
+               |> Ash.read!(opts(ctx))
+    end
+
+    test "the people who answer its cards are chips that tick on and off", ctx do
+      view = go_to(new_window(ctx.conn), "people")
+
+      chips =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-role=gervaz-multi-select] input[type=checkbox]")
+
+      refute Enum.empty?(chips)
+      assert LazyHTML.attribute(chips, "name") |> Enum.uniq() == ["form[answered_by][]"]
+    end
+  end
+
   test "the Board shows its columns with live counts, and <n> more opens the lanes", ctx do
     for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
     workflow(ctx, "Live")

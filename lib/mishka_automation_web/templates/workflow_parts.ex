@@ -326,13 +326,21 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     ]
   end
 
-  @doc "The two levels a new workflow may start at."
-  @spec new_level_options() :: [{String.t(), String.t()}]
+  @doc """
+  The four levels as cards: a new workflow may start at 1 or 2, and 3 and 4 are shown closed,
+  since a workflow earns them with runs that finish well.
+  """
+  @spec new_level_options() :: [keyword()]
   def new_level_options do
-    [
-      {gettext("Level 1 · asks every time"), "1"},
-      {gettext("Level 2 · asks before outside actions"), "2"}
-    ]
+    for level <- 1..4 do
+      [
+        label: gettext("Level %{level}", level: level),
+        value: to_string(level),
+        description:
+          if(level <= 2, do: Design.level(level).rule, else: gettext("Needs evidence first")),
+        disabled: level > 2
+      ]
+    end
   end
 
   @doc "How long a card waits."
