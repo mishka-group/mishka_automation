@@ -18,13 +18,19 @@
   orphaned run and leaves a cancelled one; a person reads nothing through `:engine_read`.
 - `mix ci` green.
 
-## Guessed
+## Indexes
 
-- No index for the cross-site query (`state`, `until`): tables are small for now.
+- Each cross-site read has a partial `custom_indexes` entry with `all_tenants? true` (no leading
+  `site_id`, since the scheduler reads every site): waits on `until` where
+  `state = 'open' AND until IS NOT NULL` (the `:expire` filter); runs on `id` where
+  `state IN ('queued', 'running')` (the `:advance` filter plus AshOban's keyset on the primary key,
+  `deps/ash_oban/lib/transformers/define_schedulers.ex`). Options from
+  `deps/ash_postgres/lib/custom_index.ex`; the migration comes from `mix ash.codegen`.
 
 ## Next
 
-- [ ] An index on open waits' `until` when waits grow: done when `mix ash.codegen` adds it.
+- [x] An index on open waits' `until` and on live runs: in `wait.ex` and `run.ex`.
+- [ ] Check the plans with `EXPLAIN` on a site with many waits and runs once real data exists.
 
 ## Questions for the owner
 

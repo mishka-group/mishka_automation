@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Run do
   ends emits `:wait_ended` (`MishkaAutomation.Signals`); the run listens with `:wake`, which
   queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
   queued or running and has none, so a run a crashed node left behind goes on: one query over
-  every site (`:engine_read`), each job with its run's site. `:advance`, `:progress` and `:fail`
+  every site (`:engine_read`, keyset on `id` through a partial index on live runs), each job with
+  its run's site. `:advance`, `:progress` and `:fail`
   are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
 
   ## Who may do what
@@ -69,6 +70,11 @@ defmodule MishkaAutomation.Run do
     custom_indexes do
       index [:site_id, :state]
       index [:workflow_id, :inserted_at]
+
+      index [:id],
+        name: "mishka_automation_runs_live_id_index",
+        where: "state IN ('queued', 'running')",
+        all_tenants?: true
     end
   end
 

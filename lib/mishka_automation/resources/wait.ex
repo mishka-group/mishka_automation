@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Wait do
   (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
-  taken from each wait for its job). Reading follows the run's project role.
+  taken from each wait for its job), through a partial index on open waits' `until`. Reading follows the run's project role.
   """
 
   use Ash.Resource,
@@ -38,6 +38,11 @@ defmodule MishkaAutomation.Wait do
 
     custom_indexes do
       index [:site_id, :state]
+
+      index [:until],
+        name: "mishka_automation_waits_open_until_index",
+        where: "state = 'open' AND until IS NOT NULL",
+        all_tenants?: true
     end
   end
 
