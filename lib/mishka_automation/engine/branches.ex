@@ -10,11 +10,13 @@ defmodule MishkaAutomation.Engine.Branches do
 
   ## Opening, at the fan-out (`open/2`)
 
-  The run's cursor reaches the fan-out. It checks the limits (`limits.max_items` for a list,
-  `limits.max_steps` as a budget: the steps done so far plus every branch's steps), opens the gate
+  The run's cursor reaches the fan-out. It checks the limits (`max_items` for a list,
+  `limits.max_steps` as a budget: the steps done so far plus every branch's steps, and
+  `max_branches` for every gate of the run together), opens the gate
   (the fan-out's own `MishkaAutomation.StepRun`, with its counters and the join's rule), and makes
-  one `MishkaAutomation.Branch` row per branch in one bulk write: the first `limits.max_parallel`
-  `ready`, the rest `pending`. The run then waits at the join; the ready branches' jobs are queued
+  one `MishkaAutomation.Branch` row per branch in one bulk write: the first `max_parallel` (the
+  gate's window) `ready`, the rest `pending`; each end starts the next pending one, under the
+  gate's lock. The run then waits at the join; the ready branches' jobs are queued
   once its row says so (`MishkaAutomation.Resources.Changes.Advance`). An empty list joins at once
   with `[]`.
 
@@ -72,7 +74,8 @@ defmodule MishkaAutomation.Engine.Branches do
          rules = rules(join, state.limits),
          {:ok, starts} <- starts(state, step),
          :ok <- within_items(step, starts, rules),
-         :ok <- within_steps(state, step, starts) do
+         :ok <- within_steps(state, step, starts),
+         :ok <- within_branches(state, step, starts) do
       opened(starts, step, join, rules, visit, state)
     else
       {:error, message} -> Walk.fail(state, message)
@@ -178,6 +181,38 @@ defmodule MishkaAutomation.Engine.Branches do
            id: step["id"],
            count: budget,
            max: state.limits.max_steps
+         )}
+    end
+  end
+
+  defp within_branches(_state, _step, []), do: :ok
+
+  defp within_branches(state, step, starts) do
+    defaults = Defaults.get()
+
+    max =
+      Defaults.clamp(
+        state.limits.max_branches || defaults.groups.max_branches,
+        :max_branches,
+        defaults
+      )
+
+    made =
+      Branch
+      |> Ash.Query.for_read(:of_run, %{run_id: state.run.id}, state.opts)
+      |> Ash.count!()
+
+    case made + length(starts) <= max do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         gettext(
+           "Step %{id} would make the run's branches %{count}, more than the limit of %{max}.",
+           id: step["id"],
+           count: made + length(starts),
+           max: max
          )}
     end
   end

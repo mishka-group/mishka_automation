@@ -100,6 +100,12 @@ defmodule MishkaAutomation.Branch do
       filter expr(gate_id == ^arg(:gate_id) and state in ^@open)
     end
 
+    read :of_run do
+      description "A run's branches, of every gate: what `limits.max_branches` counts."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id))
+    end
+
     read :next_pending do
       description "The first branch of a gate still waiting for a slot: the one `:slot_freed` starts."
       argument :gate_id, :uuid, allow_nil?: false

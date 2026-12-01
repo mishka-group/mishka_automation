@@ -8,6 +8,8 @@ defmodule MishkaAutomation.Engine.BranchesTest do
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.Test.Work
+
+  import MishkaAutomation.Test.Engine, only: [drain: 0]
   alias MishkaCmsCore.Test.Installer
 
   setup do
@@ -73,18 +75,6 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     do: MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
 
   # Runs every queued job of both engine queues until none is left.
-  defp drain do
-    ran =
-      for queue <- [:automation, :automation_branches] do
-        %{success: success, failure: failure} =
-          Oban.drain_queue(queue: queue, with_recursion: true, with_scheduled: true)
-
-        success + failure
-      end
-
-    if Enum.sum(ran) > 0, do: drain(), else: :ok
-  end
-
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
 
   defp branches(ctx, run),
