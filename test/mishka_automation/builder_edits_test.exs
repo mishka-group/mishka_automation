@@ -98,7 +98,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
     end
 
     test "a loop may go to its own group, keeps its cap on the pipe and says it on the label" do
-      loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{loop: true, rounds: 2})
+      loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{rounds: 2})
       assert {:ok, edit} = make(AddPipe, :add, loop)
       item = edit.op["item"]
       assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, max 2"} = item

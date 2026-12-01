@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Builder.Edits do
   |---|---|---|
   | `MishkaAutomation.Builder.Rename` | `:rename` | `:rename` of the step or the group (`of`) |
   | `MishkaAutomation.Builder.MoveStep` | `:move` | `:move_node` to the end of the group |
-  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, green with its condition, or a loop with its cap (`loop`) |
+  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, green with its condition, or a loop with its cap (`rounds`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
   (the group it starts on), `name` (the current name), and the choices `groups` and `steps`
@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Builder.Edits do
     }
   end
 
-  def made(:add_pipe, %{loop: true} = args), do: made(:add_loop, args)
+  def made(:add_pipe, %{rounds: rounds} = args) when is_integer(rounds), do: made(:add_loop, args)
 
   def made(:add_pipe, args) do
     %{
@@ -353,10 +353,6 @@ defmodule MishkaAutomation.Builder.AddPipe do
       end
 
       groups do
-        group :kind do
-          fields [:loop]
-        end
-
         group :pipe do
           fields [:from, :to, :value, :is, :compared_with, :name, :rounds]
 
@@ -367,10 +363,6 @@ defmodule MishkaAutomation.Builder.AddPipe do
       end
 
       fields do
-        field :loop, :hidden do
-          virtual true
-        end
-
         field :from, :select do
           virtual true
           options &Edits.choices(&1, :groups)
@@ -432,7 +424,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :rounds, :number do
           virtual true
-          visible fn state -> FormState.value(state, :loop, "false") == "true" end
+          visible fn state -> state.defaults[:loop] == true end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "At most this many rounds") end
@@ -466,7 +458,6 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
     create :add do
       accept [:name]
-      argument :loop, :boolean, default: false
       argument :from, :string, allow_nil?: false
       argument :to, :string, allow_nil?: false
       argument :value, :string
@@ -482,19 +473,15 @@ defmodule MishkaAutomation.Builder.AddPipe do
         message: dgettext_noop("mishka_gervaz", "At most 28 characters.")
 
       validate argument_does_not_equal(:to, arg(:from)),
-        where: [argument_equals(:loop, false)],
+        where: [absent(:rounds)],
         message:
           dgettext_noop(
             "mishka_gervaz",
             "A pipe goes to another group. For the same group, add a loop."
           )
 
-      validate present(:rounds),
-        where: [argument_equals(:loop, true)],
-        message: dgettext_noop("mishka_gervaz", "Every loop needs a cap.")
-
       validate compare(:rounds, greater_than_or_equal_to: 1, less_than_or_equal_to: 5),
-        where: [argument_equals(:loop, true)],
+        where: [present(:rounds)],
         message: dgettext_noop("mishka_gervaz", "At least 1, at most 5.")
 
       validate Compared

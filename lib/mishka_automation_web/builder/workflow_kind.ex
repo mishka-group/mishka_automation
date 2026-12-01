@@ -43,6 +43,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
 
   rail do
     tab(:step, label: "Step", selection: :node, render: MishkaAutomationWeb.Builder.StepRail)
+
+    tab(:group,
+      label: "Group",
+      selection: :container,
+      render: MishkaAutomationWeb.Builder.GroupRail
+    )
   end
 
   toolbar do

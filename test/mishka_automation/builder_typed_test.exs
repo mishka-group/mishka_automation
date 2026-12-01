@@ -39,6 +39,31 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert Enum.map(ops, & &1["path"]) == [["timeout_seconds"], ["retry", "max_attempts"]]
       assert Enum.map(ops, & &1["value"]) == [30, 2]
     end
+
+    test "a group's rules go under rules, its mode beside them, an empty one left out" do
+      ops =
+        Typed.ops(
+          MishkaAutomation.Builder.GroupSetup,
+          "write",
+          %{
+            "mode" => "together",
+            "on_failure" => "continue",
+            "join" => "",
+            "max_parallel" => "5",
+            "retry_times" => "1",
+            "retry_then" => "ask"
+          },
+          %{}
+        )
+
+      paths = Map.new(ops, &{&1["path"], &1["value"]})
+      assert paths[["mode"]] == "together"
+      assert paths[["rules", "on_failure"]] == "continue"
+      assert paths[["rules", "max_parallel"]] == 5
+      assert paths[["rules", "retry", "times"]] == 1
+      assert paths[["rules", "retry", "then"]] == "ask"
+      refute Map.has_key?(paths, ["rules", "join"])
+    end
   end
 
   describe "the Guard box" do
