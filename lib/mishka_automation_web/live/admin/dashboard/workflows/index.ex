@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
+  alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.JS
@@ -73,7 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:params, %{})
       |> assign(:url_state, nil)
       |> assign(:form_round, 0)
-      |> assign(:new_step, nil)
+      |> assign(:new_step, %{})
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
@@ -326,7 +327,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   def handle_info({:form_step, form_id, step}, socket),
-    do: {:noreply, assign(socket, :new_step, {form_id, step})}
+    do: {:noreply, assign(socket, :new_step, %{form_id => step})}
 
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, socket |> Windows.close(@run_window) |> assign(:run_workflow, nil)}
@@ -775,19 +776,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @doc false
   def run_form_id(assigns), do: "run-form-#{assigns.form_round}"
-
-  @doc false
-  def new_next_step(assigns) do
-    names = Enum.map(MishkaGervaz.Resource.Info.Form.steps(Workflow), & &1.name)
-    shown = new_step(assigns.new_step, new_form_id(assigns), names)
-
-    names
-    |> Enum.drop_while(&(&1 != shown))
-    |> Enum.at(1)
-  end
-
-  defp new_step({form_id, step}, form_id, _names), do: step
-  defp new_step(_other, _form_id, [first | _]), do: first
 
   @doc false
   def new_form_user(%{current_user: %{site_id: nil} = user, new_site: site_id})

@@ -184,14 +184,9 @@ SPDX-License-Identifier: Apache-2.0
         {gettext("Cancel")}
       </button>
       <button
-        :if={new_next_step(assigns)}
+        :if={Live.step_after(Workflow, @new_step[new_form_id(assigns)])}
         type="button"
-        phx-click={
-          JS.push("goto_step",
-            value: %{step: new_next_step(assigns)},
-            target: "#" <> new_form_id(assigns) <> "-form-wrapper"
-          )
-        }
+        phx-click={Live.next_step(new_form_id(assigns))}
         data-testid="new-workflow-next"
         class="h-10 rounded-[11px] border border-[#c3c1f0] bg-[#f2f1fc] px-3.5 text-[12.5px] font-bold text-[#4f4bcc] hover:bg-[#ebe9fb]"
       >
