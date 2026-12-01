@@ -94,4 +94,28 @@ defmodule MishkaAutomation.Engine.SlicesTest do
     assert run.error =~ "time limit"
     assert Work.effects()["#{run.id}:import:1:o1"] == nil
   end
+
+  test "a crash between two calls, after one ran and before its checkpoint was kept, replays no call",
+       ctx do
+    Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
+    run = start!(ctx, %{})
+
+    # the first job makes call 0 and keeps its checkpoint; the second makes call 1 and keeps it
+    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation)
+    assert %{slices: 2} = step_run(ctx, run)
+
+    # the job died after call 1 ran and before its checkpoint was written: the row says one call
+    Repo.query!(
+      "UPDATE mishka_automation_step_runs SET slices = 1, checkpoint = '{\"offset\": 1}' WHERE run_id = $1",
+      [Ecto.UUID.dump!(run.id)]
+    )
+
+    drain()
+    run = MishkaAutomation.get_run!(run.id, opts(ctx))
+    assert run.state == :succeeded
+
+    # call 1 was read back from its Durable execution, not made again
+    for offset <- 0..4, do: assert(Work.effects()["#{run.id}:import:1:o#{offset}"] == 1)
+  end
 end

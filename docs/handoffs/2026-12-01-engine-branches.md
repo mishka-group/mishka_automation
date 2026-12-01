@@ -88,11 +88,14 @@ Every step ran once in both. `AUTOMATION_SCALE=1 AUTOMATION_POOL=40 AUTOMATION_S
 ## Still not built
 
 - [ ] G10, the builder's Group tab (comes with Automation's builder parts).
-- [ ] An in-order group's `continue` failure rule as `error` edges from each member to the next
-      (today `continue` acts only in together and for-each groups).
-- [ ] A Publish warning for a retried in-order group that holds a `:permanent` step.
-- [ ] Contract cases per plugin kind in `MishkaAutomation.Test` (`GroupModeCase`, …).
-- [ ] A crash test between two checkpointed calls (each call is Durable, so it replays none).
+- [x] An in-order group's `continue` failure rule: `error` edges from each member to the next.
+- [x] A publish warning (`Draft.warnings/1`, in `draft_problems` with `"warning" => true`) for a
+      retried in-order group that holds a `:permanent` step.
+- [x] `MishkaAutomation.Test.PluginCase`: one `use` line runs a group mode's, join rule's,
+      failure rule's or fallback's contract; every core module runs it.
+- [x] A crash between two checkpointed calls replays no call (`slices_test.exs`).
+- [ ] Whether a person's waiting time counts against `max_run_seconds` (one day by default):
+      asked of the owner; today it does.
 
 ## Questions for the owner
 
