@@ -110,6 +110,23 @@ defmodule MishkaAutomation.Workflow.Parts do
   def made_step(group, suffix, type, name),
     do: %{id: group.key <> @made <> suffix, type: type, name: name, group: group.key}
 
+  @doc """
+  A made step that fails the run with the group's sentence: where a fallback with nowhere else to
+  go leads.
+  """
+  @spec stop(map(), map()) :: %{steps: [map()], edges: [map()], entry: String.t()}
+  def stop(group, _context) do
+    step =
+      group
+      |> made_step("stop", "caught", gettext("%{group}: stop", group: group.name))
+      |> Map.merge(%{
+        settings: %{"group" => group.name, "fail" => true},
+        retry: %{"max_attempts" => 1}
+      })
+
+    %{steps: [step], edges: [], entry: step.id}
+  end
+
   @doc "Edges joining `steps` one after the other, each on its first outcome."
   @spec chain([map()], String.t()) :: [map()]
   def chain(steps, key) do

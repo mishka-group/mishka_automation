@@ -20,12 +20,14 @@ defmodule MishkaAutomation.Workflow.GroupRules do
   | `max_parallel` | 10 | how many branches run at once |
   | `max_items` | 1000 | how long a for-each list may be |
   | `time_limit_seconds` | none | how long the group may take, waits included; `0` is no limit |
+  | `retry` | `%{times: 0, only: "failed", then: "pipe"}` | run the group again after it failed, then a fallback (`MishkaAutomation.Fallback`) |
   | `join_options`, `failure_options` | `%{}` | a plugin's own options |
   """
 
   alias MishkaAutomation.Defaults
 
   @keys ~w(on_failure join count max_parallel max_items time_limit_seconds join_options failure_options)a
+  @retry %{times: 0, only: "failed", then: "pipe"}
 
   @doc "The rules of `group`, every one filled, as the made join step's settings (string keys)."
   @spec resolve(map(), map(), Defaults.t()) :: map()
@@ -46,7 +48,32 @@ defmodule MishkaAutomation.Workflow.GroupRules do
       {Atom.to_string(key), value}
     end)
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.put("retry", retry(own, workflow, defaults))
   end
+
+  defp retry(own, workflow, defaults) do
+    group = plain(Map.get(own, :retry))
+    shared = workflow |> Map.get(:retry, Map.get(workflow, "retry")) |> plain() |> stringed()
+    app = Map.get(defaults.groups, :retry, %{})
+
+    Map.new(@retry, fn {key, built_in} ->
+      value =
+        first([
+          Map.get(group, key),
+          Map.get(shared, Atom.to_string(key)),
+          Map.get(app, key),
+          built_in
+        ])
+
+      {Atom.to_string(key), value}
+    end)
+  end
+
+  defp plain(%_{} = struct), do: Map.from_struct(struct)
+  defp plain(map) when is_map(map), do: map
+  defp plain(_none), do: %{}
+
+  defp stringed(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 
   defp rules(%{rules: %_{} = rules}), do: Map.from_struct(rules)
   defp rules(%{rules: rules}) when is_map(rules), do: rules

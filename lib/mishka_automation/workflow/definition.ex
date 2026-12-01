@@ -404,7 +404,14 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp check_reachable([first | _] = steps, edges) do
-    next = Enum.group_by(edges, & &1.from, & &1.to)
+    exhausted = for %{exhausted_to: to} = edge when is_binary(to) <- edges, do: {edge.from, to}
+
+    next =
+      edges
+      |> Enum.map(&{&1.from, &1.to})
+      |> Kernel.++(exhausted)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
     reached = walk([first.id], next, MapSet.new([first.id]))
 
     steps

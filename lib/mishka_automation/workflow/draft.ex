@@ -119,6 +119,20 @@ defmodule MishkaAutomation.Workflow.Draft do
           doc:
             "How long the group may take, waits included; `0` is no limit, empty the workflow's."
 
+        sub_field :retry, struct(), authorized_fields: true do
+          field :times, integer(),
+            derives: "validate(optional=[integer, min_len=0, max_len=100])",
+            doc: "How many more times the group runs after it failed; 0 when empty."
+
+          field :only, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[enum=String[failed::all]])",
+            doc: "Together and for each: run again only what did not succeed (`failed`), or all."
+
+          field :then, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+            doc: "The key of the fallback once the tries are used up; `pipe` when empty."
+        end
+
         field :join_options, map(), doc: "The join rule's own options."
         field :failure_options, map(), doc: "The failure rule's own options."
       end
@@ -250,22 +264,28 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp rule_error(%{rules: %{} = rules} = group) do
-    Enum.find_value([join_rules: rules.join, failure_rules: rules.on_failure], fn
-      {_kind, nil} ->
-        nil
+    Enum.find_value(
+      [join_rules: rules.join, failure_rules: rules.on_failure, fallbacks: retry_then(rules)],
+      fn
+        {_kind, nil} ->
+          nil
 
-      {kind, key} ->
-        case Plugins.fetch(kind, key) do
-          {:ok, _module} ->
-            nil
+        {kind, key} ->
+          case Plugins.fetch(kind, key) do
+            {:ok, _module} ->
+              nil
 
-          :error ->
-            error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
-        end
-    end)
+            :error ->
+              error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
+          end
+      end
+    )
   end
 
   defp rule_error(_group), do: nil
+
+  defp retry_then(%{retry: %{then: then}}), do: then
+  defp retry_then(_rules), do: nil
 
   defp ceiling_error(%{rules: %{} = rules} = group, ceilings) do
     Enum.find_value([:max_parallel, :max_items], fn key ->
@@ -419,16 +439,26 @@ defmodule MishkaAutomation.Workflow.Draft do
     {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
     defaults = Defaults.get()
 
+    rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})
+
     parts =
       Enum.map(draft.groups, fn group ->
         members = Enum.filter(draft.steps, &(&1.group == group.key))
-        group_part(group, members, %{rules: GroupRules.resolve(group, limits, defaults)})
+        group |> group_part(members, %{rules: rules[group.key]}) |> Map.put(:members, members)
       end)
 
     by_key = Map.new(parts, &{&1.key, &1})
 
+    catches =
+      draft.groups
+      |> Enum.map(&catch_part(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+      |> Enum.reject(&is_nil/1)
+
+    caught = MapSet.new(catches, & &1.key)
+
     {pipe_steps, pipe_edges} =
       draft.pipes
+      |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
       |> Enum.with_index(1)
       |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
       |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
@@ -443,11 +473,92 @@ defmodule MishkaAutomation.Workflow.Draft do
       "metadata" => draft.metadata,
       "groups" => draft.groups,
       "pipes" => draft.pipes,
-      "steps" => Enum.flat_map(parts, & &1.steps) ++ List.flatten(pipe_steps),
-      "edges" => Enum.flat_map(parts, & &1.edges) ++ List.flatten(pipe_edges)
+      "steps" =>
+        Enum.flat_map(parts, & &1.steps) ++
+          List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps),
+      "edges" =>
+        Enum.flat_map(parts, & &1.edges) ++
+          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges)
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
+  end
+
+  # A group with a retry or a fallback other than the default gets one made `caught` step every
+  # failure leads to: a capped loop back to its entry, then the fallback (ADR 0006). A group with
+  # neither, and no failure rule that carries on, makes nothing.
+  defp catch_part(_group, %{entry: nil}, _rules, _pipes, _by_key), do: nil
+
+  defp catch_part(group, part, rules, pipes, by_key) do
+    retry = rules["retry"] || %{}
+    times = retry["times"] || 0
+    then = retry["then"] || "pipe"
+
+    case {times, then} do
+      {0, "pipe"} -> nil
+      _caught -> caught(group, part, rules, times, then, pipe_targets(group, part, pipes, by_key))
+    end
+  end
+
+  defp caught(group, part, rules, times, then, context) do
+    {:ok, fallback} = Plugins.fetch(:fallbacks, then)
+    fall = fallback.compile(group, context)
+
+    step =
+      group
+      |> Parts.made_step("failed", "caught", gettext("%{group}: failed", group: group.name))
+      |> Map.merge(%{
+        settings: %{"group" => group.name, "times" => times},
+        retry: %{"max_attempts" => 1}
+      })
+
+    back =
+      case times do
+        0 ->
+          [Parts.edge(step.id, fall.entry, "ok", group: group.key)]
+
+        n ->
+          [
+            Parts.edge(step.id, part.entry, "ok",
+              group: group.key,
+              max_visits: n,
+              exhausted_to: fall.entry
+            )
+          ]
+      end
+
+    %{
+      key: group.key,
+      steps: [step | fall.steps],
+      edges: failures(group, part, rules, step.id) ++ back ++ fall.edges
+    }
+  end
+
+  # where a failure of the group enters its catch step: the join's error, or each member's
+  defp failures(group, %{entry: entry, exit: exit} = part, _rules, to) when entry != exit do
+    case Enum.any?(part.steps, &(&1.type in ["fan_out", "for_each"])) do
+      true -> [Parts.edge(exit, to, "error", group: group.key)]
+      false -> Enum.map(part.members, &Parts.edge(&1.id, to, "error", group: group.key))
+    end
+  end
+
+  defp failures(group, part, _rules, to),
+    do: Enum.map(part.members, &Parts.edge(&1.id, to, "error", group: group.key))
+
+  defp pipe_targets(group, part, pipes, by_key) do
+    target = fn on ->
+      Enum.find_value(pipes, fn pipe ->
+        (pipe.from == group.key and is_nil(pipe.condition) and (pipe.on || part.on) == on) &&
+          by_key[pipe.to].entry
+      end)
+    end
+
+    %{
+      again: part.entry,
+      carry_on: target.(part.on),
+      error_pipe: target.("error"),
+      name: group.name
+    }
   end
 
   defp group_part(group, [], _context), do: Parts.empty(group)

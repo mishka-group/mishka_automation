@@ -72,8 +72,8 @@ defmodule MishkaAutomation.Engine.Walk do
   @doc "The scope of the cursor's pieces and what their step runs and waits carry."
   @callback place(state()) :: %{scope: String.t(), branch_id: String.t() | nil}
 
-  @doc "Writes where the cursor is."
-  @callback progress!(state()) :: :ok
+  @doc "Writes where the cursor is; answers the state with the row as written."
+  @callback progress!(state()) :: state()
 
   @doc "A step asked a person: the run shows it waits for one."
   @callback asked(state()) :: state()
@@ -256,8 +256,10 @@ defmodule MishkaAutomation.Engine.Walk do
       |> put_in_data(["attempts", to], 1)
       |> Map.put(:current, to)
 
-    :ok = state.owner.progress!(state)
-    walk(state)
+    state
+    |> state.owner.progress!()
+    |> Map.put(:progressed, true)
+    |> walk()
   end
 
   @doc "The edge from `from` on `on`, or nil."

@@ -22,7 +22,8 @@ defmodule MishkaAutomation.StepTypes.Core do
     StepTypes.Question,
     StepTypes.FanOut,
     StepTypes.ForEach,
-    StepTypes.Join
+    StepTypes.Join,
+    StepTypes.Caught
   ]
 
   @doc "The core step type modules."

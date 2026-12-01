@@ -47,6 +47,7 @@ defmodule MishkaAutomation.StepTypes.Join do
       field :time_limit_seconds, integer(),
         derives: "validate(optional=[integer, min_len=0, max_len=2592000])"
 
+      field :retry, map(), default: %{}
       field :join_options, map(), default: %{}
       field :failure_options, map(), default: %{}
     end

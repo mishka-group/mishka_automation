@@ -63,6 +63,7 @@ defmodule MishkaAutomation.StepRun do
         :join_step_id,
         :branches_total,
         :branches_needed,
+        :branches_ok,
         :window,
         :join,
         :on_failure,
@@ -88,6 +89,18 @@ defmodule MishkaAutomation.StepRun do
       argument :run_id, :uuid, allow_nil?: false
       filter expr(run_id == ^arg(:run_id) and not is_nil(join_step_id) and is_nil(closed_at))
       pagination keyset?: true, required?: false
+    end
+
+    read :gate_at do
+      description "A run's gate of one fan-out step at one visit: the round a retried group keeps what succeeded of."
+      argument :run_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+
+      filter expr(
+               run_id == ^arg(:run_id) and step_id == ^arg(:step_id) and visit == ^arg(:visit) and
+                 not is_nil(join_step_id)
+             )
     end
 
     read :of_run do

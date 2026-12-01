@@ -131,11 +131,16 @@ defmodule MishkaAutomation.Engine.Advance do
 
   @impl Walk
   def progress!(state) do
-    state.run
-    |> Ash.Changeset.for_update(:progress, Map.delete(attributes(state, %{}), :asked), state.opts)
-    |> Ash.update!()
+    run =
+      state.run
+      |> Ash.Changeset.for_update(
+        :progress,
+        Map.delete(attributes(state, %{}), :asked),
+        state.opts
+      )
+      |> Ash.update!()
 
-    :ok
+    %{state | run: run}
   end
 
   @impl Walk
@@ -156,6 +161,14 @@ defmodule MishkaAutomation.Engine.Advance do
     do: attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
 
   defp failed(message), do: %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+
+  # The `:advance` action writes these over the run it loaded at the job's start, and Ash writes
+  # only what differs from that row: a value the cursor moved away from (with `:progress`) and
+  # back to would stay as the last progress wrote it. A job that progressed writes its end once
+  # more, over the row as progress left it.
+  defp attributes(%{progressed: true} = state, final) do
+    state |> Map.delete(:progressed) |> progress!() |> attributes(final)
+  end
 
   defp attributes(state, final) do
     Map.merge(

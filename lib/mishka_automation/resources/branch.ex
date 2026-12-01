@@ -145,7 +145,9 @@ defmodule MishkaAutomation.Branch do
         :scope,
         :item,
         :current_step_id,
-        :state
+        :state,
+        :output,
+        :steps_done
       ]
 
       upsert? true

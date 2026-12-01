@@ -94,8 +94,9 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   defp opened(starts, step, join, rules, visit, state) do
-    gate = open_gate!(state, step, join, rules, visit, length(starts))
-    branches = open_branches!(state, gate, starts)
+    kept = kept(state, step, rules, visit)
+    gate = open_gate!(state, step, join, rules, visit, length(starts), map_size(kept))
+    branches = open_branches!(state, gate, starts, kept)
     report_opened(gate)
 
     state
@@ -240,6 +241,7 @@ defmodule MishkaAutomation.Engine.Branches do
         "join" => settings["join_options"] || %{},
         "failure" => settings["failure_options"] || %{}
       },
+      retry_only: get_in(settings, ["retry", "only"]) || "failed",
       max_parallel: bounded(settings, limits, :max_parallel, defaults),
       max_items: bounded(settings, limits, :max_items, defaults)
     }
@@ -250,7 +252,33 @@ defmodule MishkaAutomation.Engine.Branches do
     Defaults.clamp(value, key, defaults)
   end
 
-  defp open_gate!(state, step, join, rules, visit, total) do
+  # A group retried with `retry.only: failed` keeps what succeeded the round before: those
+  # branches are written as succeeded, with their output, and run no step again.
+  defp kept(_state, _step, %{retry_only: "all"}, _visit), do: %{}
+  defp kept(_state, _step, _rules, 1), do: %{}
+
+  defp kept(state, step, _rules, visit) do
+    StepRun
+    |> Ash.Query.for_read(
+      :gate_at,
+      %{run_id: state.run.id, step_id: step["id"], visit: visit - 1},
+      state.opts
+    )
+    |> Ash.read_one!()
+    |> kept_of(state)
+  end
+
+  defp kept_of(nil, _state), do: %{}
+
+  defp kept_of(gate, state) do
+    Branch
+    |> Ash.Query.for_read(:of_gate, %{gate_id: gate.id}, state.opts)
+    |> Ash.read!()
+    |> Enum.filter(&(&1.state == :succeeded))
+    |> Map.new(&{&1.index, &1})
+  end
+
+  defp open_gate!(state, step, join, rules, visit, total, kept) do
     scope = state.owner.place(state).scope
     piece = %{run_id: state.run.id, scope: scope, step: step, visit: visit, attempt: 1}
 
@@ -267,6 +295,7 @@ defmodule MishkaAutomation.Engine.Branches do
         join_step_id: join["id"],
         branches_total: total,
         branches_needed: needed(rules, total),
+        branches_ok: kept,
         window: rules.max_parallel,
         join: rules.join,
         on_failure: rules.on_failure,
@@ -280,7 +309,10 @@ defmodule MishkaAutomation.Engine.Branches do
   defp needed(%{join: "count", count: count}, total) when is_integer(count), do: min(count, total)
   defp needed(_rules, total), do: total
 
-  defp open_branches!(state, gate, starts) do
+  defp open_branches!(state, gate, starts, kept) do
+    to_run = starts |> Enum.with_index() |> Enum.reject(&Map.has_key?(kept, elem(&1, 1)))
+    ready = to_run |> Enum.take(gate.window) |> MapSet.new(&elem(&1, 1))
+
     starts
     |> Enum.with_index()
     |> Enum.map(fn {start, index} ->
@@ -292,8 +324,9 @@ defmodule MishkaAutomation.Engine.Branches do
         scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
         item: start.item,
         current_step_id: start.start,
-        state: if(index < gate.window, do: :ready, else: :pending)
+        state: if(MapSet.member?(ready, index), do: :ready, else: :pending)
       }
+      |> keep(kept[index])
     end)
     |> Ash.bulk_create(
       Branch,
@@ -310,6 +343,11 @@ defmodule MishkaAutomation.Engine.Branches do
     )
     |> opened_rows()
   end
+
+  defp keep(row, nil), do: row
+
+  defp keep(row, branch),
+    do: Map.merge(row, %{state: :succeeded, output: branch.output, steps_done: 0})
 
   defp opened_rows(%Ash.BulkResult{status: :success, records: records}), do: records
 
@@ -499,13 +537,15 @@ defmodule MishkaAutomation.Engine.Branches do
     |> Ash.Changeset.for_update(:progress, cursor(state), state.opts)
     |> Ash.update()
     |> moved()
-
-    :ok
+    |> progressed(state)
   end
+
+  defp progressed({:ok, branch}, state), do: %{state | branch: branch}
+  defp progressed(:stale, state), do: state
 
   @impl Walk
   def yielded(state) do
-    :ok = progress!(state)
+    state = progress!(state)
     EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true)
     :yielded
   end

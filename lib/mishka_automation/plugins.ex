@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Plugins do
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
+  | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -32,7 +33,8 @@ defmodule MishkaAutomation.Plugins do
   from `infos/1` alone.
   """
 
-  alias MishkaAutomation.{FailureRule, FailureRules, GroupMode, GroupModes, JoinRule, JoinRules}
+  alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
+  alias MishkaAutomation.{JoinRule, JoinRules}
 
   @kinds %{
     group_modes: %{
@@ -49,11 +51,16 @@ defmodule MishkaAutomation.Plugins do
       event: "automation:failure_rules",
       behaviour: FailureRule,
       core: [FailureRules.Fail, FailureRules.Continue]
+    },
+    fallbacks: %{
+      event: "automation:fallbacks",
+      behaviour: Fallback,
+      core: [Fallbacks.Pipe, Fallbacks.CarryOn, Fallbacks.Fail]
     }
   }
 
   @typedoc "A kind of group rule."
-  @type kind :: :group_modes | :join_rules | :failure_rules
+  @type kind :: :group_modes | :join_rules | :failure_rules | :fallbacks
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{
