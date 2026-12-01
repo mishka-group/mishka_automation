@@ -1,6 +1,7 @@
 # 4. Jido.Durable runs each piece of a workflow; AshOban hosts it; Ash rows are the record
 
-Supersedes ADR 0003. Owner, 2026-11-30.
+Supersedes ADR 0003. Owner, 2026-11-30. Amended by ADR 0005 (branches, deleting Durable records,
+the chunk lane, a job's time limit).
 
 ## Why the decision changed
 
