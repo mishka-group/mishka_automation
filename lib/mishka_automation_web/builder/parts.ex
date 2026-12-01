@@ -6,6 +6,20 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   @moduledoc "Small pieces the workflow builder's rail tabs share."
   use Phoenix.Component
 
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @doc """
+  Says `message` as a toast on the builder page (#33's confirmation sentences) and hands `socket`
+  back. A rail tab, a window or a form hook runs in the page's process, but its own `put_flash/3`
+  does not reach the page's toasts; `MishkaCmsBuilderWeb.Live.KindHost.flash/2` does.
+  """
+  @spec say(Phoenix.LiveView.Socket.t(), :info | :error, String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def say(socket, kind, message) do
+    KindHost.flash(kind, message)
+    socket
+  end
+
   attr(:id, :string, required: true)
   attr(:click, :string, required: true)
   attr(:value, :string, default: nil, doc: "sent as `form`")

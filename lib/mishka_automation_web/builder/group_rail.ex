@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         apply_op(socket, op, nil)
 
       false ->
-        put_flash(socket, :info, gettext("A loop goes round 1 to %{max} times.", max: ceiling()))
+        Parts.say(socket, :info, gettext("A loop goes round 1 to %{max} times.", max: ceiling()))
     end
   end
 
@@ -149,10 +149,10 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
            actor: socket.assigns.current_user,
            params: %{"id" => session.resource_id}
          ) do
-      {:ok, _session} when is_binary(said) -> put_flash(socket, :info, said)
+      {:ok, _session} when is_binary(said) -> Parts.say(socket, :info, said)
       {:ok, _session} -> socket
-      {:error, reason} when is_binary(reason) -> put_flash(socket, :error, reason)
-      {:error, _reason} -> put_flash(socket, :error, gettext("That change could not be made."))
+      {:error, reason} when is_binary(reason) -> Parts.say(socket, :error, reason)
+      {:error, _reason} -> Parts.say(socket, :error, gettext("That change could not be made."))
     end
   end
 

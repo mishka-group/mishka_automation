@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
   require Ash.Query
 
   alias MishkaAutomation.{Run, Version, Workflow}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
 
     socket
     |> redraft(how, record)
-    |> put_flash(:info, record.said)
+    |> Parts.say(:info, record.said)
     |> assign(read: read(socket.assigns), rolling: nil)
   end
 

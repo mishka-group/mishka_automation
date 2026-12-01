@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
@@ -69,15 +70,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       {:ok, _session} ->
         if record.select, do: DocumentSession.select(session.token, record.select, :canvas)
         close(socket)
-        put_flash(socket, :info, record.said)
+        Parts.say(socket, :info, record.said)
 
       {:error, reason} ->
-        put_flash(socket, :error, refusal(reason))
+        Parts.say(socket, :error, refusal(reason))
     end
   end
 
   defp close(%{assigns: %{close: {module, id}}}), do: send_update(module, id: id, form: nil)
-  defp close(_socket), do: :ok
+  defp close(_socket), do: MishkaCmsBuilderWeb.Live.KindHost.close_window()
 
   defp refusal(reason) when is_binary(reason), do: reason
   defp refusal(_reason), do: gettext("That change could not be made.")

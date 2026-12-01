@@ -113,7 +113,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     new_socket =
       case outcome do
         {:ok, _session} ->
-          put_flash(
+          Parts.say(
             socket,
             :info,
             gettext(~s("%{step}" was removed from the draft. Press ⌘Z to bring it back.),
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           )
 
         {:error, reason} ->
-          put_flash(socket, :error, if(is_binary(reason), do: reason, else: gettext("It stays.")))
+          Parts.say(socket, :error, if(is_binary(reason), do: reason, else: gettext("It stays.")))
       end
 
     {:noreply, assign(new_socket, :removing?, false)}
