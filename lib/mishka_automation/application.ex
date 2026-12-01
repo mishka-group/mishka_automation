@@ -17,12 +17,24 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
+  # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
+  # it adds (`builder:node:before_add_container`): only when the builder is installed.
+  @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
+
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
-  left out of it never registers, so the event it listens on never reaches it.
+  left out of it never registers, so the event it listens on never reaches it. The builder's are
+  left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @provision ++ @sidebar_menus
+  def plugins, do: @provision ++ @sidebar_menus ++ builder(builder?())
+
+  @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
+  @spec builder?() :: boolean()
+  def builder?, do: Code.ensure_loaded?(MishkaCmsBuilderWeb.Live.BuilderLive)
+
+  defp builder(true), do: @builder
+  defp builder(false), do: []
 
   @impl true
   def start(_type, _args) do

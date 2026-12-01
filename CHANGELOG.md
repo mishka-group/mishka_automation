@@ -11,3 +11,11 @@
 - A group can sit inside a group.
 - A run, a group and a step can have a time limit, or none; a long step can work in checkpointed calls.
 - A for-each whose steps never wait runs its items in chunks of 50.
+- A workflow opens in the builder at `/admin/dashboard/automation/workflows/:id/edit` (the "Open in the builder" row action): its groups, steps and pipes are edited on the builder's canvas, saved after each change, with #33's rules and the draft's problems on their steps and pipes.
+- The builder's library lists every step type under its family (Triggers, AI, Logic, Actions, People and checks), the families being plugins on `automation:step_families`; steps, groups and pipes are drawn as the design draws them.
+- The builder's forms (#33): rename a step or a group, move a step, add a condition and a pipe, add a loop with its cap; each is a gervaz form whose Ash validations say #33's errors, and its change goes into the draft as one undo step.
+- The Step tab of the builder: Setup, a gervaz form drawn from the step type's own settings, and Guard (what the level means for the step, its timeout and tries), both saved as you type; Rename, Move to another group and Remove the step (asked first).
+- The Group tab of the builder: how its steps run and its rules for the whole group (failure rule, join, retry and then, at most at once, items, time limit), every choice from the group-rule plugins and saved as you type, what an empty rule inherits, and the pipes that leave it, a loop's cap changed in place.
+- The Publish tab of the builder (and its Versions drawer): the real checks of the draft, whether a run is in flight, the Publish form (what changed), and every version with Roll back, which asks why and makes the old version live again as a new one and the draft.
+- The latest run is drawn over the builder's canvas as it moves (dots on steps, the live link, the run log line), followed on the site's run topics; "Hide the latest run" hides it.
+- The Logs chip of a step: what it did in its latest runs, newest first, streamed ten at a time, with how many finished well and its usual time.

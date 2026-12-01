@@ -1,0 +1,306 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.FormWindow do
+  @moduledoc """
+  One of the workflow builder's forms (#33) in a window: its head, the gervaz form
+  (`MishkaAutomation.Builder.Edits`) and its footer. It is opened by a toolbar button (`AddPipe`,
+  `AddLoop` below, a `{:window, module}` of `MishkaAutomationWeb.Builder.WorkflowKind`) or by the
+  Step and Group rail tabs (`:rename_step`, `:move_step`, `:rename_group`).
+
+  The form's choices and first values come from the open draft (`defaults/3`). When the form saves,
+  its `after_save` hook hands the saved edit here (`update/2` with `saved`), and the window makes
+  its op through the editor's session (`MishkaCmsBuilder.DocumentSession.apply_op/3`), so the
+  kind's `check/3`, the undo history and the autosave all see it, selects what it changed, says
+  the form's sentence, and closes.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :edited]` when a form's change was made or refused, with
+      the measurement `:count` (1) and the metadata `:form`, `:workflow_id` and `:outcome`
+      (`:made` or `:refused`).
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Components
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
+  alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
+
+  @resources %{
+    rename_step: MishkaAutomation.Builder.Rename,
+    rename_group: MishkaAutomation.Builder.Rename,
+    move_step: MishkaAutomation.Builder.MoveStep,
+    add_pipe: MishkaAutomation.Builder.AddPipe,
+    add_loop: MishkaAutomation.Builder.AddPipe
+  }
+
+  @impl true
+  def update(%{saved: record}, socket), do: {:ok, made(socket, record)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign_new(:subject, fn -> nil end)
+      |> assign_new(:close, fn -> nil end)
+      |> assign_new(:module, fn -> __MODULE__ end)
+
+    {:ok, new_socket}
+  end
+
+  defp made(%{assigns: %{session: session, current_user: user, form: form}} = socket, record) do
+    outcome =
+      DocumentSession.apply_op(session.token, record.op,
+        actor: user,
+        params: %{"id" => session.resource_id}
+      )
+
+    :telemetry.execute([:mishka_cms, :automation_builder, :edited], %{count: 1}, %{
+      form: form,
+      workflow_id: session.resource_id,
+      outcome: if(match?({:ok, _}, outcome), do: :made, else: :refused)
+    })
+
+    case outcome do
+      {:ok, _session} ->
+        if record.select, do: DocumentSession.select(session.token, record.select, :canvas)
+        close(socket)
+        put_flash(socket, :info, record.said)
+
+      {:error, reason} ->
+        put_flash(socket, :error, refusal(reason))
+    end
+  end
+
+  defp close(%{assigns: %{close: {module, id}}}), do: send_update(module, id: id, form: nil)
+  defp close(_socket), do: :ok
+
+  defp refusal(reason) when is_binary(reason), do: reason
+  defp refusal(_reason), do: gettext("That change could not be made.")
+
+  @doc """
+  What the form `form` starts with, read from the draft (`graph`): the subject, its name, the
+  group it is in, and the groups and steps to choose from.
+  """
+  @spec defaults(atom(), Graph.t(), String.t() | nil) :: map()
+  def defaults(form, graph, subject) do
+    groups = for container <- graph.containers, do: {container.label, container.id}
+
+    steps =
+      for node <- graph.nodes,
+          do: {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+
+    item = subject && Graph.get(graph, subject)
+    home = home(item, graph)
+
+    form
+    |> started(item, home, groups)
+    |> Map.merge(%{groups: groups, steps: steps})
+  end
+
+  defp home(%Graph.Node{container: container}, _graph), do: container
+  defp home(%Graph.Container{id: id}, _graph), do: id
+  defp home(_none, %{containers: [%{id: id} | _rest]}), do: id
+  defp home(_none, _graph), do: nil
+
+  defp started(:rename_step, item, _home, _groups),
+    do: %{subject: item.id, of: "step", name: item.label}
+
+  defp started(:rename_group, item, _home, _groups),
+    do: %{subject: item.id, of: "group", name: item.label}
+
+  defp started(:move_step, item, home, _groups),
+    do: %{subject: item.id, name: item.label, from: home, to: home}
+
+  defp started(:add_pipe, _item, home, groups),
+    do: %{
+      loop: false,
+      from: home,
+      to: other(groups, home),
+      is: "eq",
+      name: gettext("If approved")
+    }
+
+  defp started(:add_loop, _item, home, _groups),
+    do: %{loop: true, from: home, to: home, is: "eq", name: gettext("Redo"), rounds: 2}
+
+  defp other(groups, home) do
+    Enum.find_value(groups, home, fn {_label, id} -> id != home && id end)
+  end
+
+  @impl true
+  def render(assigns) do
+    graph = assigns.session.document
+    assigns = assign(assigns, :subject, assigns.subject || chosen(assigns.session.selection))
+    item = assigns.subject && Graph.get(graph, assigns.subject)
+
+    assigns =
+      assign(assigns,
+        resource: Map.fetch!(@resources, assigns.form),
+        form_id: "#{assigns.id}-#{assigns.form}",
+        head: head(assigns.form, item),
+        defaults:
+          assigns.form
+          |> defaults(graph, assigns.subject)
+          |> Map.put(:notify, {assigns.module, assigns.id}),
+        alone?: assigns.form == :move_step and not match?([_, _ | _], graph.containers),
+        pipe?: assigns.form in [:add_pipe, :add_loop]
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      data-testid={"builder-form-#{@form}"}
+      class={[
+        @close &&
+          "fixed inset-0 z-[90] flex items-start justify-center bg-[#17161a]/[.44] px-5 pt-[9vh]"
+      ]}
+    >
+      <div class={[
+        "w-full bg-white",
+        @close && "max-w-[560px] rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)]"
+      ]}>
+        <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
+            <Components.glyph name={@head.icon} size={19} />
+          </span>
+          <div class="min-w-0 flex-1">
+            <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]">{@head.title}</h2>
+            <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">{@head.sub}</p>
+          </div>
+        </div>
+        <div class="px-6 pb-2">
+          <p
+            :if={@alone?}
+            data-testid="builder-form-alone"
+            class="rounded-[11px] bg-[#f2f1fc] px-3 py-2.5 text-[12.5px] font-semibold text-[#4f4bcc]"
+          >
+            {gettext("There is only one group. Add a group first.")}
+          </p>
+          <.live_component
+            :if={not @alone?}
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={@resource}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@defaults}
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
+          <p :if={@pipe?} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-[#6f6d68]">
+            {gettext("It goes into the draft. Nothing is live until you publish.")}
+          </p>
+          <span class="flex-auto"></span>
+          <button
+            type="button"
+            data-testid="builder-form-cancel"
+            phx-click={cancel(@close)}
+            class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+          >
+            {gettext("Cancel")}
+          </button>
+          <button
+            :if={not @alone?}
+            type="submit"
+            form={@form_id <> "-form"}
+            data-testid="builder-form-save"
+            class={[
+              "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+              Tailwind.working_class()
+            ]}
+          >
+            {@head.button}
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  # A toolbar's form starts on what is chosen on the canvas.
+  defp chosen({:container, id}), do: id
+  defp chosen({:node, id}), do: id
+  defp chosen(_selection), do: nil
+
+  # A window the rail opened closes through the rail; one the toolbar opened through the page.
+  defp cancel({module, id}), do: JS.push("close_form", target: "##{id}", value: %{module: module})
+  defp cancel(nil), do: JS.push("close_window")
+
+  defp head(:rename_step, _item) do
+    %{
+      icon: "edit",
+      title: gettext("Rename the step"),
+      sub: gettext("The name shows in the canvas view, in runs and on cards."),
+      button: gettext("Rename")
+    }
+  end
+
+  defp head(:rename_group, _item) do
+    %{
+      icon: "edit",
+      title: gettext("Rename the group"),
+      sub: gettext("A group is one stage of the pipeline."),
+      button: gettext("Rename")
+    }
+  end
+
+  defp head(:move_step, item) do
+    %{
+      icon: "route",
+      title: gettext(~s(Move "%{step}" to another group), step: item && item.label),
+      sub: gettext("It goes to the end of that group. You can also drag it in the canvas view."),
+      button: gettext("Move it")
+    }
+  end
+
+  defp head(:add_pipe, _item) do
+    %{
+      icon: "branch",
+      title: gettext("Add a condition and a pipe"),
+      sub: gettext("A group goes on to another group when a value fits."),
+      button: gettext("Add the pipe")
+    }
+  end
+
+  defp head(:add_loop, _item) do
+    %{
+      icon: "loop",
+      title: gettext("Add a loop"),
+      sub: gettext("A group sends the run back to an earlier group, with a cap."),
+      button: gettext("Add the loop")
+    }
+  end
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.AddPipe do
+  @moduledoc ~s(The toolbar's "+ Condition": "Add a condition and a pipe" in the builder's window.)
+  use Phoenix.LiveComponent
+
+  alias MishkaAutomationWeb.Builder.FormWindow
+
+  @impl true
+  def update(assigns, socket),
+    do: FormWindow.update(Map.merge(assigns, %{form: :add_pipe, module: __MODULE__}), socket)
+
+  @impl true
+  def render(assigns), do: FormWindow.render(assigns)
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.AddLoop do
+  @moduledoc ~s(The toolbar's "+ Loop": "Add a loop" in the builder's window.)
+  use Phoenix.LiveComponent
+
+  alias MishkaAutomationWeb.Builder.FormWindow
+
+  @impl true
+  def update(assigns, socket),
+    do: FormWindow.update(Map.merge(assigns, %{form: :add_loop, module: __MODULE__}), socket)
+
+  @impl true
+  def render(assigns), do: FormWindow.render(assigns)
+end

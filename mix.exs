@@ -125,6 +125,9 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:mishka_gervaz, "~> 0.0.13"),
       # The slug of a project, for its address.
       mishka_dep(:mishka_slug, "~> 0.0.3"),
+      # The workflow builder is a kind of its editor (`MishkaAutomationWeb.Builder.WorkflowKind`).
+      # Optional: a host without the builder has no workflow builder, and nothing else changes.
+      mishka_dep(:mishka_cms_builder, "~> 0.0.2", optional: true),
       {:igniter, "~> 0.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
@@ -141,14 +144,14 @@ defmodule MishkaAutomation.MixProject do
   # A Mishka package is its sibling checkout `../<name>` when there is one, and its Hex release
   # otherwise. Only a git checkout counts, so the copy Mix fetched into a host's `deps/` never does,
   # and a `hex.*` task (`mix hex.build`, `mix hex.publish`) always takes Hex, as a package must.
-  defp mishka_dep(name, requirement) do
+  defp mishka_dep(name, requirement, opts \\ []) do
     sibling? =
       File.dir?(Path.expand("../#{name}/.git", __DIR__)) and
         not Enum.any?(System.argv(), &String.starts_with?(&1, "hex."))
 
     case sibling? do
-      true -> {name, path: "../#{name}"}
-      false -> {name, requirement}
+      true -> {name, [path: "../#{name}"] ++ opts}
+      false -> {name, requirement, opts}
     end
   end
 

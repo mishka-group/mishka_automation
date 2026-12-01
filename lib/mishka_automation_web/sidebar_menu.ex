@@ -12,7 +12,10 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   area. The core never names
   this extension, so removing it removes the entry and nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
-  written down. A page reads its own gate from here:
+  written down. The workflow builder (`automation.workflows.builder`) is mishka_cms_builder's page,
+  gated by that page and by the kind's own permissions (`MishkaAutomationWeb.Builder.WorkflowKind`),
+  which are the ones declared here; it names no module, so it never gates the builder's other
+  editors, and Workflows stays marked while it is open (#75). A page reads its own gate from here:
 
       on_mount {MishkaCmsCore.LiveUserAuth,
                 {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation")}}
@@ -53,6 +56,16 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
              parent: "automation",
              order: 20,
+             permissions: @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.workflows.builder",
+             label: gettext_noop("Workflow builder"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/workflows",
+             nav: false,
+             mark: "automation.workflows",
              permissions: @workflow_area
            }
          ])

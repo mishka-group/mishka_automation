@@ -160,8 +160,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         action :builder do
           type :link
-          path fn record -> "/admin/dashboard/automation/workflows/#{record.id}" end
-          visible fn record, state -> WorkflowParts.may?(record, state.current_user, :editor) end
+          path fn record -> MishkaAutomationWeb.Routes.builder_path(record.id) end
+
+          visible fn record, state ->
+            MishkaAutomation.Application.builder?() and
+              WorkflowParts.may?(record, state.current_user, :editor)
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Open in the builder") end

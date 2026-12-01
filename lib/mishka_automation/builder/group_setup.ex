@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.GroupSetup do
+  @moduledoc """
+  How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
+  its mode, what a failed step does, when a together or for-each group is done, retrying the
+  group and what then, how many run at once, how long a list may be and how long the group may
+  take. Saved as you type (`MishkaAutomation.Builder.Typed`).
+
+  Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
+  and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
+  the app's value (`MishkaAutomation.Workflow.GroupRules.resolve/3`).
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.{GroupSetup, Typed}
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.FormState
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :group_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :how do
+          fields [:mode, :items]
+        end
+
+        group :rules do
+          fields [
+            :on_failure,
+            :join,
+            :count,
+            :retry_times,
+            :retry_then,
+            :max_parallel,
+            :max_items,
+            :time_limit_seconds
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :mode, :select do
+          options fn -> GroupSetup.choices(:group_modes) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How its steps run") end
+          end
+        end
+
+        field :items, :text do
+          visible fn state -> FormState.value(state, :mode, "in_order") == "for_each" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The list it goes through") end
+            placeholder fn -> "steps.fetch.output.items" end
+          end
+        end
+
+        field :on_failure, :select do
+          options fn -> GroupSetup.choices(:failure_rules) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "If a step fails") end
+          end
+        end
+
+        field :join, :select do
+          options fn -> GroupSetup.choices(:join_rules) end
+          visible fn state -> FormState.value(state, :mode, "in_order") != "in_order" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Done when") end
+          end
+        end
+
+        field :count, :number do
+          visible fn state -> FormState.value(state, :join, "all") == "count" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How many must succeed") end
+          end
+        end
+
+        field :retry_times, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Retry the group") end
+            description fn -> dgettext("mishka_gervaz", "Times, after it failed.") end
+          end
+        end
+
+        field :retry_then, :select do
+          options fn -> GroupSetup.choices(:fallbacks) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Then") end
+          end
+        end
+
+        field :max_parallel, :number do
+          visible fn state -> FormState.value(state, :mode, "in_order") != "in_order" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "At most at once") end
+          end
+        end
+
+        field :max_items, :number do
+          visible fn state -> FormState.value(state, :mode, "in_order") == "for_each" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "At most items") end
+          end
+        end
+
+        field :time_limit_seconds, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time limit") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Seconds, waits included; 0 is no limit.")
+            end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  @doc "The choices of one kind of group rule, `{label, key}`, from its plugins."
+  @spec choices(Plugins.kind()) :: [{String.t(), String.t()}]
+  def choices(kind), do: Enum.map(Plugins.infos(kind), &{&1.label, &1.key})
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [
+        :mode,
+        :items,
+        :on_failure,
+        :join,
+        :count,
+        :retry_times,
+        :retry_then,
+        :max_parallel,
+        :max_items,
+        :time_limit_seconds
+      ]
+
+      manual Typed.Kept
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :mode, :string, public?: true
+    attribute :items, :string, public?: true
+    attribute :on_failure, :string, public?: true
+    attribute :join, :string, public?: true
+    attribute :count, :integer, public?: true
+    attribute :retry_times, :integer, public?: true
+    attribute :retry_then, :string, public?: true
+    attribute :max_parallel, :integer, public?: true
+    attribute :max_items, :integer, public?: true
+    attribute :time_limit_seconds, :integer, public?: true
+  end
+end

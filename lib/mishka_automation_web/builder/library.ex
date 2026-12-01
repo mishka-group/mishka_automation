@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Library do
+  @moduledoc """
+  The workflow builder's library (#33) and what it shows for a step type: its icon, the colour of
+  its tile, and the small line under a step's name on the canvas. Every step type registered on
+  `"automation:step_types"` (`MishkaAutomation.StepTypes`) is drawn from here, an extension's as
+  well as the core's.
+
+  `steps/1` is the Steps tab of the library: every step type, in the section of the first step
+  family that claims it (`MishkaAutomation.StepFamily`, `MishkaAutomation.Plugins`), the families in
+  their order and the step types in theirs. A family that claims none is not shown.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Design.Icons
+
+  @icons %{
+    "http" => "globe",
+    "health_check" => "check",
+    "delay" => "clock",
+    "condition" => "branch",
+    "approval" => "user",
+    "question" => "chat",
+    "fan_out" => "split",
+    "for_each" => "list",
+    "join" => "route"
+  }
+
+  @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}
+
+  # The design's library tones: the tile's background and its ink.
+  @colours %{
+    trigger: {"#e9f6ef", "#177a53"},
+    action: {"#f2f1ec", "#5c5a54"},
+    ai: {"#eeedfb", "#4f4bcc"},
+    checks: {"#eef1fb", "#3d55b8"},
+    human: {"#fdf3dc", "#8a5a00"},
+    cms: {"#fbf0e3", "#8a5a00"}
+  }
+
+  @doc """
+  The Steps tab: one entry per step type a family claims, each `%{type, label, icon, section,
+  section_label, tile, ink, line}`, where `section` is the family's key. The builder's palette
+  (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
+  """
+  @spec steps(map()) :: [map()]
+  def steps(_ctx) do
+    families = Plugins.all(:step_families)
+    claimers = Enum.reverse(families)
+
+    by_family =
+      StepTypes.infos()
+      |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
+
+    for family <- families,
+        info <- Map.get(by_family, family, []) do
+      {tile, ink} = Map.get(@colours, family.tone(), @colours.action)
+
+      %{
+        type: info.key,
+        label: info.label,
+        icon: icon(info.key),
+        section: family.key(),
+        section_label: family.label(),
+        tile: tile,
+        ink: ink,
+        svg: Icons.path(icon(info.key)),
+        line: info.summary
+      }
+    end
+  end
+
+  @doc "The tile colours `{background, ink}` of a tone `tone/1` gives."
+  @spec colours(String.t()) :: {String.t(), String.t()}
+  def colours(tone) do
+    key = Enum.find(Map.keys(@colours), &(Atom.to_string(&1) == tone)) || :action
+    Map.fetch!(@colours, key)
+  end
+
+  @doc "The design icon of a step type: its own, else its kind's."
+  @spec icon(String.t() | nil) :: String.t()
+  def icon(type) do
+    case Map.fetch(@icons, type) do
+      {:ok, icon} -> icon
+      :error -> kind_icon(type)
+    end
+  end
+
+  defp kind_icon(type) do
+    case kind(type) do
+      nil -> "bolt"
+      kind -> Design.step_kind(kind).icon
+    end
+  end
+
+  @doc "The colour of a step type's tile: `ai`, `human`, `checks` or `action`."
+  @spec tone(String.t() | nil) :: String.t()
+  def tone(type), do: Map.get(@tones, kind(type), "action")
+
+  @doc "The kind of a step type (`MishkaAutomation.StepType`), or `nil` when it is not installed."
+  @spec kind(String.t() | nil) :: MishkaAutomation.StepType.kind() | nil
+  def kind(type) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().kind
+      :error -> nil
+    end
+  end
+
+  @doc """
+  The small line under a step's name: its type, and how often it is tried again when it fails
+  (`http · 2 retries`).
+  """
+  @spec line(map()) :: String.t()
+  def line(step) do
+    retries = (get_in(step, ["retry", "max_attempts"]) || 3) - 1
+
+    case retries do
+      0 -> step["type"]
+      n -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
+    end
+  end
+end
