@@ -98,14 +98,19 @@ defmodule MishkaAutomationWeb.UIAdapter do
   The stock window (`MishkaGervaz.UIAdapters.Tailwind.window/1`) in the design's chrome, through its
   class options: a head with a 42px tile and a larger title, a 34px close button with a border and
   the design's `x`, a footer bar on the warm grey whose children keep their own layout on a phone,
-  and corners of 20px. Its icons are design icons, drawn by `icon/1`. A gervaz form in its body is
-  laid out as the design lays one: padded 18px 24px 20px, its rows 15px apart, a hidden field
-  taking no row, and a tabs form's strip right under the head, its line across the whole window.
-  A `:class` still sets the width.
+  and corners of 20px. On a phone it stays a card, 24px from each side and centred over a 32px
+  bottom margin, without the stock sheet's handle (its focus guards stay). Its icons are design
+  icons, drawn by `icon/1`. A gervaz form in its body is laid out as the design lays one: padded
+  18px 24px 20px, its rows 15px apart, a hidden field taking no row, and a tabs form's strip right
+  under the head, its line across the whole window. A `:class` still sets the width.
   """
   def window(assigns) do
     assigns
-    |> assign_new(:radius_class, fn -> "rounded-t-[18px] sm:rounded-[20px]" end)
+    |> assign(:class, [
+      assigns[:class] || "sm:w-[min(560px,calc(100vw-48px))]",
+      "max-sm:inset-x-6 max-sm:top-0 max-sm:bottom-8 max-sm:m-auto max-sm:h-fit max-sm:max-h-[calc(100dvh-64px)] max-sm:shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-sm:[&>div[aria-hidden=true]:not([tabindex])]:hidden"
+    ])
+    |> assign_new(:radius_class, fn -> "rounded-[20px]" end)
     |> assign_new(:head_class, fn -> "flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5" end)
     |> assign_new(:tile_class, fn ->
       "grid size-[42px] flex-none place-items-center rounded-[13px]"
@@ -116,7 +121,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> assign_new(:sub_class, fn -> "m-0 mt-0.5 text-[12.5px] font-medium text-[#6f6d68]" end)
     |> assign_new(:close_class, fn ->
-      "grid size-[34px] flex-none place-items-center rounded-[10px] border border-[#ecebe6] bg-white text-[#5c5a54] transition-colors hover:bg-[#f6f5f2] hover:text-[#1b1a18] max-[640px]:size-11"
+      "grid size-[34px] flex-none place-items-center rounded-[10px] border border-[#ecebe6] bg-white text-[#5c5a54] transition-colors hover:bg-[#f6f5f2] hover:text-[#1b1a18]"
     end)
     |> assign_new(:close_icon, fn -> "x" end)
     |> assign_new(:close_icon_class, fn -> "size-[14px] [stroke-width:2]" end)
