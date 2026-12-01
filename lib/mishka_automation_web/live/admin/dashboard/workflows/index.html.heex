@@ -151,7 +151,9 @@ SPDX-License-Identifier: Apache-2.0
       id={new_form_id(assigns)}
       resource={MishkaAutomation.Workflow}
       current_user={new_form_user(assigns)}
+      submit={:external}
       notify_dirty
+      notify_step
       defaults={
         %{
           projects: site_projects(assigns),
@@ -162,9 +164,45 @@ SPDX-License-Identifier: Apache-2.0
       }
     />
     <:footer>
-      <p class="m-0 text-xs font-medium text-[#6f6d68]">
+      <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
         {gettext("A draft costs nothing. You can change every answer later in its settings.")}
       </p>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(window_ids().new)}
+        data-testid="new-workflow-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={new_next_step(assigns)}
+        type="button"
+        phx-click={
+          JS.push("goto_step",
+            value: %{step: new_next_step(assigns)},
+            target: "#" <> new_form_id(assigns) <> "-form-wrapper"
+          )
+        }
+        data-testid="new-workflow-next"
+        class="h-10 rounded-[11px] border border-[#c3c1f0] bg-[#f2f1fc] px-3.5 text-[12.5px] font-bold text-[#4f4bcc] hover:bg-[#ebe9fb]"
+      >
+        {gettext("Next")}
+      </button>
+      <button
+        type="submit"
+        form={new_form_id(assigns) <> "-form"}
+        data-testid="new-workflow-create"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Creating…")}>
+          {gettext("Create the draft")}
+        </Tailwind.working>
+      </button>
     </:footer>
   </UIAdapter.window>
 

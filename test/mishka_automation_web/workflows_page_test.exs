@@ -206,6 +206,82 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert render(view) =~ "was created as a draft."
   end
 
+  describe "the New workflow window's footer" do
+    defp open_new(conn) do
+      view = open(conn)
+      render_click(view, "window_opened", %{"id" => "new-workflow-window"})
+      view
+    end
+
+    defp shown_tab(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=new-workflow-form] [role=tab][aria-selected=true]")
+      |> LazyHTML.attribute("data-step")
+    end
+
+    test "Next opens the next tab, and is gone on the last", ctx do
+      view = open_new(ctx.conn)
+      assert shown_tab(view) == ["start"]
+
+      for step <- ~w(basics trigger trust people) do
+        view |> element("[data-testid=new-workflow-next]") |> render_click()
+        assert shown_tab(view) == [step]
+      end
+
+      refute has_element?(view, "[data-testid=new-workflow-next]")
+    end
+
+    test "Cancel closes the window at once when nothing was typed", ctx do
+      view = open_new(ctx.conn)
+      view |> element("[data-testid=new-workflow-cancel]") |> render_click()
+
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+      refute render(view) =~ "Discard your changes?"
+    end
+
+    test "Cancel asks first when the form holds changes", ctx do
+      view = open_new(ctx.conn)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+      view |> element("[data-testid=new-workflow-cancel]") |> render_click()
+
+      refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+      assert render(view) =~ "Discard your changes?"
+    end
+
+    test "Create the draft saves the form from any tab", ctx do
+      view = open_new(ctx.conn)
+
+      for _step <- 1..4, do: view |> element("[data-testid=new-workflow-next]") |> render_click()
+      assert shown_tab(view) == ["people"]
+
+      form_id =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id^=new-workflow-form] form")
+        |> LazyHTML.attribute("id")
+
+      assert has_element?(view, "[data-testid=new-workflow-create][form='#{hd(form_id)}']")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{
+        "form" => %{"name" => "From the last tab", "project_id" => ctx.project.id}
+      })
+
+      assert [%{state: :draft}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "From the last tab"})
+               |> Ash.read!(opts(ctx))
+    end
+  end
+
   test "Run now opens its form and starts a run", ctx do
     live = workflow(ctx, "Digest")
     view = open(ctx.conn)
