@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Engine.ScaleTest do
 
       AUTOMATION_SCALE=1 AUTOMATION_POOL=40 mix test test/mishka_automation/engine/scale_test.exs --include scale
 
-  It prints the wall time, the queries per item and the Durable rows left, before and after the
+  `AUTOMATION_SCALE_LANE=item` keeps one branch per item instead of the chunk lane. It prints
+  the wall time, the queries per item and the Durable rows left, before and after the
   run's `:forget_pieces` job, and asserts a query budget per item.
   """
   use ExUnit.Case, async: false
@@ -23,6 +24,8 @@ defmodule MishkaAutomation.Engine.ScaleTest do
   @moduletag :scale
   @moduletag timeout: :infinity
   @items String.to_integer(System.get_env("AUTOMATION_SCALE_ITEMS", "1000"))
+  # `auto` takes the chunk lane for this body; `item` keeps one branch per item
+  @lane System.get_env("AUTOMATION_SCALE_LANE", "auto")
 
   setup_all do
     Ecto.Adapters.SQL.Sandbox.mode(Repo, :auto)
@@ -97,7 +100,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
           "key" => "each",
           "name" => "Each",
           "mode" => "for_each",
-          "rules" => %{"items" => "input.items"}
+          "rules" => %{"items" => "input.items", "lane" => @lane}
         }
       ],
       "steps" => [step("get"), step("save")]
@@ -163,7 +166,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
     rows_after = records() - rows_before
 
     IO.puts(
-      "scale #{@items} items get+save durable: wall=#{wall}ms queries=#{used} (#{Float.round(used / @items, 1)}/item) " <>
+      "scale #{@items} items get+save durable, lane #{@lane}: wall=#{wall}ms queries=#{used} (#{Float.round(used / @items, 1)}/item) " <>
         "durable_rows_left=#{rows_left} after_forget=#{rows_after} calls=#{Work.effects() |> Map.values() |> Enum.sum()}"
     )
 

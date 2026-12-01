@@ -50,22 +50,59 @@ the repo.
 - The suite's migrations folder was regenerated with `mix ash.codegen setup` after two
   generated migrations collided on the name `ci` (the folder is gitignored; CI makes it fresh).
 
-## Not built (GROUP-SETTINGS order)
+## Done in the second part (GROUP-SETTINGS G4–G9, the chunk lane)
 
-- [ ] G4 group retry (`caught` step, `retry.times/only/then`, fallbacks `pipe/carry_on/fail`),
-      G5 the `ask` fallback (`recover` step type), the `automation:fallbacks` event.
-- [ ] G6/G7 groups inside groups (`Group.parent/place`, `Branch :fan_out`, nested lock test).
-      Today a fan-out met inside a branch fails that branch with a sentence.
-- [ ] G8 deadlines (`deadline_at` columns exist; nothing writes or checks them yet;
-      `max_run_seconds` still unenforced).
-- [ ] G9 checkpointed slices (a step answering `continue`, `StepRun :slice`); the `slices`,
-      `checkpoint`, `run_ms` columns exist.
-- [ ] The chunk lane (ADR 0005 point 5): a for-each body that cannot wait in chunks of 50.
-- [ ] G10 the builder's Group tab (another agent's repo).
-- [ ] The sandbox-off test of a cancel at the moment a branch closes its gate.
-- [ ] Comments on #12 and #33 with the decisions; an upstream issue for a public Jido delete.
+- **G4 group retry.** `rules.retry` (`times`, `only: failed | all`, `then`); fallbacks are
+  plugins on `automation:fallbacks` (`Fallback`, core `pipe`, `carry_on`, `fail`). A group with a
+  retry or a non-default fallback compiles one made `caught` step: a loop back to its entry capped
+  at `retry.times`, whose `exhausted_to` is the fallback's entry. A retried together or for-each
+  group keeps what succeeded (written as succeeded when the new gate opens).
+- **A stale-write fix found on the way:** the walker's `progress!/1` now returns the row it wrote,
+  and a run's job that progressed writes its end over that row (Ash writes only what differs from
+  the row it loaded, so a cursor that left a step and came back to it stayed where progress left).
+- **G5 `ask`.** `StepTypes.Recover` (again / carry_on / stop), the project's publishers, 72 hours
+  (both defaults of `Fallbacks.Ask`); again is capped at the loop ceiling.
+- **G6/G7 nesting.** `Group.parent` / `place`, bottom-up compile on `Parts` links; a branch opens
+  its own gate (`branch_id`), its children (`parent_id`, `depth`), parks and is woken by
+  `:inner_gate_closed`; a closing gate cancels the gates under it after commit.
+- **G8 deadlines.** Run (`max_run_seconds`, `0` = none), gate (`time_limit_seconds`), branch (the
+  nearest). Checked before each step with no query; attempts and waits end by it; a timed-out gate
+  closes as succeeded under carry on and failed under stop, and is never retried.
+- **G9 slices.** A step answers `continue`; each call its own Durable execution (`:s<n>`); the
+  step run keeps checkpoint, calls and time; the step's limit counts all calls.
+- **Chunk lane.** `Engine.Chunks`: 50 items per branch, one Durable `map` per step. A step type
+  declares `waits: true` when it may wait; `rules.lane: item` keeps one branch per item.
+- **Cancel race test** (sandbox off, cancel while eight finishers close the gate) and **late
+  pieces**: a branch job that stops because its run ended asks the run to delete its Durable
+  records once more (`Run :forget_again`).
+
+## Benchmark (1000 items, get then save, every step Durable, pool 40, queues at 10)
+
+| Lane | Wall | Queries per item | Durable rows after the run | After `:forget_pieces` |
+|---|---|---|---|---|
+| chunk (`auto`) | 30.9 s | **5.4** | 760 | 0 |
+| one branch per item (`item`) | 73.6 s | 234.2 | 38,000 | 0 |
+
+Every step ran once in both. `AUTOMATION_SCALE=1 AUTOMATION_POOL=40 AUTOMATION_SCALE_LANE=auto|item mix test test/mishka_automation/engine/scale_test.exs --include scale`.
+
+## Still not built
+
+- [ ] G10, the builder's Group tab (comes with Automation's builder parts).
+- [ ] An in-order group's `continue` failure rule as `error` edges from each member to the next
+      (today `continue` acts only in together and for-each groups).
+- [ ] A Publish warning for a retried in-order group that holds a `:permanent` step.
+- [ ] Contract cases per plugin kind in `MishkaAutomation.Test` (`GroupModeCase`, …).
+- [ ] A crash test between two checkpointed calls (each call is Durable, so it replays none).
 
 ## Questions for the owner
 
-- The six of GROUP-SETTINGS section 9 are built with the recommended answers where built at all
-  (count of successes, no single call over 20 minutes, loop cap 2/5/100, no settings page).
+- The six of GROUP-SETTINGS section 9 are built with the recommended answers, each a default or
+  an option: a retry reruns only what failed (`retry.only: all` for all); the card goes to the
+  project's publishers and expires after 72 hours (`Fallbacks.Ask`); a timed-out group under
+  carry on hands on what it has; no single call over 20 minutes (`attempt_max_seconds`); depth
+  3/5, branches 5000/100k, loop cap 2/5/100 (`Defaults`); no settings page, only
+  `automation:limits`.
+- The step time limit is `limits.step_seconds` (0 = no limit, empty = 300 s), a step's own
+  `timeout_seconds` first (owner, kept as built).
+- A run's default limit `max_run_seconds` (one day) now also ends a person's card: a workflow
+  that waits longer for people needs a longer limit or `0`.
