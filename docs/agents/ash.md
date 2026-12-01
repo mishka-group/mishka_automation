@@ -40,7 +40,8 @@ post <https://ash-hq.org/blog/introducing-signals/>.
 | `:branch_wait_ended` (branch, step, visit, payload) | `Wait :answer`, `Wait :expire` for a wait with a branch (`Changes.EmitWaitEnded`) | `Branch :wake`, inline, `get_by: [id: :branch_id]` |
 | `:branch_ended` (gate, ok, failed) | `Branch :finish` (`Changes.EmitBranchEnded`, after `Changes.LockGate` took the gate's row lock) | `StepRun :count_branch`, inline, `get_by: [id: :gate_id]` |
 | `:slot_freed` (gate) | `StepRun :count_branch` when the gate stays open (`Changes.CloseGate`) | `Branch :release`, inline, on `read_action: :next_pending` |
-| `:gate_closed` (gate) | `StepRun :close_gate` | `Branch :skip` on `:open_of_gate` and `StepRun :skip` on `:open_in_gate`, inline |
+| `:gate_closed` (gate) | `StepRun :close_gate`, `StepRun :cancel_gate` | `Branch :skip` on `:open_of_gate` and `StepRun :skip` on `:open_in_gate`, inline; `Wait :close` on `:open_of_gate`, **after commit** (`AshOban.Signals`) |
+| `:run_cancelled` (run) | `Run :cancel` | also `StepRun :cancel_gate` on `:open_gates_of_run`, **after commit** (`AshOban.Signals`) |
 
 **Lock order (ADR 0005, 0006):** a transaction locks at most one gate, and first; then that
 gate's branch rows; then one row above (the run, or a parent branch). A listener that would go

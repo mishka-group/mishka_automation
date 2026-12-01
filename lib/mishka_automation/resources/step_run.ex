@@ -83,6 +83,13 @@ defmodule MishkaAutomation.StepRun do
       filter expr(id == ^arg(:id))
     end
 
+    read :open_gates_of_run do
+      description "A run's gates still open: the ones `:run_cancelled` closes as cancelled."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and not is_nil(join_step_id) and is_nil(closed_at))
+      pagination keyset?: true, required?: false
+    end
+
     read :of_run do
       description "A run's step runs: the execution ids whose Jido.Durable records are deleted once it ended."
       argument :run_id, :uuid, allow_nil?: false
@@ -129,6 +136,19 @@ defmodule MishkaAutomation.StepRun do
       change Changes.WakeJoin
     end
 
+    update :cancel_gate do
+      description "Its run was cancelled (`:run_cancelled`, after commit): the gate closes as cancelled, which skips its branches and wakes nothing."
+      require_atomic? false
+      change filter(expr(is_nil(closed_at)))
+      change set_attribute(:closed_as, :cancelled)
+      change set_attribute(:closed_reason, :cancelled)
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:closed_at, &DateTime.utc_now/0)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit Signals, :gate_closed, fields: [gate_id: :id]
+      change Changes.WakeJoin
+    end
+
     update :skip do
       description "Its branch's gate closed while it ran or waited (`:gate_closed`)."
       change set_attribute(:state, :skipped)
@@ -161,6 +181,10 @@ defmodule MishkaAutomation.StepRun do
       authorize_if always()
     end
 
+    bypass [action([:open_gates_of_run, :cancel_gate]), signal_in(Signals, :run_cancelled)] do
+      authorize_if always()
+    end
+
     bypass [action([:open_in_gate, :skip]), signal_in(Signals, :gate_closed)] do
       authorize_if always()
     end
@@ -173,6 +197,8 @@ defmodule MishkaAutomation.StepRun do
              :settle,
              :count_branch,
              :close_gate,
+             :cancel_gate,
+             :open_gates_of_run,
              :skip
            ]) do
       forbid_if always()
@@ -292,6 +318,11 @@ defmodule MishkaAutomation.StepRun do
     from Signals do
       on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
       on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
+
+      on :run_cancelled, :cancel_gate,
+        read_action: :open_gates_of_run,
+        args: [:run_id],
+        delivery: {AshOban.Signals, queue: :automation}
     end
   end
 

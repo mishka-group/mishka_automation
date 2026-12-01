@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Signals do
       refuses, and the answer rolls back. `:wait_ended` never carries a branch's wait, so a run
       is never woken by one.
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
-      run's open waits with `:close`, inline.
+      run's open waits with `:close`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
+      open gates as cancelled after commit (`AshOban.Signals`), which skips their branches.
     * `:branch_ended`: a `MishkaAutomation.Branch` ended, with how many of its items succeeded
       and failed. Its gate counts them with `MishkaAutomation.StepRun :count_branch`, inline,
       under the gate's row lock the branch took first.
@@ -25,7 +26,8 @@ defmodule MishkaAutomation.Signals do
       gate's window starts (`MishkaAutomation.Branch :release`), inline.
     * `:gate_closed`: a gate's rule was met, or its run was cancelled. Its open branches are
       skipped (`MishkaAutomation.Branch :skip`) and their open step runs too
-      (`MishkaAutomation.StepRun :skip`), inline.
+      (`MishkaAutomation.StepRun :skip`), inline; their open waits close after commit
+      (`MishkaAutomation.Wait :close`, `AshOban.Signals`).
 
   The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
   would take them the other way round runs after commit (`delivery: {AshOban.Signals, queue:

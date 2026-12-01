@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Wait do
   the run: it emits `:wait_ended` (`MishkaAutomation.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after.
 
-  When its run is cancelled it closes, as the listener of `:run_cancelled`
+  When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
+  `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
+  closes, as the listener of `:run_cancelled`
   (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
@@ -81,6 +83,13 @@ defmodule MishkaAutomation.Wait do
       filter expr(run_id == ^arg(:run_id) and state == :open)
     end
 
+    read :open_of_gate do
+      description "The open waits of a gate's branches: the ones `:gate_closed` closes, after commit."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(branch.gate_id == ^arg(:gate_id) and state == :open)
+      pagination keyset?: true, required?: false
+    end
+
     create :open do
       description "The engine opens a wait when a step asks for one."
       accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision]
@@ -131,7 +140,14 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open, :expire, :close]) do
+    bypass [
+      action([:open_of_gate, :close]),
+      signal_in(MishkaAutomation.Signals, :gate_closed)
+    ] do
+      authorize_if always()
+    end
+
+    policy action([:engine_read, :open_of_gate, :open, :expire, :close]) do
       forbid_if always()
     end
 
@@ -208,6 +224,12 @@ defmodule MishkaAutomation.Wait do
   signals_in do
     from MishkaAutomation.Signals do
       on :run_cancelled, :close, read_action: :open_of_run, args: [:run_id]
+
+      on :gate_closed, :close_of_gate,
+        action: :close,
+        read_action: :open_of_gate,
+        args: [:gate_id],
+        delivery: {AshOban.Signals, queue: :automation}
     end
   end
 end
