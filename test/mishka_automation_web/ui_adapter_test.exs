@@ -36,6 +36,26 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     assert LazyHTML.text(LazyHTML.query(doc, ".lbl")) == "Run it"
   end
 
+  test "a window draws its design icon in its head, and keeps the stock ids a page opens it by" do
+    html =
+      render_component(&UIAdapter.window/1,
+        id: "new-thing",
+        icon: "flow",
+        title: "New thing",
+        inner_block: []
+      )
+
+    doc = LazyHTML.from_fragment(html)
+
+    assert paths(LazyHTML.to_html(LazyHTML.query(doc, "[data-role=gervaz-panel-tile]"))) == [
+             Icons.path("flow")
+           ]
+
+    for id <- ~w(new-thing-panel new-thing-body new-thing-close new-thing-title) do
+      assert LazyHTML.query(doc, "#" <> id) |> Enum.count() == 1
+    end
+  end
+
   test "every other piece is the stock one" do
     html = render_component(&UIAdapter.empty_state/1, message: "No workflow matches")
     assert html =~ "No workflow matches"

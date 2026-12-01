@@ -22,6 +22,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
     * `icon/1`, `button/1` and `nav_link/1` (a `:link` row action): the design has its own 86 icons (`MishkaAutomationWeb.Design.Icons`).
       The stock pieces draw heroicons only, and any other name as an empty box. A design icon name
       is drawn here; a `hero-*` name still goes to the stock piece.
+    * `window/1`: the design's window has a 42px icon tile with a design icon, a larger title and a
+      footer bar on its own warm grey under the body. The stock window draws heroicons only, in a
+      smaller head. It opens and closes as the stock one does (`show_window/2`, `hide_window/2`,
+      `MishkaCmsCoreWeb.Live.Admin.Windows`), with the same ids and roles.
 
   Pages that are not gervaz tables or forms (the Run board, the Builder, Overview) are drawn with
   `MishkaAutomationWeb.Components`, which uses the same icons and vocabulary.
@@ -29,8 +33,12 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   use MishkaGervaz.Behaviours.UIAdapter, fallback: MishkaCmsCoreWeb.UIAdapters.Admin
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
 
   def icon(%{name: name} = assigns) when is_binary(name) do
     if Icons.path(name) do
@@ -72,6 +80,143 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def nav_link(assigns), do: super(assigns)
+
+  @doc """
+  The stock window (`MishkaGervaz.UIAdapters.Tailwind.window/1`) in the design's chrome: its head
+  holds a 42px tile with the design icon `:icon` before the title and its sub line, and its
+  `:footer` is a bar on the design's warm grey under the body, its note on the left and its buttons
+  on the right. It takes the stock assigns `:id`, `:show`, `:title`, `:icon`, `:sub`,
+  `:request_close`, `:confirm_close`, `:on_close`, `:class`, `:inner_block` and `:footer`, and
+  keeps the stock ids, roles, focus and Escape handling, so `show_window/2`, `hide_window/2` and
+  a gervaz form in its body work as they do in the stock one.
+  """
+  def window(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:show, fn -> false end)
+      |> assign_new(:title, fn -> nil end)
+      |> assign_new(:icon, fn -> nil end)
+      |> assign_new(:sub, fn -> nil end)
+      |> assign_new(:on_close, fn -> %JS{} end)
+      |> assign_new(:confirm_close, fn -> nil end)
+      |> assign_new(:request_close, fn -> nil end)
+      |> assign_new(:footer, fn -> [] end)
+      |> assign_new(:class, fn -> "sm:w-[min(560px,calc(100vw-48px))]" end)
+
+    assigns =
+      assigns
+      |> assign(
+        :close_js,
+        assigns.request_close || Tailwind.hide_window(assigns.on_close, assigns.id)
+      )
+      |> assign(:hide_js, Tailwind.hide_window(assigns.id))
+
+    ~H"""
+    <div
+      id={@id}
+      data-role="gervaz-window"
+      phx-mounted={@show && Tailwind.show_window(@id)}
+      phx-remove={@hide_js}
+      class="relative z-50 hidden"
+    >
+      <div
+        id={@id <> "-backdrop"}
+        data-role="gervaz-panel-backdrop"
+        class="fixed inset-0 bg-[#17161a]/40 transition-opacity"
+        aria-hidden="true"
+        data-confirm={@confirm_close}
+        phx-click={@close_js}
+      />
+      <.focus_wrap
+        id={@id <> "-panel"}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={@title && @id <> "-title"}
+        aria-describedby={@sub && @id <> "-sub"}
+        phx-window-keydown={is_nil(@confirm_close) && @close_js}
+        phx-key="escape"
+        class={[
+          "fixed inset-x-0 bottom-0 flex max-h-[88vh] flex-col rounded-t-[18px] bg-white shadow-[0_-12px_40px_rgba(20,18,26,.18)]",
+          "sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[min(88vh,820px)] sm:rounded-[20px] sm:shadow-[0_30px_80px_rgba(23,22,26,0.32)]",
+          @class
+        ]}
+      >
+        <span
+          :if={is_nil(@confirm_close)}
+          id={@id <> "-flush"}
+          hidden
+          phx-hook="MishkaGervaz.UIAdapters.Tailwind.PanelEscapeFlush"
+        ></span>
+        <div
+          aria-hidden="true"
+          class="mx-auto mt-2.5 h-1 w-10 flex-none rounded-full bg-[#dcdad2] sm:hidden"
+        />
+        <div
+          data-role="gervaz-panel-head"
+          class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5"
+        >
+          <span
+            :if={@icon}
+            data-role="gervaz-panel-tile"
+            class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]"
+          >
+            <Components.glyph name={@icon} size={19} />
+          </span>
+          <div class="min-w-0 flex-1 self-center">
+            <h2
+              :if={@title}
+              id={@id <> "-title"}
+              class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a] [overflow-wrap:anywhere]"
+            >
+              {@title}
+            </h2>
+            <p
+              :if={@sub}
+              id={@id <> "-sub"}
+              class="m-0 mt-0.5 text-[12.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]"
+            >
+              {@sub}
+            </p>
+          </div>
+          <button
+            id={@id <> "-close"}
+            type="button"
+            data-role="gervaz-panel-close"
+            aria-label={gettext("Close")}
+            data-confirm={@confirm_close}
+            phx-click={@close_js}
+            class="grid size-[34px] flex-none place-items-center rounded-[10px] border border-[#ecebe6] bg-white text-[#5c5a54] transition-colors hover:bg-[#f6f5f2] hover:text-[#1b1a18] max-[640px]:size-11"
+          >
+            <Components.glyph name="x" size={15} />
+          </button>
+        </div>
+        <div
+          id={@id <> "-body"}
+          data-role="gervaz-panel-body"
+          class="min-h-0 flex-1 overflow-y-auto scroll-pt-24 scroll-pb-28 px-6 py-5 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit]"
+        >
+          <span
+            id={@id <> "-body-start"}
+            data-role="gervaz-panel-body-start"
+            tabindex="-1"
+            class="-mt-5 mb-5 block h-0 outline-none"
+          />
+          {render_slot(@inner_block)}
+        </div>
+        <div
+          :if={@footer != []}
+          data-role="gervaz-panel-footer"
+          class={[
+            "flex flex-none flex-wrap items-center gap-2.5 border-t border-[#f0efea] bg-[#faf9f6] px-6 py-3.5 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit]",
+            Tailwind.working_inside_class()
+          ]}
+        >
+          {render_slot(@footer)}
+        </div>
+      </.focus_wrap>
+    </div>
+    """
+  end
 
   # What a button called through gervaz's `dynamic_component` carries for the page: its `phx-*` and
   # `data-*` attributes (a row action's `phx-click`, its values, its target) and `disabled`.
