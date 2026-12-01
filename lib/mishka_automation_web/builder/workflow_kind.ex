@@ -49,6 +49,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       selection: :container,
       render: MishkaAutomationWeb.Builder.GroupRail
     )
+
+    tab(:publish, label: "Publish", render: MishkaAutomationWeb.Builder.PublishRail)
   end
 
   toolbar do
@@ -63,6 +65,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
     action :tidy, label: "Tidy up", run: :tidy
+  end
+
+  topbar do
+    action :versions,
+      label: "Versions",
+      primary: true,
+      run: {:drawer, MishkaAutomationWeb.Builder.PublishRail}
   end
 
   @doc "The kind's key: the section of its sessions and the action of its route."

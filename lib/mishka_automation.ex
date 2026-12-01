@@ -20,6 +20,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.GroupSetup
+    resource MishkaAutomation.Builder.Publish
+    resource MishkaAutomation.Builder.RollBack
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
