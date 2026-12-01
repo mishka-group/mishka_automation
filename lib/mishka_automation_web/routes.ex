@@ -40,12 +40,15 @@ defmodule MishkaAutomationWeb.Routes do
 
   defp builder(false), do: []
 
-  @doc "The address of a workflow's builder, opened on a step or a group when one is given."
+  @doc """
+  The address of a workflow's builder, opened on a step (`step:`) or a group (`group:`) when one
+  is given, in #33's words (`?step=fetch`).
+  """
   @spec builder_path(String.t(), keyword()) :: String.t()
   def builder_path(workflow_id, opts \\ []) do
     query =
       opts
-      |> Keyword.take([:node, :container, :view])
+      |> Keyword.take([:step, :group, :view])
       |> Enum.reject(fn {_key, value} -> is_nil(value) end)
 
     path = "/admin/dashboard/automation/workflows/#{workflow_id}/edit"

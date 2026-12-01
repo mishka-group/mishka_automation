@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     views([:canvas, :outline, :code])
     permissions(["admin:dashboard:automation:workflow"])
     document(MishkaAutomationWeb.Builder.Document)
+    selection_params(node: "step", container: "group")
   end
 
   graph do

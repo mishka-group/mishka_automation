@@ -20,4 +20,5 @@
 - The latest run is drawn over the builder's canvas as it moves (dots on steps, the live link, the run log line), followed on the site's run topics; "Hide the latest run" hides it.
 - The builder's forms and rail tabs say #33's sentences as toasts ("The step is called … now.", "The pipe … was added to the draft.", "v2 is live. New runs use it."), and a toolbar's form closes its window once its change is made.
 - The trigger is its own part on the builder's canvas, first in the first group and never a step: the library's Triggers (Schedule, Webhook, CMS event, Chat message, Signal, By hand) set how the workflow starts at once, and choosing it sets up what it starts on, saved as you type.
+- The builder's address names the chosen step and group as #33 does: `?step=fetch`, `?group=collect`.
 - The Logs chip of a step: what it did in its latest runs, newest first, streamed ten at a time, with how many finished well and its usual time.

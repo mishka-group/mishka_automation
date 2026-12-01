@@ -53,8 +53,13 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
                MishkaAutomationWeb.Builder.WorkflowKind
              )
 
-    assert MishkaAutomationWeb.Routes.builder_path("w1", node: "fetch") ==
-             "/admin/dashboard/automation/workflows/w1/edit?node=fetch"
+    assert MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch") ==
+             "/admin/dashboard/automation/workflows/w1/edit?step=fetch"
+
+    assert MishkaCmsCore.Builder.Kind.Info.editor_selection_params!(
+             MishkaAutomationWeb.Builder.WorkflowKind
+           )
+           |> Keyword.take([:node, :container]) == [node: "step", container: "group"]
   end
 
   test "the entry is a link under Plugins with its pages under it, and every page is gated" do
