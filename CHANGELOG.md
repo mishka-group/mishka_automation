@@ -7,3 +7,4 @@
 - A group's modes, join rules and failure rules are plugins; a group's rules take their defaults from the workflow and the app.
 - A loop at its cap can take the next pipe instead of failing the run.
 - An ended run's Durable records are deleted; no engine job outlives Oban's Lifeline.
+- A workflow opens in the builder at `/admin/dashboard/automation/workflows/:id/edit` (the "Open in the builder" row action): its groups, steps and pipes are edited on the builder's canvas, saved after each change, with #33's rules and the draft's problems on their steps and pipes.

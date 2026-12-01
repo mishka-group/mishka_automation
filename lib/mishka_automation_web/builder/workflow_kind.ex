@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.WorkflowKind do
+  @moduledoc """
+  The workflow builder (#33) as an editor kind of mishka_cms_builder (`MishkaCmsCore.Builder.Kind`):
+  the builder draws the page, the canvas, undo, autosave and who holds the draft, and Automation
+  brings the document (`MishkaAutomationWeb.Builder.Document`) and its parts.
+
+  It opens at Automation's own address, `/admin/dashboard/automation/workflows/:id/edit`
+  (`MishkaAutomationWeb.Routes`), for whom holds the workflow area; it is added on `builder:kinds`
+  by `MishkaAutomation.Plugins.BuilderKind`. One person edits a draft at a time (`editing
+  :single`): the first to open it holds it, the rest watch, and ten idle minutes free it.
+
+  Another extension adds a rail tab, a ⌘K command, a toolbar button or a check to this editor
+  through the builder's registries (`MishkaCmsCore.Builder.Events`), naming this kind's key,
+  `"automation.workflow"`, in the descriptor's `editors`.
+  """
+  use MishkaCmsCore.Builder.Kind
+
+  editor do
+    key("automation.workflow")
+    label "Workflow builder"
+    canvas(:graph)
+    editing(:single)
+    views([:canvas, :outline, :code])
+    permissions(["admin:dashboard:automation:workflow"])
+    document(MishkaAutomationWeb.Builder.Document)
+  end
+
+  graph do
+    zoom(min: 60, max: 130, step: 10)
+    container_width(262)
+  end
+
+  toolbar do
+    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :tidy, label: "Tidy up", run: :tidy
+  end
+
+  @doc "The kind's key: the section of its sessions and the action of its route."
+  @spec key() :: String.t()
+  def key, do: "automation.workflow"
+end

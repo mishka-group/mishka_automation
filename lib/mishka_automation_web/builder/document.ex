@@ -1,0 +1,543 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Document do
+  @moduledoc """
+  The workflow builder's document (`MishkaCmsCore.Builder.Kind.Document`): how the builder reads,
+  checks and writes one workflow's draft (`MishkaAutomation.Workflow.Draft`).
+
+  The builder edits a `MishkaCmsBuilder.Graph`; a workflow draft is groups, steps and pipes. Each
+  maps to one part of the graph and back, ids kept, so a step's `steps.<id>.output` paths stay true:
+
+  | Draft | Graph | Kept in `data` |
+  |---|---|---|
+  | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
+  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
+  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (`id` `p<n>`, the same) | `condition`, `at_cap` |
+
+  The draft's `meta`, `trigger`, `inputs`, `limits` and `metadata` ride in the graph's `meta`
+  under `"draft"`, untouched, and go back as they came. A draft whose groups were never placed is
+  laid out in columns on load (`MishkaCmsBuilder.Graph.Layout.tidy/2`), and a step that sits in
+  no group goes into a group "Start".
+
+  `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
+  every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
+  found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
+  made; `problems/2` is what the draft as it stands would not publish with.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :save, :start | :stop | :exception]`, a span around one
+      save, with the metadata `:workflow_id` and, on `:stop`, `:outcome` (`:saved` or `:refused`)
+      and `:problems` (how many the saved draft has).
+  """
+
+  @behaviour MishkaCmsCore.Builder.Kind.Document
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Defaults, Plugins, StepTypes, Workflow}
+  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomationWeb.Builder.Library
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Layout
+
+  @group_key ~r/^[a-z][a-z0-9_]*$/
+  @step_name 40
+  @group_name 24
+  @pipe_name 28
+  @base "/admin/dashboard/automation"
+
+  @impl true
+  def load(%{id: id, actor: actor}) when is_binary(id) do
+    case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
+      {:ok, workflow} -> {:ok, loaded(workflow)}
+      {:error, %Ash.Error.Forbidden{}} -> {:error, :forbidden}
+      {:error, _not_found} -> {:error, :not_found}
+    end
+  end
+
+  def load(_ctx), do: {:error, :not_found}
+
+  defp loaded(workflow) do
+    {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()
+
+    %{
+      document: placed(graph),
+      title: workflow.name,
+      crumbs: [{gettext("Automation"), @base}, {gettext("Workflows"), @base <> "/workflows"}],
+      back: @base <> "/workflows",
+      meta: %{
+        workflow_id: workflow.id,
+        site_id: workflow.site_id,
+        level: workflow.level,
+        state: workflow.state,
+        live_number: workflow.live_version && workflow.live_version.number
+      }
+    }
+  end
+
+  # Groups never placed (all at the corner) are laid out in columns once, so a draft made in code
+  # opens readable; a draft the builder saved keeps its places.
+  defp placed(%Graph{containers: containers} = graph) do
+    case Enum.all?(containers, &(&1.x <= Layout.edge() and &1.y <= Layout.edge())) do
+      true -> Layout.tidy(graph)
+      false -> graph
+    end
+  end
+
+  @doc """
+  The graph attrs (`MishkaCmsBuilder.Graph.builder/1`) of a stored draft. A step in no group, or in
+  a group that is not there, goes into a group "Start".
+  """
+  @spec to_graph(map()) :: map()
+  def to_graph(draft) when is_map(draft) do
+    groups = list(draft, "groups")
+    keys = MapSet.new(groups, &text(&1, "key"))
+    steps = Enum.map(list(draft, "steps"), &homed(&1, keys))
+
+    groups =
+      case Enum.any?(steps, &(&1["group"] == start_key())) and
+             not MapSet.member?(keys, start_key()) do
+        true -> groups ++ [%{"key" => start_key(), "name" => gettext("Start")}]
+        false -> groups
+      end
+
+    %{
+      containers: Enum.map(groups, &container/1),
+      nodes: Enum.map(steps, &step_node/1),
+      edges: draft |> list("pipes") |> Enum.with_index(1) |> Enum.map(&edge/1),
+      meta: %{"draft" => Map.take(stringified(draft), ~w(meta trigger inputs limits metadata))}
+    }
+  end
+
+  defp start_key, do: "start"
+
+  defp homed(step, keys) do
+    step = stringified(step)
+
+    case MapSet.member?(keys, step["group"]) do
+      true -> step
+      false -> Map.put(step, "group", start_key())
+    end
+  end
+
+  defp container(group) do
+    group = stringified(group)
+    mode = group["mode"] || "in_order"
+
+    %{
+      id: group["key"],
+      label: group["name"] || group["key"],
+      badge: mode_label(mode),
+      note: group["note"],
+      x: group["x"] || 0,
+      y: group["y"] || 0,
+      data: %{
+        "mode" => mode,
+        "rules" => group["rules"] || %{},
+        "parent" => group["parent"],
+        "place" => group["place"]
+      }
+    }
+  end
+
+  defp step_node(step) do
+    %{
+      id: step["id"],
+      container: step["group"],
+      type: step["type"],
+      label: step["name"] || step["id"],
+      line: Library.line(step),
+      icon: Library.icon(step["type"]),
+      tone: Library.tone(step["type"]),
+      data: %{
+        "settings" => step["settings"] || %{},
+        "timeout_seconds" => step["timeout_seconds"],
+        "retry" => step["retry"] || %{},
+        "note" => step["note"]
+      }
+    }
+  end
+
+  defp edge({pipe, n}) do
+    pipe = stringified(pipe)
+
+    %{
+      id: "p#{n}",
+      from: pipe["from"],
+      to: pipe["to"],
+      on: pipe["on"],
+      label: pipe_label(pipe),
+      tone: pipe["tone"] || "plain",
+      max_visits: pipe["max_visits"],
+      data: %{
+        "name" => pipe["label"],
+        "condition" => pipe["condition"],
+        "at_cap" => pipe["at_cap"]
+      }
+    }
+  end
+
+  @doc """
+  The words on a pipe: its name, and for a loop its cap ("Go back, max 2", or the name with
+  ", max 2").
+  """
+  @spec pipe_label(map()) :: String.t() | nil
+  def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
+    case pipe["label"] do
+      name when name in [nil, ""] -> gettext("Go back, max %{cap}", cap: cap)
+      name -> gettext("%{name}, max %{cap}", name: name, cap: cap)
+    end
+  end
+
+  def pipe_label(pipe), do: pipe["label"]
+
+  @doc ~s(How a group mode reads on a group's badge: "in order", "at the same time", "for each item".)
+  @spec mode_label(String.t()) :: String.t()
+  def mode_label("in_order"), do: gettext("in order")
+  def mode_label("together"), do: gettext("at the same time")
+  def mode_label("for_each"), do: gettext("for each item")
+
+  def mode_label(key) do
+    case Plugins.fetch(:group_modes, key) do
+      {:ok, mode} -> String.downcase(mode.label())
+      :error -> key
+    end
+  end
+
+  @impl true
+  def save(document, %{id: id, actor: actor}) do
+    :telemetry.span([:mishka_cms, :automation_builder, :save], %{workflow_id: id}, fn ->
+      result = write(document, id, actor)
+      {result, stop_meta(result, id)}
+    end)
+  end
+
+  defp stop_meta({:ok, %{problems: problems}}, id),
+    do: %{workflow_id: id, outcome: :saved, problems: length(problems)}
+
+  defp stop_meta(_refused, id), do: %{workflow_id: id, outcome: :refused, problems: 0}
+
+  defp write(document, id, actor) do
+    draft = to_draft(document)
+
+    with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
+         {:ok, saved} <-
+           MishkaAutomation.save_draft(workflow, draft, actor: actor, tenant: workflow.site_id) do
+      {:ok, %{saved_at: saved.updated_at, problems: pinned(saved.draft_problems, document)}}
+    else
+      {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
+    end
+  end
+
+  @doc """
+  The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
+  groups' order, pipes in the edges' order.
+  """
+  @spec to_draft(map()) :: map()
+  def to_draft(document) do
+    kept = get_in(plain(document.meta), ["draft"]) || %{}
+
+    groups = Enum.map(document.containers, &group/1)
+
+    steps =
+      for container <- document.containers,
+          node <- Enum.filter(document.nodes, &(field(&1, :container) == container.id)),
+          do: step(node)
+
+    kept
+    |> Map.merge(%{
+      "groups" => groups,
+      "steps" => steps,
+      "pipes" => Enum.map(document.edges, &pipe/1)
+    })
+  end
+
+  defp group(container) do
+    data = plain(field(container, :data))
+
+    %{
+      "key" => field(container, :id),
+      "name" => field(container, :label),
+      "mode" => data["mode"] || "in_order",
+      "x" => field(container, :x),
+      "y" => field(container, :y),
+      "note" => field(container, :note),
+      "parent" => data["parent"],
+      "place" => data["place"],
+      "rules" => data["rules"] || %{}
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp step(node) do
+    data = plain(field(node, :data))
+
+    %{
+      "id" => field(node, :id),
+      "type" => field(node, :type),
+      "name" => field(node, :label),
+      "group" => field(node, :container),
+      "settings" => data["settings"] || %{},
+      "timeout_seconds" => data["timeout_seconds"],
+      "retry" => data["retry"] || %{},
+      "note" => data["note"]
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp pipe(edge) do
+    data = plain(field(edge, :data))
+
+    %{
+      "from" => field(edge, :from),
+      "to" => field(edge, :to),
+      "on" => field(edge, :on),
+      "label" => data["name"],
+      "tone" => edge |> field(:tone) |> to_string(),
+      "max_visits" => field(edge, :max_visits),
+      "at_cap" => data["at_cap"],
+      "condition" => data["condition"]
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  @impl true
+  def problems(document, _ctx) do
+    draft = to_draft(document)
+
+    draft
+    |> DraftChange.problems()
+    |> pinned(document)
+  end
+
+  # A stored problem names its step by id and its pipe by place; the builder pins it on the node
+  # or the edge, and a group's problem names the group in its sentence.
+  defp pinned(problems, document) do
+    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+
+    Enum.map(problems, fn problem ->
+      problem = stringified(problem)
+
+      %{message: problem["message"], level: :error}
+      |> pin(problem, names)
+    end)
+  end
+
+  defp pin(found, %{"step" => step}, _names) when is_binary(step), do: Map.put(found, :node, step)
+
+  defp pin(found, %{"pipe" => n}, _names) when is_integer(n),
+    do: Map.put(found, :edge, "p#{n}")
+
+  defp pin(found, %{"group" => group}, names) when is_binary(group) do
+    name = Map.get(names, group, group)
+
+    found
+    |> Map.put(:container, group)
+    |> Map.put(:message, gettext("%{group}: %{message}", group: name, message: found.message))
+  end
+
+  defp pin(found, _problem, _names), do: found
+
+  @impl true
+  def check(op, document, _ctx), do: rule(op, document)
+
+  defp rule(%{kind: :rename, id: id, label: label}, document) do
+    name = String.trim(label || "")
+
+    cond do
+      name == "" -> {:error, gettext("Write a name.")}
+      container?(document, id) -> at_most(name, @group_name)
+      true -> at_most(name, @step_name)
+    end
+  end
+
+  defp rule(%{kind: :remove_container, id: id}, document) do
+    case Enum.count(document.nodes, &(field(&1, :container) == id)) do
+      0 ->
+        :ok
+
+      n ->
+        {:error,
+         ngettext(
+           "Move its step to another group first. A group with steps cannot be removed.",
+           "Move its %{count} steps to another group first. A group with steps cannot be removed.",
+           n
+         )}
+    end
+  end
+
+  defp rule(%{kind: :add_container, item: item}, _document) do
+    case item_id(item) do
+      nil -> :ok
+      id -> group_key(id)
+    end
+  end
+
+  defp rule(%{kind: kind, item: item}, _document) when kind in [:add_edge, :set_edge],
+    do: pipe_rule(plain(item))
+
+  defp rule(_op, _document), do: :ok
+
+  defp group_key(id) do
+    case Regex.match?(@group_key, id) and String.length(id) <= 24 do
+      true -> :ok
+      false -> {:error, gettext("A group's key is lower case letters, digits and _.")}
+    end
+  end
+
+  defp pipe_rule(%{"from" => same, "to" => same} = item) when is_binary(same) do
+    case item["max_visits"] do
+      nil -> {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
+      cap -> loop_rule(cap, item)
+    end
+  end
+
+  defp pipe_rule(%{"max_visits" => cap} = item) when is_integer(cap), do: loop_rule(cap, item)
+  defp pipe_rule(item), do: label_rule(item)
+
+  defp loop_rule(cap, item) do
+    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
+    ceiling = min(max, hard)
+
+    case cap do
+      cap when cap < 1 ->
+        {:error, gettext("Every loop needs a cap of at least 1.")}
+
+      cap when cap > ceiling ->
+        {:error, gettext("A loop may go round at most %{max} times.", max: ceiling)}
+
+      _cap ->
+        label_rule(item)
+    end
+  end
+
+  defp label_rule(%{"data" => %{"name" => name}}) when is_binary(name),
+    do: at_most(name, @pipe_name)
+
+  defp label_rule(_item), do: :ok
+
+  defp at_most(text, max) do
+    case String.length(text) <= max do
+      true -> :ok
+      false -> {:error, gettext("At most %{max} characters.", max: max)}
+    end
+  end
+
+  defp container?(document, id), do: Enum.any?(document.containers, &(field(&1, :id) == id))
+
+  @impl true
+  def new_node(%{type: type} = entry, document, _ctx) do
+    case StepTypes.fetch(type) do
+      {:ok, _module} ->
+        {:ok,
+         %{
+           "id" => step_id(type, document),
+           "type" => type,
+           "label" => entry[:label] || type,
+           "line" => gettext("new · not set up yet"),
+           "icon" => Library.icon(type),
+           "tone" => Library.tone(type),
+           "data" => %{"settings" => %{}, "retry" => %{}}
+         }}
+
+      :error ->
+        {:error, gettext("This step type is not installed any more.")}
+    end
+  end
+
+  def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
+
+  # A step id is the type's last word, then the first free number: `http`, `http_2`.
+  defp step_id(type, document) do
+    base =
+      type
+      |> String.split(".")
+      |> List.last()
+      |> String.replace(~r/[^a-z0-9]+/, "_")
+      |> String.trim("_")
+      |> String.slice(0, 30)
+
+    taken = MapSet.new(document.nodes, &field(&1, :id))
+
+    Stream.iterate(1, &(&1 + 1))
+    |> Stream.map(fn
+      1 -> base
+      n -> "#{base}_#{n}"
+    end)
+    |> Enum.find(&(not MapSet.member?(taken, &1)))
+  end
+
+  @impl true
+  def code(document, ctx) do
+    draft = to_draft(document)
+    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+    meta = plain(field(document, :meta))["draft"] || %{}
+
+    [
+      "workflow: #{title(ctx, meta)}",
+      "level: #{get_in(meta, ["limits", "level"]) || 2}",
+      "trigger: #{get_in(meta, ["trigger", "type"]) || "manual"}",
+      "groups:",
+      Enum.map(draft["groups"], &group_code(&1, draft["steps"])),
+      "pipes:",
+      Enum.map(draft["pipes"], &pipe_code(&1, names))
+    ]
+    |> List.flatten()
+    |> Enum.join("\n")
+  end
+
+  defp title(_ctx, %{"meta" => %{"name" => name}}) when is_binary(name), do: name
+  defp title(%{id: id}, _meta), do: id
+
+  defp group_code(group, steps) do
+    [
+      "  - #{group["name"]} (#{group["mode"]})"
+      | for step <- steps, step["group"] == group["key"] do
+          "      - #{step["name"]}: #{step["type"]}, #{step_guard(step)}"
+        end
+    ]
+  end
+
+  defp step_guard(step) do
+    attempts = get_in(step, ["retry", "max_attempts"]) || 3
+    timeout = step["timeout_seconds"] || 300
+    gettext("%{seconds} s, %{attempts} tries", seconds: timeout, attempts: attempts)
+  end
+
+  defp pipe_code(pipe, names) do
+    words = "  - #{names[pipe["from"]]} -> #{names[pipe["to"]]}"
+
+    case pipe["label"] do
+      nil -> words
+      label -> words <> ~s( when "#{label}")
+    end
+  end
+
+  defp item_id(item) do
+    case plain(item) do
+      %{"id" => id} when is_binary(id) and id != "" -> id
+      _none -> nil
+    end
+  end
+
+  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
+
+  defp list(map, key) do
+    case Map.get(map, key) || Map.get(map, String.to_existing_atom(key)) do
+      list when is_list(list) -> list
+      _none -> []
+    end
+  end
+
+  defp text(map, key), do: stringified(map)[key]
+
+  defp plain(nil), do: %{}
+  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
+  defp plain(map) when is_map(map), do: stringified(map)
+
+  defp stringified(map) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+end

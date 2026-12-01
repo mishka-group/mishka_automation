@@ -1,0 +1,213 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.DocumentTest do
+  use MishkaAutomation.DataCase, async: true
+
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaCmsBuilder.Graph
+
+  @area "admin:dashboard:automation:workflow"
+
+  @draft %{
+    "meta" => %{"name" => "Publish a post"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
+      %{"key" => "decide", "name" => "Decide", "mode" => "in_order", "x" => 400, "y" => 40}
+    ],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch the page",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{
+        "id" => "approve",
+        "group" => "decide",
+        "type" => "approval",
+        "name" => "Approve the post",
+        "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+      }
+    ],
+    "pipes" => [
+      %{"from" => "collect", "to" => "decide"},
+      %{
+        "from" => "decide",
+        "to" => "collect",
+        "label" => "Redo",
+        "tone" => "loop",
+        "max_visits" => 2
+      }
+    ]
+  }
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(
+        %{name: "Publish a post", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{
+      admin: admin,
+      site: site,
+      workflow: workflow,
+      stranger: create_user_with_permissions!([@area], site_id: create_site!().id)
+    }
+  end
+
+  defp ctx(%{admin: admin, workflow: workflow}), do: %{actor: admin, id: workflow.id}
+
+  test "load turns the draft into the builder's graph, ids and places kept", %{} = ctx do
+    assert {:ok, loaded} = Document.load(ctx(ctx))
+    assert %Graph{} = graph = loaded.document
+    assert loaded.title == "Publish a post"
+
+    assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
+             graph.containers
+
+    assert [%{id: "fetch", container: "collect"}, %{id: "approve", container: "decide"}] =
+             graph.nodes
+
+    assert [%{id: "p1", from: "collect"}, %{id: "p2", label: "Redo, max 2", tone: :loop}] =
+             graph.edges
+  end
+
+  test "a draft read back from the graph is the draft that was stored", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    draft = Document.to_draft(graph)
+
+    assert draft["trigger"] == @draft["trigger"]
+    assert Enum.map(draft["groups"], & &1["key"]) == ["collect", "decide"]
+    assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve"]
+    assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
+  end
+
+  test "a step in no group opens in a group Start, and unplaced groups are laid out", ctx do
+    draft = %{"steps" => [%{"id" => "a", "type" => "delay", "name" => "Wait"}]}
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert [%{id: "start", label: "Start"}] = graph.containers
+    assert [%{id: "a", container: "start"}] = graph.nodes
+  end
+
+  test "save writes the draft as the actor and pins what is wrong", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    [fetch | _rest] = graph.nodes
+
+    graph = %{
+      graph
+      | nodes: [%{fetch | data: Map.put(fetch.data, "settings", %{})} | tl(graph.nodes)]
+    }
+
+    assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
+    assert Enum.any?(problems, &(&1[:node] == "fetch"))
+
+    reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+    assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}
+  end
+
+  test "another site's admin opens nothing and saves nothing", ctx do
+    assert {:error, :not_found} = Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+    assert {:error, _reason} =
+             Document.save(Graph.dump(graph), %{actor: ctx.stranger, id: ctx.workflow.id})
+  end
+
+  describe "check/3, #33's rules on a change" do
+    setup ctx do
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+      %{plain: Graph.dump(graph)}
+    end
+
+    test "a group with steps is not removed", %{plain: plain} do
+      assert {:error, message} =
+               Document.check(%{kind: :remove_container, id: "collect"}, plain, %{})
+
+      assert message =~ "Move its step to another group first"
+    end
+
+    test "a pipe to its own group must be a loop", %{plain: plain} do
+      plain_pipe = %{kind: :add_edge, item: %{"from" => "decide", "to" => "decide"}}
+      assert {:error, message} = Document.check(plain_pipe, plain, %{})
+      assert message =~ "For the same group, add a loop."
+
+      loop = put_in(plain_pipe, [:item, "max_visits"], 2)
+      assert :ok = Document.check(loop, plain, %{})
+    end
+
+    test "a loop's cap stays under the app's ceiling", %{plain: plain} do
+      op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 50}}
+      assert {:error, message} = Document.check(op, plain, %{})
+      assert message =~ "at most"
+    end
+
+    test "names have #33's lengths", %{plain: plain} do
+      long = String.duplicate("a", 25)
+
+      assert {:error, _} =
+               Document.check(%{kind: :rename, id: "collect", label: long}, plain, %{})
+
+      assert :ok = Document.check(%{kind: :rename, id: "fetch", label: long}, plain, %{})
+      assert {:error, _} = Document.check(%{kind: :rename, id: "fetch", label: " "}, plain, %{})
+    end
+  end
+
+  test "a library entry makes a step with a free id", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    plain = Graph.dump(graph)
+
+    assert {:ok, %{"id" => "http", "type" => "http"}} =
+             Document.new_node(%{type: "http", label: "HTTP request"}, %{plain | nodes: []}, %{})
+
+    assert {:ok, %{"id" => "http_2"}} =
+             Document.new_node(
+               %{type: "http", label: "HTTP request"},
+               plain_with(plain, "http"),
+               %{}
+             )
+
+    assert {:error, _} = Document.new_node(%{type: "nope"}, plain, %{})
+  end
+
+  defp plain_with(plain, id), do: %{plain | nodes: [%{id: id} | plain.nodes]}
+
+  test "the code view lists the groups, their steps and the pipes", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    code = Document.code(graph, ctx(ctx))
+
+    assert code =~ "Collect (in_order)"
+    assert code =~ "Fetch the page: http"
+    assert code =~ ~s(Decide -> Collect when "Redo")
+  end
+
+  test "a save is a span with its outcome", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        [:mishka_cms, :automation_builder, :save, :stop]
+      ])
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    id = ctx.workflow.id
+
+    {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
+
+    assert_received {[:mishka_cms, :automation_builder, :save, :stop], ^ref, _measure,
+                     %{workflow_id: ^id, outcome: :saved}}
+  end
+end

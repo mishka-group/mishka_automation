@@ -41,10 +41,27 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     refute AccessPermissions.match?(blog, %{}, gate)
   end
 
+  test "the workflow builder is routed to the builder's page with the kind's key, and gated by the workflow area" do
+    assert [
+             {:live, "/automation/workflows/:id/edit", MishkaCmsBuilderWeb.Live.BuilderLive,
+              :"automation.workflow"}
+           ] =
+             MishkaAutomationWeb.Routes.routes(:admin_standalone)
+
+    assert MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.builder") ==
+             MishkaCmsCore.Builder.Kind.Info.editor_permissions!(
+               MishkaAutomationWeb.Builder.WorkflowKind
+             )
+
+    assert MishkaAutomationWeb.Routes.builder_path("w1", node: "fetch") ==
+             "/admin/dashboard/automation/workflows/w1/edit?node=fetch"
+  end
+
   test "the entry is a link under Plugins with its pages under it, and every page is gated" do
     assert [
              %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
-             %{key: "automation.workflows", parent: "automation"}
+             %{key: "automation.workflows", parent: "automation"},
+             %{key: "automation.workflows.builder", nav: false, mark: "automation.workflows"}
            ] = MishkaAutomationWeb.SidebarMenu.items()
 
     for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
