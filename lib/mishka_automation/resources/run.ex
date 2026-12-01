@@ -46,7 +46,11 @@ defmodule MishkaAutomation.Run do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource, AshOban],
     notifiers: [Ash.Notifier.PubSub],
-    fragments: [MishkaAutomation.Resources.Fragments.RunAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunAdmin,
+      # Track 0
+      MishkaAutomation.Resources.Fragments.RunNumber
+    ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -309,7 +313,7 @@ defmodule MishkaAutomation.Run do
       allow_nil? false
       public? true
       default :person
-      constraints one_of: [:person, :bot, :schedule, :event, :webhook, :chat, :signal]
+      constraints one_of: [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
     end
 
     attribute :reason, :string, public?: true, description: "Why, as the person wrote it."
