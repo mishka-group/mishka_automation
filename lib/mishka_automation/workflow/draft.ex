@@ -19,6 +19,10 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   ## How a group compiles
 
+  A group's `mode` is the key of a group mode (`MishkaAutomation.GroupMode`), found through
+  `MishkaAutomation.Plugins`: the core's three below, or an extension's; an unknown key is refused
+  on its group. The mode compiles the group (`MishkaAutomation.Workflow.Parts`).
+
     * `in_order`: its steps in a chain, each going on with its step type's first outcome.
     * `together`: a `fan_out` step, every step after it at once, and a `join` step after them.
     * `for_each`: a `for_each` step reading the list at `rules.items`, the steps in a chain, and a
@@ -46,9 +50,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepTypes
-  alias MishkaAutomation.Workflow.{Definition, Step}
+  alias MishkaAutomation.Workflow.{Definition, Parts, Step}
 
   @made "__"
 
@@ -67,7 +71,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       field :mode, String.t(),
         default: "in_order",
-        derives: "sanitize(trim, downcase) validate(enum=String[in_order::together::for_each])"
+        derives: "sanitize(trim, downcase) validate(string, max_len=80)",
+        doc: "The key of a group mode (`MishkaAutomation.Plugins`, `:group_modes`)."
 
       field :x, integer(),
         default: 0,
@@ -153,7 +158,7 @@ defmodule MishkaAutomation.Workflow.Draft do
          {:ok, pipes} <- build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe),
          :ok <- unique_keys(groups),
          by_key = Map.new(groups, &{&1.key, &1}),
-         :ok <- check_groups(groups),
+         :ok <- check_groups(groups, steps),
          :ok <- check_steps(steps, by_key),
          :ok <- check_pipes(pipes, by_key, steps) do
       checked = Map.merge(attrs, %{groups: groups, steps: steps, pipes: pipes})
@@ -195,22 +200,27 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp check_groups(groups) do
-    groups
-    |> Enum.find(&(&1.mode == "for_each" and is_nil(items(&1))))
-    |> no_items()
+  defp check_groups(groups, steps) do
+    Enum.find_value(groups, :ok, fn group ->
+      members = Enum.filter(steps, &(&1.group == group.key))
+      group_error(Plugins.fetch(:group_modes, group.mode), group, members)
+    end)
   end
 
-  defp items(%{rules: %{items: items}}), do: items
-  defp items(_group), do: nil
-
-  defp no_items(nil), do: :ok
-
-  defp no_items(group),
+  defp group_error(:error, group, _members),
     do:
-      error(:groups, gettext("Say which list a group that runs for each item goes through."),
+      error(:groups, gettext("There is no group mode %{mode}.", mode: group.mode),
         group: group.key
       )
+
+  defp group_error({:ok, mode}, group, members) do
+    with true <- function_exported?(mode, :check, 2),
+         {:error, message} <- mode.check(group, members) do
+      error(:groups, message, group: group.key)
+    else
+      _ok -> nil
+    end
+  end
 
   defp check_steps(steps, by_key), do: Enum.find_value(steps, :ok, &step_error(&1, by_key))
 
@@ -344,79 +354,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Shapes.to_data()
   end
 
-  defp group_part(group, []),
-    do: %{key: group.key, steps: [], edges: [], entry: nil, exit: nil, on: "ok"}
+  defp group_part(group, []), do: Parts.empty(group)
 
-  defp group_part(%{mode: "in_order"} = group, steps) do
-    last = List.last(steps)
-
-    %{
-      key: group.key,
-      steps: steps,
-      edges: chain(steps, group.key),
-      entry: hd(steps).id,
-      exit: last.id,
-      on: first_outcome(last)
-    }
-  end
-
-  defp group_part(%{mode: "together"} = group, steps) do
-    fan =
-      made_step(
-        group,
-        "together",
-        "fan_out",
-        gettext("%{group}: start together", group: group.name)
-      )
-
-    join = made_step(group, "join", "join", gettext("%{group}: wait for all", group: group.name))
-
-    edges =
-      Enum.flat_map(steps, fn step ->
-        [
-          edge(fan.id, step.id, "ok", group: group.key),
-          edge(step.id, join.id, first_outcome(step), group: group.key)
-        ]
-      end)
-
-    %{
-      key: group.key,
-      steps: [fan | steps] ++ [join],
-      edges: edges,
-      entry: fan.id,
-      exit: join.id,
-      on: "ok"
-    }
-  end
-
-  defp group_part(%{mode: "for_each"} = group, steps) do
-    each =
-      group
-      |> made_step("each", "for_each", gettext("%{group}: for each item", group: group.name))
-      |> Map.put(:settings, %{"items" => items(group)})
-
-    join =
-      made_step(group, "join", "join", gettext("%{group}: gather the items", group: group.name))
-
-    all = [each | steps] ++ [join]
-
-    %{
-      key: group.key,
-      steps: all,
-      edges: chain(all, group.key),
-      entry: each.id,
-      exit: join.id,
-      on: "ok"
-    }
-  end
-
-  defp made_step(group, suffix, type, name),
-    do: %{id: group.key <> @made <> suffix, type: type, name: name, group: group.key}
-
-  defp chain(steps, key) do
-    steps
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.map(fn [from, to] -> edge(from.id, to.id, first_outcome(from), group: key) end)
+  defp group_part(group, members) do
+    {:ok, mode} = Plugins.fetch(:group_modes, group.mode)
+    mode.compile(group, members)
   end
 
   defp pipe_chain(pipes, on, by_key) do
@@ -427,8 +369,14 @@ defmodule MishkaAutomation.Workflow.Draft do
     {steps, edges, last} =
       Enum.reduce(conditional, {[], [], start}, fn {pipe, n}, {steps, edges, {from, from_on}} ->
         check = condition_step(pipe, n)
-        into = edge(from, check.id, from_on, pipe: n)
-        out = edge(check.id, by_key[pipe.to].entry, "true", pipe: n, max_visits: pipe.max_visits)
+        into = Parts.edge(from, check.id, from_on, pipe: n)
+
+        out =
+          Parts.edge(check.id, by_key[pipe.to].entry, "true",
+            pipe: n,
+            max_visits: pipe.max_visits
+          )
+
         {[check | steps], [out, into | edges], {check.id, "false"}}
       end)
 
@@ -436,7 +384,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     plain_edges =
       Enum.map(plain, fn {pipe, n} ->
-        edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
+        Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
       end)
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
@@ -456,20 +404,6 @@ defmodule MishkaAutomation.Workflow.Draft do
       pipe: n,
       settings: %{"match" => "all", "rules" => [rule]}
     }
-  end
-
-  defp edge(from, to, on, origin) do
-    origin
-    |> Map.new()
-    |> Map.reject(fn {_key, value} -> is_nil(value) end)
-    |> Map.merge(%{from: from, to: to, on: on})
-  end
-
-  defp first_outcome(%{type: type}) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> hd(module.__step_type__().outcomes)
-      :error -> "ok"
-    end
   end
 
   defp locate(%{step: step} = found, attrs) do
