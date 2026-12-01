@@ -37,6 +37,8 @@ defmodule MishkaAutomation.StepType do
       `:permanent` (cannot be taken back).
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed.
+    * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
+      for-each one branch per item, never in the chunk lane. `false` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -103,7 +105,7 @@ defmodule MishkaAutomation.StepType do
   @optional_callbacks check_settings: 1
 
   defmacro __using__(opts) do
-    %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings} =
+    %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =
       check_options!(opts)
 
     action_name = "automation_" <> String.replace(key, ".", "__")
@@ -125,7 +127,8 @@ defmodule MishkaAutomation.StepType do
           kind: unquote(kind),
           effect: unquote(effect),
           outcomes: unquote(outcomes),
-          settings: unquote(settings)
+          settings: unquote(settings),
+          waits: unquote(waits)
         }
       end
     end
@@ -142,7 +145,8 @@ defmodule MishkaAutomation.StepType do
       kind: Keyword.fetch!(opts, :kind),
       effect: Keyword.fetch!(opts, :effect),
       outcomes: Keyword.fetch!(opts, :outcomes),
-      settings: Keyword.get(opts, :settings)
+      settings: Keyword.get(opts, :settings),
+      waits: Keyword.get(opts, :waits, false)
     }
 
     key!(options.key)

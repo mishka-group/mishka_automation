@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
 
   @doc "How many items of `branch` succeeded and failed."
   @spec counts(map()) :: {non_neg_integer(), non_neg_integer()}
-  def counts(%{output: %{"items" => items}}) when is_list(items) do
+  def counts(%{chunk: true, output: %{"items" => items}}) when is_list(items) do
     failed = Enum.count(items, &(&1["status"] == "failed"))
     {length(items) - failed, failed}
   end

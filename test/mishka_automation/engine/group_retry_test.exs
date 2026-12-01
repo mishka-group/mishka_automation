@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
       "key" => "each",
       "name" => "Each",
       "mode" => "for_each",
-      "rules" => %{"items" => "input.items", "retry" => retry}
+      "rules" => %{"items" => "input.items", "retry" => retry, "lane" => "item"}
     }
 
   defp run!(ctx, draft, input) do

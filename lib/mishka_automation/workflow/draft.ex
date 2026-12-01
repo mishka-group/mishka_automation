@@ -118,6 +118,11 @@ defmodule MishkaAutomation.Workflow.Draft do
           derives: "validate(optional=[integer, min_len=1, max_len=1000])",
           doc: "How many branches run at once."
 
+        field :lane, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[enum=String[auto::item]])",
+          doc:
+            "For each: `auto` (the default) runs a body that cannot wait in chunks of 50; `item` keeps one branch per item."
+
         field :max_items, integer(),
           derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
           doc: "How long a for-each list may be."

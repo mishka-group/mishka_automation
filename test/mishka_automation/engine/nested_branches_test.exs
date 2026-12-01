@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
           "mode" => "for_each",
           "parent" => "think",
           "place" => 0,
-          "rules" => %{"items" => "input.models"}
+          "rules" => %{"items" => "input.models", "lane" => "item"}
         },
         %{"key" => "judge", "name" => "Judge"}
       ],

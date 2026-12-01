@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
 
   alias MishkaAutomation.Defaults
 
-  @keys ~w(on_failure join count max_parallel max_items time_limit_seconds join_options failure_options)a
+  @keys ~w(on_failure join count lane max_parallel max_items time_limit_seconds join_options failure_options)a
   @retry %{times: 0, only: "failed", then: "pipe"}
 
   @doc "The rules of `group`, every one filled, as the made join step's settings (string keys)."

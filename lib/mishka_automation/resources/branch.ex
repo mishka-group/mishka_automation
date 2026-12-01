@@ -154,7 +154,8 @@ defmodule MishkaAutomation.Branch do
         :current_step_id,
         :state,
         :output,
-        :steps_done
+        :steps_done,
+        :chunk
       ]
 
       upsert? true
@@ -336,6 +337,14 @@ defmodule MishkaAutomation.Branch do
     attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
     attribute :output, :map, public?: true
     attribute :error, :string, public?: true
+
+    attribute :chunk, :boolean do
+      allow_nil? false
+      default false
+      public? true
+
+      description ~s(A chunk of a for-each's items, `item: %{"values" => …, "from" => …}`, run in the chunk lane.)
+    end
 
     attribute :depth, :integer do
       allow_nil? false

@@ -12,6 +12,7 @@ defmodule MishkaAutomation.StepTypes.Delay do
   use MishkaAutomation.StepType,
     key: "delay",
     kind: :auto,
+    waits: true,
     effect: :none,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepTypes.Delay.Settings

@@ -14,6 +14,7 @@ defmodule MishkaAutomation.StepTypes.Question do
   use MishkaAutomation.StepType,
     key: "question",
     kind: :human,
+    waits: true,
     effect: :none,
     outcomes: ["answered", "timed_out"],
     settings: MishkaAutomation.StepTypes.Human

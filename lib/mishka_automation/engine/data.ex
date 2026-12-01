@@ -40,6 +40,18 @@ defmodule MishkaAutomation.Engine.Data do
     |> Enum.flat_map(&entries/1)
   end
 
+  defp entries(%{chunk: true, output: %{"items" => items}}), do: items
+
+  defp entries(%{chunk: true, item: %{"values" => values, "from" => from}} = branch) do
+    for {_value, index} <- Enum.with_index(values, from),
+        do: %{
+          "key" => Integer.to_string(index),
+          "status" => status(branch.state),
+          "output" => nil,
+          "error" => nil
+        }
+  end
+
   defp entries(branch) do
     [
       %{

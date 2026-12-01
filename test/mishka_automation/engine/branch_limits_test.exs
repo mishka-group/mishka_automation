@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
           "key" => "each",
           "name" => "Each",
           "mode" => "for_each",
-          "rules" => Map.put(rules, "items", "input.items")
+          "rules" => rules |> Map.put("items", "input.items") |> Map.put("lane", "item")
         }
       ],
       "steps" => [work("get"), work("save")]

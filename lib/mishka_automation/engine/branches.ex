@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Defaults
-  alias MishkaAutomation.Engine.{Advance, Data, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp opened(starts, step, join, rules, visit, state) do
     kept = kept(state, step, rules, visit)
-    gate = open_gate!(state, step, join, rules, visit, length(starts), map_size(kept))
+    gate = open_gate!(state, step, join, rules, visit, count(starts), map_size(kept))
     branches = open_branches!(state, gate, starts, kept)
     report_opened(gate)
 
@@ -148,6 +148,9 @@ defmodule MishkaAutomation.Engine.Branches do
       nil ->
         {:ok, []}
 
+      items when is_list(items) and not is_nil(start) ->
+        {:ok, lane(state, step, items, start)}
+
       items when is_list(items) ->
         {:ok, items(items, start)}
 
@@ -175,21 +178,39 @@ defmodule MishkaAutomation.Engine.Branches do
     end)
   end
 
-  defp within_items(%{"type" => "for_each", "id" => id}, starts, %{max_items: max})
-       when length(starts) > max,
-       do:
-         {:error,
-          gettext("Step %{id} has %{count} items, more than the limit of %{max}.",
-            id: id,
-            count: length(starts),
-            max: max
-          )}
+  defp lane(state, step, items, start) do
+    case Chunks.chunked?(state, step) do
+      true -> Chunks.starts(items, start.to)
+      false -> items(items, start)
+    end
+  end
+
+  # how many items the branches hold: a chunk holds many
+  defp count(starts), do: Enum.reduce(starts, 0, &(held(&1) + &2))
+
+  defp held(%{chunk: true, item: %{"values" => values}}), do: length(values)
+  defp held(_start), do: 1
+
+  defp within_items(%{"type" => "for_each", "id" => id}, starts, %{max_items: max}) do
+    case count(starts) do
+      count when count > max ->
+        {:error,
+         gettext("Step %{id} has %{count} items, more than the limit of %{max}.",
+           id: id,
+           count: count,
+           max: max
+         )}
+
+      _within ->
+        :ok
+    end
+  end
 
   defp within_items(_step, _starts, _limits), do: :ok
 
   defp within_steps(state, step, starts) do
     chain = chain_length(state, step)
-    budget = state.steps_done + 1 + length(starts) * chain
+    budget = state.steps_done + 1 + count(starts) * chain
 
     case budget <= state.limits.max_steps do
       true ->
@@ -348,6 +369,7 @@ defmodule MishkaAutomation.Engine.Branches do
         scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
         item: start.item,
         current_step_id: start.start,
+        chunk: Map.get(start, :chunk, false),
         state: if(MapSet.member?(ready, index), do: :ready, else: :pending)
       }
       |> keep(kept[index])
@@ -494,7 +516,7 @@ defmodule MishkaAutomation.Engine.Branches do
     with {:ok, branch} <- start(branch, opts),
          {:ok, run} <- MishkaAutomation.get_run(branch.run_id, opts),
          {:ok, definition} <- Advance.definition(run, opts) do
-      branch |> state(run, definition, opts) |> Walk.walk()
+      branch |> state(run, definition, opts) |> lane_walk()
     else
       :stale ->
         :skipped
@@ -506,6 +528,18 @@ defmodule MishkaAutomation.Engine.Branches do
         :skipped
     end
   end
+
+  defp lane_walk(%{branch: %{chunk: true}} = state) do
+    case Chunks.run(state, &check/1) do
+      :skipped ->
+        :skipped
+
+      {final, output, done} ->
+        finish(%{state | steps_done: state.steps_done + done}, final, output, nil)
+    end
+  end
+
+  defp lane_walk(state), do: Walk.walk(state)
 
   defp bare(branch, opts),
     do: %{

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
       "key" => "each",
       "name" => "Each",
       "mode" => "for_each",
-      "rules" => Map.put(rules, "items", "input.items")
+      "rules" => rules |> Map.put("items", "input.items") |> Map.put("lane", "item")
     }
 
   # first (in order) -> the group -> last (in order), where "last" reads the join's list
