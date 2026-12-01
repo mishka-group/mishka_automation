@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
 
   The page opens it with `defaults`: `workflow_id`, `sandbox` (on for a draft) and `input_names`,
   the names of the workflow's input (its input shape's fields, or `input` when it has none), which
-  become the rows of the Input field.
+  become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
+  its buttons in the window's footer bar (`submit={:external}`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
       fields do
         field :workflow_id, :hidden
 
-        field :input, :key_map do
+        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
           options fn state ->
             for name <- state.defaults[:input_names] || ["input"],
                 do: [name: name, type: :text, label: name, placeholder: "value"]

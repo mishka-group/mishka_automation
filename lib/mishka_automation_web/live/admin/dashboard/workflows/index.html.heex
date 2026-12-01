@@ -132,7 +132,7 @@ SPDX-License-Identifier: Apache-2.0
       :if={@all_sites}
       id="new-workflow-site"
       phx-change="new_site"
-      class="mb-4 flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]"
+      class="mb-9 flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]"
     >
       <label for="new-workflow-site-pick">{gettext("Site")}</label>
       <select
@@ -210,6 +210,7 @@ SPDX-License-Identifier: Apache-2.0
 
   <UIAdapter.window
     id={window_ids().run}
+    icon="play"
     title={@run_workflow && gettext("Run \"%{name}\" now", name: @run_workflow.name)}
     sub={gettext("It starts by hand, as you, with the input below.")}
     request_close={Windows.ask_close(window_ids().run)}
@@ -218,17 +219,45 @@ SPDX-License-Identifier: Apache-2.0
     <div :if={@run_workflow}>
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
-        id={"run-form-#{@form_round}"}
+        id={run_form_id(assigns)}
         resource={MishkaAutomation.Run}
         current_user={acting(@current_user, @run_workflow.site_id)}
+        submit={:external}
         notify_dirty
         defaults={run_defaults(@run_workflow)}
       />
     </div>
     <:footer>
-      <p :if={@run_workflow} class="m-0 text-xs font-medium text-[#6f6d68]" data-testid="run-note">
+      <p
+        :if={@run_workflow}
+        class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
+        data-testid="run-note"
+      >
         {run_note(@run_workflow.level)}
       </p>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(window_ids().run)}
+        data-testid="run-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={@run_workflow}
+        type="submit"
+        form={run_form_id(assigns) <> "-form"}
+        data-testid="run-start"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Starting…")}>
+          {gettext("Start the run")}
+        </Tailwind.working>
+      </button>
     </:footer>
   </UIAdapter.window>
 

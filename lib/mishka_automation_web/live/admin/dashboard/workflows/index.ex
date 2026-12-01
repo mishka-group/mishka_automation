@@ -774,6 +774,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def new_form_id(assigns), do: "new-workflow-form-#{assigns.form_round}-#{assigns.new_site}"
 
   @doc false
+  def run_form_id(assigns), do: "run-form-#{assigns.form_round}"
+
+  @doc false
   def new_next_step(assigns) do
     names = Enum.map(MishkaGervaz.Resource.Info.Form.steps(Workflow), & &1.name)
     shown = new_step(assigns.new_step, new_form_id(assigns), names)

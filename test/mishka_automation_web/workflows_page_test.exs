@@ -308,6 +308,80 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert render(view) =~ "started."
   end
 
+  describe "the Run now window" do
+    defp open_run(ctx) do
+      workflow(ctx, "Digest")
+      view = open(ctx.conn)
+      press_run(view)
+    end
+
+    defp press_run(view) do
+      view |> element("[data-testid=workflow-row] button[title='Run now']") |> render_click()
+      assert_push_event(view, "gervaz:exec-js", %{target: "run-window"})
+      render_click(view, "window_opened", %{"id" => "run-window"})
+      view
+    end
+
+    test "its footer bar starts the run, and its body holds no button row", ctx do
+      view = open_run(ctx)
+
+      refute has_element?(view, "[id^=run-form] [data-role=gervaz-form-submit]")
+
+      form_id =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id^=run-form] form")
+        |> LazyHTML.attribute("id")
+
+      assert has_element?(view, "[data-testid=run-start][form='#{hd(form_id)}']")
+
+      view
+      |> form("[id^=run-form] form")
+      |> render_submit(%{"form" => %{"input" => %{"input" => "hello"}, "sandbox" => "true"}})
+
+      assert [%{input: %{"input" => "hello"}, sandbox: true}] =
+               MishkaAutomation.list_runs!(opts(ctx))
+    end
+
+    test "each name of the input is a row that labels its value, and a blank value is left out",
+         ctx do
+      view = open_run(ctx)
+
+      assert has_element?(view, "[data-role=automation-run-input] label", "input")
+
+      assert has_element?(
+               view,
+               "[data-role=automation-run-input] input[name='form[input][input]']"
+             )
+
+      view
+      |> form("[id^=run-form] form")
+      |> render_submit(%{"form" => %{"input" => %{"input" => " "}}})
+
+      assert [%{input: input}] = MishkaAutomation.list_runs!(opts(ctx))
+      assert input == %{}
+    end
+
+    test "Cancel closes it at once, and asks first once something was typed", ctx do
+      view = open_run(ctx)
+      view |> element("[data-testid=run-cancel]") |> render_click()
+      assert_push_event(view, "gervaz:exec-js", %{target: "run-window", js: js})
+      assert js =~ "#run-window-panel"
+      refute render(view) =~ "Discard your changes?"
+
+      press_run(view)
+
+      view
+      |> form("[id^=run-form] form")
+      |> render_change(%{"form" => %{"reason" => "Half typed"}})
+
+      view |> element("[data-testid=run-cancel]") |> render_click()
+      refute_push_event(view, "gervaz:exec-js", %{target: "run-window"})
+      assert render(view) =~ "Discard your changes?"
+    end
+  end
+
   test "the Board shows its columns with live counts, and <n> more opens the lanes", ctx do
     for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
     workflow(ctx, "Live")
