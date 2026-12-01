@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Engine.Piece do
   @typedoc "What the host hands a piece."
   @type piece :: %{
           required(:run_id) => String.t(),
+          optional(:scope) => String.t(),
           required(:step) => map(),
           required(:visit) => pos_integer(),
           required(:attempt) => pos_integer(),
@@ -72,10 +73,16 @@ defmodule MishkaAutomation.Engine.Piece do
 
   @doc "The Jido execution id of a piece."
   @spec execution_id(piece()) :: String.t()
-  def execution_id(
-        %{run_id: run_id, step: %{"id" => step_id}, visit: visit, attempt: attempt} = piece
-      ),
-      do: "#{key(run_id, step_id, visit)}:#{attempt}#{resumed(piece)}"
+  def execution_id(%{step: %{"id" => step_id}, visit: visit, attempt: attempt} = piece),
+    do: "#{key(scope(piece), step_id, visit)}:#{attempt}#{resumed(piece)}"
+
+  @doc """
+  What a piece's ids and stable key start with: its run's id, or a branch's scope
+  (`<run>:g<gate visit>:<branch key>`), so two items of a group never share a key.
+  """
+  @spec scope(piece()) :: String.t()
+  def scope(%{scope: scope}) when is_binary(scope), do: scope
+  def scope(%{run_id: run_id}), do: run_id
 
   defp resumed(%{resume: resume}) when is_map(resume), do: ":resume"
   defp resumed(_piece), do: ""
@@ -120,7 +127,7 @@ defmodule MishkaAutomation.Engine.Piece do
           run_id: run_id,
           step_id: step_id,
           visit: visit,
-          key: key(run_id, step_id, visit),
+          key: key(scope(piece), step_id, visit),
           resume: Map.get(piece, :resume)
         }
       },

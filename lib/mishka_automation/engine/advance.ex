@@ -4,48 +4,30 @@
 
 defmodule MishkaAutomation.Engine.Advance do
   @moduledoc """
-  Moves a run as far as it can go in one job (ADR 0004): it runs the current step as a piece
-  (`MishkaAutomation.Engine.Piece`), follows the edge its outcome names, and goes on until the run
-  finishes, fails, or waits.
+  Moves a run as far as it can go in one job (ADR 0004): it walks the run's cursor with
+  `MishkaAutomation.Engine.Walk` until the run finishes, fails, or waits, and answers the
+  attributes the `:advance` action writes last: the run's state, and its end.
 
-  ## What it writes, and when
+  As the cursor's owner it writes the run's progress (`:progress`: its data, current step, steps
+  done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
+  stops a run that reached `limits.max_steps` step runs.
 
-    * A `MishkaAutomation.StepRun` for each piece before it runs, settled after.
-    * The run's progress (`:progress`: its data, current step, steps done) after each step, so a
-      page follows it live and a job that is run again starts where this one stopped. Running a
-      piece again returns its saved answer, so a repeat never runs a step twice.
-    * A `MishkaAutomation.Wait` when the run must wait: for a timer, for a person, or before the
-      next attempt of a step that failed (with its backoff, doubled for each attempt).
-
-  It answers the attributes the `:advance` action writes last: the run's state, and its end.
-
-  ## Rules on the way
-
-    * A step's outcome follows the one edge with that `on`; with none, the run has succeeded.
-    * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
-      edge, or the run fails with the step's error.
-    * An edge with `max_visits` is taken at most that many times; one more fails the run.
-    * A run makes at most `limits.max_steps` step runs.
-    * A `fan_out` or `for_each` step fails the run with a clear error: the engine runs one step
-      at a time until branches land (#12), and taking one branch, or the items' steps once,
-      would be wrong without saying so.
-
-  Its writes are the engine's own: they carry AshOban's private context, which only those actions'
-  policies accept (`AshOban.Checks.AshObanInteraction`).
+  A `fan_out` or `for_each` step fails the run with a clear error: the engine runs one step at a
+  time until branches land (#12), and taking one branch, or the items' steps once, would be wrong
+  without saying so.
 
   ## Telemetry
 
-    * `[:mishka_cms, :automation_advance, :start | :stop | :exception]` around one job, with
-      `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the run's `:state` and `:steps_done`.
-    * `[:mishka_cms, :automation_wait, :opened]` when a run starts to wait, with `:site_id`,
-      `:run_id`, `:step_id`, `:kind` and `:purpose`; measurement `:wait_ms`, the time until it
-      ends by itself (0 when it has no time).
+  `[:mishka_cms, :automation_advance, :start | :stop | :exception]` around one job, with
+  `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the run's `:state` and `:steps_done`.
+  The walker's events are in `MishkaAutomation.Engine.Walk`.
   """
+
+  @behaviour MishkaAutomation.Engine.Walk
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.Piece
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -70,14 +52,17 @@ defmodule MishkaAutomation.Engine.Advance do
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
 
     case definition(run, opts) do
-      {:ok, definition} -> run |> state(definition, opts) |> step()
+      {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
       {:error, message} -> failed(message)
     end
   end
 
-  defp definition(%{version_id: nil, definition: stored}, _opts), do: build(stored)
+  @doc "The definition a run follows: its version's, or the draft a sandbox run keeps."
+  @spec definition(MishkaAutomation.Run.t(), keyword()) ::
+          {:ok, Definition.t()} | {:error, String.t()}
+  def definition(%{version_id: nil, definition: stored}, _opts), do: build(stored)
 
-  defp definition(%{version_id: id}, opts) do
+  def definition(%{version_id: id}, opts) do
     case MishkaAutomation.get_version(id, opts) do
       {:ok, version} -> build(version.definition)
       {:error, _error} -> {:error, gettext("The version this run is pinned to is gone.")}
@@ -95,6 +80,7 @@ defmodule MishkaAutomation.Engine.Advance do
     dumped = Definition.dump(definition)
 
     %{
+      owner: __MODULE__,
       run: run,
       opts: opts,
       limits: definition.limits,
@@ -107,163 +93,54 @@ defmodule MishkaAutomation.Engine.Advance do
     }
   end
 
-  defp step(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
-    do: failed(gettext("The run reached its limit of %{max} steps.", max: max), state)
+  @impl Walk
+  def check(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
+    do: {:stop, Walk.fail(state, gettext("The run reached its limit of %{max} steps.", max: max))}
 
-  defp step(%{current: id} = state), do: side_by_side(state.steps[id]["type"], state)
+  def check(_state), do: :go
 
-  defp side_by_side(type, %{current: id} = state) when type in @side_by_side do
+  @impl Walk
+  def own(type, %{current: id} = state) when type in @side_by_side do
     message =
       gettext("Step %{id} runs steps side by side or for each item, which runs cannot do yet.",
         id: id
       )
 
-    failed(message, state)
+    {:done, Walk.fail(state, message)}
   end
 
-  defp side_by_side(_type, %{current: id} = state) do
-    visit = get_in(state.data, ["visits", id]) || 1
-    attempt = get_in(state.data, ["attempts", id]) || 1
+  def own(_type, _state), do: :walk
 
-    state
-    |> put_in_data(["visits", id], visit)
-    |> put_in_data(["attempts", id], attempt)
-    |> run_step(visit, attempt)
+  @impl Walk
+  def given(%{data: data, run: run}),
+    do: data |> Map.take(["steps"]) |> Map.put("input", run.input)
+
+  @impl Walk
+  def place(%{run: run}), do: %{scope: run.id, branch_id: nil}
+
+  @impl Walk
+  def progress!(state) do
+    state.run
+    |> Ash.Changeset.for_update(:progress, Map.delete(attributes(state, %{}), :asked), state.opts)
+    |> Ash.update!()
+
+    :ok
   end
 
-  defp run_step(%{current: id, data: data, run: run} = state, visit, attempt) do
-    step = Map.fetch!(state.steps, id)
-    given = data |> Map.take(["steps"]) |> Map.put("input", run.input)
+  @impl Walk
+  def asked(state), do: %{state | asked: true}
 
-    piece = %{
-      run_id: run.id,
-      step: step,
-      visit: visit,
-      attempt: attempt,
-      data: given,
-      resume: resume(data["resume"], id, visit),
-      timeout_ms: step["timeout_seconds"] * 1000
-    }
+  @impl Walk
+  def waiting(state), do: attributes(state, %{state: :waiting})
 
-    step_run = record!(state, piece)
-    answered(Piece.run(piece), step_run, piece, state)
-  end
-
-  defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
-  defp resume(_resume, _id, _visit), do: nil
-
-  defp answered({:done, %{outcome: outcome, output: output}}, step_run, piece, state) do
-    settle!(state, step_run, %{
-      state: :succeeded,
-      outcome: outcome,
-      output: Shapes.to_data(output)
-    })
-
-    state
-    |> put_step(piece.step["id"], outcome, Shapes.to_data(output))
-    |> follow(outcome)
-  end
-
-  defp answered({:wait, %{until: until}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting})
-    open_wait!(state, piece, %{kind: :timer, until: until})
-    waiting(state)
-  end
-
-  defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting})
-
-    open_wait!(state, piece, %{
-      kind: :decision,
-      until: decision.expires_at,
-      decision: Shapes.to_data(decision)
-    })
-
-    waiting(%{state | asked: true})
-  end
-
-  defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
-    settle!(state, step_run, %{state: :failed, error: message})
-    retry = piece.step["retry"]
-    again(piece.attempt < retry["max_attempts"], retry, message, piece, state)
-  end
-
-  defp again(true, retry, _message, piece, state) do
-    delay = retry["backoff_seconds"] * Integer.pow(2, piece.attempt - 1)
-    until = DateTime.add(DateTime.utc_now(), delay, :second)
-    state = put_in_data(state, ["attempts", piece.step["id"]], piece.attempt + 1)
-    open_wait!(state, piece, %{kind: :timer, until: until, purpose: :retry})
-    waiting(state)
-  end
-
-  defp again(false, _retry, message, piece, state) do
-    id = piece.step["id"]
-
-    case edge(state, id, "error") do
-      nil -> failed(gettext("Step %{id} failed: %{message}", id: id, message: message), state)
-      _edge -> state |> put_step(id, "error", %{"error" => message}) |> follow("error")
-    end
-  end
-
-  defp follow(%{current: id} = state, outcome), do: take(edge(state, id, outcome), state)
-
-  defp take(nil, state), do: finished(:succeeded, nil, state)
-
-  defp take(edge, state) do
-    key = "#{edge.from}>#{edge.to}:#{edge.on}"
-    taken = (get_in(state.data, ["edges", key]) || 0) + 1
-    over(edge.max_visits && taken > edge.max_visits, edge, key, taken, state)
-  end
-
-  defp over(true, edge, _key, _taken, state),
-    do:
-      failed(
-        gettext("The loop from %{from} to %{to} reached its limit.",
-          from: edge.from,
-          to: edge.to
-        ),
-        state
-      )
-
-  defp over(_within, edge, key, taken, state) do
-    visit = (get_in(state.data, ["visits", edge.to]) || 0) + 1
-
-    state =
-      state
-      |> put_in_data(["edges", key], taken)
-      |> put_in_data(["visits", edge.to], visit)
-      |> put_in_data(["attempts", edge.to], 1)
-      |> Map.put(:current, edge.to)
-
-    progress!(state)
-    step(state)
-  end
-
-  defp edge(state, from, on), do: Enum.find(state.edges, &(&1.from == from and &1.on == on))
-
-  defp put_step(state, id, outcome, output) do
-    state
-    |> put_in_data(["steps", id], %{"outcome" => outcome, "output" => output})
-    |> Map.update!(:data, &Map.delete(&1, "resume"))
-    |> Map.update!(:steps_done, &(&1 + 1))
-  end
-
-  defp put_in_data(state, [group, key], value) do
-    data = Map.update(state.data, group, %{key => value}, &Map.put(&1, key, value))
-    %{state | data: data}
-  end
-
-  defp waiting(state) do
-    state
-    |> Map.update!(:data, &Map.delete(&1, "resume"))
-    |> attributes(%{state: :waiting})
-  end
+  @impl Walk
+  def ended(state, nil), do: finished(:succeeded, nil, state)
+  def ended(state, message), do: finished(:failed, message, state)
 
   defp finished(final, error, state),
     do: attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
 
   defp failed(message), do: %{state: :failed, error: message, finished_at: DateTime.utc_now()}
-  defp failed(message, state), do: finished(:failed, message, state)
 
   defp attributes(state, final) do
     Map.merge(
@@ -275,71 +152,5 @@ defmodule MishkaAutomation.Engine.Advance do
       },
       final
     )
-  end
-
-  defp record!(state, piece) do
-    MishkaAutomation.StepRun
-    |> Ash.Changeset.for_create(
-      :record,
-      %{
-        run_id: piece.run_id,
-        step_id: piece.step["id"],
-        type: piece.step["type"],
-        visit: piece.visit,
-        attempt: piece.attempt,
-        key: Piece.key(piece.run_id, piece.step["id"], piece.visit),
-        execution_id: Piece.execution_id(piece)
-      },
-      state.opts
-    )
-    |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
-  end
-
-  defp settle!(state, step_run, attributes) do
-    step_run
-    |> Ash.Changeset.for_update(
-      :settle,
-      Map.put(attributes, :finished_at, DateTime.utc_now()),
-      state.opts
-    )
-    |> Ash.update!()
-  end
-
-  defp open_wait!(state, piece, attributes) do
-    wait =
-      MishkaAutomation.Wait
-      |> Ash.Changeset.for_create(
-        :open,
-        Map.merge(attributes, %{
-          run_id: piece.run_id,
-          step_id: piece.step["id"],
-          visit: piece.visit
-        }),
-        state.opts
-      )
-      |> Ash.create!()
-
-    :telemetry.execute(
-      [:mishka_cms, :automation_wait, :opened],
-      %{wait_ms: wait_ms(wait.until)},
-      %{
-        site_id: wait.site_id,
-        run_id: wait.run_id,
-        step_id: wait.step_id,
-        kind: wait.kind,
-        purpose: wait.purpose
-      }
-    )
-
-    wait
-  end
-
-  defp wait_ms(nil), do: 0
-  defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
-
-  defp progress!(state) do
-    state.run
-    |> Ash.Changeset.for_update(:progress, Map.delete(attributes(state, %{}), :asked), state.opts)
-    |> Ash.update!()
   end
 end
