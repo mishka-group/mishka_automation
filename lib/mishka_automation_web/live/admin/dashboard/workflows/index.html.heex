@@ -17,8 +17,10 @@ SPDX-License-Identifier: Apache-2.0
     <:sub>
       {if @all_sites,
         do:
-          gettext(
-            "Every workflow of every site in one list, each with its site. Filter, select many and change them together. Press one to open it."
+          ngettext(
+            "Every workflow of the %{count} site in one list, each with its site. Filter, select many and change them together. Press one to open it.",
+            "Every workflow of the %{count} sites in one list, each with its site. Filter, select many and change them together. Press one to open it.",
+            length(@choices.sites)
           ),
         else:
           gettext(

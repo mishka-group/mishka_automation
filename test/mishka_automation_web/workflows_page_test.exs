@@ -148,6 +148,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert Enum.sort(names(view)) == ["Here", "There"]
     assert has_element?(view, "[data-testid=workflow-site]", "shop")
+
+    sites =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#new-workflow-site-pick option")
+      |> Enum.count()
+
+    assert sites >= 2
+    assert render(view) =~ "Every workflow of the #{sites} sites in one list"
   end
 
   test "three ticked rows pause together, and Undo turns them on again", ctx do
