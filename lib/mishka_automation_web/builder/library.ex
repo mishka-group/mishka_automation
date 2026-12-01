@@ -130,16 +130,32 @@ defmodule MishkaAutomationWeb.Builder.Library do
   end
 
   @doc """
-  The small line under a step's name: its type, and how often it is tried again when it fails
+  The small line under a step's name, read from the step as the draft holds it (`"type"`,
+  `"settings"`, `"retry"`): `new · not set up yet` while its settings do not build with its step
+  type's settings module, then its type and how often it is tried again when it fails
   (`http · 2 retries`).
   """
   @spec line(map()) :: String.t()
   def line(step) do
     retries = (get_in(step, ["retry", "max_attempts"]) || 3) - 1
 
-    case retries do
-      0 -> step["type"]
-      n -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
+    case {set_up?(step), retries} do
+      {false, _retries} -> gettext("new · not set up yet")
+      {true, 0} -> step["type"]
+      {true, n} -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
     end
   end
+
+  # A step type that is not installed shows its type; the draft's problems say the rest.
+  defp set_up?(%{"type" => type} = step) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> builds?(module.__step_type__().settings, step["settings"] || %{})
+      :error -> true
+    end
+  end
+
+  defp builds?(nil, _settings), do: true
+
+  defp builds?(settings_module, settings),
+    do: match?({:ok, _built}, settings_module.builder(settings))
 end
