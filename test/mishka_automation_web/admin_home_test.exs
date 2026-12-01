@@ -60,6 +60,11 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              MishkaAutomationWeb.Builder.WorkflowKind
            )
            |> Keyword.take([:node, :container]) == [node: "step", container: "group"]
+
+    assert {:ok, "The builder needs a wide screen." <> _rest} =
+             MishkaCmsCore.Builder.Kind.Info.chrome_narrow_notice(
+               MishkaAutomationWeb.Builder.WorkflowKind
+             )
   end
 
   test "the entry is a link under Plugins with its pages under it, and every page is gated" do

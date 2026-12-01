@@ -42,6 +42,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   chrome do
     library_width(292)
     window(width: 620, radius: 20)
+
+    narrow_notice(
+      "The builder needs a wide screen. On a phone you can read a workflow, run it, pause it and answer its cards."
+    )
   end
 
   palette do
