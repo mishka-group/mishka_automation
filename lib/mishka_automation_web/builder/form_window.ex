@@ -158,12 +158,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       data-testid={"builder-form-#{@form}"}
       class={[
         @close &&
-          "fixed inset-0 z-[90] flex items-start justify-center bg-[#17161a]/[.44] px-5 pt-[9vh]"
+          "fixed inset-0 z-[90] flex items-center justify-center bg-[#17161a]/[.42] px-6 py-8 max-[560px]:p-0"
       ]}
     >
       <div class={[
         "w-full bg-white",
-        @close && "max-w-[560px] rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)]"
+        @close &&
+          "max-h-[calc(100vh-64px)] max-w-[620px] overflow-y-auto rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
         <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
           <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">

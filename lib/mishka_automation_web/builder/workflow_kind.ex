@@ -36,6 +36,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     node_component({MishkaAutomationWeb.Builder.Nodes, :step})
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})
     edge_label_component({MishkaAutomationWeb.Builder.Nodes, :pipe_label})
+    edge_colours(plain: "#8a877f", ok: "#1f9d6b", no: "#c8546d", loop: "#e0a23a")
+  end
+
+  chrome do
+    library_width(292)
+    window(width: 620, radius: 20)
   end
 
   palette do

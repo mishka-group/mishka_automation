@@ -21,4 +21,5 @@
 - The builder's forms and rail tabs say #33's sentences as toasts ("The step is called … now.", "The pipe … was added to the draft.", "v2 is live. New runs use it."), and a toolbar's form closes its window once its change is made.
 - The trigger is its own part on the builder's canvas, first in the first group and never a step: the library's Triggers (Schedule, Webhook, CMS event, Chat message, Signal, By hand) set how the workflow starts at once, and choosing it sets up what it starts on, saved as you type.
 - The builder's address names the chosen step and group as #33 does: `?step=fetch`, `?group=collect`.
+- The builder is drawn as the design draws it: a library 292 px wide whose tiles keep their whole name, amber loop pipes (green, red and grey for the rest), and forms in the design's window, 620 px wide with 20 px corners, in the middle of the page.
 - The Logs chip of a step: what it did in its latest runs, newest first, streamed ten at a time, with how many finished well and its usual time.
