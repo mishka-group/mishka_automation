@@ -25,6 +25,9 @@ defmodule MishkaAutomation.StepRun do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Signals
+
   postgres do
     table "mishka_automation_step_runs"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -73,6 +76,59 @@ defmodule MishkaAutomation.StepRun do
       upsert_fields []
     end
 
+    read :gate do
+      description "One gate by its id; a branch's end reads it with a row lock (`Changes.LockGate`)."
+      argument :id, :uuid, allow_nil?: false
+      get? true
+      filter expr(id == ^arg(:id))
+    end
+
+    read :open_in_gate do
+      description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting])
+    end
+
+    update :count_branch do
+      description "A branch ended (`:branch_ended`, inline, under the gate's lock): two atomic adds, then the gate's rule."
+      require_atomic? false
+      argument :ok, :integer, allow_nil?: false
+      argument :failed, :integer, allow_nil?: false
+      change atomic_update(:branches_ok, expr(branches_ok + ^arg(:ok)))
+      change atomic_update(:branches_failed, expr(branches_failed + ^arg(:failed)))
+      emit Signals, :slot_freed, dynamic?: true
+      change Changes.CloseGate
+    end
+
+    update :close_gate do
+      description "The gate's rule is met, or its run was cancelled: its open branches are skipped and, unless cancelled, its run wakes at the join."
+      require_atomic? false
+
+      argument :closed_as, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:succeeded, :failed, :cancelled]]
+
+      argument :closed_reason, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:rule, :timed_out, :cancelled]]
+
+      change filter(expr(is_nil(closed_at)))
+      change set_attribute(:closed_as, arg(:closed_as))
+      change set_attribute(:closed_reason, arg(:closed_reason))
+      change set_attribute(:state, arg(:closed_as))
+      change set_attribute(:closed_at, &DateTime.utc_now/0)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit Signals, :gate_closed, fields: [gate_id: :id]
+      emit Signals, :wait_ended, dynamic?: true
+      change Changes.WakeJoin
+    end
+
+    update :skip do
+      description "Its branch's gate closed while it ran or waited (`:gate_closed`)."
+      change set_attribute(:state, :skipped)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
     update :settle do
       description "The engine writes how the piece ended."
       accept [:state, :outcome, :output, :error, :finished_at]
@@ -80,11 +136,39 @@ defmodule MishkaAutomation.StepRun do
   end
 
   policies do
-    bypass [action([:record, :open_gate, :settle]), AshOban.Checks.AshObanInteraction] do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:record, :open_gate, :settle]) do
+    bypass [
+      action([:record, :open_gate, :settle, :close_gate]),
+      AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    bypass [action_type(:read), signal_in(Signals, :branch_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action(:count_branch), signal_in(Signals, :branch_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action([:open_in_gate, :skip]), signal_in(Signals, :gate_closed)] do
+      authorize_if always()
+    end
+
+    policy action([
+             :gate,
+             :open_in_gate,
+             :record,
+             :open_gate,
+             :settle,
+             :count_branch,
+             :close_gate,
+             :skip
+           ]) do
       forbid_if always()
     end
   end
@@ -196,6 +280,13 @@ defmodule MishkaAutomation.StepRun do
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
     belongs_to :branch, MishkaAutomation.Branch, public?: true
     has_many :branches, MishkaAutomation.Branch, destination_attribute: :gate_id, public?: true
+  end
+
+  signals_in do
+    from Signals do
+      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
+      on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
+    end
   end
 
   identities do

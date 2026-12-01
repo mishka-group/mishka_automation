@@ -8,15 +8,25 @@ defmodule MishkaAutomation.Signals do
   `docs/agents/ash.md`): the resource that acts emits, the one that reacts listens, and neither
   depends on the other, only on this contract.
 
-    * `:wait_ended`: a `MishkaAutomation.Wait` ended (a person answered, or its time came).
-      `MishkaAutomation.Run` listens with `:wake`, inline, in the wait's own transaction: a run that
-      refuses to wake rolls the wait back.
+    * `:wait_ended`: a `MishkaAutomation.Wait` of a run ended (a person answered, or its time
+      came), or a gate closed (`MishkaAutomation.StepRun :close_gate`, the payload names the
+      gate). `MishkaAutomation.Run` listens with `:wake`, inline, in the emitter's own
+      transaction: a run that refuses to wake rolls the emitter back.
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
       run's open waits with `:close`, inline.
+    * `:branch_ended`: a `MishkaAutomation.Branch` ended, with how many of its items succeeded
+      and failed. Its gate counts them with `MishkaAutomation.StepRun :count_branch`, inline,
+      under the gate's row lock the branch took first.
+    * `:slot_freed`: a branch ended and its gate stays open. The next `pending` branch of the
+      gate's window starts (`MishkaAutomation.Branch :release`), inline.
+    * `:gate_closed`: a gate's rule was met, or its run was cancelled. Its open branches are
+      skipped (`MishkaAutomation.Branch :skip`) and their open step runs too
+      (`MishkaAutomation.StepRun :skip`), inline.
 
-  A listener that does slow work, or that an agent should hear later, takes another delivery
-  (`delivery: {AshOban.Signals, queue: :automation}` runs it as a job after commit, with retries);
-  the emitters do not change. Every emitted signal fires `[:ash, :signal, :emitted]`.
+  The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
+  would take them the other way round runs after commit (`delivery: {AshOban.Signals, queue:
+  :automation}`, a job that retries); the emitters do not change. Every emitted signal fires
+  `[:ash, :signal, :emitted]`.
 
   Another extension never listens here: it extends Automation through mishka_installer events
   (`MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook`).
@@ -26,7 +36,7 @@ defmodule MishkaAutomation.Signals do
 
   signals do
     signal :wait_ended do
-      description "A wait ended; its run goes on with the answer for its step."
+      description "A wait ended, or a gate closed; its run goes on with the answer for its step."
       argument :run_id, :uuid, allow_nil?: false
       argument :step_id, :string, allow_nil?: false
       argument :visit, :integer, allow_nil?: false
@@ -34,8 +44,25 @@ defmodule MishkaAutomation.Signals do
     end
 
     signal :run_cancelled do
-      description "A run was cancelled; its open waits close."
+      description "A run was cancelled; its open waits close and its open gates close."
       argument :run_id, :uuid, allow_nil?: false
+    end
+
+    signal :branch_ended do
+      description "A branch ended; its gate counts its items."
+      argument :gate_id, :uuid, allow_nil?: false
+      argument :ok, :integer, allow_nil?: false
+      argument :failed, :integer, allow_nil?: false
+    end
+
+    signal :slot_freed do
+      description "A branch ended and its gate stays open; the next pending branch starts."
+      argument :gate_id, :uuid, allow_nil?: false
+    end
+
+    signal :gate_closed do
+      description "A gate closed; the branches still open are skipped."
+      argument :gate_id, :uuid, allow_nil?: false
     end
   end
 end

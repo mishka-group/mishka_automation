@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Branch do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Signals
+
   @open [:pending, :ready, :running, :waiting]
 
   postgres do
@@ -76,6 +79,20 @@ defmodule MishkaAutomation.Branch do
       filter expr(gate_id == ^arg(:gate_id) and state in ^@open)
     end
 
+    read :next_pending do
+      description "The first branch of a gate still waiting for a slot: the one `:slot_freed` starts."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(gate_id == ^arg(:gate_id) and state == :pending)
+      prepare build(sort: [index: :asc], limit: 1)
+    end
+
+    read :first_failed do
+      description "A gate's first failed branch: the one a failed join names."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(gate_id == ^arg(:gate_id) and state == :failed)
+      prepare build(sort: [index: :asc], limit: 1)
+    end
+
     create :open do
       description "The engine opens a gate's branches; opening them again adds nothing."
 
@@ -97,17 +114,59 @@ defmodule MishkaAutomation.Branch do
       upsert_identity :one_per_index
       upsert_fields []
     end
+
+    update :finish do
+      description "The branch ended: it locks its gate first, ends only from ready or running, and its gate counts it in this transaction."
+      require_atomic? false
+      accept [:state, :output, :error, :data, :current_step_id, :steps_done]
+      validate attribute_in(:state, [:succeeded, :failed])
+      change Changes.LockGate
+      change filter(expr(state in [:ready, :running]))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit Signals, :branch_ended, dynamic?: true
+      change Changes.EmitBranchEnded
+    end
+
+    update :release do
+      description "A slot of its gate's window is free (`:slot_freed`): the branch may start."
+      require_atomic? false
+      change filter(expr(state == :pending))
+      change set_attribute(:state, :ready)
+    end
+
+    update :skip do
+      description "Its gate closed before it ended (`:gate_closed`)."
+      change set_attribute(:state, :skipped)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
   end
 
   policies do
-    bypass [
-      action([:engine_read, :of_gate, :open_of_gate, :open]),
-      AshOban.Checks.AshObanInteraction
-    ] do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open]) do
+    bypass [action([:open, :finish]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [action([:open_of_gate, :skip]), signal_in(Signals, :gate_closed)] do
+      authorize_if always()
+    end
+
+    bypass [action([:next_pending, :release]), signal_in(Signals, :slot_freed)] do
+      authorize_if always()
+    end
+
+    policy action([
+             :engine_read,
+             :open_of_gate,
+             :next_pending,
+             :open,
+             :finish,
+             :release,
+             :skip
+           ]) do
       forbid_if always()
     end
   end
@@ -199,6 +258,13 @@ defmodule MishkaAutomation.Branch do
     belongs_to :parent, MishkaAutomation.Branch,
       public?: true,
       description: "The branch whose own gate this one sits under; nil under the run's gate."
+  end
+
+  signals_in do
+    from Signals do
+      on :gate_closed, :skip, read_action: :open_of_gate, args: [:gate_id]
+      on :slot_freed, :release, read_action: :next_pending, args: [:gate_id]
+    end
   end
 
   identities do

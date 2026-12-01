@@ -36,6 +36,14 @@ post <https://ash-hq.org/blog/introducing-signals/>.
 |---|---|---|
 | `:wait_ended` (run, step, visit, payload) | `Wait :answer`, `Wait :expire` (`Changes.EmitWaitEnded`, dynamic, it computes the payload) | `Run :wake`, inline, `get_by: [id: :run_id]` |
 | `:run_cancelled` (run) | `Run :cancel` | `Wait :close`, inline, on `read_action: :open_of_run` |
+| `:wait_ended` (as above, payload `%{"gate_id" => …}`) | `StepRun :close_gate` (`Changes.WakeJoin`), unless cancelled | `Run :wake`, inline |
+| `:branch_ended` (gate, ok, failed) | `Branch :finish` (`Changes.EmitBranchEnded`, after `Changes.LockGate` took the gate's row lock) | `StepRun :count_branch`, inline, `get_by: [id: :gate_id]` |
+| `:slot_freed` (gate) | `StepRun :count_branch` when the gate stays open (`Changes.CloseGate`) | `Branch :release`, inline, on `read_action: :next_pending` |
+| `:gate_closed` (gate) | `StepRun :close_gate` | `Branch :skip` on `:open_of_gate` and `StepRun :skip` on `:open_in_gate`, inline |
+
+**Lock order (ADR 0005, 0006):** a transaction locks at most one gate, and first; then that
+gate's branch rows; then one row above (the run, or a parent branch). A listener that would go
+the other way is delivered after commit by `AshOban.Signals`.
 
 The listeners' policies are `signal_in/2` (for the action and the read that selects the records),
 so no person can run them by hand. Both are inline: a listener that refuses rolls the emitter back.
