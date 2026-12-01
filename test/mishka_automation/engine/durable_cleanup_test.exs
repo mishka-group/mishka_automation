@@ -72,4 +72,85 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 1, failed: 0},
                      %{run_id: ^run_id}}
   end
+
+  test "a piece that ends after a cancelled run's records were deleted has its own deleted too",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    approval = %{
+      "id" => "ask",
+      "group" => "each",
+      "type" => "approval",
+      "name" => "Ask",
+      "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Late"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [
+        %{
+          "key" => "each",
+          "name" => "Each",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.items"}
+        }
+      ],
+      "steps" => [approval]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts)
+      |> MishkaAutomation.publish_workflow!(opts)
+
+    :ok = MishkaAutomation.Engine.ensure_started()
+    before = records()
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: %{"items" => [1]}}, opts)
+    drain()
+    {:ok, run} = MishkaAutomation.cancel_run(MishkaAutomation.get_run!(run.id, opts), opts)
+    drain()
+    AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
+    assert records() == before
+
+    # a piece of the run that was in flight writes its records after the delete
+    [branch] = MishkaAutomation.list_branches!(opts) |> Enum.filter(&(&1.run_id == run.id))
+
+    piece = %{
+      run_id: run.id,
+      scope: branch.scope,
+      step: %{"id" => "late", "type" => "condition", "settings" => %{"rules" => []}},
+      visit: 1,
+      attempt: 1,
+      data: %{}
+    }
+
+    {:done, _} = MishkaAutomation.Engine.Piece.run(piece)
+    assert records() > before
+
+    MishkaAutomation.StepRun
+    |> Ash.Changeset.for_create(
+      :record,
+      %{
+        run_id: run.id,
+        branch_id: branch.id,
+        step_id: "late",
+        type: "condition",
+        visit: 1,
+        attempt: 1,
+        key: "late",
+        execution_id: MishkaAutomation.Engine.Piece.execution_id(piece)
+      },
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}}
+    )
+    |> Ash.create!()
+
+    # its job then finds the run ended and asks for the delete once more
+    assert :skipped = MishkaAutomation.Engine.Branches.advance(branch, ctx.admin)
+    drain()
+    assert records() == before
+  end
+
+  defp drain, do: MishkaAutomation.Test.Engine.drain()
 end

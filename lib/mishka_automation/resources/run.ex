@@ -193,6 +193,13 @@ defmodule MishkaAutomation.Run do
       change Changes.ForgetPieces
     end
 
+    update :forget_again do
+      description "A piece of this ended run finished after its Durable records were deleted: they are deleted once more."
+      require_atomic? false
+      change set_attribute(:pieces_forgotten_at, nil)
+      change Changes.ForgetAgain
+    end
+
     update :fail do
       description "The job failed for good: the run fails with its error."
       require_atomic? false
@@ -228,7 +235,7 @@ defmodule MishkaAutomation.Run do
     end
 
     bypass [
-      action([:advance, :progress, :ask, :forget_pieces, :fail]),
+      action([:advance, :progress, :ask, :forget_pieces, :forget_again, :fail]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -238,7 +245,7 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy action([:advance, :progress, :ask, :forget_pieces, :wake, :fail]) do
+    policy action([:advance, :progress, :ask, :forget_pieces, :forget_again, :wake, :fail]) do
       forbid_if always()
     end
 

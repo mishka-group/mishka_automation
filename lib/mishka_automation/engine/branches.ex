@@ -506,9 +506,26 @@ defmodule MishkaAutomation.Engine.Branches do
 
     :telemetry.span([:mishka_cms, :automation_branch], metadata, fn ->
       answer = walk(branch, opts)
+      :ok = late(answer, branch, opts)
       {answer, Map.put(metadata, :answer, answer)}
     end)
   end
+
+  # A branch that stopped because its run had ended may have run a piece after the run's Durable
+  # records were deleted; the run deletes them once more.
+  defp late(:skipped, branch, opts) do
+    case MishkaAutomation.get_run(branch.run_id, opts) do
+      {:ok, %{state: state, pieces_forgotten_at: %DateTime{}} = run}
+      when state in [:succeeded, :failed, :cancelled] ->
+        run |> Ash.Changeset.for_update(:forget_again, %{}, opts) |> Ash.update!()
+        :ok
+
+      _going ->
+        :ok
+    end
+  end
+
+  defp late(_answer, _branch, _opts), do: :ok
 
   defp walk(branch, opts) do
     :ok = Advance.safe!()
