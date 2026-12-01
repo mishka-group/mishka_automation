@@ -25,10 +25,19 @@ defmodule MishkaAutomation.Engine.Branches do
   `:start` moves the branch to `running`, then its cursor walks with
   `MishkaAutomation.Engine.Walk` up to the join step: before each step a checkpoint reads that the
   branch still runs and its run has not ended; a piece runs under the scope
-  `run:g<gate visit>:<branch key>`, so a group a loop runs again keeps its rounds apart. The
-  branch then ends with `:finish` (the gate counts it in that transaction), waits with `:park`, or
-  stops when the checkpoint or a stale end says the gate skipped it. A fan-out met inside a branch
-  fails the branch: a group holds no group.
+  `<scope>:g<gate visit>:<branch key>`, so a group a loop runs again keeps its rounds apart and
+  two levels never share a key. The branch then ends with `:finish` (the gate counts it in that
+  transaction), waits with `:park`, or stops when the checkpoint or a stale end says the gate
+  skipped it.
+
+  ## A group inside a group
+
+  A branch that meets a fan-out opens a gate of its own (its `branch_id`), its children
+  (`parent_id`, `depth` + 1) and parks at the join; the children's jobs are queued once it waits.
+  That gate's close wakes it there (`:inner_gate_closed`), and it joins the way a run does. A
+  transaction locks at most one gate, first; then that gate's branch rows; then one row above (the
+  run or the parent branch). Work that goes down, cancelling the gates under a closing gate, runs
+  after commit (`StepRun :cancel_gate` on `:open_gates_under`).
 
   ## The join (`join/2`)
 
@@ -57,7 +66,7 @@ defmodule MishkaAutomation.Engine.Branches do
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepTypes.Condition
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, Parts}
 
   @groups ["fan_out", "for_each"]
 
@@ -125,7 +134,7 @@ defmodule MishkaAutomation.Engine.Branches do
     starts =
       state.edges
       |> Enum.filter(&(&1.from == id and &1.on == "ok"))
-      |> Enum.map(&%{key: &1.to, start: &1.to, item: nil})
+      |> Enum.map(&%{key: branch_key(&1.to), start: &1.to, item: nil})
 
     {:ok, starts}
   end
@@ -144,6 +153,14 @@ defmodule MishkaAutomation.Engine.Branches do
       _other ->
         {:error,
          gettext("Step %{id} goes through %{path}, which is not a list.", id: id, path: path)}
+    end
+  end
+
+  # a branch that starts at a group inside the group is named after that group
+  defp branch_key(to) do
+    case String.split(to, Parts.made(), parts: 2) do
+      [group, _made] -> group
+      [step] -> step
     end
   end
 
@@ -287,6 +304,7 @@ defmodule MishkaAutomation.Engine.Branches do
       :open_gate,
       %{
         run_id: state.run.id,
+        branch_id: state.owner.place(state).branch_id,
         step_id: step["id"],
         type: step["type"],
         visit: visit,
@@ -319,6 +337,8 @@ defmodule MishkaAutomation.Engine.Branches do
       %{
         run_id: state.run.id,
         gate_id: gate.id,
+        parent_id: gate.branch_id,
+        depth: depth(state),
         index: index,
         key: start.key,
         scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
@@ -343,6 +363,9 @@ defmodule MishkaAutomation.Engine.Branches do
     )
     |> opened_rows()
   end
+
+  defp depth(%{branch: %{depth: depth}}), do: depth + 1
+  defp depth(_run_cursor), do: 1
 
   defp keep(row, nil), do: row
 
@@ -504,15 +527,15 @@ defmodule MishkaAutomation.Engine.Branches do
   defp live(false), do: {:stop, :skipped}
 
   @impl Walk
-  def own("join", state), do: {:done, finish(state, :succeeded, state.last, nil)}
+  def own("join", %{current: id, data: %{"resume" => %{"step_id" => id} = resume}} = state) do
+    case resume["payload"] do
+      %{"gate_id" => gate_id} -> {:done, join(state, gate_id)}
+      _other -> {:done, finish(state, :succeeded, state.last, nil)}
+    end
+  end
 
-  def own(type, %{current: id} = state) when type in @groups,
-    do:
-      {:done,
-       Walk.fail(
-         state,
-         gettext("Step %{id} starts a group inside a group, which a branch cannot run.", id: id)
-       )}
+  def own("join", state), do: {:done, finish(state, :succeeded, state.last, nil)}
+  def own(type, state) when type in @groups, do: {:done, open(state)}
 
   def own(_type, _state), do: :walk
 
@@ -565,6 +588,7 @@ defmodule MishkaAutomation.Engine.Branches do
     |> Ash.Changeset.for_update(:park, cursor(state), state.opts)
     |> Ash.update()
     |> moved()
+    |> parked(state)
     |> answer(:waiting)
   end
 
@@ -602,6 +626,14 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   defp moved({:error, error}), do: raise(Ash.Error.to_error_class(error))
+
+  # a branch that opened a gate of its own queues its children only once it waits
+  defp parked({:ok, branch}, state) do
+    EnqueueBranch.enqueue(Map.get(state, :branches, []), state.opts[:actor])
+    {:ok, branch}
+  end
+
+  defp parked(other, _state), do: other
 
   defp answer({:ok, _branch}, answer), do: answer
   defp answer(:stale, _answer), do: :skipped

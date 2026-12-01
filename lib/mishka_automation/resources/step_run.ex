@@ -55,6 +55,7 @@ defmodule MishkaAutomation.StepRun do
 
       accept [
         :run_id,
+        :branch_id,
         :step_id,
         :type,
         :visit,
@@ -103,6 +104,17 @@ defmodule MishkaAutomation.StepRun do
              )
     end
 
+    read :open_gates_under do
+      description "The open gates of a closing gate's branches: groups inside the group, cancelled after commit."
+      argument :gate_id, :uuid, allow_nil?: false
+
+      filter expr(
+               branch.gate_id == ^arg(:gate_id) and not is_nil(join_step_id) and is_nil(closed_at)
+             )
+
+      pagination keyset?: true, required?: false
+    end
+
     read :of_run do
       description "A run's step runs: the execution ids whose Jido.Durable records are deleted once it ended."
       argument :run_id, :uuid, allow_nil?: false
@@ -146,6 +158,7 @@ defmodule MishkaAutomation.StepRun do
       change set_attribute(:finished_at, &DateTime.utc_now/0)
       emit Signals, :gate_closed, fields: [gate_id: :id]
       emit Signals, :wait_ended, dynamic?: true
+      emit Signals, :inner_gate_closed, dynamic?: true
       change Changes.WakeJoin
     end
 
@@ -198,6 +211,10 @@ defmodule MishkaAutomation.StepRun do
       authorize_if always()
     end
 
+    bypass [action([:open_gates_under, :cancel_gate]), signal_in(Signals, :gate_closed)] do
+      authorize_if always()
+    end
+
     bypass [action([:open_in_gate, :skip]), signal_in(Signals, :gate_closed)] do
       authorize_if always()
     end
@@ -212,6 +229,7 @@ defmodule MishkaAutomation.StepRun do
              :close_gate,
              :cancel_gate,
              :open_gates_of_run,
+             :open_gates_under,
              :skip
            ]) do
       forbid_if always()
@@ -331,6 +349,12 @@ defmodule MishkaAutomation.StepRun do
     from Signals do
       on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
       on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
+
+      on :gate_closed, :cancel_inner_gates,
+        action: :cancel_gate,
+        read_action: :open_gates_under,
+        args: [:gate_id],
+        delivery: {AshOban.Signals, queue: :automation}
 
       on :run_cancelled, :cancel_gate,
         read_action: :open_gates_of_run,

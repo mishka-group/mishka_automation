@@ -211,4 +211,85 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
       assert run(ctx).state == :running
     end
   end
+
+  # An outer gate of 2 branches, each waiting at its own join for an inner gate of @n branches.
+  defp nested!(ctx) do
+    {outer, parents} =
+      open!(ctx, 2, "fail") |> then(fn {gate, branches} -> {gate, Enum.take(branches, 2)} end)
+
+    for parent <- parents do
+      Repo.query!(
+        "UPDATE mishka_automation_branches SET state = 'waiting', current_step_id = 'inner_join' WHERE id = $1",
+        [
+          Ecto.UUID.dump!(parent.id)
+        ]
+      )
+
+      gate =
+        StepRun
+        |> Ash.Changeset.for_create(
+          :open_gate,
+          %{
+            run_id: ctx.run.id,
+            branch_id: parent.id,
+            step_id: "inner",
+            type: "for_each",
+            visit: 1,
+            key: "#{parent.scope}:inner:1",
+            execution_id: "#{parent.scope}:inner:1:1",
+            join_step_id: "inner_join",
+            branches_total: @n,
+            branches_needed: 2,
+            join: "count",
+            window: @n,
+            on_failure: "fail"
+          },
+          ctx.engine
+        )
+        |> Ash.create!()
+
+      %{records: children} =
+        0..(@n - 1)
+        |> Enum.map(
+          &%{
+            run_id: ctx.run.id,
+            gate_id: gate.id,
+            parent_id: parent.id,
+            depth: 2,
+            index: &1,
+            key: "#{&1}",
+            scope: "#{parent.scope}:g1:#{&1}",
+            current_step_id: "get",
+            state: :running
+          }
+        )
+        |> Ash.bulk_create(
+          MishkaAutomation.Branch,
+          :open,
+          Keyword.merge(ctx.engine, return_records?: true, return_errors?: true)
+        )
+
+      {parent, gate, children}
+    end
+    |> then(&{outer, &1})
+  end
+
+  test "nested gates: #{2 * @n} inner branches end at once, each inner gate closes once and wakes its parent, no deadlock",
+       ctx do
+    {_outer, levels} = nested!(ctx)
+    children = Enum.flat_map(levels, fn {_parent, _gate, children} -> children end)
+    results = finish_all(ctx, children, fn _ -> :succeeded end)
+
+    for {:error, error} <- results do
+      assert %Ash.Error.Invalid{errors: [%Ash.Error.Changes.StaleRecord{} | _]} = error
+    end
+
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 4
+    assert [_, _] = closes()
+
+    for {parent, gate, _children} <- levels do
+      assert gate(ctx, gate).closed_as == :succeeded
+      assert Ash.get!(MishkaAutomation.Branch, parent.id, ctx.engine).state == :ready
+    end
+  end
 end

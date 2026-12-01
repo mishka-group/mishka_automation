@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Signals do
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
       run's open waits with `:close`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
       open gates as cancelled after commit (`AshOban.Signals`), which skips their branches.
+    * `:inner_gate_closed`: a gate a branch opened (a group inside a group) closed.
+      `MishkaAutomation.Branch :wake` listens on `:waiting_one`, inline: a parent the gate above
+      already skipped matches no row, and the inner gate still closes truthfully.
     * `:branch_ended`: a `MishkaAutomation.Branch` ended, with how many of its items succeeded
       and failed. Its gate counts them with `MishkaAutomation.StepRun :count_branch`, inline,
       under the gate's row lock the branch took first.
@@ -60,6 +63,14 @@ defmodule MishkaAutomation.Signals do
       argument :step_id, :string, allow_nil?: false
       argument :visit, :integer, allow_nil?: false
       argument :payload, :map, description: "What the step is handed; nil before a retry."
+    end
+
+    signal :inner_gate_closed do
+      description "A gate a branch opened closed; that branch goes on at its join."
+      argument :branch_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map
     end
 
     signal :branch_ended do

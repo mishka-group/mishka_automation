@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.WakeJoin do
   A gate that closed as succeeded or failed is a wait that ended: it emits `:wait_ended`
   (`MishkaAutomation.Signals`) for its run's join step, with the gate's id as the payload, so
   `MishkaAutomation.Run :wake` puts the run back on its queue, the same contract a timer or a
-  person's answer uses. A gate closed as cancelled wakes nothing: its run was cancelled.
+  person's answer uses; a gate a branch opened wakes that branch instead (`:inner_gate_closed`).
+  A gate closed as cancelled wakes nothing.
 
   ## Telemetry
 
@@ -40,6 +41,15 @@ defmodule MishkaAutomation.Resources.Changes.WakeJoin do
   end
 
   defp wake(%{closed_as: :cancelled}, _changeset), do: :ok
+
+  defp wake(%{branch_id: branch_id} = gate, changeset) when is_binary(branch_id) do
+    Ash.Signals.emit(changeset, Signals, :inner_gate_closed, %{
+      branch_id: branch_id,
+      step_id: gate.join_step_id,
+      visit: gate.visit,
+      payload: %{"gate_id" => gate.id}
+    })
+  end
 
   defp wake(gate, changeset) do
     Ash.Signals.emit(changeset, Signals, :wait_ended, %{

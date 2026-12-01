@@ -106,6 +106,13 @@ defmodule MishkaAutomation.Branch do
       filter expr(run_id == ^arg(:run_id))
     end
 
+    read :waiting_one do
+      description "One branch while it waits: the one a gate it opened wakes at its join."
+      argument :branch_id, :uuid, allow_nil?: false
+      filter expr(id == ^arg(:branch_id) and state == :waiting)
+      pagination keyset?: true, required?: false
+    end
+
     read :next_pending do
       description "The first branch of a gate still waiting for a slot: the one `:slot_freed` starts."
       argument :gate_id, :uuid, allow_nil?: false
@@ -245,6 +252,10 @@ defmodule MishkaAutomation.Branch do
       authorize_if always()
     end
 
+    bypass [action([:waiting_one, :wake]), signal_in(Signals, :inner_gate_closed)] do
+      authorize_if always()
+    end
+
     bypass [action([:next_pending, :release]), signal_in(Signals, :slot_freed)] do
       authorize_if always()
     end
@@ -252,6 +263,7 @@ defmodule MishkaAutomation.Branch do
     policy action([
              :engine_read,
              :live,
+             :waiting_one,
              :open_of_gate,
              :next_pending,
              :open,
@@ -361,6 +373,12 @@ defmodule MishkaAutomation.Branch do
     from Signals do
       on :gate_closed, :skip, read_action: :open_of_gate, args: [:gate_id]
       on :slot_freed, :release, read_action: :next_pending, args: [:gate_id]
+
+      on :inner_gate_closed, :wake_at_join,
+        action: :wake,
+        read_action: :waiting_one,
+        args: [:branch_id],
+        inputs: [:step_id, :visit, :payload]
 
       on :branch_wait_ended, :wake,
         get_by: [id: :branch_id],
