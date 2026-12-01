@@ -14,3 +14,4 @@
 - The Group tab of the builder: how its steps run and its rules for the whole group (failure rule, join, retry and then, at most at once, items, time limit), every choice from the group-rule plugins and saved as you type, what an empty rule inherits, and the pipes that leave it, a loop's cap changed in place.
 - The Publish tab of the builder (and its Versions drawer): the real checks of the draft, whether a run is in flight, the Publish form (what changed), and every version with Roll back, which asks why and makes the old version live again as a new one and the draft.
 - The latest run is drawn over the builder's canvas as it moves (dots on steps, the live link, the run log line), followed on the site's run topics; "Hide the latest run" hides it.
+- The Logs chip of a step: what it did in its latest runs, newest first, streamed ten at a time, with how many finished well and its usual time.

@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepSetup`), saved as you type;
     * **Guard**: what the workflow's level means for this step, its timeout and its tries
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
+    * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
@@ -257,6 +258,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         />
       </div>
 
+      <div :if={@chip == "logs"} class="px-4 py-3">
+        <.live_component
+          module={MishkaAutomationWeb.Builder.StepLogs}
+          id={"step-logs-#{@step.id}"}
+          step={@step}
+          session={@session}
+          current_user={@current_user}
+        />
+      </div>
+
       <.live_component
         :if={@form}
         module={FormWindow}
@@ -272,7 +283,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp chips do
-    [{"setup", gettext("Setup")}, {"guard", gettext("Guard")}]
+    [{"setup", gettext("Setup")}, {"guard", gettext("Guard")}, {"logs", gettext("Logs")}]
   end
 
   defp info(type) do
