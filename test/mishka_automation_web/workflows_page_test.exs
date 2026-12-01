@@ -16,9 +16,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   @draft %{
     "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
         "id" => "wait",
+        "group" => "main",
         "type" => "delay",
         "name" => "Wait a bit",
         "settings" => %{"seconds" => 5}

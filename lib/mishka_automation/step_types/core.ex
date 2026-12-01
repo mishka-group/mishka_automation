@@ -19,7 +19,10 @@ defmodule MishkaAutomation.StepTypes.Core do
     StepTypes.Delay,
     StepTypes.Condition,
     StepTypes.Approval,
-    StepTypes.Question
+    StepTypes.Question,
+    StepTypes.FanOut,
+    StepTypes.ForEach,
+    StepTypes.Join
   ]
 
   @doc "The core step type modules."

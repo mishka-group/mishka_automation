@@ -7,6 +7,10 @@ defmodule MishkaAutomation.Workflow.Step do
   One step of a workflow: its id, its step type, its name and the rules the engine runs it by.
   Its settings are built by `MishkaAutomation.Workflow.Definition` with the step type's own
   settings module, since only the registry knows which one (`MishkaAutomation.StepTypes`).
+
+  `group` names the Builder's group the step sits in (`MishkaAutomation.Workflow.Draft`). A step
+  `MishkaAutomation.Workflow.Draft.compile/1` makes for a pipe's condition names that pipe
+  instead (`pipe`, its place from 1), so a problem found on it is shown on the pipe.
   """
 
   use GuardedStruct
@@ -75,6 +79,15 @@ defmodule MishkaAutomation.Workflow.Step do
     field :position, map(),
       default: %{},
       doc: "Where the Builder draws it; built with `MishkaAutomation.Workflow.Step.Position`."
+
+    field :group, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
+      doc: "The key of the Builder's group it sits in."
+
+    field :pipe, integer(),
+      derives: "validate(optional=[integer, min_len=1, max_len=2000])",
+      doc: "The place, from 1, of the pipe whose condition this step checks."
   end
 
   @doc false

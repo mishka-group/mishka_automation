@@ -5,14 +5,16 @@
 defmodule MishkaAutomation.Resources.Changes.VersionCounts do
   @moduledoc """
   The counts a `MishkaAutomation.Version` keeps for the Workflows page: its steps, its AI and
-  agent steps and its tool calls, read from the step types of its definition.
+  agent steps and its tool calls, read from the step types of its definition. Only the steps a
+  person made count, not the ones a group or a pipe compiled to
+  (`MishkaAutomation.Workflow.Draft.made?/1`).
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -26,7 +28,10 @@ defmodule MishkaAutomation.Resources.Changes.VersionCounts do
   defp build(_stored), do: :error
 
   defp put({:ok, definition}, changeset) do
-    kinds = Enum.map(definition.steps, &Definition.step_type_info(&1).kind)
+    kinds =
+      definition.steps
+      |> Enum.reject(&Draft.made?/1)
+      |> Enum.map(&Definition.step_type_info(&1).kind)
 
     counts = %{
       step_count: length(kinds),

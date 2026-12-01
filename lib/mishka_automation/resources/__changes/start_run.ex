@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.StartRun do
   @moduledoc """
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
-  one, or for a sandbox run of a never-published draft the draft itself, which must build), the
+  one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
   workflow's level, the number of steps, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   alias Ash.Changeset
   alias MishkaAutomation.Schema
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -30,12 +30,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox),
-         {:ok, definition} <- Definition.builder(stored) |> built(),
+         {:ok, definition} <- stored |> build(version_id) |> built(),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
-        definition: snapshot(version_id, stored),
+        definition: snapshot(version_id, definition),
         level_at_start: workflow.level,
         steps_total: length(definition.steps),
         input: input
@@ -46,8 +46,11 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  defp snapshot(nil, stored), do: stored
-  defp snapshot(_version_id, _stored), do: nil
+  defp build(draft, nil), do: Draft.definition(draft)
+  defp build(stored, _version_id), do: Definition.builder(stored)
+
+  defp snapshot(nil, definition), do: Definition.dump(definition)
+  defp snapshot(_version_id, _definition), do: nil
 
   defp workflow(id, changeset, context) do
     id

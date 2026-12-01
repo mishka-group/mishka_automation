@@ -12,12 +12,14 @@ defmodule MishkaAutomation.WorkflowTest do
   @steps [
     %{
       "id" => "fetch",
+      "group" => "main",
       "type" => "http",
       "name" => "Fetch",
       "settings" => %{"url" => "https://example.com"}
     },
     %{
       "id" => "ask",
+      "group" => "main",
       "type" => "approval",
       "name" => "Ask",
       "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
@@ -94,7 +96,7 @@ defmodule MishkaAutomation.WorkflowTest do
       "meta" => %{"name" => name},
       "trigger" => %{"type" => "manual"},
       "steps" => @steps,
-      "edges" => [%{"from" => "fetch", "to" => "ask"}]
+      "groups" => [%{"key" => "main", "name" => "Main"}]
     }
   end
 
@@ -125,15 +127,15 @@ defmodule MishkaAutomation.WorkflowTest do
 
   test "saving a draft keeps it even when it does not build yet, and reads name and level", ctx do
     {:ok, workflow} = create(ctx, %{name: "Digest"})
-    broken = put_in(good_draft("Renamed"), ["edges"], [%{"from" => "fetch", "to" => "ghost"}])
+    broken = Map.put(good_draft("Renamed"), "pipes", [%{"from" => "main", "to" => "ghost"}])
     broken = Map.put(broken, "limits", %{"level" => 3})
 
     assert {:ok, saved} = act(ctx, workflow, :save_draft, %{draft: broken})
     assert saved.draft == broken
     assert saved.name == "Renamed"
     assert saved.level == 3
-    assert [%{"edge" => 1, "message" => message}] = saved.draft_problems
-    assert message =~ "ghost"
+    assert [%{"pipe" => 1, "message" => message}] = saved.draft_problems
+    assert message =~ "group"
   end
 
   test "publishing refuses a draft that does not build, and makes nothing", ctx do
@@ -229,6 +231,30 @@ defmodule MishkaAutomation.WorkflowTest do
     assert restored.name == "One"
   end
 
+  test "publishing keeps the groups and pipes on the version, and the draft gets them back",
+       ctx do
+    draft =
+      good_draft()
+      |> Map.put("groups", [
+        %{"key" => "main", "name" => "Main"},
+        %{"key" => "share", "name" => "Share", "mode" => "together"}
+      ])
+      |> Map.update!("steps", &(&1 ++ [Map.merge(hd(&1), %{"id" => "post", "group" => "share"})]))
+      |> Map.put("pipes", [%{"from" => "main", "to" => "share", "on" => "approved"}])
+
+    {:ok, workflow} = create(ctx, %{draft: draft})
+    {:ok, published} = act(ctx, workflow, :publish, %{})
+
+    assert [%Version{definition: stored, step_count: 3}] = versions(ctx, workflow)
+    assert [%{"key" => "main"}, %{"key" => "share", "mode" => "together"}] = stored["groups"]
+    assert [%{"from" => "main", "to" => "share", "on" => "approved"}] = stored["pipes"]
+    assert Enum.any?(stored["steps"], &(&1["id"] == "share__join"))
+
+    assert Enum.map(published.draft["steps"], & &1["id"]) == ["fetch", "ask", "post"]
+    assert length(published.draft["groups"]) == 2
+    assert published.draft_problems == []
+  end
+
   test "restoring refuses another workflow's version", ctx do
     {:ok, first} = create(ctx, %{draft: good_draft()})
     {:ok, first} = act(ctx, first, :publish, %{})
@@ -311,11 +337,14 @@ defmodule MishkaAutomation.WorkflowTest do
     test "no one makes a version except by publishing", ctx do
       {:ok, workflow} = create(ctx, %{draft: good_draft()})
 
+      {:ok, built} = MishkaAutomation.Workflow.Draft.definition(good_draft())
+      definition = MishkaAutomation.Workflow.Definition.dump(built)
+
       assert {:error, %Ash.Error.Forbidden{}} =
                Version
                |> Ash.Changeset.for_create(
                  :create,
-                 %{workflow_id: workflow.id, number: 9, definition: good_draft()},
+                 %{workflow_id: workflow.id, number: 9, definition: definition},
                  actor: ctx.master,
                  tenant: ctx.site.id
                )

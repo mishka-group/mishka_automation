@@ -8,9 +8,11 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   transaction. With `source: :draft` it publishes the draft; with `source: :version` it publishes
   the version named by the `:version_id` argument again, which also becomes the draft.
 
-  The definition is built with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not
-  build, the action fails with its problems, each an error on `:draft` so a form shows them where
-  the Builder does, and nothing is made. A first publish makes a draft
+  A draft is compiled and built with `MishkaAutomation.Workflow.Draft.definition/1`, a version
+  again with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not build, the action
+  fails with its problems, each an error on `:draft` so a form shows them where the Builder does,
+  and nothing is made. The version stores the definition with its groups and pipes, and the
+  workflow's draft becomes the draft it was compiled from (`MishkaAutomation.Workflow.Draft.of/1`). A first publish makes a draft
   workflow active; a paused one stays paused.
 
   The version is made with `authorize?: false` inside this change: the workflow action has already
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Version
+  alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Definition
 
   @impl true
@@ -50,8 +53,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp run(changeset, source, context) do
     with {:ok, stored, note} <- source(source, changeset),
-         {:ok, definition} <- build(stored, changeset) do
-      publish(changeset, Definition.dump(definition), note, context)
+         {:ok, definition} <- build(source, stored, changeset) do
+      publish(changeset, definition, note, context)
     else
       {:error, changeset} -> changeset
     end
@@ -86,14 +89,15 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     {:error, refused}
   end
 
-  defp build(stored, changeset), do: built(Definition.builder(stored), stored, changeset)
+  defp build(:draft, stored, changeset), do: built(Workflow.Draft.definition(stored), changeset)
+  defp build(:version, stored, changeset), do: built(Definition.builder(stored), changeset)
 
-  defp built({:ok, definition}, _stored, _changeset), do: {:ok, definition}
+  defp built({:ok, definition}, _changeset), do: {:ok, definition}
 
-  defp built({:error, _errors}, stored, changeset) do
+  defp built({:error, errors}, changeset) do
     refused =
-      stored
-      |> Draft.problems()
+      errors
+      |> Draft.listed()
       |> Enum.reduce(changeset, &Changeset.add_error(&2, field: :draft, message: message(&1)))
 
     {:error, refused}
@@ -102,10 +106,17 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp message(%{"step" => step, "message" => message}),
     do: gettext("Step %{step}: %{message}", step: step, message: message)
 
+  defp message(%{"group" => group, "message" => message}),
+    do: gettext("Group %{group}: %{message}", group: group, message: message)
+
+  defp message(%{"pipe" => pipe, "message" => message}),
+    do: gettext("Pipe %{pipe}: %{message}", pipe: pipe, message: message)
+
   defp message(%{"message" => message}), do: message
 
-  defp publish(changeset, stored, note, context) do
+  defp publish(changeset, definition, note, context) do
     number = next_number(changeset)
+    stored = Definition.dump(definition)
 
     Version
     |> Changeset.for_create(
@@ -121,12 +132,12 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       authorize?: false
     )
     |> Ash.create()
-    |> live(changeset, stored)
+    |> live(changeset, definition)
   end
 
-  defp live({:ok, version}, changeset, stored) do
+  defp live({:ok, version}, changeset, definition) do
     changeset
-    |> Draft.put(stored)
+    |> Draft.put(Workflow.Draft.of(definition))
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,
       state: running(changeset.data.state)

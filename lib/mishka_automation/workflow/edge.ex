@@ -7,6 +7,10 @@ defmodule MishkaAutomation.Workflow.Edge do
   A path from one step to the next, taken when the first ends with `on` (one of its step type's
   outcomes, or `error`). An edge back to an earlier step makes a loop, and must say how often it
   may be taken (`max_visits`), so no run loops forever.
+
+  An edge `MishkaAutomation.Workflow.Draft.compile/1` makes remembers where it came from: the
+  Builder's group it joins steps inside (`group`), or the pipe it carries (`pipe`, its place
+  from 1), so a problem found on it is shown there.
   """
 
   use GuardedStruct
@@ -25,5 +29,11 @@ defmodule MishkaAutomation.Workflow.Edge do
       derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)"
 
     field :max_visits, integer(), derives: "validate(optional=[integer, min_len=1, max_len=100])"
+
+    field :group, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])"
+
+    field :pipe, integer(), derives: "validate(optional=[integer, min_len=1, max_len=2000])"
   end
 end

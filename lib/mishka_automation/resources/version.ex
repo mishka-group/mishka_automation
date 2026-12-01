@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Version do
   @moduledoc """
   One published version of a workflow: its number, the built `MishkaAutomation.Workflow.Definition`
-  as stored JSON (`Definition.dump/1`), the note written when it was published, who published it,
+  as stored JSON (`Definition.dump/1`), with the Builder's groups and pipes beside the compiled
+  steps and edges, the note written when it was published, who published it,
   and the counts the Workflows page shows. A version never changes; a run is pinned to the version
   it started on (ADR 0004).
 

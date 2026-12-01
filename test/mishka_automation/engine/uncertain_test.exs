@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
     step = %{
       "id" => "risky",
+      "group" => "main",
       "type" => "test.dies_once",
       "name" => "Risky",
       "retry" => %{"max_attempts" => 2, "backoff_seconds" => 1}
@@ -71,6 +72,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     draft = %{
       "meta" => %{"name" => "Risky"},
       "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [step]
     }
 

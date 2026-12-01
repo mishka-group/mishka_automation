@@ -15,8 +15,15 @@ defmodule MishkaAutomation.Workflow.Definition do
   │             retry, timeout, position on the canvas
   ├── edges     from, to, on, max_visits                 (MishkaAutomation.Workflow.Edge)
   ├── limits    autonomy level, run time, step count, cost
+  ├── groups    the Builder's groups the steps came from   (MishkaAutomation.Workflow.Draft.Group)
+  ├── pipes     the Builder's pipes the edges came from    (MishkaAutomation.Workflow.Draft.Pipe)
   └── metadata  free-form, keys kept as given
   ```
+
+  The Builder edits a `MishkaAutomation.Workflow.Draft` and compiles it to this shape
+  (`MishkaAutomation.Workflow.Draft.compile/1`); `groups` and `pipes` are kept beside the compiled
+  steps and edges, so a version gives the Builder its picture back. The engine reads only steps
+  and edges.
 
   **One way in.** The Builder, a template, an import, the assistant, an MCP tool and a test make a
   definition only through `builder/1`, so the same rules and the same errors hold everywhere
@@ -29,7 +36,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     * every step's type is registered, and its settings build with that type's settings module
       and pass its `check_settings/1`;
     * every edge joins two steps that exist, on an outcome its step type has (or `error`), and
-      one outcome of one step leads to one place;
+      one outcome of one step leads to one place, except from a `fan_out` step, whose edges all
+      go on at once;
     * every step can be reached from the first;
     * every loop has an edge with `max_visits`, so no run goes round forever;
     * a condition rule that reads `steps.<id>` names a step that exists.
@@ -51,7 +59,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepTypes
-  alias MishkaAutomation.Workflow.{Edge, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
 
   @max_steps 500
 
@@ -128,6 +136,14 @@ defmodule MishkaAutomation.Workflow.Definition do
       default: %{},
       doc: "Built with `MishkaAutomation.Workflow.Definition.Limits`; every limit has a default."
 
+    field :groups, list(),
+      default: [],
+      doc: "Each built with `MishkaAutomation.Workflow.Draft.Group`."
+
+    field :pipes, list(),
+      default: [],
+      doc: "Each built with `MishkaAutomation.Workflow.Draft.Pipe`."
+
     dynamic_field :metadata
   end
 
@@ -149,12 +165,23 @@ defmodule MishkaAutomation.Workflow.Definition do
          {:ok, trigger} <- Trigger.build(Map.get(attrs, :trigger)),
          {:ok, steps} <- build_steps(Map.get(attrs, :steps)),
          {:ok, edges} <- build_edges(Map.get(attrs, :edges) || []),
+         {:ok, groups} <- Draft.build_kept(Map.get(attrs, :groups), :groups),
+         {:ok, pipes} <- Draft.build_kept(Map.get(attrs, :pipes), :pipes),
          by_id = Map.new(steps, &{&1.id, &1}),
          :ok <- check_edges(edges, by_id),
          :ok <- check_reachable(steps, edges),
          :ok <- check_loops(steps, edges),
          :ok <- check_paths(steps, by_id) do
-      parts = %{meta: meta, limits: limits, trigger: trigger, steps: steps, edges: edges}
+      parts = %{
+        meta: meta,
+        limits: limits,
+        trigger: trigger,
+        steps: steps,
+        edges: edges,
+        groups: groups,
+        pipes: pipes
+      }
+
       checked = Map.merge(attrs, parts)
       {:ok, checked}
     end
@@ -303,7 +330,8 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp check_edge(edge, n, from, true, seen) do
     outcomes = outcomes(from)
 
-    case {edge.on in outcomes, MapSet.member?(seen, {edge.from, edge.on})} do
+    case {edge.on in outcomes,
+          from.type != "fan_out" and MapSet.member?(seen, {edge.from, edge.on})} do
       {false, _seen?} ->
         edge_error(n, unknown_outcome(edge, outcomes))
 

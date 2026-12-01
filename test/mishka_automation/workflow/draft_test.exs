@@ -1,0 +1,311 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.DraftTest do
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+
+  @url "https://example.com/hook"
+
+  defp http(id, group),
+    do: %{
+      "id" => id,
+      "group" => group,
+      "type" => "http",
+      "name" => id,
+      "settings" => %{"url" => @url}
+    }
+
+  defp ask(id, group),
+    do: %{
+      "id" => id,
+      "group" => group,
+      "type" => "approval",
+      "name" => id,
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  defp group(key, mode \\ "in_order", rules \\ nil) do
+    %{"key" => key, "name" => String.capitalize(key), "mode" => mode, "x" => 40, "y" => 80}
+    |> then(&if(rules, do: Map.put(&1, "rules", rules), else: &1))
+  end
+
+  defp draft(groups, steps, pipes \\ []) do
+    %{
+      "meta" => %{"name" => "Publish a post"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => groups,
+      "steps" => steps,
+      "pipes" => pipes
+    }
+  end
+
+  defp compiled(draft) do
+    {:ok, attrs} = Draft.compile(draft)
+    attrs
+  end
+
+  defp paths(attrs), do: Enum.map(attrs["edges"], &{&1["from"], &1["to"], &1["on"]})
+
+  describe "compile/1, each mode" do
+    test "in order is a chain on each step's first outcome" do
+      attrs =
+        compiled(
+          draft([group("write")], [
+            http("fetch", "write"),
+            ask("ok", "write"),
+            http("send", "write")
+          ])
+        )
+
+      assert Enum.map(attrs["steps"], & &1["id"]) == ["fetch", "ok", "send"]
+      assert paths(attrs) == [{"fetch", "ok", "ok"}, {"ok", "send", "approved"}]
+      assert Enum.all?(attrs["edges"], &(&1["group"] == "write"))
+      assert {:ok, %Definition{}} = Definition.builder(attrs)
+    end
+
+    test "together is a fan-out to every step and a join after them" do
+      attrs =
+        compiled(
+          draft([group("share", "together")], [http("blog", "share"), http("chat", "share")])
+        )
+
+      assert Enum.map(attrs["steps"], &{&1["id"], &1["type"]}) == [
+               {"share__together", "fan_out"},
+               {"blog", "http"},
+               {"chat", "http"},
+               {"share__join", "join"}
+             ]
+
+      assert paths(attrs) == [
+               {"share__together", "blog", "ok"},
+               {"blog", "share__join", "ok"},
+               {"share__together", "chat", "ok"},
+               {"chat", "share__join", "ok"}
+             ]
+
+      assert {:ok, %Definition{}} = Definition.builder(attrs)
+    end
+
+    test "for each is a map over the group's list, its steps in a chain, and a join" do
+      rules = %{"items" => "input.urls"}
+
+      attrs =
+        compiled(
+          draft([group("each", "for_each", rules)], [http("get", "each"), http("save", "each")])
+        )
+
+      assert [
+               %{
+                 "id" => "each__each",
+                 "type" => "for_each",
+                 "settings" => %{"items" => "input.urls"}
+               }
+               | _
+             ] =
+               attrs["steps"]
+
+      assert paths(attrs) == [
+               {"each__each", "get", "ok"},
+               {"get", "save", "ok"},
+               {"save", "each__join", "ok"}
+             ]
+
+      assert {:ok, %Definition{}} = Definition.builder(attrs)
+    end
+
+    test "a group that runs for each item must name its list" do
+      assert {:error, [%{group: "each"}]} =
+               Draft.compile(draft([group("each", "for_each")], [http("get", "each")]))
+    end
+  end
+
+  describe "compile/1, pipes" do
+    test "a plain pipe joins the last step of one group to the first of the next" do
+      attrs =
+        compiled(
+          draft(
+            [group("collect"), group("decide")],
+            [http("fetch", "collect"), ask("approve", "decide")],
+            [%{"from" => "collect", "to" => "decide"}]
+          )
+        )
+
+      assert [%{"from" => "fetch", "to" => "approve", "on" => "ok", "pipe" => 1}] = attrs["edges"]
+    end
+
+    test "conditions are tried in order, a plain pipe is the fallback, and a loop keeps its cap" do
+      groups = [group("write"), group("decide"), group("publish"), group("back")]
+
+      pipes = [
+        %{"from" => "write", "to" => "decide"},
+        %{
+          "from" => "decide",
+          "to" => "publish",
+          "on" => "approved",
+          "label" => "If approved",
+          "condition" => %{
+            "value" => "steps.approve.output.answer",
+            "is" => "eq",
+            "compared_with" => "approved"
+          }
+        },
+        %{
+          "from" => "decide",
+          "to" => "write",
+          "on" => "approved",
+          "tone" => "loop",
+          "max_visits" => 2
+        },
+        %{"from" => "decide", "to" => "back", "on" => "rejected"}
+      ]
+
+      steps = [
+        http("draft", "write"),
+        ask("approve", "decide"),
+        http("post", "publish"),
+        http("tell", "back")
+      ]
+
+      attrs = compiled(draft(groups, steps, pipes))
+
+      assert %{"id" => "pipe__2", "type" => "condition", "pipe" => 2, "name" => "If approved"} =
+               Enum.find(attrs["steps"], &(&1["id"] == "pipe__2"))
+
+      assert {"approve", "pipe__2", "approved"} in paths(attrs)
+      assert {"pipe__2", "post", "true"} in paths(attrs)
+      assert {"approve", "tell", "rejected"} in paths(attrs)
+
+      assert %{"max_visits" => 2, "pipe" => 3} =
+               Enum.find(attrs["edges"], &(&1["from"] == "pipe__2" and &1["on"] == "false"))
+
+      assert {:ok, _definition} = Definition.builder(attrs)
+    end
+
+    test "a pipe to its own group needs a cap, and pipes join filled groups" do
+      groups = [group("write"), group("empty")]
+      steps = [http("draft", "write")]
+
+      assert {:error, [%{pipe: 1, message: message}]} =
+               Draft.compile(draft(groups, steps, [%{"from" => "write", "to" => "write"}]))
+
+      assert message =~ "loop"
+
+      assert {:ok, _} =
+               Draft.compile(
+                 draft(groups, steps, [%{"from" => "write", "to" => "write", "max_visits" => 2}])
+               )
+
+      assert {:error, [%{pipe: 1}]} =
+               Draft.compile(draft(groups, steps, [%{"from" => "write", "to" => "empty"}]))
+
+      assert {:error, [%{pipe: 1}]} =
+               Draft.compile(draft(groups, steps, [%{"from" => "write", "to" => "ghost"}]))
+
+      too_many = [%{"from" => "write", "to" => "write", "max_visits" => 6}]
+      assert {:error, [%{pipe: 1} | _]} = Draft.compile(draft(groups, steps, too_many))
+    end
+
+    test "a step sits in a known group, and its id is not one compile/1 makes" do
+      assert {:error, [%{step: "draft"}]} =
+               Draft.compile(draft([group("write")], [http("draft", "ghost")]))
+
+      assert {:error, [%{step: "a__b"}]} =
+               Draft.compile(draft([group("write")], [http("a__b", "write")]))
+    end
+  end
+
+  describe "definition/1 names the group, step or pipe of a Definition error" do
+    test "a person's step keeps its id and gains its group" do
+      bad = put_in(http("fetch", "write"), ["settings", "url"], "nope")
+
+      assert {:error, [%{step: "fetch", group: "write"} | _]} =
+               Draft.definition(draft([group("write")], [bad]))
+    end
+
+    test "a pipe's condition that reads no step is shown on the pipe" do
+      pipes = [
+        %{
+          "from" => "write",
+          "to" => "send",
+          "condition" => %{"value" => "steps.ghost.output", "is" => "empty"}
+        }
+      ]
+
+      result =
+        Draft.definition(
+          draft([group("write"), group("send")], [http("a", "write"), http("b", "send")], pipes)
+        )
+
+      assert {:error, [%{pipe: 1} = error]} = result
+      refute Map.has_key?(error, :step)
+    end
+
+    test "a pipe on an outcome the group's last step never has is shown on the pipe" do
+      pipes = [%{"from" => "write", "to" => "send", "on" => "maybe"}]
+
+      result =
+        Draft.definition(
+          draft([group("write"), group("send")], [http("a", "write"), http("b", "send")], pipes)
+        )
+
+      assert {:error, [%{pipe: 1} = error]} = result
+      refute Map.has_key?(error, :edge)
+    end
+
+    test "a group nothing leads to is shown on the group" do
+      groups = [group("write"), group("share", "together")]
+      result = Draft.definition(draft(groups, [http("a", "write"), http("b", "share")]))
+      assert {:error, [%{group: "share"} = error]} = result
+      refute Map.has_key?(error, :step)
+    end
+
+    test "the workflow's problems carry the same places" do
+      pipes = [%{"from" => "write", "to" => "send", "on" => "maybe"}]
+
+      assert [%{"pipe" => 1, "message" => _}] =
+               Changes.Draft.problems(
+                 draft(
+                   [group("write"), group("send")],
+                   [http("a", "write"), http("b", "send")],
+                   pipes
+                 )
+               )
+    end
+  end
+
+  test "a draft survives a dump and builder round trip, and of/1 gives it back" do
+    groups = [
+      group("collect"),
+      group("share", "together"),
+      group("each", "for_each", %{"items" => "input.urls"})
+    ]
+
+    steps = [
+      http("fetch", "collect"),
+      http("blog", "share"),
+      http("chat", "share"),
+      http("get", "each")
+    ]
+
+    pipes = [
+      %{"from" => "collect", "to" => "share", "label" => "Share", "tone" => "ok"},
+      %{"from" => "share", "to" => "each"},
+      %{"from" => "each", "to" => "collect", "tone" => "loop", "max_visits" => 2}
+    ]
+
+    {:ok, built} = Draft.definition(draft(groups, steps, pipes))
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+
+    assert {:ok, ^built} = Definition.builder(stored)
+    assert [%{key: "collect"}, %{key: "share", mode: "together"}, %{key: "each"}] = built.groups
+    assert length(built.pipes) == 3
+
+    again = Draft.of(stored)
+    assert Enum.map(again["steps"], & &1["id"]) == ["fetch", "blog", "chat", "get"]
+    assert {:ok, ^built} = Draft.definition(again)
+  end
+end

@@ -40,12 +40,15 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   defp engine(ctx),
     do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
 
-  defp workflow!(ctx, steps, edges) do
+  # Each step sits in its own group, keyed by the step's id, so a path between two steps is a
+  # pipe between their groups and compiles to exactly that edge.
+  defp workflow!(ctx, steps, paths) do
     draft = %{
       "meta" => %{"name" => "Engine"},
       "trigger" => %{"type" => "manual"},
-      "steps" => steps,
-      "edges" => edges
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
+      "pipes" => paths
     }
 
     workflow =
@@ -256,6 +259,35 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert run.state == :failed
     assert run.error =~ "limit"
     assert run.data["visits"]["fetch"] == 3
+  end
+
+  test "a group whose steps run together stops the run with a clear error, running none", ctx do
+    calls = :counters.new(1, [])
+
+    Req.Test.stub(Net, fn conn ->
+      :counters.add(calls, 1, 1)
+      Req.Test.json(conn, %{})
+    end)
+
+    draft = %{
+      "meta" => %{"name" => "Together"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "share", "name" => "Share", "mode" => "together"}],
+      "steps" => [
+        Map.put(http("blog"), "group", "share"),
+        Map.put(http("chat"), "group", "share")
+      ]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
+      |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+
+    run = run!(ctx, workflow)
+    assert run.state == :failed
+    assert run.error =~ "side by side"
+    assert :counters.get(calls, 1) == 0
   end
 
   test "a delay waits, and its timer moves the run on", ctx do

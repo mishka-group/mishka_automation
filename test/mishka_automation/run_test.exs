@@ -18,18 +18,20 @@ defmodule MishkaAutomation.RunTest do
     "steps" => [
       %{
         "id" => "fetch",
+        "group" => "main",
         "type" => "http",
         "name" => "Fetch",
         "settings" => %{"url" => "https://example.com"}
       },
       %{
         "id" => "ask",
+        "group" => "main",
         "type" => "approval",
         "name" => "Ask",
         "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
       }
     ],
-    "edges" => [%{"from" => "fetch", "to" => "ask"}]
+    "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
   setup do

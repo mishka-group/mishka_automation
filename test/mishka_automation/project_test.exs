@@ -13,9 +13,11 @@ defmodule MishkaAutomation.ProjectTest do
   @draft %{
     "meta" => %{"name" => "Digest"},
     "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
         "id" => "fetch",
+        "group" => "main",
         "type" => "http",
         "name" => "Fetch",
         "settings" => %{"url" => "https://example.com"}

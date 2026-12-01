@@ -9,9 +9,10 @@ defmodule MishkaAutomation.Workflow do
 
   ## Draft and versions
 
-  The draft is the definition as the Builder last saved it, as data, which may still be
-  incomplete; `:save_draft` keeps it and records what `MishkaAutomation.Workflow.Definition.builder/1`
-  says about it in `draft_problems`, so the Builder shows the problems without blocking a save.
+  The draft is the Builder's `MishkaAutomation.Workflow.Draft` (groups, steps and pipes) as it last
+  saved it, as data, which may still be incomplete; `:save_draft` keeps it and records what
+  compiling and building it says (`MishkaAutomation.Workflow.Draft.definition/1`) in
+  `draft_problems`, so the Builder shows the problems without blocking a save.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
   earlier version again as a new one, so the history only grows.
@@ -100,8 +101,7 @@ defmodule MishkaAutomation.Workflow do
       derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
 
     dynamic_field :draft,
-      doc:
-        "The Builder's draft as given, keys kept; `MishkaAutomation.Workflow.Definition` checks it."
+      doc: "The Builder's draft as given, keys kept; `MishkaAutomation.Workflow.Draft` checks it."
 
     field :paused_reason, :string,
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
@@ -384,7 +384,7 @@ defmodule MishkaAutomation.Workflow do
       public? true
       default []
 
-      description "What `Definition.builder/1` says about the draft: `message`, and `step` or `edge`."
+      description "What `Draft.definition/1` says about the draft: `message`, and `group`, `step` or `pipe`."
     end
 
     attribute :level_reason, :string, public?: true

@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Engine.Advance do
       edge, or the run fails with the step's error.
     * An edge with `max_visits` is taken at most that many times; one more fails the run.
     * A run makes at most `limits.max_steps` step runs.
+    * A `fan_out` or `for_each` step fails the run with a clear error: the engine runs one step
+      at a time until branches land (#12), and taking one branch, or the items' steps once,
+      would be wrong without saying so.
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).
@@ -44,6 +47,8 @@ defmodule MishkaAutomation.Engine.Advance do
   alias MishkaAutomation.Engine.Piece
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow.Definition
+
+  @side_by_side ["fan_out", "for_each"]
 
   @doc "Runs `run` as far as it goes, and answers the attributes to write on it."
   @spec run(MishkaAutomation.Run.t(), term()) :: map()
@@ -105,7 +110,18 @@ defmodule MishkaAutomation.Engine.Advance do
   defp step(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
     do: failed(gettext("The run reached its limit of %{max} steps.", max: max), state)
 
-  defp step(%{current: id} = state) do
+  defp step(%{current: id} = state), do: side_by_side(state.steps[id]["type"], state)
+
+  defp side_by_side(type, %{current: id} = state) when type in @side_by_side do
+    message =
+      gettext("Step %{id} runs steps side by side or for each item, which runs cannot do yet.",
+        id: id
+      )
+
+    failed(message, state)
+  end
+
+  defp side_by_side(_type, %{current: id} = state) do
     visit = get_in(state.data, ["visits", id]) || 1
     attempt = get_in(state.data, ["attempts", id]) || 1
 

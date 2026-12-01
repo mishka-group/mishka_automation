@@ -14,18 +14,20 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     "steps" => [
       %{
         "id" => "wait",
+        "group" => "main",
         "type" => "delay",
         "name" => "Wait a bit",
         "settings" => %{"seconds" => 5}
       },
       %{
         "id" => "ask",
+        "group" => "main",
         "type" => "approval",
         "name" => "Approve it",
         "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
       }
     ],
-    "edges" => [%{"from" => "wait", "to" => "ask"}]
+    "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
   setup do

@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomation.Resources.Changes.Draft do
   @moduledoc """
-  Puts a draft on a workflow changeset: the draft itself, what
-  `MishkaAutomation.Workflow.Definition.builder/1` says about it (`draft_problems`), and the name
-  and level read from it, so the list shows what the Builder shows.
+  Puts a draft (`MishkaAutomation.Workflow.Draft`) on a workflow changeset: the draft itself, what
+  compiling and building it says (`draft_problems`, through
+  `MishkaAutomation.Workflow.Draft.definition/1`), and the name and level read from it, so the
+  list shows what the Builder shows.
   """
 
   alias Ash.Changeset
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow
 
   @doc "Sets the draft and everything read from it."
   @spec put(Changeset.t(), map()) :: Changeset.t()
@@ -22,30 +23,39 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   end
 
   @doc """
-  What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"step"` or
-  `"edge"` when the problem has one), or `[]` when it builds.
+  What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
+  `"step"` or `"pipe"` when the problem has one), or `[]` when it builds.
   """
   @spec problems(map()) :: [map()]
   def problems(draft) do
-    case Definition.builder(draft) do
+    case Workflow.Draft.definition(draft) do
       {:ok, _definition} -> []
-      {:error, errors} -> Enum.flat_map(errors, &flatten(&1, nil))
+      {:error, errors} -> listed(errors)
     end
   end
+
+  @doc "guarded_struct errors as the plain problem maps of `problems/1`."
+  @spec listed([map()]) :: [map()]
+  def listed(errors), do: Enum.flat_map(errors, &flatten(&1, nil))
+
+  @where [:group, :step, :pipe]
 
   defp flatten(%{errors: [_ | _] = inner} = error, parent) do
     Enum.flat_map(
       inner,
-      &flatten(Map.merge(Map.take(error, [:step, :edge]), &1), path(parent, error))
+      &flatten(Map.merge(Map.take(error, @where), &1), path(parent, error))
     )
   end
 
   defp flatten(error, parent) do
-    [
-      %{"field" => path(parent, error), "message" => Map.get(error, :message, "")}
-      |> maybe("step", Map.get(error, :step))
-      |> maybe("edge", Map.get(error, :edge))
-    ]
+    found =
+      Enum.reduce(
+        @where,
+        %{"field" => path(parent, error), "message" => Map.get(error, :message, "")},
+        &maybe(&2, to_string(&1), Map.get(error, &1))
+      )
+
+    [found]
   end
 
   defp path(nil, %{field: field}), do: to_string(field)

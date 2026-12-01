@@ -9,6 +9,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
 
   @delay %{
     "id" => "wait",
+    "group" => "main",
     "type" => "delay",
     "name" => "wait",
     "settings" => %{"seconds" => 3600}
@@ -26,6 +27,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
         draft = %{
           "meta" => %{"name" => "Waits"},
           "trigger" => %{"type" => "manual"},
+          "groups" => [%{"key" => "main", "name" => "Main"}],
           "steps" => [@delay]
         }
 

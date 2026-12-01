@@ -1,0 +1,511 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Draft do
+  @moduledoc """
+  The Builder's picture of a workflow (#33), as one guarded shape: steps sit in groups, and groups
+  are joined by pipes. It is what `MishkaAutomation.Workflow`'s `draft` holds; `compile/1` turns it
+  into the plain steps and edges a `MishkaAutomation.Workflow.Definition` takes, and the engine
+  never sees a group.
+
+  ```text
+  Draft
+  ├── meta, trigger, inputs, limits, metadata   as the Definition takes them, passed on as given
+  ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
+  ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
+  └── pipes    from group, to group, on, label, tone, condition, max_visits
+  ```
+
+  ## How a group compiles
+
+    * `in_order`: its steps in a chain, each going on with its step type's first outcome.
+    * `together`: a `fan_out` step, every step after it at once, and a `join` step after them.
+    * `for_each`: a `for_each` step reading the list at `rules.items`, the steps in a chain, and a
+      `join` step.
+
+  A pipe leaves its group from the group's last step (the join, for the last two modes) on `on`,
+  or on that step's first outcome when `on` is empty, and enters the other group at its first
+  step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
+  one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
+  condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
+  group, so a loop is capped where the Definition looks for it.
+
+  The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
+  person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
+  from a published version.
+
+  ## Where a problem is shown
+
+  Every error carries where the Builder shows it: `:group` (its key, or its place from 1),
+  `:step` (its id, or its place) or `:pipe` (its place from 1). An error the Definition finds on
+  a step or an edge `compile/1` made is moved to the group or pipe that step or edge came from
+  (`definition/1`).
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.Workflow.{Definition, Step}
+
+  @made "__"
+
+  defmodule Group do
+    @moduledoc "One group of the Builder: a stage of the workflow whose steps run one way."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :key, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24, regex=^[a-z][a-z0-9_]*$)"
+
+      field :name, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, squish) validate(string, not_empty, max_len=80)"
+
+      field :mode, String.t(),
+        default: "in_order",
+        derives: "sanitize(trim, downcase) validate(enum=String[in_order::together::for_each])"
+
+      field :x, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+
+      field :y, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+
+      field :note, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=200])"
+
+      sub_field :rules, struct(), authorized_fields: true do
+        field :items, String.t(),
+          derives:
+            "sanitize(trim) validate(optional=[string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$])",
+          doc:
+            "For a group that runs for each item: the path of the list, `steps.fetch.output.items`."
+      end
+    end
+  end
+
+  defmodule Pipe do
+    @moduledoc "A pipe of the Builder: where a group sends its result, and when."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :from, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24)"
+
+      field :to, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24)"
+
+      field :on, String.t(),
+        derives:
+          "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z][a-z0-9_]*$])",
+        doc: "The outcome of the group's last step it follows; its first outcome when empty."
+
+      field :label, String.t(),
+        derives: "sanitize(trim, squish) validate(optional=[string, max_len=28])"
+
+      field :tone, String.t(),
+        default: "plain",
+        derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
+
+      field :max_visits, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=5])",
+        doc: "How many times a run may take it, 1 to 5; every loop needs it."
+
+      sub_field :condition, struct(), authorized_fields: true do
+        field :value, String.t(),
+          enforce: true,
+          derives:
+            "sanitize(trim) validate(string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$)"
+
+        field :is, String.t(),
+          default: "eq",
+          derives:
+            "sanitize(trim, downcase) validate(enum=String[eq::neq::lt::gt::contains::empty])"
+
+        field :compared_with, String.t(),
+          derives: "sanitize(trim) validate(optional=[string, max_len=200])"
+      end
+    end
+  end
+
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    field :meta, map(), default: %{}
+    field :trigger, map()
+    field :inputs, map()
+    field :limits, map(), default: %{}
+    field :groups, list(), default: [], derives: "validate(list, max_len=200)"
+    field :steps, list(), default: [], derives: "validate(list, max_len=500)"
+    field :pipes, list(), default: [], derives: "validate(list, max_len=500)"
+    dynamic_field :metadata
+  end
+
+  @doc false
+  def check(attrs) do
+    with {:ok, groups} <- build_list(Map.get(attrs, :groups), &Group.builder/1, :group),
+         {:ok, steps} <- build_list(Map.get(attrs, :steps), &Step.builder/1, :step),
+         {:ok, pipes} <- build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe),
+         :ok <- unique_keys(groups),
+         by_key = Map.new(groups, &{&1.key, &1}),
+         :ok <- check_groups(groups),
+         :ok <- check_steps(steps, by_key),
+         :ok <- check_pipes(pipes, by_key, steps) do
+      checked = Map.merge(attrs, %{groups: groups, steps: steps, pipes: pipes})
+      {:ok, checked}
+    end
+  end
+
+  @doc """
+  Builds the groups or the pipes a `MishkaAutomation.Workflow.Definition` keeps beside its steps
+  and edges, so a version gives the Builder its picture back.
+  """
+  @spec build_kept(term(), :groups | :pipes) :: {:ok, list()} | {:error, [map()]}
+  def build_kept(items, :groups), do: build_list(items, &Group.builder/1, :group)
+  def build_kept(items, :pipes), do: build_list(items, &Pipe.builder/1, :pipe)
+
+  defp build_list(nil, _build, _key), do: {:ok, []}
+
+  defp build_list(items, build, key) when is_list(items) do
+    case Shapes.build_each(items, &build_item(&1, build, key)) do
+      {:ok, built} -> {:ok, built}
+      {:error, n, errors} -> {:error, Enum.map(errors, &Map.put_new(&1, key, n))}
+    end
+  end
+
+  defp build_list(_items, _build, key), do: error(key, gettext("This part must be a list."))
+
+  defp build_item(raw, build, _key) when is_map(raw), do: build.(raw)
+  defp build_item(_raw, _build, key), do: error(key, gettext("Each item must be a map."))
+
+  defp unique_keys(groups) do
+    keys = Enum.map(groups, & &1.key)
+
+    case keys -- Enum.uniq(keys) do
+      [] ->
+        :ok
+
+      [key | _] ->
+        error(:groups, gettext("Two groups have the key %{key}.", key: key), group: key)
+    end
+  end
+
+  defp check_groups(groups) do
+    groups
+    |> Enum.find(&(&1.mode == "for_each" and is_nil(items(&1))))
+    |> no_items()
+  end
+
+  defp items(%{rules: %{items: items}}), do: items
+  defp items(_group), do: nil
+
+  defp no_items(nil), do: :ok
+
+  defp no_items(group),
+    do:
+      error(:groups, gettext("Say which list a group that runs for each item goes through."),
+        group: group.key
+      )
+
+  defp check_steps(steps, by_key), do: Enum.find_value(steps, :ok, &step_error(&1, by_key))
+
+  defp step_error(%{id: id} = step, by_key) do
+    cond do
+      String.contains?(id, @made) ->
+        error(:steps, gettext("A step id may not hold two underscores in a row."), step: id)
+
+      is_nil(step.group) ->
+        error(:steps, gettext("Put step %{id} in a group.", id: id), step: id)
+
+      not Map.has_key?(by_key, step.group) ->
+        message =
+          gettext("Step %{id} is in %{group}, which is not a group.", id: id, group: step.group)
+
+        error(:steps, message, step: id)
+
+      true ->
+        nil
+    end
+  end
+
+  defp check_pipes(pipes, by_key, steps) do
+    filled = steps |> Enum.map(& &1.group) |> MapSet.new()
+
+    pipes
+    |> Stream.with_index(1)
+    |> Enum.find_value(:ok, fn {pipe, n} -> pipe_error(pipe, n, by_key, filled) end)
+  end
+
+  defp pipe_error(pipe, n, by_key, filled) do
+    cond do
+      not Map.has_key?(by_key, pipe.from) or not Map.has_key?(by_key, pipe.to) ->
+        error(:pipes, gettext("A pipe joins two groups of this workflow."), pipe: n)
+
+      pipe.from == pipe.to and is_nil(pipe.max_visits) ->
+        error(:pipes, gettext("A pipe goes to another group. For the same group, add a loop."),
+          pipe: n
+        )
+
+      empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
+        message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
+        error(:pipes, message, pipe: n)
+
+      unanswered?(pipe.condition) ->
+        error(:pipes, gettext("Say what the value is compared with."), pipe: n)
+
+      true ->
+        nil
+    end
+  end
+
+  defp unanswered?(%{is: "empty"}), do: false
+  defp unanswered?(%{compared_with: with}) when with in [nil, ""], do: true
+  defp unanswered?(_condition), do: false
+
+  @doc """
+  The attrs `MishkaAutomation.Workflow.Definition.builder/1` takes for a draft (a map, as stored,
+  or built), or the draft's own errors. See the moduledoc for how groups and pipes compile.
+  """
+  @spec compile(map() | t()) :: {:ok, map()} | {:error, [map()]}
+  def compile(%__MODULE__{} = draft), do: {:ok, compiled(draft)}
+
+  def compile(draft) when is_map(draft) do
+    with {:ok, built} <- builder(draft), do: compile(built)
+  end
+
+  @doc """
+  Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
+  Definition finds on a step or an edge `compile/1` made names its group or pipe instead.
+  """
+  @spec definition(map() | t()) :: {:ok, Definition.t()} | {:error, [map()]}
+  def definition(draft) do
+    with {:ok, attrs} <- compile(draft) do
+      case Definition.builder(attrs) do
+        {:ok, definition} -> {:ok, definition}
+        {:error, errors} -> {:error, Enum.map(errors, &locate(&1, attrs))}
+      end
+    end
+  end
+
+  @doc """
+  The draft a built definition was compiled from, as stored data: its groups, its pipes and the
+  steps a person made. Publishing and restoring put it back on the workflow.
+  """
+  @spec of(Definition.t() | map()) :: map()
+  def of(definition) do
+    data = Shapes.to_data(definition)
+
+    data
+    |> Map.take(["meta", "trigger", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  @doc "Whether a step of a definition was made by `compile/1`, not by a person."
+  @spec made?(map()) :: boolean()
+  def made?(%{"id" => id}) when is_binary(id), do: String.contains?(id, @made)
+  def made?(%{id: id}) when is_binary(id), do: String.contains?(id, @made)
+  def made?(_step), do: false
+
+  defp compiled(draft) do
+    parts =
+      Enum.map(
+        draft.groups,
+        &group_part(&1, Enum.filter(draft.steps, fn s -> s.group == &1.key end))
+      )
+
+    by_key = Map.new(parts, &{&1.key, &1})
+
+    {pipe_steps, pipe_edges} =
+      draft.pipes
+      |> Enum.with_index(1)
+      |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
+      |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
+      |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key) end)
+      |> Enum.unzip()
+
+    %{
+      "meta" => draft.meta,
+      "trigger" => draft.trigger,
+      "inputs" => draft.inputs,
+      "limits" => draft.limits,
+      "metadata" => draft.metadata,
+      "groups" => draft.groups,
+      "pipes" => draft.pipes,
+      "steps" => Enum.flat_map(parts, & &1.steps) ++ List.flatten(pipe_steps),
+      "edges" => Enum.flat_map(parts, & &1.edges) ++ List.flatten(pipe_edges)
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> Shapes.to_data()
+  end
+
+  defp group_part(group, []),
+    do: %{key: group.key, steps: [], edges: [], entry: nil, exit: nil, on: "ok"}
+
+  defp group_part(%{mode: "in_order"} = group, steps) do
+    last = List.last(steps)
+
+    %{
+      key: group.key,
+      steps: steps,
+      edges: chain(steps, group.key),
+      entry: hd(steps).id,
+      exit: last.id,
+      on: first_outcome(last)
+    }
+  end
+
+  defp group_part(%{mode: "together"} = group, steps) do
+    fan =
+      made_step(
+        group,
+        "together",
+        "fan_out",
+        gettext("%{group}: start together", group: group.name)
+      )
+
+    join = made_step(group, "join", "join", gettext("%{group}: wait for all", group: group.name))
+
+    edges =
+      Enum.flat_map(steps, fn step ->
+        [
+          edge(fan.id, step.id, "ok", group: group.key),
+          edge(step.id, join.id, first_outcome(step), group: group.key)
+        ]
+      end)
+
+    %{
+      key: group.key,
+      steps: [fan | steps] ++ [join],
+      edges: edges,
+      entry: fan.id,
+      exit: join.id,
+      on: "ok"
+    }
+  end
+
+  defp group_part(%{mode: "for_each"} = group, steps) do
+    each =
+      group
+      |> made_step("each", "for_each", gettext("%{group}: for each item", group: group.name))
+      |> Map.put(:settings, %{"items" => items(group)})
+
+    join =
+      made_step(group, "join", "join", gettext("%{group}: gather the items", group: group.name))
+
+    all = [each | steps] ++ [join]
+
+    %{
+      key: group.key,
+      steps: all,
+      edges: chain(all, group.key),
+      entry: each.id,
+      exit: join.id,
+      on: "ok"
+    }
+  end
+
+  defp made_step(group, suffix, type, name),
+    do: %{id: group.key <> @made <> suffix, type: type, name: name, group: group.key}
+
+  defp chain(steps, key) do
+    steps
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> edge(from.id, to.id, first_outcome(from), group: key) end)
+  end
+
+  defp pipe_chain(pipes, on, by_key) do
+    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
+    [{first, _n} | _] = pipes
+    start = {by_key[first.from].exit, on}
+
+    {steps, edges, last} =
+      Enum.reduce(conditional, {[], [], start}, fn {pipe, n}, {steps, edges, {from, from_on}} ->
+        check = condition_step(pipe, n)
+        into = edge(from, check.id, from_on, pipe: n)
+        out = edge(check.id, by_key[pipe.to].entry, "true", pipe: n, max_visits: pipe.max_visits)
+        {[check | steps], [out, into | edges], {check.id, "false"}}
+      end)
+
+    {from, from_on} = last
+
+    plain_edges =
+      Enum.map(plain, fn {pipe, n} ->
+        edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
+      end)
+
+    {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
+  end
+
+  defp condition_step(pipe, n) do
+    rule = %{
+      "path" => pipe.condition.value,
+      "op" => pipe.condition.is,
+      "value" => pipe.condition.compared_with
+    }
+
+    %{
+      id: "pipe" <> @made <> Integer.to_string(n),
+      type: "condition",
+      name: pipe.label || gettext("Pipe %{n}", n: n),
+      pipe: n,
+      settings: %{"match" => "all", "rules" => [rule]}
+    }
+  end
+
+  defp edge(from, to, on, origin) do
+    origin
+    |> Map.new()
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.merge(%{from: from, to: to, on: on})
+  end
+
+  defp first_outcome(%{type: type}) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> hd(module.__step_type__().outcomes)
+      :error -> "ok"
+    end
+  end
+
+  defp locate(%{step: step} = found, attrs) do
+    attrs["steps"]
+    |> find_step(step)
+    |> origin(found, :step)
+  end
+
+  defp locate(%{edge: n} = found, attrs) when is_integer(n) do
+    attrs["edges"]
+    |> Enum.at(n - 1)
+    |> origin(found, :edge)
+  end
+
+  defp locate(found, _attrs), do: found
+
+  defp find_step(steps, n) when is_integer(n), do: Enum.at(steps, n - 1)
+  defp find_step(steps, id), do: Enum.find(steps, &(&1["id"] == id))
+
+  defp origin(%{"pipe" => n}, found, key) when is_integer(n),
+    do: found |> Map.delete(key) |> Map.put(:pipe, n)
+
+  defp origin(%{"id" => id, "group" => group} = step, found, :step) when is_binary(group) do
+    case made?(step) do
+      true -> found |> Map.delete(:step) |> Map.put(:group, group)
+      false -> Map.merge(found, %{step: id, group: group})
+    end
+  end
+
+  defp origin(%{"group" => group}, found, :edge) when is_binary(group),
+    do: found |> Map.delete(:edge) |> Map.put(:group, group)
+
+  defp origin(_compiled, found, _key), do: found
+
+  defp error(field, message, where \\ []) do
+    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
+    {:error, [found]}
+  end
+end
