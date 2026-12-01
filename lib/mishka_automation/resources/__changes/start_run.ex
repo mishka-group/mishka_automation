@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
   one, or for a sandbox run of a never-published draft the draft itself, which must build), the
   workflow's level, the number of steps, and the input, checked by the workflow's own input shape
-  (`MishkaAutomation.Schema.cast/2`). A paused or archived workflow starts nothing; a draft starts
-  only in the sandbox.
+  (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
+  input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
+  nothing; a draft starts only in the sandbox.
   """
 
   use Ash.Resource.Change
@@ -41,6 +42,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       })
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+      {:error, errors} -> Changeset.add_error(changeset, errors)
     end
   end
 
@@ -86,7 +88,14 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp input(shape, given) do
     case Schema.cast(shape, given) do
       {:ok, input} -> {:ok, input}
-      {:error, [first | _]} -> {:error, :input, "#{first.field}: #{first.message}"}
+      {:error, errors} -> {:error, Enum.map(errors, &input_error/1)}
     end
+  end
+
+  defp input_error(%{field: "", message: message}), do: [field: :input, message: message]
+
+  defp input_error(%{field: path, message: message}) do
+    [name | _inner] = String.split(path, ".")
+    [field: name, path: [:input], message: message]
   end
 end

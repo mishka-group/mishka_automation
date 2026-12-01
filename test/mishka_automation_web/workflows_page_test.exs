@@ -363,6 +363,43 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert input == %{}
     end
 
+    test "a value the workflow's input refuses is said under its own row", ctx do
+      draft =
+        @draft
+        |> Map.put("meta", %{"name" => "Digest"})
+        |> Map.put("inputs", %{
+          "fields" => [
+            %{"name" => "topic", "type" => "string", "label" => "Topic", "required" => true},
+            %{"name" => "count", "type" => "integer", "label" => "Count"}
+          ]
+        })
+
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts(ctx))
+      |> MishkaAutomation.publish_workflow!(opts(ctx))
+
+      view = ctx.conn |> open() |> press_run()
+
+      view
+      |> form("[id^=run-form] form")
+      |> render_submit(%{"form" => %{"input" => %{"topic" => " ", "count" => "many"}}})
+
+      assert MishkaAutomation.list_runs!(opts(ctx)) == []
+
+      doc = view |> render() |> LazyHTML.from_fragment()
+
+      under = fn name ->
+        doc
+        |> LazyHTML.query(~s|[data-role=automation-run-input] [data-key="#{name}"] p|)
+        |> Enum.map(&String.trim(LazyHTML.text(&1)))
+      end
+
+      assert [topic] = under.("topic")
+      assert topic =~ "Topic"
+      assert [count] = under.("count")
+      refute count =~ "Topic"
+    end
+
     test "Cancel closes it at once, and asks first once something was typed", ctx do
       view = open_run(ctx)
       view |> element("[data-testid=run-cancel]") |> render_click()

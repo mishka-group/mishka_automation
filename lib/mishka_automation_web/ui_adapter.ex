@@ -24,9 +24,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
       is drawn here; a `hero-*` name still goes to the stock piece.
     * `window/1`: the design's window has a 42px icon tile, a larger title, a bordered close
       button, 20px corners and a footer bar on its own warm grey, and a tabs form's strip runs
-      across its whole width in tighter, bolder type. It is the stock window with its class
-      options (`:head_class`, `:tile_class`, `:icon_class`, `:title_class`, `:sub_class`,
-      `:body_class`, `:footer_class`); the stock one draws the design icon through `icon/1`.
+      across its whole width. It is the stock window with its class options; the stock one draws
+      the design icons through `icon/1`.
+    * `step_indicator/1` with `tabs: true`: the design's tabs are tighter and bolder; the stock
+      strip with its `:tab_class`, and no line of its own (the window draws it).
     * `field_group/1`, `field_wrapper/1` and `choice_cards/1`: the design's form has no box around
       a group of fields, a darker and larger field label, and cards of three to a row with a ring
       for the chosen one. The stock pieces box each group, draw a small grey label and two cards
@@ -95,26 +96,17 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @doc """
   The stock window (`MishkaGervaz.UIAdapters.Tailwind.window/1`) in the design's chrome, through its
-  class options: a head with a 42px tile and a larger title, a 34px close button with a border, a
-  footer bar on the warm grey, and corners of 20px. Its icon is a design icon, drawn by `icon/1`. A
-  gervaz form in its body is laid out as the design lays one: padded 18px 24px 20px, its rows 15px
-  apart, a hidden field taking no row, and a tabs form's strip right under the head, its line
-  across the whole window, in tighter and bolder type. A `:class` still sets the width.
+  class options: a head with a 42px tile and a larger title, a 34px close button with a border and
+  the design's `x`, a footer bar on the warm grey whose children keep their own layout on a phone,
+  and corners of 20px. Its icons are design icons, drawn by `icon/1`. A gervaz form in its body is
+  laid out as the design lays one: padded 18px 24px 20px, its rows 15px apart, a hidden field
+  taking no row, and a tabs form's strip right under the head, its line across the whole window.
+  A `:class` still sets the width.
   """
   def window(assigns) do
     assigns
-    |> assign(:class, [
-      assigns[:class] || "sm:w-[min(560px,calc(100vw-48px))]",
-      "sm:rounded-[20px]!"
-    ])
-    |> assign_new(:head_class, fn ->
-      [
-        "flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5",
-        "[&>[data-role=gervaz-panel-close]]:size-[34px] [&>[data-role=gervaz-panel-close]]:rounded-[10px] [&>[data-role=gervaz-panel-close]]:border [&>[data-role=gervaz-panel-close]]:border-[#ecebe6]",
-        "[&>[data-role=gervaz-panel-close]]:bg-white [&>[data-role=gervaz-panel-close]]:text-[#5c5a54] [&>[data-role=gervaz-panel-close]:hover]:bg-[#f6f5f2] [&>[data-role=gervaz-panel-close]:hover]:text-[#1b1a18]",
-        "max-[640px]:[&>[data-role=gervaz-panel-close]]:m-0 max-[640px]:[&>[data-role=gervaz-panel-close]]:size-11 [&>[data-role=gervaz-panel-close]>span]:size-[15px]"
-      ]
-    end)
+    |> assign_new(:radius_class, fn -> "rounded-t-[18px] sm:rounded-[20px]" end)
+    |> assign_new(:head_class, fn -> "flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5" end)
     |> assign_new(:tile_class, fn ->
       "grid size-[42px] flex-none place-items-center rounded-[13px]"
     end)
@@ -123,19 +115,22 @@ defmodule MishkaAutomationWeb.UIAdapter do
       "m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]"
     end)
     |> assign_new(:sub_class, fn -> "m-0 mt-0.5 text-[12.5px] font-medium text-[#6f6d68]" end)
+    |> assign_new(:close_class, fn ->
+      "grid size-[34px] flex-none place-items-center rounded-[10px] border border-[#ecebe6] bg-white text-[#5c5a54] transition-colors hover:bg-[#f6f5f2] hover:text-[#1b1a18] max-[640px]:size-11"
+    end)
+    |> assign_new(:close_icon, fn -> "x" end)
+    |> assign_new(:close_icon_class, fn -> "size-[14px] [stroke-width:2]" end)
     |> assign_new(:body_class, fn ->
       [
         "px-6 pt-[18px] pb-5",
         "[&_[data-role=gervaz-form-steps]]:-mx-6 [&_[data-role=gervaz-form-steps]]:mb-[18px] [&_[data-role=gervaz-form-steps]]:border-b [&_[data-role=gervaz-form-steps]]:border-[#f0efea] [&_[data-role=gervaz-form-steps]]:-mt-[18px] [&_[data-role=gervaz-form-steps]]:px-6 [&_[data-role=gervaz-form-steps]]:pt-0",
-        "[&_[data-role=gervaz-step-tabs]]:shadow-none [&_[role=tab]]:gap-1.5 [&_[role=tab]]:leading-[17px] [&_[role=tab]]:px-3 [&_[role=tab]]:pt-[9px] [&_[role=tab]]:pb-[10px]",
-        "[&_[role=tab][aria-selected=true]]:font-extrabold [&_[role=tab][aria-selected=true]]:text-[#17161a]",
-        "[&_[role=tab][aria-selected=false]]:text-[#6f6d68] [&_[role=tab][aria-selected=false]:hover]:text-[#1b1a18]",
         "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden"
       ]
     end)
     |> assign_new(:footer_class, fn ->
       "flex flex-wrap items-center gap-2.5 border-t border-[#f0efea] bg-[#faf9f6] px-6 py-3.5"
     end)
+    |> assign_new(:footer_fill, fn -> false end)
     |> super()
   end
 
@@ -160,12 +155,14 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> assign_new(:class, fn ->
       [
         "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0",
-        "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
-        "[&>[data-role=gervaz-field-description]]:leading-[1.45] [&>[data-role=gervaz-field-description]]:text-[#6f6d68]"
+        "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0"
       ]
     end)
     |> assign_new(:label_class, fn ->
       "flex items-center gap-[5px] text-xs leading-[1.45] font-bold text-[#3a382f] [&>span]:ms-0 [&>span]:text-[#c8546d]"
+    end)
+    |> assign_new(:description_class, fn ->
+      "text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]"
     end)
     |> super()
   end
@@ -233,6 +230,25 @@ defmodule MishkaAutomationWeb.UIAdapter do
     </div>
     """
   end
+
+  @doc """
+  The stock tabs of a `:tabs` form in the design's type: 12.5px tabs padded 9px 12px 10px, the shown
+  one in the darkest ink and extra bold, the others in the body's grey. The strip draws no line of
+  its own: the window draws it under the strip across its whole width (`window/1`).
+  """
+  def step_indicator(%{tabs: true} = assigns) do
+    assigns
+    |> assign_new(:class, fn -> "flex gap-1 overflow-x-auto" end)
+    |> assign_new(:tab_class, fn ->
+      [
+        "inline-flex flex-none items-center gap-1.5 border-b-2 px-3 pt-[9px] pb-[10px] text-[12.5px] leading-[17px] font-semibold transition-colors max-[640px]:min-h-11",
+        "aria-selected:font-extrabold aria-selected:text-[#17161a] aria-[selected=false]:text-[#6f6d68] aria-[selected=false]:hover:text-[#1b1a18]"
+      ]
+    end)
+    |> super()
+  end
+
+  def step_indicator(assigns), do: super(assigns)
 
   @field "w-full rounded-[11px] border border-[#e2e0d9] bg-white text-[13px] text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
 
