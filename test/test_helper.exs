@@ -16,3 +16,7 @@
 
 ExUnit.start(assert_receive_timeout: 5_000)
 Ecto.Adapters.SQL.Sandbox.mode(MishkaAutomation.Repo, :manual)
+
+# The engine tests' step type (`MishkaAutomation.Test.Work`) counts its calls in a table this
+# process owns, so it outlives every test.
+MishkaAutomation.Test.Work.reset()

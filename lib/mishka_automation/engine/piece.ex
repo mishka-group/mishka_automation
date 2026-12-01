@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Engine.Piece do
           required(:step) => map(),
           required(:visit) => pos_integer(),
           required(:attempt) => pos_integer(),
-          required(:data) => map(),
+          optional(:data) => map(),
           optional(:resume) => map() | nil,
           optional(:timeout_ms) => pos_integer()
         }

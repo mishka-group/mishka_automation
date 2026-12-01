@@ -8,8 +8,8 @@ defmodule MishkaAutomation.StepTypes.ForEach do
   `steps.fetch.output.items`), and a `MishkaAutomation.StepTypes.Join` gathers them. A group
   whose steps run for each item compiles to one (`MishkaAutomation.Workflow.Draft.compile/1`).
 
-  The engine runs one step at a time until branches land (#12), so it stops a run that reaches a
-  for-each with a clear error instead of running its steps once (`MishkaAutomation.Engine.Advance`).
+  The engine opens a gate and one branch per item (`MishkaAutomation.Engine.Branches`); a step in
+  a branch reads its item as `item` and its place as `index`.
   """
 
   use MishkaAutomation.StepType,

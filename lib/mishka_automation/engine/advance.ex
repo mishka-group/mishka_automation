@@ -12,9 +12,9 @@ defmodule MishkaAutomation.Engine.Advance do
   done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
   stops a run that reached `limits.max_steps` step runs.
 
-  A `fan_out` or `for_each` step fails the run with a clear error: the engine runs one step at a
-  time until branches land (#12), and taking one branch, or the items' steps once, would be wrong
-  without saying so.
+  A `fan_out` or `for_each` step opens its group's branches (`MishkaAutomation.Engine.Branches`)
+  and the run waits at the group's join; the gate's close wakes it there, and the join goes on by
+  the gate's end.
 
   ## Telemetry
 
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.Walk
+  alias MishkaAutomation.Engine.{Branches, Data, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -100,20 +100,20 @@ defmodule MishkaAutomation.Engine.Advance do
   def check(_state), do: :go
 
   @impl Walk
-  def own(type, %{current: id} = state) when type in @side_by_side do
-    message =
-      gettext("Step %{id} runs steps side by side or for each item, which runs cannot do yet.",
-        id: id
-      )
+  def own(type, state) when type in @side_by_side, do: {:done, Branches.open(state)}
 
-    {:done, Walk.fail(state, message)}
+  def own("join", %{current: id, data: %{"resume" => %{"step_id" => id} = resume}} = state) do
+    case resume["payload"] do
+      %{"gate_id" => gate_id} -> {:done, Branches.join(state, gate_id)}
+      _other -> :walk
+    end
   end
 
   def own(_type, _state), do: :walk
 
   @impl Walk
-  def given(%{data: data, run: run}),
-    do: data |> Map.take(["steps"]) |> Map.put("input", run.input)
+  def given(%{data: data, run: run, opts: opts}),
+    do: %{"steps" => Data.resolve(data["steps"] || %{}, opts), "input" => run.input}
 
   @impl Walk
   def place(%{run: run}), do: %{scope: run.id, branch_id: nil}
@@ -131,7 +131,8 @@ defmodule MishkaAutomation.Engine.Advance do
   def asked(state), do: %{state | asked: true}
 
   @impl Walk
-  def waiting(state), do: attributes(state, %{state: :waiting})
+  def waiting(state),
+    do: state |> attributes(%{state: :waiting}) |> Map.merge(Map.take(state, [:branches]))
 
   @impl Walk
   def ended(state, nil), do: finished(:succeeded, nil, state)

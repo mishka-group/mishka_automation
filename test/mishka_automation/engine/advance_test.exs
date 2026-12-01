@@ -261,7 +261,8 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert run.data["visits"]["fetch"] == 3
   end
 
-  test "a group whose steps run together stops the run with a clear error, running none", ctx do
+  test "a group whose steps run together runs each of them, side by side, and the run goes on",
+       ctx do
     calls = :counters.new(1, [])
 
     Req.Test.stub(Net, fn conn ->
@@ -284,10 +285,16 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
       |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
       |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
 
-    run = run!(ctx, workflow)
-    assert run.state == :failed
-    assert run.error =~ "side by side"
-    assert :counters.get(calls, 1) == 0
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+
+    for _round <- 1..3,
+        queue <- [:automation, :automation_branches],
+        do: Oban.drain_queue(queue: queue, with_recursion: true)
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.data["steps"]["share__join"]["output"]["ok"] == 2
+    assert :counters.get(calls, 1) == 2
   end
 
   test "a delay waits, and its timer moves the run on", ctx do

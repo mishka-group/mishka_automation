@@ -5,16 +5,32 @@
 defmodule MishkaAutomation.Resources.Changes.Advance do
   @moduledoc """
   The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
-  as it can go, then this action writes where it stopped.
+  as it can go, then this action writes where it stopped. When the run opened a group, its ready
+  branches' jobs are queued after that write, so a branch that ends at once finds its run waiting.
   """
 
   use Ash.Resource.Change
 
   @impl true
   def change(changeset, _opts, context) do
-    Ash.Changeset.before_action(changeset, fn changeset ->
-      attributes = MishkaAutomation.Engine.Advance.run(changeset.data, context.actor)
-      Ash.Changeset.force_change_attributes(changeset, attributes)
+    changeset
+    |> Ash.Changeset.before_action(fn changeset ->
+      {branches, attributes} =
+        changeset.data
+        |> MishkaAutomation.Engine.Advance.run(context.actor)
+        |> Map.pop(:branches, [])
+
+      changeset
+      |> Ash.Changeset.put_context(:branches, branches)
+      |> Ash.Changeset.force_change_attributes(attributes)
+    end)
+    |> Ash.Changeset.after_action(fn changeset, run ->
+      MishkaAutomation.Resources.Changes.EnqueueBranch.enqueue(
+        changeset.context[:branches] || [],
+        context.actor
+      )
+
+      {:ok, run}
     end)
   end
 end

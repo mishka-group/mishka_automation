@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Branch do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
   alias MishkaAutomation.Resources.Changes
@@ -54,6 +55,26 @@ defmodule MishkaAutomation.Branch do
         name: "mishka_automation_branches_live_id_index",
         where: "state IN ('ready', 'running')",
         all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :advance do
+        action :advance
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state in [:ready, :running])
+        queue(:automation_branches)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(5)
+        backoff(:exponential)
+        timeout :timer.minutes(25)
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Branch)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Branch)
+      end
     end
   end
 
@@ -84,6 +105,7 @@ defmodule MishkaAutomation.Branch do
       argument :gate_id, :uuid, allow_nil?: false
       filter expr(gate_id == ^arg(:gate_id) and state == :pending)
       prepare build(sort: [index: :asc], limit: 1)
+      pagination keyset?: true, required?: false
     end
 
     read :first_failed do
@@ -91,6 +113,16 @@ defmodule MishkaAutomation.Branch do
       argument :gate_id, :uuid, allow_nil?: false
       filter expr(gate_id == ^arg(:gate_id) and state == :failed)
       prepare build(sort: [index: :asc], limit: 1)
+    end
+
+    read :live do
+      description "The checkpoint before each step: the branch still runs and its run has not ended."
+      argument :id, :uuid, allow_nil?: false
+
+      filter expr(
+               id == ^arg(:id) and state == :running and
+                 run.state in [:queued, :running, :waiting]
+             )
     end
 
     create :open do
@@ -115,6 +147,33 @@ defmodule MishkaAutomation.Branch do
       upsert_fields []
     end
 
+    update :advance do
+      description "The branch's job: walks its cursor (`MishkaAutomation.Engine.Branches.advance/2`); every move it makes is its own guarded action."
+      require_atomic? false
+      transaction? false
+      change Changes.AdvanceBranch
+    end
+
+    update :start do
+      description "Its job starts: ready (or running, a job run again) becomes running."
+      change filter(expr(state in [:ready, :running]))
+      change set_attribute(:state, :running)
+      change set_attribute(:started_at, &DateTime.utc_now/0)
+    end
+
+    update :progress do
+      description "Where its cursor is, after a step."
+      accept [:data, :current_step_id, :steps_done]
+      change filter(expr(state == :running))
+    end
+
+    update :park do
+      description "Its cursor waits for a timer, a person or a retry's backoff."
+      accept [:data, :current_step_id, :steps_done]
+      change filter(expr(state == :running))
+      change set_attribute(:state, :waiting)
+    end
+
     update :finish do
       description "The branch ended: it locks its gate first, ends only from ready or running, and its gate counts it in this transaction."
       require_atomic? false
@@ -132,6 +191,7 @@ defmodule MishkaAutomation.Branch do
       require_atomic? false
       change filter(expr(state == :pending))
       change set_attribute(:state, :ready)
+      change Changes.EnqueueBranch
     end
 
     update :skip do
@@ -146,7 +206,10 @@ defmodule MishkaAutomation.Branch do
       authorize_if always()
     end
 
-    bypass [action([:open, :finish]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:open, :advance, :start, :progress, :park, :finish]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -160,9 +223,14 @@ defmodule MishkaAutomation.Branch do
 
     policy action([
              :engine_read,
+             :live,
              :open_of_gate,
              :next_pending,
              :open,
+             :advance,
+             :start,
+             :progress,
+             :park,
              :finish,
              :release,
              :skip

@@ -1,0 +1,522 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Branches do
+  @moduledoc """
+  Runs the groups of a workflow that go side by side (ADR 0005): a "together" group (a `fan_out`
+  step, one branch per step after it) and a "for each" group (a `for_each` step, one branch per
+  item of its list), each ending at its `join` step.
+
+  ## Opening, at the fan-out (`open/2`)
+
+  The run's cursor reaches the fan-out. It checks the limits (`limits.max_items` for a list,
+  `limits.max_steps` as a budget: the steps done so far plus every branch's steps), opens the gate
+  (the fan-out's own `MishkaAutomation.StepRun`, with its counters and the join's rule), and makes
+  one `MishkaAutomation.Branch` row per branch in one bulk write: the first `limits.max_parallel`
+  `ready`, the rest `pending`. The run then waits at the join; the ready branches' jobs are queued
+  once its row says so (`MishkaAutomation.Resources.Changes.Advance`). An empty list joins at once
+  with `[]`.
+
+  ## A branch's job (`advance/2`)
+
+  `:start` moves the branch to `running`, then its cursor walks with
+  `MishkaAutomation.Engine.Walk` up to the join step: before each step a checkpoint reads that the
+  branch still runs and its run has not ended; a piece runs under the scope
+  `run:g<gate visit>:<branch key>`, so a group a loop runs again keeps its rounds apart. The
+  branch then ends with `:finish` (the gate counts it in that transaction), waits with `:park`, or
+  stops when the checkpoint or a stale end says the gate skipped it. A fan-out met inside a branch
+  fails the branch: a group holds no group.
+
+  ## The join (`join/2`)
+
+  The gate's close wakes the run at its join step with the gate's id. The run records the join's
+  step run, keeps a small reference as its output (`%{"$branches" => gate_id, "total" => …}`,
+  resolved to the merged list by `MishkaAutomation.Engine.Data` when a later step reads it), adds
+  its branches' steps to its own, and follows `ok`; when the gate closed as failed it follows
+  `error` or fails with the first failed branch's error.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_gate, :opened]` with `:site_id`, `:run_id`, `:gate_id`,
+      `:step_id`; measurements `:total`, `:needed` and `:window`.
+    * `[:mishka_cms, :automation_branch, :start | :stop | :exception]` around a branch's job,
+      with `:site_id`, `:run_id`, `:gate_id`, `:branch_id`; `:stop` adds `:answer`: `:finished`,
+      `:waiting` or `:skipped`.
+  """
+
+  @behaviour MishkaAutomation.Engine.Walk
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Branch
+  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Engine.{Advance, Data, Piece, Walk}
+  alias MishkaAutomation.StepRun
+  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.Workflow.Definition
+
+  @groups ["fan_out", "for_each"]
+
+  @doc """
+  Opens the gate of the fan-out or for-each step the run's cursor is at, and its branches.
+  Answers the cursor waiting at the join (with `:branches`, the ready ones, to queue), gone on
+  past an empty join, or failed with a sentence.
+  """
+  @spec open(Walk.state()) :: term()
+  def open(%{current: id} = state) do
+    step = state.steps[id]
+    visit = get_in(state.data, ["visits", id]) || 1
+
+    with {:ok, join} <- join_of(state, step),
+         rules = rules(join, state.limits),
+         {:ok, starts} <- starts(state, step),
+         :ok <- within_items(step, starts, rules),
+         :ok <- within_steps(state, step, starts) do
+      opened(starts, step, join, rules, visit, state)
+    else
+      {:error, message} -> Walk.fail(state, message)
+    end
+  end
+
+  defp opened([], step, join, _rules, visit, state) do
+    state
+    |> Walk.put_in_data(["visits", step["id"]], visit)
+    |> Walk.put_step(step["id"], "ok", %{"branches" => 0})
+    |> Map.put(:current, join["id"])
+    |> Walk.put_in_data(["visits", join["id"]], visit)
+    |> Walk.put_step(join["id"], "ok", [])
+    |> Walk.follow("ok")
+  end
+
+  defp opened(starts, step, join, rules, visit, state) do
+    gate = open_gate!(state, step, join, rules, visit, length(starts))
+    branches = open_branches!(state, gate, starts)
+    report_opened(gate)
+
+    state
+    |> Walk.put_in_data(["visits", step["id"]], visit)
+    |> Walk.put_step(step["id"], "ok", %{"gate_id" => gate.id, "branches" => length(starts)})
+    |> Map.put(:current, join["id"])
+    |> Walk.put_in_data(["visits", join["id"]], visit)
+    |> Map.put(:branches, Enum.filter(branches, &(&1.state == :ready)))
+    |> state.owner.waiting()
+  end
+
+  defp join_of(state, step) do
+    state.steps
+    |> Map.values()
+    |> Enum.find(&(&1["type"] == "join" and &1["group"] == step["group"]))
+    |> case do
+      nil ->
+        {:error, gettext("Step %{id} has no join step to gather its branches.", id: step["id"])}
+
+      join ->
+        {:ok, join}
+    end
+  end
+
+  defp starts(state, %{"type" => "fan_out", "id" => id}) do
+    starts =
+      state.edges
+      |> Enum.filter(&(&1.from == id and &1.on == "ok"))
+      |> Enum.map(&%{key: &1.to, start: &1.to, item: nil})
+
+    {:ok, starts}
+  end
+
+  defp starts(state, %{"type" => "for_each", "id" => id} = step) do
+    start = Walk.edge(state, id, "ok")
+    path = step["settings"]["items"]
+
+    case Condition.read(state.owner.given(state), path) do
+      nil ->
+        {:ok, []}
+
+      items when is_list(items) ->
+        {:ok, items(items, start)}
+
+      _other ->
+        {:error,
+         gettext("Step %{id} goes through %{path}, which is not a list.", id: id, path: path)}
+    end
+  end
+
+  defp items(_items, nil), do: []
+
+  defp items(items, start) do
+    items
+    |> Enum.with_index()
+    |> Enum.map(fn {item, index} ->
+      %{key: Integer.to_string(index), start: start.to, item: %{"value" => item}}
+    end)
+  end
+
+  defp within_items(%{"type" => "for_each", "id" => id}, starts, %{max_items: max})
+       when length(starts) > max,
+       do:
+         {:error,
+          gettext("Step %{id} has %{count} items, more than the limit of %{max}.",
+            id: id,
+            count: length(starts),
+            max: max
+          )}
+
+  defp within_items(_step, _starts, _limits), do: :ok
+
+  defp within_steps(state, step, starts) do
+    chain = chain_length(state, step)
+    budget = state.steps_done + 1 + length(starts) * chain
+
+    case budget <= state.limits.max_steps do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         gettext("Step %{id} would make %{count} step runs, more than the limit of %{max}.",
+           id: step["id"],
+           count: budget,
+           max: state.limits.max_steps
+         )}
+    end
+  end
+
+  defp chain_length(_state, %{"type" => "fan_out"}), do: 1
+
+  defp chain_length(state, step) do
+    Enum.count(
+      Map.values(state.steps),
+      &(&1["group"] == step["group"] and &1["type"] not in ["for_each", "join"])
+    )
+  end
+
+  # The join's settings hold its group's rules, frozen at publish; a ceiling is clamped here.
+  defp rules(join, limits) do
+    settings = join["settings"] || %{}
+    defaults = Defaults.get()
+
+    %{
+      join: settings["join"] || "all",
+      on_failure: settings["on_failure"] || "fail",
+      count: settings["count"],
+      options: %{
+        "join" => settings["join_options"] || %{},
+        "failure" => settings["failure_options"] || %{}
+      },
+      max_parallel: bounded(settings, limits, :max_parallel, defaults),
+      max_items: bounded(settings, limits, :max_items, defaults)
+    }
+  end
+
+  defp bounded(settings, limits, key, defaults) do
+    value = settings[Atom.to_string(key)] || Map.get(limits, key) || defaults.groups[key]
+    Defaults.clamp(value, key, defaults)
+  end
+
+  defp open_gate!(state, step, join, rules, visit, total) do
+    scope = state.owner.place(state).scope
+    piece = %{run_id: state.run.id, scope: scope, step: step, visit: visit, attempt: 1}
+
+    StepRun
+    |> Ash.Changeset.for_create(
+      :open_gate,
+      %{
+        run_id: state.run.id,
+        step_id: step["id"],
+        type: step["type"],
+        visit: visit,
+        key: Piece.key(scope, step["id"], visit),
+        execution_id: Piece.execution_id(piece),
+        join_step_id: join["id"],
+        branches_total: total,
+        branches_needed: needed(rules, total),
+        window: rules.max_parallel,
+        join: rules.join,
+        on_failure: rules.on_failure,
+        rule_options: rules.options
+      },
+      state.opts
+    )
+    |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
+  end
+
+  defp needed(%{join: "count", count: count}, total) when is_integer(count), do: min(count, total)
+  defp needed(_rules, total), do: total
+
+  defp open_branches!(state, gate, starts) do
+    starts
+    |> Enum.with_index()
+    |> Enum.map(fn {start, index} ->
+      %{
+        run_id: state.run.id,
+        gate_id: gate.id,
+        index: index,
+        key: start.key,
+        scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
+        item: start.item,
+        current_step_id: start.start,
+        state: if(index < gate.window, do: :ready, else: :pending)
+      }
+    end)
+    |> Ash.bulk_create(
+      Branch,
+      :open,
+      Keyword.merge(state.opts,
+        return_records?: true,
+        return_errors?: true,
+        stop_on_error?: true,
+        batch_size: 500,
+        upsert?: true,
+        upsert_identity: :one_per_index,
+        upsert_fields: []
+      )
+    )
+    |> opened_rows()
+  end
+
+  defp opened_rows(%Ash.BulkResult{status: :success, records: records}), do: records
+
+  defp opened_rows(%Ash.BulkResult{errors: [error | _]}),
+    do: raise(Ash.Error.to_error_class(error))
+
+  defp report_opened(gate) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_gate, :opened],
+      %{total: gate.branches_total, needed: gate.branches_needed, window: gate.window},
+      %{site_id: gate.site_id, run_id: gate.run_id, gate_id: gate.id, step_id: gate.step_id}
+    )
+  end
+
+  @doc """
+  The run's cursor is at its join, woken by the gate `gate_id`: records the join's step run,
+  keeps the reference to the branches as its output, adds their steps, and goes on by the gate's
+  end.
+  """
+  @spec join(Walk.state(), String.t()) :: term()
+  def join(state, gate_id) do
+    gate = Ash.get!(StepRun, gate_id, state.opts)
+
+    branch_steps =
+      Branch
+      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
+      |> Ash.sum!(:steps_done)
+
+    skipped = gate.branches_total - gate.branches_ok - gate.branches_failed
+
+    output = %{
+      Data.branches() => gate.id,
+      "total" => gate.branches_total,
+      "ok" => gate.branches_ok,
+      "failed" => gate.branches_failed,
+      "skipped" => skipped
+    }
+
+    state = %{state | steps_done: state.steps_done + branch_steps}
+    joined(gate.closed_as, gate, output, state)
+  end
+
+  defp joined(:succeeded, _gate, output, %{current: id} = state) do
+    Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
+
+    state
+    |> Walk.put_step(id, "ok", output)
+    |> Walk.follow("ok")
+  end
+
+  defp joined(_failed, gate, output, %{current: id} = state) do
+    message = failure(gate, state)
+    Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+
+    case Walk.edge(state, id, "error") do
+      nil -> state |> Walk.put_step(id, "error", output) |> Walk.fail(message)
+      _edge -> state |> Walk.put_step(id, "error", output) |> Walk.follow("error")
+    end
+  end
+
+  defp failure(gate, state) do
+    Branch
+    |> Ash.Query.for_read(:first_failed, %{gate_id: gate.id}, state.opts)
+    |> Ash.read_one!()
+    |> failed_sentence()
+  end
+
+  defp failed_sentence(%{key: key, error: error}),
+    do: gettext("Branch %{key} failed: %{error}", key: key, error: error)
+
+  defp failed_sentence(nil), do: gettext("Too few branches succeeded.")
+
+  @doc "Runs one branch's job: answers `:finished`, `:waiting` or `:skipped`."
+  @spec advance(Branch.t(), term()) :: :finished | :waiting | :skipped
+  def advance(branch, actor) do
+    opts = [actor: actor, tenant: branch.site_id, context: %{private: %{ash_oban?: true}}]
+
+    metadata = %{
+      site_id: branch.site_id,
+      run_id: branch.run_id,
+      gate_id: branch.gate_id,
+      branch_id: branch.id
+    }
+
+    :telemetry.span([:mishka_cms, :automation_branch], metadata, fn ->
+      answer = walk(branch, opts)
+      {answer, Map.put(metadata, :answer, answer)}
+    end)
+  end
+
+  defp walk(branch, opts) do
+    with {:ok, branch} <- start(branch, opts),
+         {:ok, run} <- MishkaAutomation.get_run(branch.run_id, opts),
+         {:ok, definition} <- Advance.definition(run, opts) do
+      branch |> state(run, definition, opts) |> Walk.walk()
+    else
+      :stale ->
+        :skipped
+
+      {:error, message} when is_binary(message) ->
+        finish(bare(branch, opts), :failed, nil, message)
+
+      {:error, _not_found} ->
+        :skipped
+    end
+  end
+
+  defp bare(branch, opts),
+    do: %{
+      branch: branch,
+      opts: opts,
+      data: branch.data,
+      current: branch.current_step_id,
+      steps_done: branch.steps_done
+    }
+
+  defp start(branch, opts) do
+    branch
+    |> Ash.Changeset.for_update(:start, %{}, opts)
+    |> Ash.update()
+    |> moved()
+  end
+
+  defp state(branch, run, definition, opts) do
+    dumped = Definition.dump(definition)
+
+    %{
+      owner: __MODULE__,
+      run: run,
+      branch: branch,
+      opts: opts,
+      limits: definition.limits,
+      steps: Map.new(dumped["steps"], &{&1["id"], &1}),
+      edges: definition.edges,
+      data: branch.data,
+      current: branch.current_step_id,
+      steps_done: branch.steps_done,
+      last: nil
+    }
+  end
+
+  @impl Walk
+  def check(state) do
+    Branch
+    |> Ash.Query.for_read(:live, %{id: state.branch.id}, state.opts)
+    |> Ash.exists?()
+    |> live()
+  end
+
+  defp live(true), do: :go
+  defp live(false), do: {:stop, :skipped}
+
+  @impl Walk
+  def own("join", state), do: {:done, finish(state, :succeeded, state.last, nil)}
+
+  def own(type, %{current: id} = state) when type in @groups,
+    do:
+      {:done,
+       Walk.fail(
+         state,
+         gettext("Step %{id} starts a group inside a group, which a branch cannot run.", id: id)
+       )}
+
+  def own(_type, _state), do: :walk
+
+  @impl Walk
+  def given(%{run: run, branch: branch, data: data} = state) do
+    steps = Map.merge(run.data["steps"] || %{}, data["steps"] || %{})
+
+    %{
+      "steps" => Data.resolve(steps, state.opts),
+      "input" => run.input,
+      "item" => branch.item && branch.item["value"],
+      "index" => branch.index
+    }
+  end
+
+  @impl Walk
+  def place(%{branch: branch}), do: %{scope: branch.scope, branch_id: branch.id}
+
+  @impl Walk
+  def progress!(state) do
+    state.branch
+    |> Ash.Changeset.for_update(:progress, cursor(state), state.opts)
+    |> Ash.update()
+    |> moved()
+
+    :ok
+  end
+
+  @impl Walk
+  def asked(state) do
+    state.run
+    |> Ash.Changeset.for_update(:ask, %{}, state.opts)
+    |> Ash.update!()
+
+    state
+  end
+
+  @impl Walk
+  def waiting(state) do
+    state.branch
+    |> Ash.Changeset.for_update(:park, cursor(state), state.opts)
+    |> Ash.update()
+    |> moved()
+    |> answer(:waiting)
+  end
+
+  @impl Walk
+  def ended(state, nil), do: finish(state, :succeeded, state.last, nil)
+  def ended(state, message), do: finish(state, :failed, nil, message)
+
+  defp finish(state, final, output, error) do
+    attributes =
+      state
+      |> cursor()
+      |> Map.merge(%{state: final, output: wrap(output), error: error})
+
+    state.branch
+    |> Ash.Changeset.for_update(:finish, attributes, state.opts)
+    |> Ash.update()
+    |> moved()
+    |> answer(:finished)
+  end
+
+  defp cursor(state),
+    do: %{data: state.data, current_step_id: state.current, steps_done: state.steps_done}
+
+  defp wrap(nil), do: nil
+  defp wrap(output) when is_map(output), do: output
+  defp wrap(output), do: %{"value" => output}
+
+  defp moved({:ok, branch}), do: {:ok, branch}
+
+  defp moved({:error, %Ash.Error.Invalid{errors: errors} = error}) do
+    case Enum.all?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+      true -> :stale
+      false -> raise error
+    end
+  end
+
+  defp moved({:error, error}), do: raise(Ash.Error.to_error_class(error))
+
+  defp answer({:ok, _branch}, answer), do: answer
+  defp answer(:stale, _answer), do: :skipped
+end

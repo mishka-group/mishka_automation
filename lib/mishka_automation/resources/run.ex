@@ -152,6 +152,11 @@ defmodule MishkaAutomation.Run do
       accept [:data, :current_step_id, :steps_done]
     end
 
+    update :ask do
+      description "A step inside one of its branches asks a person: the run shows it waits for one."
+      change set_attribute(:asked, true)
+    end
+
     update :wake do
       description "A wait ended (`:wait_ended`): the run goes on, with the answer for its step."
       require_atomic? false
@@ -198,7 +203,7 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    bypass [action([:advance, :progress, :fail]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:advance, :progress, :ask, :fail]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
@@ -206,7 +211,7 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy action([:advance, :progress, :wake, :fail]) do
+    policy action([:advance, :progress, :ask, :wake, :fail]) do
       forbid_if always()
     end
 

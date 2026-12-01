@@ -238,6 +238,25 @@ defmodule MishkaAutomation.Engine.Walk do
     %{state | data: data}
   end
 
+  @doc """
+  Records the current step as settled when its owner ran it itself (a join), with `attributes`
+  (`state`, `outcome`, `output`, `error`).
+  """
+  @spec record_step!(state(), map()) :: MishkaAutomation.StepRun.t()
+  def record_step!(%{current: id, owner: owner} = state, attributes) do
+    place = owner.place(state)
+
+    piece = %{
+      run_id: state.run.id,
+      scope: place.scope,
+      step: state.steps[id],
+      visit: get_in(state.data, ["visits", id]) || 1,
+      attempt: 1
+    }
+
+    state |> record!(piece, place) |> then(&settle!(state, &1, attributes))
+  end
+
   @doc "Fails the cursor with a sentence."
   @spec fail(state(), String.t()) :: term()
   def fail(state, message), do: state.owner.ended(state, message)
