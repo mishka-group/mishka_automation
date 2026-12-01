@@ -1,5 +1,7 @@
 # 5. Branches are rows with a counting gate; every step stays Durable
 
+Amended by ADR 0006: point 7 (the beat) is replaced by checkpointed slices, and groups may nest.
+
 Amends ADR 0004 (decisions 1 and 4, and the job limits under decision 3). Owner, 2026-12-01.
 Evidence: the PoC of #12 (Jido `14424fe4`, Ash 3.38.1, AshOban 0.10.3, Oban 2.24.2, PostgreSQL 16)
 and the handoff `docs/handoffs/2026-12-01-engine-branches.md`.
