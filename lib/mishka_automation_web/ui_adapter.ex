@@ -571,7 +571,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
     ~H"""
     <label class={[
-      "relative inline-flex items-center gap-1 rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-xs font-bold text-[#3a382f] transition-colors",
+      "relative inline-flex items-center gap-1 rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-xs leading-[17px] font-bold text-[#3a382f] transition-colors",
       "has-checked:border-[#5b57d6] has-checked:bg-[#f2f1fc] has-checked:text-[#4f4bcc] has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
       if(@disabled, do: "cursor-not-allowed opacity-60", else: "cursor-pointer hover:bg-[#faf9f6]")
     ]}>
