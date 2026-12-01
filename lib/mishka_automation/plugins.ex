@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Plugins do
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
-  | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail` |
+  | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Plugins do
     fallbacks: %{
       event: "automation:fallbacks",
       behaviour: Fallback,
-      core: [Fallbacks.Pipe, Fallbacks.CarryOn, Fallbacks.Fail]
+      core: [Fallbacks.Pipe, Fallbacks.CarryOn, Fallbacks.Fail, Fallbacks.Ask]
     }
   }
 

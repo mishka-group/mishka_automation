@@ -68,3 +68,67 @@ defmodule MishkaAutomation.Fallbacks.Fail do
   @impl true
   def compile(group, context), do: Parts.stop(group, context)
 end
+
+defmodule MishkaAutomation.Fallbacks.Ask do
+  @moduledoc """
+  The core fallback `ask`: a card for a person (`MishkaAutomation.StepTypes.Recover`): **Try
+  again**, **Carry on**, or **Stop the run**. By default the publishers of the workflow's project
+  answer it, and it expires after 72 hours, which fails the run (owner, 2026-12-01). "Try again"
+  is a loop back to the group's entry capped at the app's loop ceiling, so a person cannot loop
+  for ever either; past it the run fails.
+  """
+  @behaviour MishkaAutomation.Fallback
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Workflow.Parts
+
+  @answered_by ["role:publisher"]
+  @timeout_hours 72
+
+  @impl true
+  def key, do: "ask"
+  @impl true
+  def label, do: gettext("Ask a person")
+  @impl true
+  def summary, do: gettext("A person chooses: try again, carry on, or stop the run.")
+  @impl true
+  def settings, do: nil
+
+  @impl true
+  def compile(group, context) do
+    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
+    stop = Parts.stop(group, context)
+    carry = MishkaAutomation.Fallbacks.CarryOn.compile(group, context)
+
+    ask =
+      group
+      |> Parts.made_step("ask", "recover", gettext("%{group}: ask a person", group: group.name))
+      |> Map.merge(%{
+        settings: %{
+          "prompt" =>
+            gettext("Group %{group} failed. Try it again, carry on, or stop the run?",
+              group: group.name
+            ),
+          "answered_by" => @answered_by,
+          "timeout_hours" => @timeout_hours
+        },
+        retry: %{"max_attempts" => 1}
+      })
+
+    edges = [
+      Parts.edge(ask.id, context.again, "again",
+        group: group.key,
+        max_visits: min(max, hard),
+        exhausted_to: stop.entry
+      ),
+      Parts.edge(ask.id, carry.entry, "carry_on", group: group.key)
+    ]
+
+    %{
+      steps: [ask | stop.steps ++ carry.steps],
+      edges: edges ++ stop.edges ++ carry.edges,
+      entry: ask.id
+    }
+  end
+end
