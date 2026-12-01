@@ -26,6 +26,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
   made; `problems/2` is what the draft as it stands would not publish with.
 
+  The latest run of the workflow is drawn over the canvas (`topics/1`, `overlay/3`, through
+  `MishkaAutomationWeb.Builder.Live`).
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_builder, :save, :start | :stop | :exception]`, a span around one
@@ -515,6 +518,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
       label -> words <> ~s( when "#{label}")
     end
   end
+
+  @impl true
+  defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live
+
+  @impl true
+  defdelegate overlay(message, overlay, ctx), to: MishkaAutomationWeb.Builder.Live
 
   defp item_id(item) do
     case plain(item) do

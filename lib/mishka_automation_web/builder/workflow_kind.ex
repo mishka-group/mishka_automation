@@ -65,6 +65,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
     action :tidy, label: "Tidy up", run: :tidy
+
+    action :latest_run,
+      label: {MishkaAutomationWeb.Builder.Live, :toggle_label},
+      run: :toggle_overlay
+
+    action :live,
+      label: {MishkaAutomationWeb.Builder.Live, :link_label},
+      run: {:drawer, MishkaAutomationWeb.Builder.RunLog}
   end
 
   topbar do
