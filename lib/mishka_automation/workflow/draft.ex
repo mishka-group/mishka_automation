@@ -151,8 +151,15 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
 
       field :max_visits, integer(),
-        derives: "validate(optional=[integer, min_len=1, max_len=5])",
-        doc: "How many times a run may take it, 1 to 5; every loop needs it."
+        derives: "validate(optional=[integer, min_len=1, max_len=100])",
+        doc:
+          "How many times a run may take it; every loop needs it. The app's loop ceiling (5 unless the config says) is checked when it is published."
+
+      field :at_cap, String.t(),
+        default: "pipe",
+        derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",
+        doc:
+          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, `fail` fails the run."
 
       sub_field :condition, struct(), authorized_fields: true do
         field :value, String.t(),
@@ -324,7 +331,15 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.find_value(:ok, fn {pipe, n} -> pipe_error(pipe, n, by_key, filled) end)
   end
 
-  defp pipe_error(pipe, n, by_key, filled) do
+  defp pipe_error(pipe, n, by_key, filled),
+    do: loop_error(pipe, n, loop_ceiling()) || joins_error(pipe, n, by_key, filled)
+
+  defp loop_error(%{max_visits: visits}, n, max) when is_integer(visits) and visits > max,
+    do: error(:pipes, gettext("A loop may go round at most %{max} times.", max: max), pipe: n)
+
+  defp loop_error(_pipe, _n, _max), do: nil
+
+  defp joins_error(pipe, n, by_key, filled) do
     cond do
       not Map.has_key?(by_key, pipe.from) or not Map.has_key?(by_key, pipe.to) ->
         error(:pipes, gettext("A pipe joins two groups of this workflow."), pipe: n)
@@ -344,6 +359,11 @@ defmodule MishkaAutomation.Workflow.Draft do
       true ->
         nil
     end
+  end
+
+  defp loop_ceiling do
+    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
+    min(max, hard)
   end
 
   defp unanswered?(%{is: "empty"}), do: false
@@ -441,16 +461,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
     [{first, _n} | _] = pipes
     start = {by_key[first.from].exit, on}
+    nexts = next_pipes(conditional, plain, by_key)
 
     {steps, edges, last} =
-      Enum.reduce(conditional, {[], [], start}, fn {pipe, n}, {steps, edges, {from, from_on}} ->
+      conditional
+      |> Enum.zip(nexts)
+      |> Enum.reduce({[], [], start}, fn {{pipe, n}, next}, {steps, edges, {from, from_on}} ->
         check = condition_step(pipe, n)
         into = Parts.edge(from, check.id, from_on, pipe: n)
 
         out =
           Parts.edge(check.id, by_key[pipe.to].entry, "true",
             pipe: n,
-            max_visits: pipe.max_visits
+            max_visits: pipe.max_visits,
+            exhausted_to: at_cap(pipe, next)
           )
 
         {[check | steps], [out, into | edges], {check.id, "false"}}
@@ -465,6 +489,23 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
   end
+
+  # Where each conditional pipe's run goes when it is not taken: the next pipe's check, or the
+  # plain pipe's target, or nowhere.
+  defp next_pipes(conditional, plain, by_key) do
+    fallback =
+      case plain do
+        [{pipe, _n} | _] -> by_key[pipe.to].entry
+        [] -> nil
+      end
+
+    checks = Enum.map(conditional, fn {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n) end)
+    Enum.drop(checks, 1) ++ [fallback]
+  end
+
+  defp at_cap(%{max_visits: nil}, _next), do: nil
+  defp at_cap(%{at_cap: "pipe"}, next), do: next
+  defp at_cap(_pipe, _next), do: nil
 
   defp condition_step(pipe, n) do
     rule = %{

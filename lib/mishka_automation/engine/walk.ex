@@ -25,12 +25,16 @@ defmodule MishkaAutomation.Engine.Walk do
     * A step's outcome follows the one edge with that `on`; with none, the cursor has ended.
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error.
-    * An edge with `max_visits` is taken at most that many times; one more fails the cursor.
+    * An edge with `max_visits` is taken at most that many times; one more goes to its
+      `exhausted_to`, or fails the cursor when it has none.
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).
 
   ## Telemetry
+
+  `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
+  its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
   `[:mishka_cms, :automation_wait, :opened]` when a cursor starts to wait, with `:site_id`,
   `:run_id`, `:branch_id` (nil for a run's own wait), `:step_id`, `:kind` and `:purpose`;
@@ -175,22 +179,39 @@ defmodule MishkaAutomation.Engine.Walk do
     over(edge.max_visits && taken > edge.max_visits, edge, key, taken, state)
   end
 
-  defp over(true, edge, _key, _taken, state) do
+  defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
       gettext("The loop from %{from} to %{to} reached its limit.", from: edge.from, to: edge.to)
 
     fail(state, message)
   end
 
+  defp over(true, edge, _key, _taken, state) do
+    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      from: edge.from,
+      to: edge.to,
+      exhausted_to: edge.exhausted_to
+    })
+
+    move(state, edge.exhausted_to)
+  end
+
   defp over(_within, edge, key, taken, state) do
-    visit = (get_in(state.data, ["visits", edge.to]) || 0) + 1
+    state
+    |> put_in_data(["edges", key], taken)
+    |> move(edge.to)
+  end
+
+  defp move(state, to) do
+    visit = (get_in(state.data, ["visits", to]) || 0) + 1
 
     state =
       state
-      |> put_in_data(["edges", key], taken)
-      |> put_in_data(["visits", edge.to], visit)
-      |> put_in_data(["attempts", edge.to], 1)
-      |> Map.put(:current, edge.to)
+      |> put_in_data(["visits", to], visit)
+      |> put_in_data(["attempts", to], 1)
+      |> Map.put(:current, to)
 
     :ok = state.owner.progress!(state)
     walk(state)

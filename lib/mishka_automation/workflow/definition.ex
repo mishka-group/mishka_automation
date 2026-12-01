@@ -337,6 +337,18 @@ defmodule MishkaAutomation.Workflow.Definition do
     |> edges_checked()
   end
 
+  defp check_next_edge({%{exhausted_to: to} = edge, n}, _seen, by_id)
+       when is_binary(to) and not is_map_key(by_id, to),
+       do:
+         {:halt,
+          edge_error(
+            n,
+            gettext("Edge %{n} goes to %{id} when its loop is used up, which is not a step.",
+              n: n,
+              id: edge.exhausted_to
+            )
+          )}
+
   defp check_next_edge({edge, n}, seen, by_id) do
     case check_edge(edge, n, by_id[edge.from], Map.has_key?(by_id, edge.to), seen) do
       :ok -> {:cont, MapSet.put(seen, {edge.from, edge.on})}
