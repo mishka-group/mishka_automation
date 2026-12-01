@@ -483,7 +483,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
            "id" => step_id(type, document),
            "type" => type,
            "label" => entry[:label] || type,
-           "line" => gettext("new · not set up yet"),
+           "line" => Library.line(%{"type" => type, "settings" => %{}}),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),
            "data" => %{"settings" => %{}, "retry" => %{}}

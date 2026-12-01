@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
     * `step/1`: a step's icon tile in its family's colour, its name, its small line and its status
       dot (grey until a run is shown over it); the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
-      the same, in the Triggers colour, with what it starts on as its line;
+      the same, in the Triggers colour, with what it starts on as its line. A line is read from the
+      node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
+      what the Step tab saves;
     * `group/1`: a group's grip, its name and the badge of its mode;
     * `pipe_label/1`: the words on a pipe, after a diamond.
   """
@@ -77,6 +79,13 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         line: TriggerPart.line(trigger),
         tone: "trigger"
     }
+  end
+
+  # A step's line follows its data too, so it changes as its Setup and Guard are typed.
+  defp face(%{type: type, data: data} = node) when is_binary(type) do
+    data = data || %{}
+    step = %{"type" => type, "settings" => data["settings"], "retry" => data["retry"]}
+    %{node | line: Library.line(step)}
   end
 
   defp face(node), do: node
