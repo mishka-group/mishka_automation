@@ -26,6 +26,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
       footer bar on its own warm grey under the body. The stock window draws heroicons only, in a
       smaller head. It opens and closes as the stock one does (`show_window/2`, `hide_window/2`,
       `MishkaCmsCoreWeb.Live.Admin.Windows`), with the same ids and roles.
+    * `field_group/1`, `field_wrapper/1` and `choice_cards/1`: the design's form has no box around
+      a group of fields, a darker and larger field label, and cards of three to a row with a ring
+      for the chosen one. The stock pieces box each group, draw a small grey label and two cards
+      to a row with a glow. Every Automation form (New workflow, Run now) draws them so; the core's
+      pages keep the stock ones.
 
   Pages that are not gervaz tables or forms (the Run board, the Builder, Overview) are drawn with
   `MishkaAutomationWeb.Components`, which uses the same icons and vocabulary.
@@ -214,6 +219,123 @@ defmodule MishkaAutomationWeb.UIAdapter do
           {render_slot(@footer)}
         </div>
       </.focus_wrap>
+    </div>
+    """
+  end
+
+  @doc """
+  A group of fields without the stock box: the design lays a form's fields straight in the
+  window's body. A `class` given by the group's `ui` still wins.
+  """
+  def field_group(assigns) do
+    assigns
+    |> assign_new(:class, fn -> "m-0 border-0 p-0" end)
+    |> super()
+  end
+
+  @doc """
+  The stock field wrapper (label, control, errors, help) in the design's type: a 12px label in
+  the form's dark ink 5px over its control, and the help in the body's grey.
+  """
+  def field_wrapper(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:label, fn -> nil end)
+      |> assign_new(:field_name, fn -> nil end)
+      |> assign_new(:label_id, fn -> nil end)
+      |> assign_new(:required, fn -> false end)
+      |> assign_new(:errors, fn -> [] end)
+      |> assign_new(:description, fn -> nil end)
+      |> assign_new(:class, fn -> "flex flex-col gap-[5px]" end)
+
+    ~H"""
+    <div class={@class}>
+      <label
+        :if={@label}
+        id={@label_id}
+        class="flex items-center gap-[5px] text-xs font-bold text-[#3a382f]"
+        for={@field_name}
+      >
+        {@label}
+        <span :if={@required} class="text-[#c8546d]">*</span>
+      </label>
+      <div class={[@errors != [] && "rounded-[11px] ring-1 ring-[#f0dcd8]"]}>
+        {render_slot(@inner_block)}
+      </div>
+      <.field_error :if={@errors != []} errors={@errors} />
+      <p
+        :if={@description}
+        data-role="gervaz-field-description"
+        class="m-0 text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]"
+      >
+        {@description}
+      </p>
+    </div>
+    """
+  end
+
+  @doc """
+  One choice as the design's cards: three to a row (one to a row on a phone), each a 13px rounded
+  card with a radio ring, its label and its note. The chosen card has the indigo border and a
+  faint indigo ground, its ring a thick indigo one. The radios are the stock ones (`:name`,
+  `:value`, `:options`, `:id`, `:label_id`, `:disabled`, `:class` for the grid), so the form reads
+  them as it reads the stock cards.
+  """
+  def choice_cards(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:value, fn -> nil end)
+      |> assign_new(:options, fn -> [] end)
+      |> assign_new(:id, fn -> nil end)
+      |> assign_new(:label_id, fn -> nil end)
+      |> assign_new(:disabled, fn -> false end)
+      |> assign_new(:class, fn -> "grid grid-cols-1 gap-[9px] sm:grid-cols-3" end)
+
+    ~H"""
+    <div
+      id={@id}
+      role="radiogroup"
+      aria-labelledby={@label_id}
+      data-role="gervaz-choice-cards"
+      class={@class}
+    >
+      <label
+        :for={{option, index} <- Enum.with_index(@options)}
+        data-value={option.value}
+        class={[
+          "relative flex items-start gap-[9px] rounded-[13px] border border-[#e2e0d9] bg-white px-3 py-[11px] text-[#1b1a18] transition-colors",
+          "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
+          if(@disabled or option[:disabled] == true,
+            do: "cursor-not-allowed opacity-60",
+            else: "cursor-pointer hover:bg-[#faf9f6] has-checked:hover:bg-[#faf9ff]"
+          )
+        ]}
+      >
+        <input
+          type="radio"
+          id={"#{@id}-#{index}"}
+          name={@name}
+          value={option.value}
+          checked={option.value == @value}
+          disabled={@disabled or option[:disabled] == true}
+          class="peer absolute inset-0 z-[1] m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
+        />
+        <span
+          aria-hidden="true"
+          data-role="gervaz-choice-dot"
+          class="mt-px box-border size-4 flex-none rounded-full border-2 border-[#cfcdc6] bg-white transition-[border] peer-checked:border-[5px] peer-checked:border-[#5b57d6]"
+        />
+        <span class="min-w-0 flex-auto">
+          <span class="block text-[12.5px] font-bold text-[#17161a]">{option.label}</span>
+          <span
+            :if={option.description}
+            data-role="gervaz-choice-description"
+            class="mt-0.5 block text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]"
+          >
+            {option.description}
+          </span>
+        </span>
+      </label>
     </div>
     """
   end
