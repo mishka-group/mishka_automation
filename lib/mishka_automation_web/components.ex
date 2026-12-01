@@ -788,6 +788,151 @@ defmodule MishkaAutomationWeb.Components do
     gettext("%{done} of %{total} steps done", done: done, total: length(steps))
   end
 
+  @doc """
+  The segments of `step_bar/1` for a run, from what the run keeps: `steps_done` done, then the step
+  it is at in its state (`shown_state` `:run`, `:wait` or `:fail`), then the rest not reached. A run
+  that ended well is all done; a stopped run leaves the rest grey.
+  """
+  @spec run_segments(map()) :: [:done | :run | :wait | :fail | :todo]
+  def run_segments(%{steps_total: total} = run) when is_integer(total) and total > 0 do
+    done = min(run[:steps_done] || 0, total)
+
+    case at_step(run[:shown_state]) do
+      :ended -> List.duplicate(:done, total)
+      nil -> List.duplicate(:done, done) ++ List.duplicate(:todo, total - done)
+      state when done < total -> segments(done, state, total)
+      _state -> List.duplicate(:done, total)
+    end
+  end
+
+  def run_segments(_run), do: []
+
+  defp at_step(state) when state in [:ok, :asked, :sandbox], do: :ended
+  defp at_step(state) when state in [:run, :wait, :fail], do: state
+  defp at_step(_state), do: nil
+
+  defp segments(done, state, total),
+    do: List.duplicate(:done, done) ++ [state] ++ List.duplicate(:todo, total - done - 1)
+
+  ## The lane of a run
+
+  @doc """
+  The lane of a run (#57): one round stop per step, joined by a line, the step's name and its
+  state under it; a step running turns a ring around its stop. `orientation` is `:horizontal` (the
+  head of One run) or `:vertical` (a phone, a side panel). A step is
+  `%{id: "fetch", name: "Fetch", state: :done | :run | :wait | :fail | :todo | :skipped}`;
+  `selected` is the id of the step whose record is open, and `event` (with `phx-value-step`) what
+  a press on a stop sends, when the lane is pressable.
+  """
+  attr(:steps, :list, required: true)
+  attr(:orientation, :atom, default: :horizontal, values: [:horizontal, :vertical])
+  attr(:selected, :string, default: nil)
+  attr(:event, :string, default: nil)
+  attr(:target, :any, default: nil)
+  attr(:testid, :string, default: "lane")
+
+  def lane(assigns) do
+    ~H"""
+    <ol
+      class={[
+        "m-0 flex list-none p-0",
+        @orientation == :horizontal && "items-start overflow-x-auto",
+        @orientation == :vertical && "flex-col"
+      ]}
+      data-testid={@testid}
+      data-orientation={@orientation}
+    >
+      <li
+        :for={{step, index} <- Enum.with_index(@steps)}
+        class={[
+          "flex min-w-0",
+          @orientation == :horizontal && "min-w-[92px] flex-[1_1_0] flex-col items-center text-center",
+          @orientation == :vertical && "items-start gap-3"
+        ]}
+        data-testid={"#{@testid}-step-#{step.id}"}
+        data-state={step.state}
+      >
+        <div class={[
+          "flex items-center",
+          @orientation == :horizontal && "w-full",
+          @orientation == :vertical && "flex-col self-stretch"
+        ]}>
+          <span
+            :if={@orientation == :horizontal}
+            class={[
+              "h-[3px] flex-1",
+              index > 0 && lane_line(step.state),
+              index == 0 && "bg-transparent"
+            ]}
+          />
+          <button
+            type="button"
+            disabled={is_nil(@event)}
+            phx-click={@event}
+            phx-target={@target}
+            phx-value-step={step.id}
+            aria-pressed={to_string(step.id == @selected)}
+            aria-label={gettext("Show the record of %{step}", step: step.name)}
+            class={[
+              "relative flex size-11 flex-none items-center justify-center rounded-full border-2 p-0",
+              lane_stop(step.state),
+              step.id == @selected && "ring-2 ring-[#6d69e6] ring-offset-2",
+              @event && "cursor-pointer"
+            ]}
+          >
+            <.glyph name={lane_icon(step.state)} size={18} />
+            <span
+              :if={step.state == :run}
+              class="absolute -inset-[5px] animate-spin rounded-full border-2 border-transparent border-t-[#6d69e6]"
+            />
+          </button>
+          <span
+            :if={@orientation == :horizontal}
+            class={[
+              "h-[3px] flex-1",
+              index < length(@steps) - 1 && lane_line(next_state(@steps, index)),
+              index == length(@steps) - 1 && "bg-transparent"
+            ]}
+          />
+          <span
+            :if={@orientation == :vertical and index < length(@steps) - 1}
+            class={["min-h-5 w-[3px] flex-1", lane_line(next_state(@steps, index))]}
+          />
+        </div>
+        <div class={[@orientation == :horizontal && "mt-2 px-1", @orientation == :vertical && "pb-4"]}>
+          <div class="text-[12px] font-bold text-[#17161a]">{step.name}</div>
+          <div class="mt-1 text-[11px] font-semibold text-[#6f6d68]">{lane_word(step.state)}</div>
+        </div>
+      </li>
+    </ol>
+    """
+  end
+
+  defp next_state(steps, index), do: Enum.at(steps, index + 1).state
+
+  defp lane_line(state) when state in [:done, :run, :wait, :fail], do: "bg-[#1f9d6b]"
+  defp lane_line(_state), do: "bg-[#e4e2dc]"
+
+  defp lane_stop(:done), do: "border-[#1f9d6b] bg-[#e9f6ef] text-[#1f7a55]"
+  defp lane_stop(:run), do: "border-[#6d69e6] bg-[#f2f1fc] text-[#4f4bcc]"
+  defp lane_stop(:wait), do: "border-[#e0a23a] bg-[#fdf3dc] text-[#8a5a00]"
+  defp lane_stop(:fail), do: "border-[#c8546d] bg-[#fbeef1] text-[#a23a52]"
+  defp lane_stop(_state), do: "border-[#e4e2dc] bg-white text-[#9a978e]"
+
+  defp lane_icon(:done), do: "check"
+  defp lane_icon(:run), do: "play"
+  defp lane_icon(:wait), do: "user"
+  defp lane_icon(:fail), do: "warn"
+  defp lane_icon(:skipped), do: "x"
+  defp lane_icon(_state), do: "clock"
+
+  defp lane_word(:done), do: gettext("Done")
+  defp lane_word(:run), do: gettext("Running")
+  defp lane_word(:wait), do: gettext("Waits")
+  defp lane_word(:fail), do: gettext("Failed")
+  defp lane_word(:skipped), do: gettext("Skipped")
+  defp lane_word(_state), do: gettext("Not reached")
+
   ## Rows
 
   @doc """

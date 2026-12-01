@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.UIAdapter
+  alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
@@ -137,50 +138,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   ## One workflow
 
-  def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.pause_workflow(
-             workflow,
-             %{reason: blank(reason)},
-             opts(socket, workflow)
-           ) do
-        {:ok, paused} ->
-          toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
-            undo: {:resume, [paused.id]}
-          )
+  def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket),
+    do: {:noreply, Actions.pause(socket, id, reason)}
 
-        {:error, error} ->
-          refused(socket, error)
-      end
-    end)
-  end
+  def handle_event("do_archive", %{"id" => id, "reason" => reason}, socket),
+    do: {:noreply, Actions.archive(socket, id, reason)}
 
-  def handle_event("do_archive", %{"id" => id, "reason" => reason}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.archive_workflow(workflow, %{reason: reason}, opts(socket, workflow)) do
-        {:ok, archived} ->
-          toast(socket, :ok, gettext("\"%{name}\" was archived.", name: archived.name),
-            undo: {:unarchive, [archived.id]}
-          )
-
-        {:error, error} ->
-          refused(socket, error)
-      end
-    end)
-  end
-
-  def handle_event("restore", %{"id" => id}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.unarchive_workflow(workflow, opts(socket, workflow)) do
-        {:ok, back} ->
-          text = gettext("\"%{name}\" is back in the list, paused.", name: back.name)
-          toast(socket, :ok, text)
-
-        {:error, error} ->
-          refused(socket, error)
-      end
-    end)
-  end
+  def handle_event("restore", %{"id" => id}, socket),
+    do: {:noreply, Actions.restore(socket, id)}
 
   ## Many workflows
 
@@ -229,65 +194,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @impl true
   def handle_info({:row_action, "run_now", %{"id" => id}}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      socket
-      |> assign(:run_workflow, workflow)
-      |> update(:form_round, &(&1 + 1))
-      |> Windows.open(@run_window)
-    end)
+    new_socket =
+      Actions.with_workflow(socket, id, fn workflow ->
+        socket
+        |> assign(:run_workflow, workflow)
+        |> update(:form_round, &(&1 + 1))
+        |> Windows.open(@run_window)
+      end)
+
+    {:noreply, new_socket}
   end
 
-  def handle_info({:row_action, "pause", %{"id" => id}}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      confirm = [
-        title: gettext("Pause \"%{name}\"?", name: workflow.name),
-        body:
-          gettext(
-            "New runs will not start. A run that is going now finishes. Its triggers stay as they are, and you can turn it on again at any time."
-          ),
-        tone: :warn,
-        confirm_label: gettext("Pause it"),
-        reason: [
-          label: gettext("Why (shown to the others)"),
-          placeholder: gettext("The site is being redesigned"),
-          required: false
-        ]
-      ]
+  def handle_info({:row_action, "pause", %{"id" => id}}, socket),
+    do: {:noreply, Actions.with_workflow(socket, id, &Actions.ask_pause(socket, &1))}
 
-      Ask.ask(socket, confirm, workflow, "do_pause", %{"id" => workflow.id})
-    end)
-  end
+  def handle_info({:row_action, "resume", %{"id" => id}}, socket),
+    do: {:noreply, Actions.resume(socket, id)}
 
-  def handle_info({:row_action, "resume", %{"id" => id}}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.resume_workflow(workflow, opts(socket, workflow)) do
-        {:ok, on} -> toast(socket, :ok, gettext("\"%{name}\" is on again.", name: on.name))
-        {:error, error} -> refused(socket, error)
-      end
-    end)
-  end
-
-  def handle_info({:row_action, "archive", %{"id" => id}}, socket) do
-    with_workflow(socket, id, fn workflow ->
-      confirm = [
-        title: gettext("Archive \"%{name}\"?", name: workflow.name),
-        body:
-          gettext(
-            "It leaves this list and starts nothing. Its %{runs} runs are kept. You can restore it from the Archived view.",
-            runs: workflow.run_count || 0
-          ),
-        tone: :danger,
-        confirm_label: gettext("Archive it"),
-        reason: [
-          label: gettext("Why"),
-          placeholder: gettext("Replaced by a newer workflow"),
-          required: true
-        ]
-      ]
-
-      Ask.ask(socket, confirm, workflow, "do_archive", %{"id" => workflow.id})
-    end)
-  end
+  def handle_info({:row_action, "archive", %{"id" => id}}, socket),
+    do: {:noreply, Actions.with_workflow(socket, id, &Actions.ask_archive(socket, &1))}
 
   def handle_info({:workflows_picked, kind, workflows}, socket) do
     {:noreply, ask_bulk(socket, to_string(kind), workflows)}
@@ -335,9 +260,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info({:form_cancelled, _resource}, socket),
     do: {:noreply, Windows.close(socket, @new_window)}
 
-  def handle_info({:toast_undo, {action, ids}}, socket) do
-    {:noreply, undo(socket, action, ids)}
-  end
+  def handle_info({:toast_undo, {action, ids}}, socket),
+    do: {:noreply, Actions.undo(socket, action, ids)}
 
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info
@@ -363,29 +287,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     query = UrlNames.query(params)
     push_patch(socket, to: if(query == "", do: @path, else: @path <> "?" <> query))
   end
-
-  ## Reading one workflow
-
-  defp with_workflow(socket, id, fun) do
-    user = socket.assigns.current_user
-
-    case Ash.get(Workflow, id,
-           action: :read_any,
-           actor: user,
-           load: [:run_count, :shown_state, :live_version]
-         ) do
-      {:ok, workflow} ->
-        {:noreply, fun.(workflow)}
-
-      {:error, _not_found} ->
-        {:noreply, toast(socket, :error, gettext("This workflow is not here any more."))}
-    end
-  end
-
-  defp opts(socket, workflow), do: [actor: socket.assigns.current_user, tenant: workflow.site_id]
-
-  defp blank(""), do: nil
-  defp blank(text), do: text
 
   ## Asking about many
 
@@ -493,7 +394,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       Enum.count(runnable, fn workflow ->
         match?(
           {:ok, _run},
-          MishkaAutomation.start_run(%{workflow_id: workflow.id}, opts(socket, workflow))
+          MishkaAutomation.start_run(
+            %{workflow_id: workflow.id},
+            Actions.opts(socket, workflow)
+          )
         )
       end)
 
@@ -511,7 +415,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp bulk(socket, "pause", workflows, _params) do
     active = Enum.filter(workflows, &(&1.state == :active))
-    done = each(socket, active, &MishkaAutomation.pause_workflow(&1, &2))
+    done = Actions.each(socket, active, &MishkaAutomation.pause_workflow(&1, &2))
 
     text =
       ngettext("%{count} workflow is paused.", "%{count} workflows are paused.", length(done))
@@ -524,7 +428,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk(socket, "resume", workflows, _params) do
     {drafts, others} = Enum.split_with(workflows, &(&1.state == :draft))
     paused = Enum.filter(others, &(&1.state == :paused))
-    done = each(socket, paused, &MishkaAutomation.resume_workflow(&1, &2))
+    done = Actions.each(socket, paused, &MishkaAutomation.resume_workflow(&1, &2))
 
     text =
       ngettext("%{count} workflow is on.", "%{count} workflows are on.", length(done)) <>
@@ -536,7 +440,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, "archive", workflows, %{"reason" => reason}) do
-    done = each(socket, workflows, &MishkaAutomation.archive_workflow(&1, %{reason: reason}, &2))
+    done =
+      Actions.each(
+        socket,
+        workflows,
+        &MishkaAutomation.archive_workflow(&1, %{reason: reason}, &2)
+      )
 
     text =
       ngettext(
@@ -553,7 +462,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk(socket, "lower_level", workflows, %{"level" => level, "reason" => reason}) do
     level = String.to_integer(level)
     lower = Enum.filter(workflows, &(&1.level > level))
-    done = each(socket, lower, &MishkaAutomation.lower_workflow_level(&1, level, reason, &2))
+
+    done =
+      Actions.each(socket, lower, &MishkaAutomation.lower_workflow_level(&1, level, reason, &2))
 
     text =
       gettext("%{count} workflows are at level %{level} or lower now.",
@@ -567,7 +478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, "move", workflows, %{"project_id" => project_id}) do
-    done = each(socket, workflows, &MishkaAutomation.move_workflow(&1, project_id, &2))
+    done = Actions.each(socket, workflows, &MishkaAutomation.move_workflow(&1, project_id, &2))
     project = Enum.find(socket.assigns.choices.projects, &(&1.id == project_id))
     name = project && project.name
 
@@ -580,12 +491,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, _kind, _workflows, _params), do: socket
-
-  defp each(socket, workflows, fun) do
-    for workflow <- workflows,
-        match?({:ok, _done}, fun.(workflow, opts(socket, workflow))),
-        do: workflow.id
-  end
 
   @bulk_event [:mishka_cms, :automation_bulk]
 
@@ -623,36 +528,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp unpick(socket) do
     js = JS.push("clear_selection", target: "##{@table}")
     push_event(socket, "gervaz:exec-js", %{target: @table, js: Jason.encode!(js.ops)})
-  end
-
-  ## Undo
-
-  defp undo(socket, action, ids) do
-    user = socket.assigns.current_user
-
-    workflows =
-      Workflow
-      |> Ash.Query.for_read(:read_any, %{}, actor: user)
-      |> Ash.Query.filter(id in ^ids)
-      |> Ash.read!()
-
-    fun =
-      case action do
-        :resume -> &MishkaAutomation.resume_workflow(&1, &2)
-        :pause -> &MishkaAutomation.pause_workflow(&1, &2)
-        :unarchive -> &MishkaAutomation.unarchive_workflow(&1, &2)
-      end
-
-    each(socket, workflows, fun)
-    socket
-  end
-
-  ## Saying what happened
-
-  defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
-
-  defp refused(socket, error) do
-    Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Workflow))
   end
 
   ## What the filters and forms offer

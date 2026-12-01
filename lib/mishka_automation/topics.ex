@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Topics do
+  @moduledoc """
+  The one module that names Automation's live topics (#76), so a page follows what its resources
+  broadcast without spelling a topic. Each is in mishka_gervaz's realtime shape, as the resources'
+  `Ash.Notifier.PubSub` publish them; a page hands the site's ones to
+  `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`:
+
+      LivePage.follow(socket, &Topics.runs/1)
+
+  | #76 name | Function | Topic |
+  |---|---|---|
+  | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
+  | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+  | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
+  | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
+  | `cards` | `cards/1` | `automation:wait:<site>:changed` |
+  | `signals` | `signals/1` | `automation:signal:<site>:created` (written by the triggers' signals) |
+  | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
+
+  A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
+  function once per site), so no topic here spans every site but `runs(nil)` and `workflows(nil)`,
+  which the builder and gervaz's tables read.
+  """
+
+  @doc "The runs of a site: created and updated. `nil` is every site's."
+  @spec runs(String.t() | nil) :: [String.t()]
+  def runs(site_id), do: site(site_id, "automation:run", ~w(created updated))
+
+  @doc "Everything one run's page follows: the run, its step runs, its branches and its lines."
+  @spec run(String.t()) :: [String.t()]
+  def run(run_id) do
+    [
+      "automation:run:#{run_id}",
+      "automation:step_run:#{run_id}",
+      "automation:branch:#{run_id}",
+      run_events(run_id)
+    ]
+  end
+
+  @doc "The lines of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`)."
+  @spec run_events(String.t()) :: String.t()
+  def run_events(run_id), do: "automation:run_event:#{run_id}"
+
+  @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."
+  @spec workflows(String.t() | nil) :: [String.t()]
+  def workflows(site_id), do: site(site_id, "automation:workflow", ~w(created updated destroyed))
+
+  @doc "One workflow's page: the workflow, and each version published."
+  @spec workflow(String.t()) :: [String.t()]
+  def workflow(workflow_id),
+    do: ["automation:workflow:#{workflow_id}", "automation:version:#{workflow_id}:published"]
+
+  @doc "The decision cards of a site: a card made, answered or expired."
+  @spec cards(String.t()) :: [String.t()]
+  def cards(site_id), do: ["automation:wait:#{site_id}:changed"]
+
+  @doc "The signals a site stored, as they arrive."
+  @spec signals(String.t()) :: [String.t()]
+  def signals(site_id), do: ["automation:signal:#{site_id}:created"]
+
+  @doc "The triggers of one workflow: switched on or off, fired, changed."
+  @spec triggers(String.t()) :: [String.t()]
+  def triggers(workflow_id), do: ["automation:trigger:#{workflow_id}"]
+
+  defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
+  defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
+end

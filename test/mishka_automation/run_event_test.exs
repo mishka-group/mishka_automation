@@ -132,7 +132,7 @@ defmodule MishkaAutomation.RunEventTest do
 
   test "each line is broadcast on its run's topic, with telemetry", ctx do
     endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
-    endpoint.subscribe("automation:run_event:#{ctx.run.id}")
+    endpoint.subscribe(MishkaAutomation.Topics.run_events(ctx.run.id))
 
     test_pid = self()
     handler = "run-event-test-#{System.unique_integer()}"
