@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         definition: snapshot(version_id, definition),
         level_at_start: workflow.level,
         steps_total: length(definition.steps),
+        deadline_at: deadline(definition.limits.max_run_seconds),
         input: input
       })
     else
@@ -45,6 +46,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       {:error, errors} -> Changeset.add_error(changeset, errors)
     end
   end
+
+  defp deadline(0), do: nil
+  defp deadline(seconds), do: DateTime.add(DateTime.utc_now(), seconds, :second)
 
   defp build(draft, nil), do: Draft.definition(draft)
   defp build(stored, _version_id), do: Definition.builder(stored)

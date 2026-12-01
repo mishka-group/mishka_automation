@@ -147,6 +147,12 @@ defmodule MishkaAutomation.Engine.Advance do
   def asked(state), do: %{state | asked: true}
 
   @impl Walk
+  def deadline(%{run: run}), do: run.deadline_at
+
+  @impl Walk
+  def timed_out(state), do: Walk.fail(state, gettext("The run reached its time limit."))
+
+  @impl Walk
   def yielded(state), do: state |> attributes(%{state: :running}) |> Map.put(:yield, true)
 
   @impl Walk

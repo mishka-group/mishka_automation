@@ -212,7 +212,9 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
   test "refuses unknown keys and out-of-range limits" do
     assert {:error, _} = Definition.builder(Map.put(definition(), "secret", "x"))
     assert {:error, _} = Definition.builder(definition(%{"limits" => %{"level" => 5}}))
-    assert {:error, _} = Definition.builder(definition(%{"limits" => %{"max_run_seconds" => 10}}))
+
+    assert {:error, _} =
+             Definition.builder(definition(%{"limits" => %{"max_run_seconds" => 3_000_000}}))
   end
 
   test "keeps metadata keys as given" do

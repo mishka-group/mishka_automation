@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Engine.Branches do
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Defaults
   alias MishkaAutomation.Engine.{Advance, Data, Piece, Walk}
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepTypes.Condition
@@ -260,7 +261,8 @@ defmodule MishkaAutomation.Engine.Branches do
       },
       retry_only: get_in(settings, ["retry", "only"]) || "failed",
       max_parallel: bounded(settings, limits, :max_parallel, defaults),
-      max_items: bounded(settings, limits, :max_items, defaults)
+      max_items: bounded(settings, limits, :max_items, defaults),
+      time_limit: settings["time_limit_seconds"]
     }
   end
 
@@ -317,7 +319,8 @@ defmodule MishkaAutomation.Engine.Branches do
         window: rules.max_parallel,
         join: rules.join,
         on_failure: rules.on_failure,
-        rule_options: rules.options
+        rule_options: rules.options,
+        deadline_at: gate_deadline(rules.time_limit)
       },
       state.opts
     )
@@ -339,6 +342,7 @@ defmodule MishkaAutomation.Engine.Branches do
         gate_id: gate.id,
         parent_id: gate.branch_id,
         depth: depth(state),
+        deadline_at: earliest(gate.deadline_at, deadline(state)),
         index: index,
         key: start.key,
         scope: "#{state.owner.place(state).scope}:g#{gate.visit}:#{start.key}",
@@ -363,6 +367,15 @@ defmodule MishkaAutomation.Engine.Branches do
     )
     |> opened_rows()
   end
+
+  defp gate_deadline(seconds) when is_integer(seconds) and seconds > 0,
+    do: DateTime.add(DateTime.utc_now(), seconds, :second)
+
+  defp gate_deadline(_no_limit), do: nil
+
+  defp earliest(nil, other), do: other
+  defp earliest(other, nil), do: other
+  defp earliest(one, other), do: if(DateTime.compare(one, other) == :gt, do: other, else: one)
 
   defp depth(%{branch: %{depth: depth}}), do: depth + 1
   defp depth(_run_cursor), do: 1
@@ -424,12 +437,26 @@ defmodule MishkaAutomation.Engine.Branches do
   defp joined(_failed, gate, output, %{current: id} = state) do
     message = failure(gate, state)
     Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+    state = Walk.put_step(state, id, "error", output)
 
-    case Walk.edge(state, id, "error") do
-      nil -> state |> Walk.put_step(id, "error", output) |> Walk.fail(message)
-      _edge -> state |> Walk.put_step(id, "error", output) |> Walk.follow("error")
+    case {Walk.edge(state, id, "error"), gate.closed_reason} do
+      {nil, _reason} -> Walk.fail(state, message)
+      {edge, :timed_out} -> past_retries(state, edge)
+      {_edge, _reason} -> Walk.follow(state, "error")
     end
   end
+
+  # A group that ran out of time is not tried again: running it again would only spend the same
+  # time. Past its catch step, the cursor goes straight to the fallback.
+  defp past_retries(state, %{to: to}) do
+    case {state.steps[to]["type"], Walk.edge(state, to, "ok")} do
+      {"caught", %{exhausted_to: fallback}} when is_binary(fallback) -> Walk.jump(state, fallback)
+      _plain -> Walk.follow(state, "error")
+    end
+  end
+
+  defp failure(%{closed_reason: :timed_out}, _state),
+    do: gettext("The group's time limit passed.")
 
   defp failure(gate, state) do
     Branch
@@ -565,6 +592,45 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp progressed({:ok, branch}, state), do: %{state | branch: branch}
   defp progressed(:stale, state), do: state
+
+  @impl Walk
+  def deadline(%{branch: branch, run: run}), do: earliest(branch.deadline_at, run.deadline_at)
+  def deadline(%{run: run}), do: run.deadline_at
+
+  @impl Walk
+  def timed_out(state) do
+    StepRun
+    |> Ash.Query.for_read(:gate, %{id: state.branch.gate_id}, state.opts)
+    |> Ash.read_one!()
+    |> time_out(state)
+  end
+
+  # Carrying on means the group never fails the run: it hands on what it has (owner's answer 3)
+  defp timed_out_as({:ok, rule}), do: if(rule.chain() == :skip, do: :succeeded, else: :failed)
+  defp timed_out_as(:error), do: :failed
+
+  defp time_out(nil, _state), do: :skipped
+
+  defp time_out(gate, state) do
+    closed_as = gate.on_failure |> then(&Plugins.fetch(:failure_rules, &1)) |> timed_out_as()
+
+    gate
+    |> Ash.Changeset.for_update(
+      :close_gate,
+      %{closed_as: closed_as, closed_reason: :timed_out},
+      state.opts
+    )
+    |> Ash.update()
+
+    :telemetry.execute([:mishka_cms, :automation_group, :timed_out], %{}, %{
+      site_id: gate.site_id,
+      run_id: gate.run_id,
+      gate_id: gate.id,
+      closed_as: closed_as
+    })
+
+    :skipped
+  end
 
   @impl Walk
   def yielded(state) do

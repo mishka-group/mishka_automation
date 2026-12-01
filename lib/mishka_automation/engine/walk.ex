@@ -22,6 +22,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
   ## Rules on the way
 
+    * Before each step the cursor's nearest time limit (`deadline/1`) is compared with the clock,
+      with no query; past it, the owner says what happens (`timed_out/1`). One attempt ends by
+      that limit, and a wait (a person, a timer, a retry's pause) ends by it too, so the expire
+      scheduler wakes the cursor when the time passes.
     * One job never outlives Oban's Lifeline: before a step, a job that ran past
       `slice_seconds`, or that has no room left for one more attempt, writes where it is and
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
@@ -78,6 +82,12 @@ defmodule MishkaAutomation.Engine.Walk do
   @doc "A step asked a person: the run shows it waits for one."
   @callback asked(state()) :: state()
 
+  @doc "The nearest time limit over the cursor (its run's, its group's, the groups' above), or nil."
+  @callback deadline(state()) :: DateTime.t() | nil
+
+  @doc "The cursor's time limit passed before its next step; answers what its job ends with."
+  @callback timed_out(state()) :: term()
+
   @doc "The job stops before its next step and queues its successor; answers what it ends with."
   @callback yielded(state()) :: term()
 
@@ -91,6 +101,7 @@ defmodule MishkaAutomation.Engine.Walk do
   @spec walk(state()) :: term()
   def walk(%{owner: owner, current: id} = state) do
     with :go <- owner.check(state),
+         :go <- in_time(owner.deadline(state)),
          :walk <- owner.own(state.steps[id]["type"], state),
          :go <- fits(state) do
       visit = get_in(state.data, ["visits", id]) || 1
@@ -104,6 +115,24 @@ defmodule MishkaAutomation.Engine.Walk do
       {:stop, answer} -> answer
       {:done, answer} -> answer
       :yield -> yield(state)
+      :late -> state.owner.timed_out(state)
+    end
+  end
+
+  defp in_time(nil), do: :go
+
+  defp in_time(deadline) do
+    case DateTime.compare(DateTime.utc_now(), deadline) do
+      :lt -> :go
+      _passed -> :late
+    end
+  end
+
+  # what is left of the cursor's time, in milliseconds; an attempt and a wait end by then
+  defp left(state) do
+    case state.owner.deadline(state) do
+      nil -> nil
+      deadline -> max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 1)
     end
   end
 
@@ -149,13 +178,16 @@ defmodule MishkaAutomation.Engine.Walk do
       attempt: attempt,
       data: owner.given(state),
       resume: resume(data["resume"], id, visit),
-      timeout_ms: Limits.attempt_ms(step, state.limits)
+      timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
     step_run = record!(state, piece, place)
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
     answered(Piece.run(piece), step_run, piece, state)
   end
+
+  defp min_left(nil, ms), do: ms
+  defp min_left(left, ms), do: min(left, ms)
 
   defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
   defp resume(_resume, _id, _visit), do: nil
@@ -302,6 +334,10 @@ defmodule MishkaAutomation.Engine.Walk do
     state |> record!(piece, place) |> then(&settle!(state, &1, attributes))
   end
 
+  @doc "Moves the cursor to `to` (a new visit), writes where it is, and walks on."
+  @spec jump(state(), String.t()) :: term()
+  def jump(state, to), do: move(state, to)
+
   @doc "Fails the cursor with a sentence."
   @spec fail(state(), String.t()) :: term()
   def fail(state, message), do: state.owner.ended(state, message)
@@ -342,6 +378,8 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp open_wait!(state, piece, attributes) do
+    attributes = Map.update(attributes, :until, nil, &earliest(&1, state.owner.deadline(state)))
+
     wait =
       MishkaAutomation.Wait
       |> Ash.Changeset.for_create(
@@ -371,6 +409,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
     wait
   end
+
+  defp earliest(until, nil), do: until
+  defp earliest(nil, deadline), do: deadline
+
+  defp earliest(until, deadline),
+    do: if(DateTime.compare(until, deadline) == :gt, do: deadline, else: until)
 
   defp wait_ms(nil), do: 0
   defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
