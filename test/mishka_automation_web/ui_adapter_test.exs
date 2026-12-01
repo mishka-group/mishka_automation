@@ -56,6 +56,74 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     end
   end
 
+  test "a toggle with a label is one card that holds its switch, its label and its note" do
+    html =
+      render_component(&UIAdapter.toggle_input/1,
+        name: "form[sandbox]",
+        id: "sandbox",
+        label: "Run it in the sandbox",
+        note: "Nothing is sent.",
+        checked: true
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    card = LazyHTML.query(doc, "label:has([role=switch])")
+
+    assert LazyHTML.text(card) =~ "Run it in the sandbox"
+    assert LazyHTML.text(card) =~ "Nothing is sent."
+    assert LazyHTML.attribute(LazyHTML.query(card, "[role=switch]"), "checked") == [""]
+  end
+
+  test "a neutral notice is a plain info box, not an alert" do
+    html = render_component(&UIAdapter.alert/1, type: :neutral, content: "You get a canvas.")
+    doc = LazyHTML.from_fragment(html)
+
+    assert LazyHTML.text(LazyHTML.query(doc, "[data-role=automation-info]")) =~
+             "You get a canvas."
+
+    assert Enum.empty?(LazyHTML.query(doc, "[role=alert]"))
+  end
+
+  test "a box of a pick of many is a chip, and a single checkbox stays the stock one" do
+    chip =
+      render_component(&UIAdapter.checkbox/1,
+        name: "form[answered_by][]",
+        value: "u1",
+        label: "Lena",
+        checked: true,
+        hidden_input: false
+      )
+
+    assert LazyHTML.text(LazyHTML.from_fragment(chip)) =~ "✓"
+
+    single =
+      render_component(&UIAdapter.checkbox/1,
+        name: "form[agree]",
+        value: "true",
+        label: "Agree",
+        hidden_input: true
+      )
+
+    refute single =~ "✓"
+  end
+
+  test "a closed choice of the level cards cannot be picked" do
+    html =
+      render_component(&UIAdapter.segmented_control/1,
+        name: "form[level]",
+        id: "level",
+        value: "1",
+        options: [
+          %{label: "Level 1", value: "1", description: "Asks every time", disabled: false},
+          %{label: "Level 3", value: "3", description: "Needs evidence first", disabled: true}
+        ]
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    assert LazyHTML.attribute(LazyHTML.query(doc, "input[disabled]"), "value") == ["3"]
+    assert LazyHTML.attribute(LazyHTML.query(doc, "input[checked]"), "value") == ["1"]
+  end
+
   test "every other piece is the stock one" do
     html = render_component(&UIAdapter.empty_state/1, message: "No workflow matches")
     assert html =~ "No workflow matches"
