@@ -353,7 +353,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         ),
       tone: :danger,
       confirm_label: gettext("Archive them"),
-      cancel_label: gettext("Cancel"),
       reason: [label: gettext("Why"), placeholder: gettext("No longer needed"), required: true]
     ]
 

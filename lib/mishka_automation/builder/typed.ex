@@ -323,6 +323,10 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
         end
 
         field :rules, :nested do
+          row_label fn _rule, index ->
+            dgettext("mishka_gervaz", "Rule %{n}", n: index + 1)
+          end
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Rules") end
             add_label fn -> dgettext("mishka_gervaz", "+ Add a rule") end
@@ -338,16 +342,16 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
 
           nested_field :op, :select do
             options [
-              {"is equal to", "eq"},
-              {"is not equal to", "neq"},
-              {"is more than", "gt"},
-              {"is at least", "gte"},
-              {"is less than", "lt"},
-              {"is at most", "lte"},
-              {"contains", "contains"},
-              {"is one of (a, b, c)", "one_of"},
-              {"is empty", "empty"},
-              {"is not empty", "not_empty"}
+              {dgettext_noop("mishka_gervaz", "is equal to"), "eq"},
+              {dgettext_noop("mishka_gervaz", "is not equal to"), "neq"},
+              {dgettext_noop("mishka_gervaz", "is more than"), "gt"},
+              {dgettext_noop("mishka_gervaz", "is at least"), "gte"},
+              {dgettext_noop("mishka_gervaz", "is less than"), "lt"},
+              {dgettext_noop("mishka_gervaz", "is at most"), "lte"},
+              {dgettext_noop("mishka_gervaz", "contains"), "contains"},
+              {dgettext_noop("mishka_gervaz", "is one of (a, b, c)"), "one_of"},
+              {dgettext_noop("mishka_gervaz", "is empty"), "empty"},
+              {dgettext_noop("mishka_gervaz", "is not empty"), "not_empty"}
             ]
 
             ui do
