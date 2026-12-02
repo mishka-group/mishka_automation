@@ -36,9 +36,9 @@ defmodule MishkaAutomation.Plugins do
   from `infos/1` alone.
   """
 
+  alias MishkaAutomation.{CardClass, CardClasses}
   alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
   alias MishkaAutomation.{JoinRule, JoinRules, StepFamilies, StepFamily}
-  alias MishkaAutomation.{CardClass, CardClasses}
 
   @kinds %{
     group_modes: %{
