@@ -214,4 +214,26 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert mounted =~ "focus_first"
     assert mounted =~ "-form"
   end
+
+  test "a project's viewer is refused the editor, in words", %{site: site, workflow: workflow} do
+    reader =
+      create_admin(
+        "reader@example.com",
+        site.id,
+        ~w(admin:dashboard:automation:workflow admin:dashboard:automation:project)
+      )
+
+    MishkaAutomation.add_member!(
+      %{project_id: workflow.project_id, user_id: reader.id, role: :viewer},
+      authorize?: false,
+      tenant: site.id
+    )
+
+    conn = log_in(build_conn_for_host("localhost"), reader)
+
+    assert {:error, {:redirect, %{flash: %{"error" => said}}}} =
+             live(conn, Routes.builder_path(workflow.id))
+
+    assert said =~ "editor"
+  end
 end

@@ -57,13 +57,30 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   def load(%{id: id, actor: actor}) when is_binary(id) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
-      {:ok, workflow} -> {:ok, loaded(workflow)}
+      {:ok, workflow} -> editable(workflow, actor)
       {:error, %Ash.Error.Forbidden{}} -> {:error, :forbidden}
       {:error, _not_found} -> {:error, :not_found}
     end
   end
 
   def load(_ctx), do: {:error, :not_found}
+
+  # The editor opens for whoever may change the draft; a project's viewer or runner reads the
+  # workflow on its pages instead.
+  defp editable(workflow, actor) do
+    case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
+           tenant: workflow.site_id
+         ) do
+      true ->
+        {:ok, loaded(workflow)}
+
+      false ->
+        {:error,
+         gettext(
+           "You can see this workflow but not change it. A project editor can open it here."
+         )}
+    end
+  end
 
   defp loaded(workflow) do
     {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()

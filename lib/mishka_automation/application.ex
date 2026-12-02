@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
+  # The role accounts of a development site's seed (`installer:seed`).
+  @seed [MishkaAutomation.Plugins.Seed]
+
   # Its settings on the Settings page: a run's time limit and whether waiting counts
   # (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
@@ -31,7 +34,7 @@ defmodule MishkaAutomation.Application do
   left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @provision ++ @settings ++ @sidebar_menus ++ builder(builder?())
+  def plugins, do: @provision ++ @seed ++ @settings ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()
