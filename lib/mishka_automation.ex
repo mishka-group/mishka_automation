@@ -123,5 +123,12 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.StepType.TryForm
+
+    # Track F
+    resource MishkaAutomation.SavedTemplate do
+      define :usable_templates, action: :usable
+      define :save_template, action: :save_from_workflow
+      define :destroy_saved_template, action: :destroy
+    end
   end
 end

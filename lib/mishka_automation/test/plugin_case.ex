@@ -30,6 +30,10 @@ defmodule MishkaAutomation.Test.PluginCase do
     * `:connection_kinds`: `sends?/0` is a boolean, and a kind that is sent answers `headers/2`
       with header names and values, all text, from its settings as they build with nothing typed
       (when they do) and a secret.
+    * `:templates`: its group, source and icon are words, its tint one of the design's, its needs
+      well formed, every question has a default, and the draft of the default answers builds
+      (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
+      registered step type.
   """
 
   use ExUnit.CaseTemplate
@@ -150,6 +154,29 @@ defmodule MishkaAutomation.Test.PluginCase do
       assert Enum.all?(headers, fn {name, value} -> is_binary(name) and is_binary(value) end)
     end
   end
+
+  def check!(:templates, plugin) do
+    assert is_binary(plugin.group()) and is_binary(plugin.source()) and is_binary(plugin.icon())
+    assert plugin.tint() in MishkaAutomation.Template.tints(), "a tint of the design"
+    assert is_map(plugin.sample_input())
+    Enum.each(plugin.needs(), &need!/1)
+
+    {:ok, answers} = built_or_nil(plugin.settings())
+    draft = plugin.draft(answers)
+
+    assert {:ok, _definition} = MishkaAutomation.Workflow.Draft.definition(draft),
+           "the draft of the default answers builds"
+
+    registered!(for step <- draft["steps"], do: %{type: step["type"]})
+  end
+
+  defp need!(%{kind: :connection, name: name, help: help, connection_kind: kind}),
+    do: assert(is_binary(name) and is_binary(help) and is_binary(kind))
+
+  defp need!(%{kind: :extension, app: app, name: name, help: help}),
+    do: assert(is_atom(app) and is_binary(name) and is_binary(help))
+
+  defp need!(need), do: flunk("a need of a connection or an extension, not #{inspect(need)}")
 
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})
