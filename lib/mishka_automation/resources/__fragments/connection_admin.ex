@@ -94,12 +94,26 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
           apply fn query, value, _assigns ->
             Ash.Query.filter(query, contains(name, ^value) or contains(kind, ^value))
           end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search by name or kind…") end
+          end
         end
 
         filter :look, :tabs do
           include_all false
           counts &ConnectionCells.counts/1
-          options [{"all", "all"}, {"look", "look"}, {"paused", "paused"}]
+
+          options [
+            {dgettext_noop("mishka_gervaz", "All"), "all"},
+            {dgettext_noop("mishka_gervaz", "Needs a look"), "look"},
+            {dgettext_noop("mishka_gervaz", "Paused"), "paused"}
+          ]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Show") end
+          end
 
           apply fn
             query, "look", _assigns ->
@@ -264,6 +278,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
         field :ends_in, :select do
           virtual true
+          default "never"
           options &ConnectionCells.ends_options/1
 
           ui do

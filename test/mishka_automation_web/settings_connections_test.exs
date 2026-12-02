@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     assert has_element?(view, "[data-testid=settings-connections]")
     assert has_element?(view, "[data-testid=settings-menu-connections-count]", "0")
     assert has_element?(view, "[data-testid=settings-connections-note]")
+    assert render(view) =~ "Needs a look"
 
     view |> element("[data-testid=settings-connections-new]") |> render_click()
     view |> form("#connection-window form") |> render_change(typed("Warehouse API"))
