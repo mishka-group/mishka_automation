@@ -189,7 +189,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       view = open(ctx.conn)
 
       refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
-      assert has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+
+      assert has_element?(
+               view,
+               "[id^=new-workflow-form] input[name='form[new_project]'][value='General']"
+             )
 
       view
       |> form("[id^=new-workflow-form] form")

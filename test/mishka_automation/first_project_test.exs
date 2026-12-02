@@ -86,4 +86,31 @@ defmodule MishkaAutomation.FirstProjectTest do
       assert role(ctx.site, ops, maker) == :publisher
     end
   end
+
+  describe "the first workflow of a site" do
+    test "with no project picked or named, it makes the site's General project", ctx do
+      workflow =
+        MishkaAutomation.create_workflow!(%{name: "Digest"},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert [%{name: "General"} = general] = projects(ctx.site)
+      assert workflow.project_id == general.id
+      assert role(ctx.site, general, ctx.admin) == :publisher
+    end
+
+    test "once the site has a project, a workflow without one is refused and none is made",
+         ctx do
+      MishkaAutomation.create_project!(%{name: "Content"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               MishkaAutomation.create_workflow(%{name: "Digest"},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+
+      assert [%{name: "Content"}] = projects(ctx.site)
+    end
+  end
 end
