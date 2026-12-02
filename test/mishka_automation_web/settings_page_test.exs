@@ -51,7 +51,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     %{admin: admin, site_conn: conn}
   end
 
-  defp open(conn, path \\ @path) do
+  defp open(conn, path \\ @path <> "?section=limits") do
     {:ok, view, _html} = live(conn, path)
     view
   end
@@ -69,9 +69,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   test "only the registered parts are in the menu; an unknown section opens the first", ctx do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
-    assert has_element?(view, "[data-testid=settings-menu-limits][aria-selected=true]")
+    assert has_element?(view, "[data-testid=settings-menu-triggers][aria-selected=true]")
     assert has_element?(view, "[data-testid=settings-menu-limits-count]", "4")
-    assert has_element?(view, "[data-testid=settings-limits]")
+    assert has_element?(view, "[data-testid=settings-triggers]")
     refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
 
     Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())

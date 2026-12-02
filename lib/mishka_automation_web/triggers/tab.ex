@@ -1,0 +1,669 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Triggers.Tab do
+  @moduledoc """
+  One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
+  the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
+  once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person), Edit and
+  the trash (with Undo); "Add a trigger" opens the trigger form
+  (`MishkaAutomation.Settings.TriggerForm`). A workflow with no trigger by hand shows the always-on
+  "By hand" card.
+
+  The builder's trigger card is designed in the builder; its row here follows it each time the
+  workflow goes live. Its card says so, opens the builder instead of the form, cannot be removed,
+  and says when the builder holds a change that is not live yet. A draft never published shows
+  the builder's card as it will be, dashed.
+
+  A webhook's secret is shown once, right after the trigger is added, with the whole address.
+
+  It follows `automation:trigger:<workflow_id>`; the page hands it what it hears (`heard:`), and
+  `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
+  role in the workflow's project; a viewer sees the cards only.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Settings.TriggerForm
+  alias MishkaAutomation.{Topics, Trigger, Triggers}
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Triggers.Words
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaGervaz.Toast
+
+  @impl true
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       triggers: nil,
+       editing: nil,
+       removing: nil,
+       secret: nil,
+       round: 0,
+       followed: nil,
+       error?: false
+     )}
+  end
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+  def update(%{changed: true}, socket), do: {:ok, read(socket)}
+  def update(%{retry: _key}, socket), do: {:ok, read(socket)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> follow()
+      |> first_read()
+
+    {:ok, new_socket}
+  end
+
+  defp first_read(%{assigns: %{triggers: nil}} = socket), do: read(socket)
+  defp first_read(socket), do: socket
+
+  defp follow(%{assigns: %{record: %{id: id}, followed: id}} = socket), do: socket
+
+  defp follow(%{assigns: %{record: %{id: id}}} = socket) do
+    case connected?(socket) do
+      true ->
+        Enum.each(Topics.triggers(id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        assign(socket, :followed, id)
+
+      false ->
+        socket
+    end
+  end
+
+  defp read(socket) do
+    %{record: workflow, context: context} = socket.assigns
+
+    case MishkaAutomation.list_triggers(workflow.id,
+           actor: context.actor,
+           tenant: workflow.site_id
+         ) do
+      {:ok, triggers} ->
+        assign(socket,
+          triggers: triggers,
+          host: Words.host(workflow.site_id),
+          may?: may?(workflow, context.actor),
+          error?: false
+        )
+
+      {:error, _refused} ->
+        assign(socket, triggers: [], host: nil, may?: false, error?: true)
+    end
+  end
+
+  defp may?(workflow, actor) do
+    Ash.can?({Trigger, :add, %{workflow_id: workflow.id}}, actor,
+      tenant: workflow.site_id,
+      maybe_is: false
+    )
+  end
+
+  ## What it hears
+
+  defp heard(socket, {:form_saved, :create, %TriggerForm{} = saved}) do
+    Toast.send_toast(
+      :ok,
+      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).label())
+    )
+
+    socket
+    |> assign(editing: nil, secret: secret(saved, socket.assigns[:host]))
+    |> read()
+  end
+
+  defp heard(socket, {:form_cancelled, TriggerForm}), do: assign(socket, :editing, nil)
+
+  defp heard(socket, {:toast_undo, %{trigger_back: id}}) do
+    with %Trigger{} = trigger <- removed(socket, id),
+         {:ok, back} <-
+           MishkaAutomation.bring_back_trigger(trigger, actor: socket.assigns.context.actor) do
+      Toast.send_toast(:ok, gettext("The trigger \"%{title}\" is back.", title: back.title))
+    end
+
+    read(socket)
+  end
+
+  defp heard(socket, %Phoenix.Socket.Broadcast{topic: "automation:trigger:" <> _id}),
+    do: read(socket)
+
+  defp heard(socket, _message), do: socket
+
+  defp secret(%{added?: true, secret: secret, kind: "webhook", trigger_id: id}, host)
+       when is_binary(secret) do
+    trigger = Ash.get!(Trigger, id, authorize?: false, tenant: nil, action: :engine_read)
+
+    address =
+      case trigger.settings["verify"] do
+        "address" ->
+          "https://#{host || "<site host>"}/webhooks/automation/#{id}/#{secret}"
+
+        _hint ->
+          "https://#{host || "<site host>"}/webhooks/automation/#{id}/#{trigger.secret_hint}"
+      end
+
+    %{secret: secret, address: address, verify: trigger.settings["verify"]}
+  end
+
+  defp secret(_saved, _host), do: nil
+
+  defp removed(socket, id) do
+    %{record: workflow, context: context} = socket.assigns
+
+    case Ash.get(Trigger, id, actor: context.actor, tenant: workflow.site_id) do
+      {:ok, trigger} -> trigger
+      _gone -> nil
+    end
+  end
+
+  ## Presses
+
+  @impl true
+  def handle_event("add", _params, socket),
+    do: {:noreply, assign(socket, editing: :new, round: socket.assigns.round + 1)}
+
+  def handle_event("edit", %{"id" => id}, socket) do
+    case find(socket, id) do
+      %Trigger{from_draft: false} = trigger ->
+        {:noreply, assign(socket, editing: trigger, round: socket.assigns.round + 1)}
+
+      _builder_or_gone ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :editing, nil)}
+  def handle_event("hide_secret", _params, socket), do: {:noreply, assign(socket, :secret, nil)}
+
+  def handle_event("switch", %{"id" => id}, socket) do
+    with %Trigger{} = trigger <- find(socket, id),
+         {:ok, switched} <-
+           MishkaAutomation.switch_trigger(trigger, !trigger.on,
+             actor: socket.assigns.context.actor
+           ) do
+      switched_toast(switched)
+    else
+      _refused -> Toast.send_toast(:error, gettext("You may not switch this trigger."))
+    end
+
+    {:noreply, read(socket)}
+  end
+
+  def handle_event("copied", _params, socket) do
+    Toast.send_toast(:info, gettext("Copied."))
+    {:noreply, socket}
+  end
+
+  def handle_event("test", %{"id" => id}, socket) do
+    workflow = socket.assigns.record
+
+    case find(socket, id) do
+      %Trigger{} = trigger ->
+        trigger |> Triggers.test(socket.assigns.context.actor) |> tested(workflow)
+
+      nil ->
+        :ok
+    end
+
+    {:noreply, read(socket)}
+  end
+
+  def handle_event("ask_remove", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :removing, find(socket, id))}
+
+  def handle_event("cancel_remove", _params, socket),
+    do: {:noreply, assign(socket, :removing, nil)}
+
+  def handle_event("remove", _params, %{assigns: %{removing: %Trigger{} = trigger}} = socket) do
+    case MishkaAutomation.remove_trigger(trigger, actor: socket.assigns.context.actor) do
+      {:ok, removed} ->
+        Toast.send_toast(
+          :info,
+          gettext("The trigger \"%{title}\" was removed.", title: removed.title),
+          undo: %{trigger_back: removed.id}
+        )
+
+      {:error, _refused} ->
+        Toast.send_toast(:error, gettext("You may not remove this trigger."))
+    end
+
+    {:noreply, socket |> assign(:removing, nil) |> read()}
+  end
+
+  def handle_event("remove", _params, socket), do: {:noreply, socket}
+
+  defp find(socket, id), do: Enum.find(socket.assigns.triggers || [], &(&1.id == id))
+
+  defp switched_toast(%{on: true} = trigger),
+    do: Toast.send_toast(:ok, gettext("The trigger \"%{title}\" is on.", title: trigger.title))
+
+  defp switched_toast(trigger),
+    do:
+      Toast.send_toast(
+        :warn,
+        gettext("The trigger \"%{title}\" is off. It starts nothing now.", title: trigger.title)
+      )
+
+  defp tested({:ok, %{outcome: :started, run_id: run_id}}, workflow) do
+    Toast.send_toast(
+      :ok,
+      gettext("A test was sent. A sandbox run of \"%{name}\" started.", name: workflow.name),
+      navigate: Routes.run_path(run_id),
+      link_label: gettext("Follow it")
+    )
+  end
+
+  defp tested({:ok, %{note: note}}, _workflow) when is_binary(note),
+    do: Toast.send_toast(:error, note)
+
+  defp tested(_failed, _workflow),
+    do: Toast.send_toast(:error, gettext("The test could not start."))
+
+  ## Drawing
+
+  defp builder_row(triggers), do: Enum.find(triggers, & &1.from_draft)
+  defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual" and &1.on))
+
+  defp draft_card(workflow) do
+    card = Triggers.card(workflow.draft)
+    module = Words.module(card["type"])
+
+    %{
+      title: module.title(card["settings"] || %{}),
+      label: module.label(),
+      icon: module.icon()
+    }
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        builder: builder_row(assigns.triggers || []),
+        changed?:
+          Triggers.card_changed?(assigns.record.draft, builder_row(assigns.triggers || []))
+      )
+
+    ~H"""
+    <div id={@id} class="flex flex-col gap-3" data-testid="triggers-tab">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="text-xs font-medium text-[#6f6d68]">
+          {gettext("A workflow can have several triggers. Each run says which one started it.")}
+        </div>
+        <Components.action_button
+          :if={@may?}
+          icon="plus"
+          phx-click="add"
+          phx-target={@myself}
+          data-testid="triggers-add"
+        >
+          {gettext("Add a trigger")}
+        </Components.action_button>
+      </div>
+
+      <Components.banner :if={@error?} tone={:bad} icon="info" testid="triggers-error">
+        {gettext("The triggers could not be read.")}
+      </Components.banner>
+
+      <section
+        :if={@secret}
+        class="rounded-2xl border border-[#e3cf9a] bg-[#fbf3df] p-4"
+        data-testid="triggers-secret"
+      >
+        <div class="text-[13px] font-bold text-[#8a6414]">
+          {gettext("Keep this secret now. It is sealed and never shown in full again.")}
+        </div>
+        <div class={[
+          "mt-2 break-all rounded-[10px] border border-[#ecebe6] bg-white px-3 py-2 text-[11.5px] text-[#4f4bcc]",
+          Components.mono_font()
+        ]}>
+          {@secret.address}
+        </div>
+        <div
+          :if={@secret.verify == "hmac_sha256"}
+          class={[
+            "mt-2 break-all rounded-[10px] border border-[#ecebe6] bg-white px-3 py-2 text-[11.5px] text-[#3a382f]",
+            Components.mono_font()
+          ]}
+          data-testid="triggers-secret-value"
+        >
+          {@secret.secret}
+        </div>
+        <p :if={@secret.verify == "hmac_sha256"} class="m-0 mt-2 text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "Sign each call: the header x-mishka-timestamp holds the time in seconds, and x-mishka-signature holds sha256= and the HMAC-SHA256 of the time, a dot and the body, made with this secret."
+          )}
+        </p>
+        <div class="mt-3 flex gap-2">
+          <Components.action_button
+            icon="copy"
+            phx-click={
+              LivePage.copy(Phoenix.LiveView.JS.push("copied", target: @myself), @secret.secret)
+            }
+            data-testid="triggers-secret-copy"
+          >
+            {gettext("Copy the secret")}
+          </Components.action_button>
+          <Components.action_button
+            phx-click="hide_secret"
+            phx-target={@myself}
+            data-testid="triggers-secret-hide"
+          >
+            {gettext("I have kept it")}
+          </Components.action_button>
+        </div>
+      </section>
+
+      <section
+        :if={is_nil(@builder) and @record.state == :draft}
+        class="rounded-2xl border border-dashed border-[#dcdad3] bg-white px-[18px] py-4"
+        data-testid="triggers-draft-card"
+      >
+        <.head icon={draft_card(@record).icon} title={draft_card(@record).title}>
+          <Components.chip>{draft_card(@record).label}</Components.chip>
+          <Components.chip>{gettext("From the builder")}</Components.chip>
+        </.head>
+        <p class="m-0 mt-2 text-xs font-medium text-[#6f6d68]">
+          {gettext("It starts firing once the workflow is published.")}
+        </p>
+      </section>
+
+      <section
+        :for={trigger <- @triggers || []}
+        class="rounded-2xl border border-[#ecebe6] bg-white px-[18px] py-4 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid={"trigger-" <> trigger.id}
+      >
+        <div class="flex flex-wrap items-center gap-3">
+          <.head
+            icon={Words.module(trigger.type).icon()}
+            title={trigger.title}
+            detail={Words.detail(trigger)}
+          >
+            <Components.chip>{Words.module(trigger.type).label()}</Components.chip>
+            <Components.chip :if={trigger.from_draft} testid="trigger-from-builder">
+              {gettext("From the builder")}
+            </Components.chip>
+          </.head>
+          <span class="text-right text-xs font-medium text-[#6f6d68]">
+            {Words.last(trigger)}<br />{Words.next(trigger)}
+          </span>
+          <button
+            type="button"
+            phx-click="switch"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            disabled={!@may?}
+            aria-pressed={to_string(trigger.on)}
+            aria-label={gettext("Turn this trigger on or off")}
+            data-testid="trigger-switch"
+            class={[
+              "relative h-[22px] w-[38px] flex-none cursor-pointer rounded-xl border-0 p-0 transition-[background] duration-200 disabled:cursor-not-allowed",
+              trigger.on && "bg-[#4f4bcc]",
+              !trigger.on && "bg-[#d9d7d0]"
+            ]}
+          >
+            <span class={[
+              "absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left] duration-200",
+              trigger.on && "left-[18px]",
+              !trigger.on && "left-[2px]"
+            ]}></span>
+          </button>
+        </div>
+        <p
+          :if={trigger.from_draft and @changed?}
+          class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
+          data-testid="trigger-builder-changed"
+        >
+          {gettext(
+            "The builder holds a change to this trigger. It applies when the workflow is published."
+          )}
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <div
+            class={[
+              "min-w-0 flex-[1_1_300px] break-all rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2 text-[11.5px] text-[#4f4bcc]",
+              Components.mono_font()
+            ]}
+            data-testid="trigger-code"
+          >
+            {Words.code(trigger, @host)}
+          </div>
+          <Components.action_button
+            icon="copy"
+            phx-click={
+              LivePage.copy(
+                Phoenix.LiveView.JS.push("copied", target: @myself),
+                Words.code(trigger, @host)
+              )
+            }
+            data-testid="trigger-copy"
+          >
+            {gettext("Copy")}
+          </Components.action_button>
+          <Components.action_button
+            icon="beaker"
+            phx-click="test"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-test"
+          >
+            {gettext("Send a test")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may? and not trigger.from_draft}
+            icon="edit"
+            phx-click="edit"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-edit"
+          >
+            {gettext("Edit")}
+          </Components.action_button>
+          <.link
+            :if={trigger.from_draft}
+            href={Routes.builder_path(@record.id)}
+            class="mk-b2 inline-flex h-9 items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+            data-testid="trigger-edit-builder"
+          >
+            <Components.glyph name="edit" size={14} />{gettext("Edit in the builder")}
+          </.link>
+          <button
+            :if={@may? and not trigger.from_draft}
+            type="button"
+            phx-click="ask_remove"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            aria-label={gettext("Remove this trigger")}
+            data-testid="trigger-remove"
+            class="flex h-8 w-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] text-[#c0473d]"
+          >
+            <Components.glyph name="trash" size={14} />
+          </button>
+        </div>
+      </section>
+
+      <section
+        :if={not by_hand?(@triggers || [])}
+        class="rounded-2xl border border-[#ecebe6] bg-white px-[18px] py-4 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid="trigger-by-hand"
+      >
+        <div class="flex flex-wrap items-center gap-3">
+          <.head
+            icon="play"
+            title={gettext("By hand")}
+            detail={gettext("Anyone who may run it can press Run now.")}
+          >
+            <Components.chip>{gettext("By hand")}</Components.chip>
+          </.head>
+          <span class="text-right text-xs font-medium text-[#6f6d68]">{gettext("always on")}</span>
+        </div>
+        <div class={[
+          "mt-3 rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2 text-[11.5px] text-[#4f4bcc]",
+          Components.mono_font()
+        ]}>
+          {gettext("Run now, in the admin")}
+        </div>
+      </section>
+
+      <.form_window
+        :if={@editing}
+        editing={@editing}
+        record={@record}
+        context={@context}
+        round={@round}
+        myself={@myself}
+      />
+
+      <.remove_window :if={@removing} removing={@removing} myself={@myself} />
+    </div>
+    """
+  end
+
+  attr(:icon, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:detail, :string, default: nil)
+  slot(:inner_block)
+
+  defp head(assigns) do
+    ~H"""
+    <span class="flex h-[38px] w-[38px] flex-none items-center justify-center rounded-xl bg-[#f2f1fc] text-[#4f4bcc]">
+      <Components.glyph name={@icon} size={18} />
+    </span>
+    <div class="min-w-0 flex-[1_1_320px]">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-sm font-bold text-[#17161a]">{@title}</span>
+        {render_slot(@inner_block)}
+      </div>
+      <div :if={@detail} class="mt-0.5 text-xs font-medium text-[#6f6d68]">{@detail}</div>
+    </div>
+    """
+  end
+
+  defp form_window(assigns) do
+    trigger = if match?(%Trigger{}, assigns.editing), do: assigns.editing
+
+    assigns =
+      assign(assigns,
+        form_id: "trigger-form-#{assigns.round}",
+        defaults: TriggerForm.defaults(assigns.record.id, trigger, assigns.record.site_id),
+        title: if(trigger, do: gettext("Edit the trigger"), else: gettext("Add a trigger"))
+      )
+
+    ~H"""
+    <.overlay id="trigger-window" close="close_form" myself={@myself} testid="trigger-window">
+      <div class="flex items-start gap-3">
+        <div class="min-w-0 flex-1">
+          <h2 class={["m-0 text-lg font-semibold text-[#17161a]", Components.space_font()]}>
+            {@title}
+          </h2>
+          <p class="m-0 mt-1 text-xs font-medium text-[#6f6d68]">
+            {gettext("What starts \"%{name}\".", name: @record.name)}
+          </p>
+        </div>
+      </div>
+      <div class="mt-4">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={TriggerForm}
+          current_user={@context.actor}
+          submit={:external}
+          defaults={@defaults}
+        />
+      </div>
+      <div class="mt-4 flex justify-end gap-2 border-t border-[#f0efea] pt-4">
+        <Components.action_button
+          phx-click="close_form"
+          phx-target={@myself}
+          data-testid="trigger-form-cancel"
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="trigger-form-save"
+        >
+          {gettext("Save the trigger")}
+        </Components.action_button>
+      </div>
+    </.overlay>
+    """
+  end
+
+  defp remove_window(assigns) do
+    ~H"""
+    <.overlay
+      id="trigger-remove-window"
+      close="cancel_remove"
+      myself={@myself}
+      testid="trigger-remove-window"
+    >
+      <h2 class={["m-0 text-lg font-semibold text-[#17161a]", Components.space_font()]}>
+        {gettext("Remove this trigger?")}
+      </h2>
+      <p class="m-0 mt-2 text-[13px] font-medium text-[#3a382f]">
+        {gettext("\"%{title}\" will start nothing any more. The workflow keeps its other triggers.",
+          title: @removing.title
+        )}
+      </p>
+      <div class="mt-4 flex justify-end gap-2">
+        <Components.action_button
+          phx-click="cancel_remove"
+          phx-target={@myself}
+          data-testid="trigger-remove-cancel"
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:danger}
+          phx-click="remove"
+          phx-target={@myself}
+          data-testid="trigger-remove-confirm"
+        >
+          {gettext("Remove it")}
+        </Components.action_button>
+      </div>
+    </.overlay>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:close, :string, required: true)
+  attr(:myself, :any, required: true)
+  attr(:testid, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp overlay(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-10"
+      phx-window-keydown={@close}
+      phx-key="Escape"
+      phx-target={@myself}
+      role="dialog"
+      aria-modal="true"
+      data-testid={@testid}
+    >
+      <div
+        class="fixed inset-0 bg-[rgba(23,22,26,0.35)]"
+        phx-click={@close}
+        phx-target={@myself}
+        data-testid={@testid <> "-backdrop"}
+      >
+      </div>
+      <div class="relative w-full max-w-[720px] rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_20px_60px_rgba(30,28,24,0.25)]">
+        {render_slot(@inner_block)}
+      </div>
+    </div>
+    """
+  end
+end

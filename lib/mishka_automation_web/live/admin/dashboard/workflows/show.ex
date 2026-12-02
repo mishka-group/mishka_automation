@@ -33,8 +33,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, page_title: gettext("Workflow"), workflow: nil, tabs: [], tab: nil)}
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Workflow"), workflow: nil, tabs: [], tab: nil)
+      |> MishkaGervaz.Toast.attach()
+
+    {:ok, new_socket}
   end
+
+  # Track E: what the page does not handle goes to the shown tab, as the Settings page hands its
+  # part (`heard:`): a tab's gervaz form saved, an Undo pressed, a broadcast it follows.
+  @impl true
+  def handle_info(message, %{assigns: %{tab: %PageParts.Part{component: tab, key: key}}} = socket)
+      when tab != nil do
+    send_update(tab, id: "workflow-tab-" <> key, heard: message)
+    {:noreply, socket}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -70,6 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def render(%{workflow: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="workflow-page">
+      <MishkaGervaz.Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
       <Components.design_styles nonce={assigns[:csp_nonce]} />
       <RecordPage.not_here
         title={gettext("This workflow is not here")}
@@ -85,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     ~H"""
     <div data-testid="workflow-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <MishkaGervaz.Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
       <RecordPage.frame
         title={@workflow.name}
         title_class={Components.serif_font()}
