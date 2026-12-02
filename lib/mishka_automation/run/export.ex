@@ -88,6 +88,29 @@ defmodule MishkaAutomation.Run.Export do
   @spec event() :: String.t()
   def event, do: @event
 
+  @types %{csv: "text/csv", jsonl: "application/jsonl"}
+
+  @doc """
+  The file of a made `export`, for the core's `MishkaCmsCoreWeb.DownloadController` (the route in
+  `MishkaAutomationWeb.Routes`): its body, `runs-<range>-<day>.<format>` and its type; `:error`
+  while it is being made or once it failed.
+  """
+  @spec file(MishkaAutomation.RunExport.t()) ::
+          {:ok, %{body: binary(), filename: String.t(), content_type: String.t()}} | :error
+  def file(%MishkaAutomation.RunExport{state: :ready, body: body} = export)
+      when is_binary(body) do
+    day = export.inserted_at |> DateTime.to_date() |> Date.to_iso8601()
+
+    {:ok,
+     %{
+       body: body,
+       filename: "runs-#{export.range}-#{day}.#{export.format}",
+       content_type: Map.fetch!(@types, export.format)
+     }}
+  end
+
+  def file(_export), do: :error
+
   @doc "When a file made now is deleted: in 7 days."
   @spec expires_at() :: DateTime.t()
   def expires_at, do: DateTime.add(DateTime.utc_now(), @kept_days, :day)
