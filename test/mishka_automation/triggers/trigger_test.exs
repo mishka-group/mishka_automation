@@ -160,4 +160,37 @@ defmodule MishkaAutomation.TriggerTest do
     assert {:ok, []} =
              MishkaAutomation.list_triggers(ctx.workflow.id, actor: stranger, tenant: other.id)
   end
+
+  test "the workflows by their first trigger are counted per kind in one read", ctx do
+    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+      site: ctx.site,
+      admin: ctx.admin
+    )
+
+    Setup.live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
+    {:ok, _added} = add(ctx, %{type: "webhook", settings: %{}})
+
+    handler = "trigger-kind-counts-#{ctx.site.id}"
+    me = self()
+
+    :telemetry.attach(
+      handler,
+      [:mishka_automation, :repo, :query],
+      fn _event, _measures, meta, _ -> send(me, {:query, meta.source}) end,
+      nil
+    )
+
+    counts =
+      try do
+        MishkaAutomation.Triggers.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
+      after
+        :telemetry.detach(handler)
+      end
+
+    assert counts == %{"manual" => 1, "schedule" => 2, "webhook" => 0, "event" => 0}
+    assert_received {:query, "mishka_automation_triggers"}
+    refute_received {:query, _source}
+
+    assert MishkaAutomation.Triggers.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
+  end
 end

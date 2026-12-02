@@ -79,3 +79,10 @@
 - The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.
 - One step type counts "Runs today" live: it follows the site's runs and reads its numbers again once for a burst; its "Its form" tab lists the site's connections in the HTTP step's Connection field, as "Try its form" does.
 - One run's Config tab draws the step type's own Setup form as the step ran, every field disabled, with its tries and time limit beneath; a missing type still shows names and values.
+- The Connections count in the Settings side menu is kept in memory, put when a connection is made or removed, so drawing the page reads no count.
+- An empty Automation table draws its design icon through the UI adapter (Connections shows a key) once the table template hands the adapter to its empty state.
+- The Triggers part of Settings counts its kinds in one read, not one count per kind.
+- A CMS event or a named signal that no trigger takes is told on telemetry (`[:mishka_cms, :automation_trigger, :unmatched]`) and in a debug log line, without filling the signals log.
+- Two events of one workflow arriving at the same instant start one run: a trigger's checks and start hold a Postgres advisory lock on the workflow.
+- The trigger form on One workflow's Triggers tab asks "Discard your changes?" before Escape, the backdrop, the close button or Cancel closes it with changes in it.
+- A question card whose form is not one choice is answered through a gervaz form, a control per field of its form, each refused field said under it.

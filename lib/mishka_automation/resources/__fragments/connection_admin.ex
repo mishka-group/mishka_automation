@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
         max_page_size 50
       end
 
-      empty_state message: dgettext_noop("mishka_gervaz", "No connection matches"), icon: "search"
+      empty_state message: dgettext_noop("mishka_gervaz", "No connection matches"), icon: "key"
 
       error_state message: dgettext_noop("mishka_gervaz", "The connections could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")

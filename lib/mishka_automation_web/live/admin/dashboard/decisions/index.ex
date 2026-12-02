@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   require Ash.Query
 
   alias MishkaAutomation.CardClasses
-  alias MishkaAutomation.Decisions.{People, Settings}
+  alias MishkaAutomation.Decisions.{AnswerForm, People, Settings}
   alias MishkaAutomation.Topics
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Components
@@ -242,8 +242,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("do_approve", %{"id" => id}, socket),
     do: with_card(socket, id, &approve(socket, &1))
 
-  def handle_event("answer", %{"card" => id} = params, socket),
-    do: with_card(socket, id, &answer(socket, &1, answer_of(&1, params, socket.assigns.choice)))
+  def handle_event("answer", %{"card" => id}, socket),
+    do: with_card(socket, id, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
   def handle_event("open_reject", %{"id" => id}, socket) do
     with_card(socket, id, fn _card ->
@@ -376,6 +376,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
 
+  def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
+    do: with_card(socket, id, &answer(socket, &1, form))
+
   def handle_info({:toast_undo, {:take_back, id}}, socket),
     do: {:noreply, take_back(socket, id)}
 
@@ -495,16 +498,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answer(socket, card, form),
     do: answered(socket, card, %{"answer" => form}, fn -> answered_words(card, form) end)
 
-  defp answer_of(card, params, choice) do
+  defp answer_of(card, choice) do
     case Parts.options(card) do
       {name, _options} when is_binary(choice) and choice != "" -> %{name => choice}
-      {_name, _options} -> nil
-      nil -> fields_answer(params["form"])
+      _fields_or_none -> nil
     end
   end
-
-  defp fields_answer(form) when is_map(form) and map_size(form) > 0, do: form
-  defp fields_answer(_form), do: nil
 
   defp answered_words(card, form) do
     label =
@@ -1007,6 +1006,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </ol>
           </section>
 
+          <.live_component
+            :if={@open && @question && @fields != []}
+            module={MishkaGervaz.Form.Web.Live}
+            id={"question-" <> @card.id}
+            resource={AnswerForm}
+            current_user={@context.actor}
+            submit={:external}
+            defaults={%{card_id: @card.id, fields: @fields}}
+          />
+
           <form
             :if={@open}
             id={"answer-" <> @card.id}
@@ -1014,26 +1023,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             class="flex flex-col gap-3"
           >
             <input type="hidden" name="card" value={@card.id} />
-            <div
-              :if={@question && @fields != []}
-              class="flex flex-col gap-3"
-              data-testid="chosen-fields"
-            >
-              <label
-                :for={field <- @fields}
-                class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]"
-              >
-                {field["label"] || field["name"]}
-                <input
-                  type="text"
-                  name={"form[#{field["name"]}]"}
-                  class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-medium"
-                />
-              </label>
-            </div>
             <div class="flex flex-wrap gap-2">
               <button
                 type="submit"
+                form={@question && @fields != [] && "question-#{@card.id}-form"}
                 data-testid="chosen-approve"
                 class={[
                   "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white",

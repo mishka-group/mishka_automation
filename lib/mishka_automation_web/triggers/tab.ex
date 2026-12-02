@@ -8,7 +8,10 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
   once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person), Edit and
   the trash (with Undo); "Add a trigger" opens the trigger form
-  (`MishkaAutomation.Settings.TriggerForm`). A workflow with no trigger by hand shows the always-on
+  (`MishkaAutomation.Settings.TriggerForm`) in a window the page keeps
+  (`MishkaCmsCoreWeb.Live.Admin.Windows`, opened and closed with
+  `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
+  "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
   "By hand" card.
 
   The builder's trigger card is designed in the builder; its row here follows it each time the
@@ -30,8 +33,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.{Topics, Trigger, Triggers}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaAutomationWeb.UIAdapter
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
   alias MishkaGervaz.Toast
+
+  @window "trigger-window"
 
   @impl true
   def mount(socket) do
@@ -114,11 +120,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     )
 
     socket
-    |> assign(editing: nil, secret: secret(saved, socket.assigns[:host]))
+    |> closed()
+    |> assign(:secret, secret(saved, socket.assigns[:host]))
     |> read()
   end
 
-  defp heard(socket, {:form_cancelled, TriggerForm}), do: assign(socket, :editing, nil)
+  defp heard(socket, {:form_cancelled, TriggerForm}), do: closed(socket)
 
   defp heard(socket, {:toast_undo, %{trigger_back: id}}) do
     with %Trigger{} = trigger <- removed(socket, id),
@@ -134,6 +141,16 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     do: read(socket)
 
   defp heard(socket, _message), do: socket
+
+  defp opened(socket, editing) do
+    send(self(), {:workflow_window, :open, @window})
+    assign(socket, editing: editing, round: socket.assigns.round + 1)
+  end
+
+  defp closed(socket) do
+    send(self(), {:workflow_window, :close, @window})
+    assign(socket, :editing, nil)
+  end
 
   defp secret(%{added?: true, secret: secret, kind: "webhook", trigger_id: id}, host)
        when is_binary(secret) do
@@ -165,20 +182,15 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   ## Presses
 
   @impl true
-  def handle_event("add", _params, socket),
-    do: {:noreply, assign(socket, editing: :new, round: socket.assigns.round + 1)}
+  def handle_event("add", _params, socket), do: {:noreply, opened(socket, :new)}
 
   def handle_event("edit", %{"id" => id}, socket) do
     case find(socket, id) do
-      %Trigger{from_draft: false} = trigger ->
-        {:noreply, assign(socket, editing: trigger, round: socket.assigns.round + 1)}
-
-      _builder_or_gone ->
-        {:noreply, socket}
+      %Trigger{from_draft: false} = trigger -> {:noreply, opened(socket, trigger)}
+      _builder_or_gone -> {:noreply, socket}
     end
   end
 
-  def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :editing, nil)}
   def handle_event("hide_secret", _params, socket), do: {:noreply, assign(socket, :secret, nil)}
 
   def handle_event("switch", %{"id" => id}, socket) do
@@ -512,7 +524,6 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       </section>
 
       <.form_window
-        :if={@editing}
         editing={@editing}
         record={@record}
         context={@context}
@@ -550,37 +561,35 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
     assigns =
       assign(assigns,
+        window: @window,
         form_id: "trigger-form-#{assigns.round}",
-        defaults: TriggerForm.defaults(assigns.record.id, trigger, assigns.record.site_id),
+        trigger: trigger,
         title: if(trigger, do: gettext("Edit the trigger"), else: gettext("Add a trigger"))
       )
 
     ~H"""
-    <.overlay id="trigger-window" close="close_form" myself={@myself} testid="trigger-window">
-      <div class="flex items-start gap-3">
-        <div class="min-w-0 flex-1">
-          <h2 class={["m-0 text-lg font-semibold text-[#17161a]", Components.space_font()]}>
-            {@title}
-          </h2>
-          <p class="m-0 mt-1 text-xs font-medium text-[#6f6d68]">
-            {gettext("What starts \"%{name}\".", name: @record.name)}
-          </p>
-        </div>
-      </div>
-      <div class="mt-4">
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={TriggerForm}
-          current_user={@context.actor}
-          submit={:external}
-          defaults={@defaults}
-        />
-      </div>
-      <div class="mt-4 flex justify-end gap-2 border-t border-[#f0efea] pt-4">
+    <UIAdapter.window
+      id={@window}
+      icon="bolt"
+      title={@title}
+      sub={gettext("What starts \"%{name}\".", name: @record.name)}
+      request_close={Windows.ask_close(@window)}
+      class="sm:w-[min(720px,calc(100vw-48px))]"
+    >
+      <.live_component
+        :if={@editing}
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={TriggerForm}
+        current_user={@context.actor}
+        submit={:external}
+        defaults={TriggerForm.defaults(@record.id, @trigger, @record.site_id)}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto"></span>
         <Components.action_button
-          phx-click="close_form"
-          phx-target={@myself}
+          phx-click={Windows.ask_close(@window)}
           data-testid="trigger-form-cancel"
         >
           {gettext("Cancel")}
@@ -593,8 +602,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         >
           {gettext("Save the trigger")}
         </Components.action_button>
-      </div>
-    </.overlay>
+      </:footer>
+    </UIAdapter.window>
     """
   end
 
