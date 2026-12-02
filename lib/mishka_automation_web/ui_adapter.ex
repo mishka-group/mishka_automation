@@ -39,6 +39,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       design draws a toggle as a card holding its label and note, a level as a row of plain cards,
       and a pick of people as chips. The stock ones are a bare switch under a label, a segmented
       bar and a column of checkboxes.
+    * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
+      empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
       and `role="alert"`.
 
@@ -368,6 +370,62 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def alert(assigns), do: super(assigns)
+
+  @doc """
+  A table that shows nothing, with a design icon in its tile. The stock piece draws its icon with
+  gervaz's own `render_icon/1`, which knows heroicons only, so a design name (`"key"`, `"search"`)
+  was an empty tile; this is the stock markup with the icon drawn through `icon/1`. A heroicon
+  name still goes to the stock piece. Its button or link (a page past the last) is drawn as the
+  stock one draws it.
+  """
+  def empty_state(%{icon: icon} = assigns) when is_binary(icon) do
+    if Icons.path(icon) do
+      design_empty_state(assigns)
+    else
+      super(assigns)
+    end
+  end
+
+  def empty_state(assigns), do: super(assigns)
+
+  defp design_empty_state(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:message, fn -> nil end)
+      |> assign_new(:action_label, fn -> nil end)
+      |> assign_new(:action_path, fn -> nil end)
+      |> assign_new(:action_icon, fn -> nil end)
+      |> assign_new(:action_click, fn -> nil end)
+
+    ~H"""
+    <div
+      data-testid="table-empty"
+      class="flex flex-col items-center justify-center gap-3 rounded-[16px] border border-[#ecebe6] bg-white px-4 py-14 text-center"
+    >
+      <span class="grid size-[52px] place-items-center rounded-[14px] bg-[#f2f1ec] text-[#a8a5a0]">
+        <Components.glyph name={@icon} size={24} />
+      </span>
+      <div class="font-['Space_Grotesk'] text-[14px] font-bold text-[#17161a]">{@message}</div>
+      <button
+        :if={@action_click && @action_label}
+        type="button"
+        phx-click={@action_click}
+        class="mt-1 inline-flex items-center gap-2 rounded-xl bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-[15px] py-[9px] text-[12.5px] font-bold text-white transition-opacity hover:opacity-95"
+      >
+        <.icon :if={@action_icon} name={@action_icon} class="size-4" />
+        {@action_label}
+      </button>
+      <a
+        :if={is_nil(@action_click) && @action_path && @action_label}
+        href={@action_path}
+        class="mt-1 inline-flex items-center gap-2 rounded-xl bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-[15px] py-[9px] text-[12.5px] font-bold text-white transition-opacity hover:opacity-95"
+      >
+        <.icon :if={@action_icon} name={@action_icon} class="size-4" />
+        {@action_label}
+      </a>
+    </div>
+    """
+  end
 
   @doc """
   One choice as the design's row of plain cards, all in one row (two to a row on a phone): each
