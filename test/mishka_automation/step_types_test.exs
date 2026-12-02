@@ -309,4 +309,16 @@ defmodule MishkaAutomation.StepTypesTest do
       assert {:error, _zero} = Join.Settings.builder(%{"max_parallel" => 0})
     end
   end
+
+  describe "choose a path" do
+    test "is set up once it has a rule" do
+      assert {:error, _none} = Condition.Settings.builder(%{"match" => "all", "rules" => []})
+
+      assert {:ok, _one} =
+               Condition.Settings.builder(%{
+                 "match" => "all",
+                 "rules" => [%{"path" => "input.count", "op" => "gte", "value" => "3"}]
+               })
+    end
+  end
 end

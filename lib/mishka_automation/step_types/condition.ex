@@ -23,10 +23,11 @@ defmodule MishkaAutomation.StepTypes.Condition do
     settings: MishkaAutomation.StepTypes.Condition.Settings
 
   defmodule Settings do
-    @moduledoc "The rules of a condition step."
+    @moduledoc "The rules of a condition step: at least one."
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
 
-    guardedstruct authorized_fields: true do
+    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
       field :match, String.t(),
         default: "all",
         derives: "sanitize(trim, downcase) validate(enum=String[all::any])"
@@ -45,7 +46,17 @@ defmodule MishkaAutomation.StepTypes.Condition do
         field :value, any()
       end
     end
+
+    @doc false
+    def check(%{rules: [_ | _]} = attrs), do: {:ok, attrs}
+
+    def check(_attrs),
+      do: {:error, %{field: :rules, action: :rules, message: gettext("Add at least one rule.")}}
   end
+
+  @doc "Its Setup in the Builder is a rules editor (`MishkaAutomation.Builder.ConditionSetup`)."
+  @impl MishkaAutomation.StepType
+  def setup_form, do: MishkaAutomation.Builder.ConditionSetup
 
   @impl MishkaAutomation.StepType
   def label, do: gettext("Choose a path")

@@ -67,6 +67,16 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, Map.get(defaults, :path, ["settings"]), settings)
   end
 
+  def ops(MishkaAutomation.Builder.ConditionSetup, id, values, _defaults) do
+    rules =
+      values["rules"]
+      |> rows()
+      |> Enum.reject(&(blank(&1["path"]) == nil))
+      |> Enum.map(&Map.take(&1, ~w(path op value)))
+
+    put(id, ["settings"], %{"match" => blank(values["match"]) || "all", "rules" => rules})
+  end
+
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
       put(id, ["retry", "max_attempts"], number(values["attempts"]))
@@ -112,6 +122,32 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(_resource, _id, _values, _defaults), do: []
 
   @doc """
+  The form resource of a step type's Setup: its own (`setup_form/0` of `MishkaAutomation.StepType`)
+  or `MishkaAutomation.Builder.StepSetup`.
+  """
+  @spec setup_form(module() | nil) :: module()
+  def setup_form(type) when is_atom(type) and not is_nil(type) do
+    case function_exported?(type, :setup_form, 0) do
+      true -> type.setup_form()
+      false -> MishkaAutomation.Builder.StepSetup
+    end
+  end
+
+  def setup_form(_type), do: MishkaAutomation.Builder.StepSetup
+
+  @doc """
+  What a Setup form starts with, from the step's `settings`, whose keys are text in a draft and
+  may be atoms in an open editor's document.
+  """
+  @spec setup_values(module(), map()) :: map()
+  def setup_values(MishkaAutomation.Builder.ConditionSetup, settings) do
+    settings = texts(settings)
+    %{match: settings["match"] || "all", rules: Enum.map(settings["rules"] || [], &texts/1)}
+  end
+
+  def setup_values(_form, _settings), do: %{}
+
+  @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/0` of
   `MishkaAutomation.StepType`) when it has them, else every field of `settings_module`.
   """
@@ -132,6 +168,18 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp put(id, path, value),
     do: [%{"kind" => "set_data", "id" => id, "path" => path, "value" => value}]
+
+  defp texts(%{} = map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+
+  # Nested rows come as the index-keyed map a form posts, or as a list.
+  defp rows(%{} = rows),
+    do:
+      rows
+      |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
+      |> Enum.map(&elem(&1, 1))
+
+  defp rows(rows) when is_list(rows), do: rows
+  defp rows(_none), do: []
 
   defp number(value) when is_integer(value), do: value
 
@@ -220,6 +268,114 @@ defmodule MishkaAutomation.Builder.StepSetup do
   attributes do
     uuid_primary_key :id
     attribute :settings, :map, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.ConditionSetup do
+  @moduledoc """
+  The Setup of a Choose a path step (`MishkaAutomation.StepTypes.Condition`): whether all its
+  rules must hold or any one, and its rules, one row each (a value of the run, how it is compared,
+  and what with), added and removed row by row and saved as you type
+  (`MishkaAutomation.Builder.Typed`).
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Typed
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :condition_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :match, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "Every rule holds"), "all"},
+              {dgettext("mishka_gervaz", "Any one rule holds"), "any"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Goes the true way when") end
+          end
+        end
+
+        field :rules, :nested do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Rules") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a rule") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+          end
+
+          nested_field :path, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "When this value") end
+              placeholder "steps.fetch.output.status"
+            end
+          end
+
+          nested_field :op, :select do
+            options [
+              {"is equal to", "eq"},
+              {"is not equal to", "neq"},
+              {"is more than", "gt"},
+              {"is at least", "gte"},
+              {"is less than", "lt"},
+              {"is at most", "lte"},
+              {"contains", "contains"},
+              {"is one of (a, b, c)", "one_of"},
+              {"is empty", "empty"},
+              {"is not empty", "not_empty"}
+            ]
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Is") end
+            end
+          end
+
+          nested_field :value, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Compared with") end
+            end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:match, :rules]
+      manual Typed.Kept
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :match, :string, public?: true
+    attribute :rules, {:array, :map}, public?: true, default: []
   end
 end
 

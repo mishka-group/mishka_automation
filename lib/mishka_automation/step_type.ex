@@ -106,10 +106,17 @@ defmodule MishkaAutomation.StepType do
   """
   @callback setup_keys() :: [keyword()]
 
+  @doc """
+  The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
+  it (rows to add and remove). Its form is saved as it is typed
+  (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
+  """
+  @callback setup_form() :: module()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 0
+  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0
 
   defmacro __using__(opts) do
     %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =

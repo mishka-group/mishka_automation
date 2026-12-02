@@ -18,6 +18,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.MoveStep
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
+    resource MishkaAutomation.Builder.ConditionSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.GroupSetup

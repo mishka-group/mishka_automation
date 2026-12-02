@@ -135,4 +135,49 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "join"))
     assert %{"join" => "count", "count" => 2} = saved_step(workflow, "join")["settings"]
   end
+
+  test "a Choose a path step gets its rules row by row, and is set up once it has one",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:condition", "container" => "main"})
+
+    view |> element("#pb-graph-node-condition") |> render_click()
+    assert step_line(view, "condition") =~ "not set up yet"
+
+    form = "#step-setup-condition-form"
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+
+    assert has_element?(view, "#{form} select[name='form[rules][0][op]'] option[value=gte]")
+
+    view
+    |> form(form, %{
+      "form" => %{
+        "match" => "any",
+        "rules" => %{"0" => %{"path" => "input.count", "op" => "gte", "value" => "3"}}
+      }
+    })
+    |> render_change()
+
+    refute step_line(view, "condition") =~ "not set up yet"
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+
+    assert %{
+             "match" => "any",
+             "rules" => [%{"path" => "input.count", "op" => "gte", "value" => "3"}]
+           } = saved_step(workflow, "condition")["settings"]
+
+    assert has_element?(view, "#{form} [name='form[rules][0][path]'][value='input.count']")
+
+    view
+    |> element("#{form} [phx-click=remove_nested][phx-value-field=rules][phx-value-index='0']")
+    |> render_click()
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+    assert saved_step(workflow, "condition")["settings"]["rules"] in [nil, []]
+    assert step_line(view, "condition") =~ "not set up yet"
+  end
 end

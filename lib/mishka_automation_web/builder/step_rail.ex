@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.{StepType, StepTypes}
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -133,14 +134,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp setup(step, data) do
     case StepTypes.fetch(step.type) do
       {:ok, module} ->
-        %{
+        settings = data["settings"] || %{}
+        form = Typed.setup_form(module)
+
+        Map.merge(Typed.setup_values(form, settings), %{
           step_type: module,
+          form: form,
           settings_module: module.__step_type__().settings,
-          settings: data["settings"] || %{}
-        }
+          settings: settings
+        })
 
       :error ->
-        %{settings_module: nil, settings: data["settings"] || %{}}
+        %{form: Typed.setup_form(nil), settings_module: nil, settings: data["settings"] || %{}}
     end
   end
 
@@ -364,7 +369,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
           id={"step-setup-#{@step.id}"}
-          resource={MishkaAutomation.Builder.StepSetup}
+          resource={@kept.setup.form}
           current_user={@current_user}
           submit={:external}
           defaults={@kept.setup}
