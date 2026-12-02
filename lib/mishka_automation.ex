@@ -75,6 +75,10 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Wait do
       define :list_waits, action: :read
       define :answer_wait, action: :answer, args: [:answer]
+      # Track D
+      define :deck_waiting, action: :deck_waiting
+      define :deck_answered, action: :deck_answered
+      define :deck_expired, action: :deck_expired
     end
 
     resource MishkaAutomation.Version do

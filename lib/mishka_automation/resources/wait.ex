@@ -134,6 +134,18 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
+    # Track D: the Decisions page's deck and answers take the decision area or the workflow area;
+    # the deck reads only what the actor may answer, and MayAnswer checks every answer.
+    bypass action([:deck_waiting, :deck_answered, :deck_expired, :answer, :give, :take_back]) do
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:decision",
+                      "admin:api:automation:decision",
+                      "admin:dashboard:automation:workflow",
+                      "admin:api:automation:workflow"
+                    ]}
+    end
+
     bypass [action([:engine_read, :open, :expire]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end

@@ -35,12 +35,15 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     now = DateTime.utc_now()
 
     {card, class, card_hours, site_id} =
-      with {:ok, run} <- Ash.get(MishkaAutomation.Run, changeset.attributes.run_id, opts),
+      with {:ok, run} <-
+             Ash.get(
+               MishkaAutomation.Run,
+               changeset.attributes.run_id,
+               Keyword.put(opts, :load, workflow: :project)
+             ),
            {:ok, definition} <- Advance.definition(run, opts),
            step_id = Ash.Changeset.get_attribute(changeset, :step_id),
-           done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{}),
-           {:ok, card, class} <-
-             Card.build(decision, definition, step_id, run.level_at_start || 2, done) do
+           {:ok, card, class} <- Card.build(decision, definition, step_id, run) do
         {card, class, definition.limits.card_hours, run.site_id}
       else
         _unread -> {plain(decision), "out", nil, changeset.tenant}

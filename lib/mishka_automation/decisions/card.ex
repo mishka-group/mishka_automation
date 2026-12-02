@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Decisions.Card do
       next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
-    * `step_name`, `step_number`, `steps_total`: the from line.
+    * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
+      and `run_number`: the from line, kept so a person who may answer the card but not read the
+      workflow still reads where it comes from.
 
   The columns the deck filters, sorts and counts on (`card_class`, `title`, `asked`, …) are the
   wait's own (`MishkaAutomation.Resources.Fragments.WaitCard`).
@@ -69,15 +71,20 @@ defmodule MishkaAutomation.Decisions.Card do
     field :step_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :step_number, integer(), derives: "validate(optional=[integer])"
     field :steps_total, integer(), derives: "validate(optional=[integer])"
+    field :workflow_id, String.t(), derives: "validate(optional=[string, max_len=40])"
+    field :workflow_name, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :run_number, integer(), derives: "validate(optional=[integer])"
   end
 
   @doc """
   The card of the decision `decision` (as the step returned it) at step `step_id` of `definition`,
-  for a run at `level` whose done steps are `done` (their ids). Answers the card map and its class.
+  for `run` (its workflow and project loaded). Answers the card map and its class.
   """
-  @spec build(map(), struct(), String.t(), pos_integer(), [String.t()]) ::
-          {:ok, map(), String.t()} | {:error, term()}
-  def build(decision, definition, step_id, level, done) do
+  @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
+  def build(decision, definition, step_id, run) do
+    level = run.level_at_start || 2
+    done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
     step = Enum.find(definition.steps, &(&1.id == step_id))
     after_steps = next_steps(definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
@@ -101,7 +108,11 @@ defmodule MishkaAutomation.Decisions.Card do
           "why" => why(class, level),
           "step_name" => step && step.name,
           "step_number" => step_number(definition, step_id),
-          "steps_total" => length(definition.steps)
+          "steps_total" => length(definition.steps),
+          "workflow_id" => run.workflow_id,
+          "workflow_name" => run.workflow.name,
+          "project_name" => run.workflow.project && run.workflow.project.name,
+          "run_number" => run.number
         },
         Map.reject(given, fn {_key, value} -> is_nil(value) end)
       )
