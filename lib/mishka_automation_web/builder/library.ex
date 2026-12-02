@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   family that claims it (`MishkaAutomation.StepFamily`, `MishkaAutomation.Plugins`), the families in
   their order and the step types in theirs. A family that claims none is not shown. The Triggers
   family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
-  there sets the workflow's trigger, it adds no step.
+  there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
+  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepTypes.usable/1`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -53,12 +54,15 @@ defmodule MishkaAutomationWeb.Builder.Library do
   (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
   """
   @spec steps(map()) :: [map()]
-  def steps(_ctx) do
+  def steps(ctx) do
     families = Plugins.all(:step_families)
     claimers = Enum.reverse(families)
 
     by_family =
-      StepTypes.infos()
+      ctx
+      |> site()
+      |> StepTypes.usable()
+      |> Enum.map(&MishkaAutomation.StepType.info/1)
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
     for family <- families,
@@ -73,6 +77,18 @@ defmodule MishkaAutomationWeb.Builder.Library do
       })
     end
   end
+
+  # A master edits a workflow of any site: the library is the workflow's site's.
+  defp site(%{site_id: site_id}) when is_binary(site_id), do: site_id
+
+  defp site(%{id: id}) when is_binary(id) do
+    case Ash.get(MishkaAutomation.Workflow, id, action: :read_any, authorize?: false) do
+      {:ok, workflow} -> workflow.site_id
+      _gone -> nil
+    end
+  end
+
+  defp site(_ctx), do: nil
 
   # The Triggers family holds the ways a workflow starts, which set its trigger
   # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.

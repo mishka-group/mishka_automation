@@ -98,5 +98,11 @@ defmodule MishkaAutomation do
       define :make_run_export, action: :make
       define :get_run_export, action: :read, get_by: :id
     end
+
+    # Track G
+    resource MishkaAutomation.StepTypeSwitch do
+      define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
+      define :turn_step_type_on, action: :turn_on, args: [:key]
+    end
   end
 end
