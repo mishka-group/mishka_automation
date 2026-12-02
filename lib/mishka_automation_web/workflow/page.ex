@@ -454,13 +454,15 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp error_line(step, error), do: "#{step}: #{error}"
 
   defp card_text(%{decision: %{"prompt" => prompt}}, step) when is_binary(prompt),
-    do:
-      gettext("%{prompt}. Asked by the step \"%{step}\".",
-        prompt: String.trim_trailing(prompt, "."),
-        step: step
-      )
+    do: gettext("%{prompt} Asked by the step \"%{step}\".", prompt: sentence(prompt), step: step)
 
   defp card_text(_card, _step), do: gettext("A card is open.")
+
+  # A card's title as a sentence: its own end mark, or a full stop.
+  defp sentence(text) do
+    text = String.trim(text)
+    if String.ends_with?(text, [".", "?", "!"]), do: text, else: text <> "."
+  end
 
   defp healthy_title(nil), do: gettext("Healthy. Published, it waits for its first run.")
 
@@ -473,5 +475,5 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp paused_reason(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
   defp paused_reason(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
-  defp paused_reason(reason, _mine?), do: reason
+  defp paused_reason(reason, _mine?), do: sentence(reason)
 end

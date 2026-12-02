@@ -95,7 +95,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
     assert Exception.message(error) =~ "Finish the open things first"
 
     MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
-    assert items(workflow, ctx.opts) |> Map.values() |> Enum.all?()
+    assert Enum.all?(items(workflow, ctx.opts), fn {_key, done} -> done end)
 
     assert {:ok, live} = MishkaAutomation.go_live(workflow, %{}, ctx.opts)
     assert live.state == :active and live.live_version_id

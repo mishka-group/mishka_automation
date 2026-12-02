@@ -9,19 +9,17 @@ defmodule MishkaAutomation.LevelChange do
   `:level_changed` (`MishkaAutomation.Signals`), inline in the workflow's own action, so a level
   that changes always leaves its row and a row is never written alone.
 
-  It reads as its workflow does: the workflow area, the site, and the `viewer` role in the
-  workflow's project (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person
-  holding all of Automation read every one.
+  It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
   """
 
   use Ash.Resource,
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies]
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
-  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
     table "mishka_automation_level_changes"
@@ -55,21 +53,8 @@ defmodule MishkaAutomation.LevelChange do
   end
 
   policies do
-    policy always() do
+    policy action_type(:create) do
       authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @areas}
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(site_id == ^actor(:site_id))
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @all}
-
-      authorize_if {MishkaAutomation.Resources.Checks.ProjectRole,
-                    role: :viewer, through: [:workflow]}
     end
   end
 

@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.JS
 
   @page "automation.workflow"
 
@@ -564,9 +565,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
               :for={part <- @menu}
               type="button"
               role="menuitem"
-              phx-click="part"
-              phx-value-kind="menu_item"
-              phx-value-key={part.key}
+              phx-click={
+                JS.push("part", value: %{kind: "menu_item", key: part.key})
+                |> JS.set_attribute({"hidden", "hidden"}, to: "#workflow-more-menu")
+              }
               class={part.tone == :danger && "text-[#a23a52]!"}
               data-testid={"workflow-menu-#{part.key}"}
             >

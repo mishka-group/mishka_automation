@@ -65,7 +65,9 @@ defmodule MishkaAutomation.Workflow.LowerForm do
     create :lower do
       accept [:workflow_id, :level, :reason]
 
-      validate present([:level, :reason]),
+      validate present(:level), message: dgettext_noop("mishka_gervaz", "Choose the new level.")
+
+      validate present(:reason),
         message: dgettext_noop("mishka_gervaz", "Please say why, in a few words.")
 
       manual __MODULE__.Lower
