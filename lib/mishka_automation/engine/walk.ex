@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.{Limits, Piece}
+  alias MishkaAutomation.Engine.{Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
 
   @typedoc """
@@ -188,7 +188,8 @@ defmodule MishkaAutomation.Engine.Walk do
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
-    step_run = record!(state, piece, place)
+    step_run = record!(state, Map.put(piece, :input, received(piece, state)), place)
+    started(state.run, step, step_run, piece)
     piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
 
@@ -217,19 +218,35 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # What the attempt received, as its step run keeps it (no secret): its settings, the output of the
+  # step before it in this job, the run's input, and the answer it woke with.
+  defp received(piece, state) do
+    %{
+      "settings" => piece.step["settings"],
+      "previous" => Map.get(state, :last),
+      "input" => state.run.input,
+      "resume" => piece.resume
+    }
+    |> Map.reject(fn {_name, value} -> is_nil(value) end)
+    |> Lines.received()
+  end
+
+  # A piece's first call says it started; a call after a wait or a checkpoint goes on quietly.
+  defp started(run, step, %{slices: 0} = step_run, %{resume: nil}),
+    do: Lines.step_started(run, step, step_run)
+
+  defp started(_run, _step, _step_run, _piece), do: :ok
+
   defp min_left(nil, ms), do: ms
   defp min_left(left, ms), do: min(left, ms)
 
   defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
   defp resume(_resume, _id, _visit), do: nil
 
-  defp answered({:done, %{outcome: outcome, output: output}}, step_run, piece, state) do
+  defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
-    settle!(state, step_run, %{state: :succeeded, outcome: outcome, output: output})
 
-    state
-    |> put_step(piece.step["id"], outcome, output)
-    |> follow(outcome)
+    done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
   end
 
   defp answered({:continue, checkpoint}, step_run, piece, state) do
@@ -253,30 +270,58 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp answered({:wait, %{until: until}}, step_run, piece, state) do
     settle!(state, step_run, %{state: :waiting})
-    open_wait!(state, piece, %{kind: :timer, until: until})
+    wait = open_wait!(state, piece, %{kind: :timer, until: until})
+    Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
     wait(state)
   end
 
   defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
     settle!(state, step_run, %{state: :waiting})
 
-    open_wait!(state, piece, %{
-      kind: :decision,
-      until: decision.expires_at,
-      decision: Shapes.to_data(decision)
-    })
+    wait =
+      open_wait!(state, piece, %{
+        kind: :decision,
+        until: decision.expires_at,
+        decision: Shapes.to_data(decision)
+      })
+
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
 
     state |> state.owner.asked() |> wait()
   end
 
   defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
-    settle!(state, step_run, %{state: :failed, error: message})
+    step_run = settle!(state, step_run, %{state: :failed, error: message})
     retry = piece.step["retry"]
-    again(piece.attempt < retry["max_attempts"], retry, message, piece, state)
+
+    again(
+      piece.attempt < retry["max_attempts"],
+      retry,
+      message,
+      piece,
+      Map.put(state, :failed, step_run)
+    )
   end
 
-  defp again(true, retry, _message, piece, state) do
+  defp done(recorded?, outcome, output, step_run, piece, state) do
+    settled =
+      settle!(state, step_run, %{
+        state: :succeeded,
+        outcome: outcome,
+        output: output,
+        recorded: recorded?
+      })
+
+    Lines.step_done(state.run, piece.step, settled, outcome, recorded?, Map.get(piece, :ran_ms))
+
+    state
+    |> put_step(piece.step["id"], outcome, output)
+    |> follow(outcome)
+  end
+
+  defp again(true, retry, message, piece, state) do
     delay = retry["backoff_seconds"] * Integer.pow(2, piece.attempt - 1)
+    Lines.step_retried(state.run, piece.step, state.failed, message, delay)
     until = DateTime.add(DateTime.utc_now(), delay, :second)
     state = put_in_data(state, ["attempts", piece.step["id"]], piece.attempt + 1)
     open_wait!(state, piece, %{kind: :timer, until: until, purpose: :retry})
@@ -285,6 +330,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp again(false, _retry, message, piece, state) do
     id = piece.step["id"]
+    Lines.step_failed(state.run, piece.step, state.failed, message)
 
     case edge(state, id, "error") do
       nil -> fail(state, gettext("Step %{id} failed: %{message}", id: id, message: message))
@@ -410,7 +456,8 @@ defmodule MishkaAutomation.Engine.Walk do
         visit: piece.visit,
         attempt: piece.attempt,
         key: Piece.key(piece.scope, piece.step["id"], piece.visit),
-        execution_id: Piece.execution_id(piece)
+        execution_id: Piece.execution_id(piece),
+        input: Map.get(piece, :input)
       },
       state.opts
     )

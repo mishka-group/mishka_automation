@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.{Branches, Data, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, Lines, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -51,12 +51,16 @@ defmodule MishkaAutomation.Engine.Advance do
   defp advance(run, actor) do
     :ok = safe!()
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
+    :ok = first_job(run)
 
     case definition(run, opts) do
       {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
-      {:error, message} -> failed(message)
+      {:error, message} -> failed(run, message)
     end
   end
+
+  defp first_job(%{state: :queued} = run), do: Lines.run_started(run)
+  defp first_job(_run), do: :ok
 
   @doc false
   @spec safe!() :: :ok
@@ -163,10 +167,15 @@ defmodule MishkaAutomation.Engine.Advance do
   def ended(state, nil), do: finished(:succeeded, nil, state)
   def ended(state, message), do: finished(:failed, message, state)
 
-  defp finished(final, error, state),
-    do: attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+  defp finished(final, error, state) do
+    :ok = Lines.run_ended(state.run, error)
+    attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+  end
 
-  defp failed(message), do: %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+  defp failed(run, message) do
+    :ok = Lines.run_ended(run, message)
+    %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+  end
 
   # The `:advance` action writes these over the run it loaded at the job's start, and Ash writes
   # only what differs from that row: a value the cursor moved away from (with `:progress`) and

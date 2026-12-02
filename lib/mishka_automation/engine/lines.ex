@@ -1,0 +1,254 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Lines do
+  @moduledoc """
+  The sentences the engine writes in a run's journal and in its steps' logs (#57), each one row
+  through `MishkaAutomation.Journal.write/3`. A step's line carries its step run, so the step's Log
+  tab lists it; the kinds in `MishkaAutomation.RunEvent.journal_kinds/0` are listed in the run's
+  journal too, so one row serves both.
+
+  | Kind | When | Sentence |
+  |---|---|---|
+  | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
+  | `step_started` | a piece is about to run | "{step}: started" ("round {n}" from the second attempt) |
+  | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", or "answered by the sandbox" for a person's step |
+  | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Round {n} starts in {s} seconds." |
+  | `step_failed` | a step failed for good | "{step} failed: {error}" |
+  | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
+  | `wait_opened` | a step asks a person | "A card was sent. The run is parked." |
+  | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
+  | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
+  | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
+
+  `meta` keeps what a page may draw beside the sentence (the attempt, the outcome, how long it
+  ran, whether the act was real or only written down); never a setting or a secret.
+
+  A line that cannot be written is logged and the run goes on: the journal tells, it never decides.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.Journal
+
+  @max 1_900
+  @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
+
+  @doc "The run's first job: who started it, and whether in the sandbox."
+  @spec run_started(MishkaAutomation.Run.t()) :: :ok
+  def run_started(run) do
+    who = started_by(run)
+
+    message =
+      case run.sandbox do
+        true -> gettext("Run started by %{who} in the sandbox", who: who)
+        false -> gettext("Run started by %{who}", who: who)
+      end
+
+    write(run, "run_started", message, nil, %{
+      "sandbox" => run.sandbox,
+      "started_by_kind" => to_string(run.started_by_kind)
+    })
+  end
+
+  @doc "A piece of `step` is about to run as `step_run`."
+  @spec step_started(map(), map(), map()) :: :ok
+  def step_started(run, step, %{attempt: 1} = step_run),
+    do:
+      write(
+        run,
+        "step_started",
+        gettext("%{step}: started", step: name(step)),
+        step_run,
+        at(step_run)
+      )
+
+  def step_started(run, step, step_run) do
+    message =
+      gettext("%{step}: round %{round} started", step: name(step), round: step_run.attempt)
+
+    write(run, "step_started", message, step_run, at(step_run))
+  end
+
+  @doc "A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do."
+  @spec step_done(map(), map(), map(), String.t(), boolean(), integer() | nil) :: :ok
+  def step_done(run, step, step_run, outcome, recorded?, ran_ms) do
+    message =
+      case {recorded?, step_run.output} do
+        {true, %{"answered_by" => "sandbox"}} ->
+          gettext("%{step}: answered by the sandbox: %{outcome}",
+            step: name(step),
+            outcome: outcome
+          )
+
+        {true, _output} ->
+          gettext("%{step}: recorded, not done", step: name(step))
+
+        {false, _output} ->
+          gettext("%{step}: done", step: name(step))
+      end
+
+    meta =
+      Map.merge(at(step_run), %{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
+
+    write(run, "step_done", message, step_run, meta)
+  end
+
+  @doc "A step failed and its next attempt starts after `seconds`."
+  @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
+  def step_retried(run, step, step_run, error, seconds) do
+    message =
+      gettext("%{step} failed: %{error}. Round %{round} starts in %{seconds} seconds.",
+        step: name(step),
+        error: error,
+        round: step_run.attempt + 1,
+        seconds: seconds
+      )
+
+    write(run, "step_retried", message, step_run, at(step_run))
+  end
+
+  @doc "A step failed for good: the cursor follows its error path, or the run ends."
+  @spec step_failed(map(), map(), map(), String.t()) :: :ok
+  def step_failed(run, step, step_run, error) do
+    message = gettext("%{step} failed: %{error}", step: name(step), error: error)
+    write(run, "step_failed", message, step_run, at(step_run))
+  end
+
+  @doc "A step waits: for a timer until `until`, or for a person's answer."
+  @spec waiting(map(), map(), map(), :timer | :decision, DateTime.t() | nil) :: :ok
+  def waiting(run, _step, step_run, :decision, until) do
+    message = gettext("A card was sent. The run is parked.")
+    write(run, "wait_opened", message, step_run, Map.put(at(step_run), "until", until))
+  end
+
+  def waiting(run, step, step_run, :timer, until) do
+    message =
+      gettext("%{step}: waits until %{time}",
+        step: name(step),
+        time: Calendar.strftime(until, "%H:%M:%S")
+      )
+
+    write(run, "step_waiting", message, step_run, Map.put(at(step_run), "until", until))
+  end
+
+  @doc "A group opened `total` branches at its gate."
+  @spec gate_opened(map(), map(), map()) :: :ok
+  def gate_opened(run, step, gate) do
+    message =
+      gettext("%{step}: %{total} branches started", step: name(step), total: gate.branches_total)
+
+    write(run, "gate_opened", message, gate, %{"total" => gate.branches_total})
+  end
+
+  @doc "The run's cursor joined a group whose gate closed."
+  @spec gate_closed(map(), map(), map(), map()) :: :ok
+  def gate_closed(run, step, join_step_run, gate) do
+    message =
+      gettext("%{step}: %{ok} of %{total} branches ended well",
+        step: name(step),
+        ok: gate.branches_ok,
+        total: gate.branches_total
+      )
+
+    meta = %{
+      "ok" => gate.branches_ok,
+      "failed" => gate.branches_failed,
+      "total" => gate.branches_total,
+      "closed_as" => to_string(gate.closed_as)
+    }
+
+    write(run, "gate_closed", message, join_step_run, meta)
+  end
+
+  @doc "A person sent the run back to `step`."
+  @spec run_resumed(map(), map(), pos_integer()) :: :ok
+  def run_resumed(run, step, round) do
+    message = gettext("Sent back to %{step}", step: name(step))
+    write(run, "run_resumed", message, nil, %{"step_id" => step["id"], "round" => round})
+  end
+
+  @doc "The run ended: well (`nil`), or with a sentence."
+  @spec run_ended(map(), String.t() | nil) :: :ok
+  def run_ended(run, nil), do: write(run, "run_finished", gettext("Run finished well"), nil, %{})
+
+  def run_ended(run, error),
+    do:
+      write(
+        run,
+        "run_failed",
+        gettext("%{reason}. The run stopped.", reason: trim(error)),
+        nil,
+        %{}
+      )
+
+  @doc "A person stopped the run, with their reason when they gave one."
+  @spec run_cancelled(map()) :: :ok
+  def run_cancelled(%{error: reason} = run) when is_binary(reason) and reason != "",
+    do:
+      write(
+        run,
+        "run_cancelled",
+        gettext("%{reason}. The run stopped.", reason: trim(reason)),
+        nil,
+        %{}
+      )
+
+  def run_cancelled(run),
+    do: write(run, "run_cancelled", gettext("A person stopped the run."), nil, %{})
+
+  @doc """
+  `data` as a step run keeps it in `input`: every value under a name that reads like a secret
+  (a password, a token, a key, an authorization or cookie header, a signature) becomes
+  `"[hidden]"`, at any depth.
+  """
+  @spec received(term()) :: term()
+  def received(data) when is_map(data) and not is_struct(data) do
+    Map.new(data, fn
+      {name, _value} = pair when is_binary(name) or is_atom(name) -> hide(pair, secret?(name))
+      {name, value} -> {name, received(value)}
+    end)
+  end
+
+  def received(data) when is_list(data), do: Enum.map(data, &received/1)
+  def received(data), do: data
+
+  defp hide({name, _value}, true), do: {name, "[hidden]"}
+  defp hide({name, value}, false), do: {name, received(value)}
+
+  defp secret?(name), do: Regex.match?(@secret, to_string(name))
+
+  defp write(run, kind, message, step_run, meta) do
+    case Journal.write(run, kind, message: cut(message), step_run: step_run, meta: meta) do
+      {:ok, _line} ->
+        :ok
+
+      {:error, error} ->
+        Logger.warning(
+          "Automation could not write a #{kind} line of run #{run.id}: #{inspect(error)}"
+        )
+
+        :ok
+    end
+  end
+
+  defp at(%{attempt: attempt, visit: visit}), do: %{"attempt" => attempt, "visit" => visit}
+
+  defp name(%{"name" => name}) when is_binary(name) and name != "", do: name
+  defp name(%{"id" => id}), do: id
+
+  defp trim(text), do: text |> String.trim() |> String.trim_trailing(".")
+
+  defp cut(message) when byte_size(message) <= @max, do: message
+  defp cut(message), do: String.slice(message, 0, @max) <> "…"
+
+  defp started_by(run) do
+    case Ash.load(run, :started_by_text, authorize?: false, tenant: run.site_id) do
+      {:ok, %{started_by_text: text}} when is_binary(text) -> text
+      _unknown -> gettext("a trigger")
+    end
+  end
+end

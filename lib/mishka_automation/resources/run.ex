@@ -51,7 +51,9 @@ defmodule MishkaAutomation.Run do
       # Track 0
       MishkaAutomation.Resources.Fragments.RunNumber,
       # Track H
-      MishkaAutomation.Resources.Fragments.SiteSwitch
+      MishkaAutomation.Resources.Fragments.SiteSwitch,
+      # Track X
+      MishkaAutomation.Resources.Fragments.RunJournal
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
