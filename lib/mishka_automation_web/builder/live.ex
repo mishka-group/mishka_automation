@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
         id: run.id,
         state: run.state,
         step: run.current_step_id,
-        step_name: step_name(run),
+        step_name: step_name(run, actor),
         waits_for: waits_for(run, step_runs)
       },
       steps: steps
@@ -115,13 +115,20 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp state(:failed), do: :failed
   defp state(_other), do: :not_reached
 
-  defp step_name(%{current_step_id: nil}), do: nil
+  defp step_name(%{current_step_id: nil}, _actor), do: nil
 
-  defp step_name(%{current_step_id: id, definition: %{"steps" => steps}}) when is_list(steps) do
+  defp step_name(%{current_step_id: id, definition: %{"steps" => steps}}, _actor)
+       when is_list(steps) do
     Enum.find_value(steps, id, &(&1["id"] == id && &1["name"]))
   end
 
-  defp step_name(%{current_step_id: id}), do: id
+  # A run pinned to a version keeps no definition of its own: the name comes from the version's.
+  defp step_name(%{current_step_id: id} = run, actor) do
+    case Ash.load(run, :current_step_name, actor: actor, tenant: run.site_id) do
+      {:ok, %{current_step_name: name}} when is_binary(name) -> name
+      _unnamed -> id
+    end
+  end
 
   @doc "The words of the live link: what the latest run is doing now."
   @spec link_label(map()) :: String.t()

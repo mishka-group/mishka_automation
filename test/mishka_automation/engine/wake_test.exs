@@ -57,6 +57,14 @@ defmodule MishkaAutomation.Engine.WakeTest do
     wait = open_wait(ctx, run)
     assert wait.kind == :timer
 
+    live = %{id: run.workflow_id, actor: ctx.admin, site_id: ctx.site.id}
+
+    assert {:ok, %{run: %{state: :waiting, waits_for: :time}} = overlay} =
+             MishkaAutomationWeb.Builder.Live.overlay(:opened, %{shown?: true}, live)
+
+    assert MishkaAutomationWeb.Builder.Live.link_label(%{overlay: overlay}) =~
+             ~s(waits at "Pause" until its time comes)
+
     assert_enqueued(
       worker: Expire,
       args: %{"primary_key" => %{"id" => wait.id}},
@@ -88,6 +96,12 @@ defmodule MishkaAutomation.Engine.WakeTest do
 
     wait = open_wait(ctx, run)
     assert wait.kind == :decision
+
+    live = %{id: run.workflow_id, actor: ctx.admin, site_id: ctx.site.id}
+
+    assert {:ok, %{run: %{waits_for: :person}}} =
+             MishkaAutomationWeb.Builder.Live.overlay(:opened, %{shown?: true}, live)
+
     assert_enqueued(worker: Expire, scheduled_at: {wait.until, delta: 1})
   end
 end
