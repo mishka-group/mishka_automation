@@ -201,4 +201,21 @@ defmodule MishkaAutomationWeb.Pickers do
 
   defp user_id(%{current_user: %{id: id}}), do: id
   defp user_id(_state), do: nil
+
+  @doc """
+  A picker of the people a Decisions card may be given to: those the page found may answer it
+  (`defaults`, `answerer_ids`, from `MishkaAutomation.Decisions.People.may_answer/2`), by email.
+  """
+  @spec answerers(Ash.Query.t(), map()) :: Ash.Query.t()
+  def answerers(query, state) do
+    case state |> Map.get(:defaults, %{}) |> value(:answerer_ids) do
+      [_ | _] = user_ids ->
+        query
+        |> Ash.Query.filter(id in ^user_ids)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+
+      _nobody ->
+        Ash.Query.filter(query, false)
+    end
+  end
 end

@@ -112,6 +112,10 @@ defmodule MishkaAutomation do
 
     # Track D (fix wave): a question card's own form
     resource MishkaAutomation.Decisions.AnswerForm
+    resource MishkaAutomation.Decisions.GiveForm
+    resource MishkaAutomation.Decisions.RejectForm
+    resource MishkaAutomation.Decisions.ChangesForm
+    resource MishkaAutomation.Decisions.RulesForm
 
     # Track A
     resource MishkaAutomation.RunExport do

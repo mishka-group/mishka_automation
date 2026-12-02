@@ -224,57 +224,16 @@ SPDX-License-Identifier: Apache-2.0
     request_close={Windows.ask_close(window_ids().reject)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
-    <form
-      id="reject-form"
-      phx-submit="reject"
-      class="flex flex-col gap-4"
-      data-testid="reject-form"
-    >
-      <input type="hidden" name="card" value={@card_id || chosen_card_id(@deck)} />
-      <fieldset class="m-0 border-0 p-0">
-        <legend class="mb-2 text-xs font-bold text-[#3a382f]">{gettext("Why")}</legend>
-        <div class="grid grid-cols-2 gap-2.5 max-[600px]:grid-cols-1">
-          <label
-            :for={{key, word, sentence} <- Parts.reasons()}
-            class="flex cursor-pointer gap-2.5 rounded-xl border border-[#e2e0d9] bg-white p-3 has-[:checked]:border-[#5b57d6] has-[:checked]:bg-[#faf9ff]"
-          >
-            <input
-              type="radio"
-              name="reason_kind"
-              value={key}
-              checked={key == @reject["reason_kind"]}
-              class="mt-0.5 accent-[#5b57d6]"
-              data-testid={"reject-reason-" <> key}
-            />
-            <span>
-              <span class="block text-[12.5px] font-bold text-[#17161a]">{word}</span>
-              <span class="block text-[11.5px] font-medium text-[#6f6d68]">{sentence}</span>
-            </span>
-          </label>
-        </div>
-      </fieldset>
-      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-        <span>{gettext("In your words")} <span class="text-[#b3445c]">*</span></span>
-        <textarea
-          name="note"
-          rows="3"
-          maxlength="2000"
-          placeholder={
-            gettext("The refund is right, but the customer already got a replacement.")
-          }
-          class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
-          data-testid="reject-note"
-        >{@reject["note"]}</textarea>
-        <span
-          :if={@errors != %{}}
-          role="alert"
-          class="text-xs font-semibold text-[#a23a52]"
-          data-testid="reject-error"
-        >
-          {@errors |> Map.values() |> List.first()}
-        </span>
-      </label>
-    </form>
+    <.live_component
+      :for={card <- window_card(@window_card, window_ids().reject)}
+      module={MishkaGervaz.Form.Web.Live}
+      id={"reject-form-#{@round}"}
+      resource={MishkaAutomation.Decisions.RejectForm}
+      current_user={@current_user}
+      submit={:external}
+      notify_dirty
+      defaults={%{card_id: card.id, reason_kind: "wrong"}}
+    />
     <:footer>
       <span class="flex-auto"></span>
       <Components.action_button phx-click={Windows.ask_close(window_ids().reject)}>
@@ -283,7 +242,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:danger}
         type="submit"
-        form="reject-form"
+        form={"reject-form-#{@round}-form"}
         data-testid="reject-submit"
       >
         {gettext("Reject and stop the run")}
@@ -299,57 +258,16 @@ SPDX-License-Identifier: Apache-2.0
     request_close={Windows.ask_close(window_ids().changes)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
-    <form
-      id="changes-form"
-      phx-submit="changes"
-      class="flex flex-col gap-4"
-      data-testid="changes-form"
-    >
-      <input type="hidden" name="card" value={@card_id || chosen_card_id(@deck)} />
-      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-        <span>{gettext("What should change?")} <span class="text-[#b3445c]">*</span></span>
-        <textarea
-          name="note"
-          rows="3"
-          maxlength="2000"
-          placeholder={gettext("The title promises too much. Make it plain.")}
-          class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
-          data-testid="changes-note"
-        >{@changes["note"]}</textarea>
-        <span class="text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("The step reads this as part of its input.")}
-        </span>
-      </label>
-      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-        {gettext("Send it back to")}
-        <select
-          name="back_to"
-          class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
-          data-testid="changes-back-to"
-        >
-          <option
-            :for={{step, n} <- Enum.with_index(chosen_back_to(@deck))}
-            value={step["id"]}
-            selected={
-              step["id"] == @changes["back_to"] or (is_nil(@changes["back_to"]) and n == 0)
-            }
-          >
-            {step["name"]}
-          </option>
-        </select>
-        <span class="text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext("A workflow allows a few rounds of changes. After that it asks you to decide.")}
-        </span>
-      </label>
-      <span
-        :if={@errors != %{}}
-        role="alert"
-        class="text-xs font-semibold text-[#a23a52]"
-        data-testid="changes-error"
-      >
-        {@errors |> Map.values() |> List.first()}
-      </span>
-    </form>
+    <.live_component
+      :for={card <- window_card(@window_card, window_ids().changes)}
+      module={MishkaGervaz.Form.Web.Live}
+      id={"changes-form-#{@round}"}
+      resource={MishkaAutomation.Decisions.ChangesForm}
+      current_user={@current_user}
+      submit={:external}
+      notify_dirty
+      defaults={changes_defaults(card)}
+    />
     <:footer>
       <span class="flex-auto"></span>
       <Components.action_button phx-click={Windows.ask_close(window_ids().changes)}>
@@ -358,7 +276,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:primary}
         type="submit"
-        form="changes-form"
+        form={"changes-form-#{@round}-form"}
         data-testid="changes-submit"
       >
         {gettext("Send it back")}
@@ -374,53 +292,34 @@ SPDX-License-Identifier: Apache-2.0
     request_close={Windows.ask_close(window_ids().give)}
     class="sm:w-[min(600px,calc(100vw-48px))]"
   >
-    <form id="give-form" phx-submit="give" class="flex flex-col gap-4" data-testid="give-form">
-      <input type="hidden" name="card" value={@card_id || chosen_card_id(@deck)} />
-      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-        <span>{gettext("To")} <span class="text-[#b3445c]">*</span></span>
-        <select
-          name="to_id"
-          class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
-          data-testid="give-to"
-        >
-          <option
-            :for={person <- @people}
-            value={person.id}
-            selected={person.id == (@give["to_id"] || List.first(@people).id)}
-          >
-            {person.email}
-          </option>
-        </select>
-        <span class="text-[11.5px] font-medium text-[#6f6d68]">
-          {if @people == [],
-            do: gettext("Nobody else may answer this card."),
-            else: gettext("Only people who may answer this kind of card are listed.")}
-        </span>
-        <span :if={@errors[:to_id]} role="alert" class="text-xs font-semibold text-[#a23a52]">
-          {@errors[:to_id]}
-        </span>
-      </label>
-      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-        {gettext("A note for them")}
-        <textarea
-          name="note"
-          rows="2"
-          maxlength="500"
-          placeholder={gettext("You know this customer better than I do.")}
-          class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
-        >{@give["note"]}</textarea>
-      </label>
-    </form>
+    <p
+      :if={window_card(@window_card, window_ids().give) != [] && @answerers == []}
+      class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+      data-testid="give-nobody"
+    >
+      {gettext("Nobody else may answer this card.")}
+    </p>
+    <.live_component
+      :for={card <- window_card(@window_card, window_ids().give)}
+      :if={@answerers != []}
+      module={MishkaGervaz.Form.Web.Live}
+      id={"give-form-#{@round}"}
+      resource={MishkaAutomation.Decisions.GiveForm}
+      current_user={@current_user}
+      submit={:external}
+      notify_dirty
+      defaults={%{card_id: card.id, answerer_ids: @answerers}}
+    />
     <:footer>
       <span class="flex-auto"></span>
       <Components.action_button phx-click={Windows.ask_close(window_ids().give)}>
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
-        :if={@people != []}
+        :if={@answerers != []}
         variant={:primary}
         type="submit"
-        form="give-form"
+        form={"give-form-#{@round}-form"}
         data-testid="give-submit"
       >
         {gettext("Give it")}
@@ -436,94 +335,16 @@ SPDX-License-Identifier: Apache-2.0
     request_close={Windows.ask_close(window_ids().rules)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
-    <form
+    <.live_component
       :if={@rules}
-      id="rules-form"
-      phx-submit="rules"
-      class="grid grid-cols-2 gap-4 max-[600px]:grid-cols-1"
-      data-testid="rules-form"
-    >
-      <.rules_select
-        name="remind_after"
-        label={gettext("Remind the people after")}
-        value={@rules.remind_after}
-        options={[
-          {gettext("15 minutes"), 15},
-          {gettext("30 minutes"), 30},
-          {gettext("2 hours"), 120},
-          {gettext("Never"), 0}
-        ]}
-      />
-      <.rules_select
-        name="ends_after"
-        label={gettext("A card ends after")}
-        value={@rules.ends_after}
-        options={[
-          {gettext("1 hour"), 1},
-          {gettext("4 hours"), 4},
-          {gettext("24 hours"), 24},
-          {gettext("3 days"), 72}
-        ]}
-      />
-      <div class="col-span-2 max-[600px]:col-span-1">
-        <.rules_select
-          name="on_end"
-          label={gettext("When it ends")}
-          value={@rules.on_end}
-          options={[
-            {gettext("Stop the run. An ended card is never approved"), "stop"},
-            {gettext("Ask the next person in the list"), "next"},
-            {gettext("Ask the owner of the workflow"), "owner"}
-          ]}
-        />
-      </div>
-      <fieldset class="col-span-2 m-0 border-0 p-0 max-[600px]:col-span-1">
-        <legend class="mb-1.5 text-xs font-bold text-[#3a382f]">
-          {gettext("Send cards to")} <span class="text-[#b3445c]">*</span>
-        </legend>
-        <div class="flex flex-wrap gap-2">
-          <label
-            :for={{value, word} <- [{"admin", gettext("The admin")}, {"email", gettext("Email")}]}
-            class="flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#e2e0d9] bg-white px-3 py-2 text-[12.5px] font-semibold has-[:checked]:border-[#5b57d6] has-[:checked]:bg-[#faf9ff]"
-          >
-            <input
-              type="checkbox"
-              name="channels[]"
-              value={value}
-              checked={value in @rules.channels}
-              class="accent-[#5b57d6]"
-              data-testid={"rules-channel-" <> value}
-            />
-            {word}
-          </label>
-        </div>
-        <span
-          :if={@errors[:channels]}
-          role="alert"
-          class="mt-1 block text-xs font-semibold text-[#a23a52]"
-          data-testid="rules-error"
-        >
-          {@errors[:channels]}
-        </span>
-      </fieldset>
-      <label class="col-span-2 flex items-start gap-2.5 max-[600px]:col-span-1">
-        <input type="hidden" name="quiet_hours" value="false" />
-        <input
-          type="checkbox"
-          name="quiet_hours"
-          value="true"
-          checked={@rules.quiet_hours}
-          class="mt-0.5 accent-[#5b57d6]"
-          data-testid="rules-quiet"
-        />
-        <span>
-          <span class="block text-xs font-bold text-[#3a382f]">{gettext("Quiet hours")}</span>
-          <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-            {gettext("Between 22:00 and 07:00 no reminder is sent. The end time keeps counting.")}
-          </span>
-        </span>
-      </label>
-    </form>
+      module={MishkaGervaz.Form.Web.Live}
+      id={"rules-form-#{@round}"}
+      resource={MishkaAutomation.Decisions.RulesForm}
+      current_user={@current_user}
+      submit={:external}
+      notify_dirty
+      defaults={@rules}
+    />
     <:footer>
       <span class="flex-auto"></span>
       <Components.action_button phx-click={Windows.ask_close(window_ids().rules)}>
@@ -532,7 +353,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:primary}
         type="submit"
-        form="rules-form"
+        form={"rules-form-#{@round}-form"}
         data-testid="rules-submit"
       >
         {gettext("Save")}
