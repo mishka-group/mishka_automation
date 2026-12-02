@@ -66,13 +66,22 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
     ref =
       :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_run, :refused]])
 
-    Settings.put(BeforeStart.switch_key(), false, site_id: ctx.site.id)
+    Settings.put(MishkaAutomation.Switch.keys().on, false, site_id: ctx.site.id)
 
-    assert message(start(ctx)) =~ "Automation is switched off on this site."
+    assert message(start(ctx)) =~ "Automation is switched off on this site"
+
+    assert {:error, "Automation is switched off on this site."} =
+             BeforeStart.check(ctx.workflow, %{
+               started_by_kind: :schedule,
+               sandbox: false,
+               actor: nil,
+               input: %{}
+             })
+
     assert_received {[:mishka_cms, :automation_run, :refused], ^ref, _, %{check: :site_switch}}
     assert MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id) == []
 
-    Settings.put(BeforeStart.switch_key(), true, site_id: ctx.site.id)
+    Settings.put(MishkaAutomation.Switch.keys().on, true, site_id: ctx.site.id)
     assert {:ok, _run} = start(ctx)
   end
 

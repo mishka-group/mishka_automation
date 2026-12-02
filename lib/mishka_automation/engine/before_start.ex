@@ -11,8 +11,10 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   In order:
 
     1. **Permission**: the `:start` action's own policy (a runner of the project, a master).
-    2. **Site switch**: Automation is switched off on the site (the setting `automation.on`
-       is `false`, `MishkaCmsCore.Settings`): "Automation is switched off on this site."
+    2. **Site switch**: Automation is switched off on the site (`MishkaAutomation.Switch`):
+       "Automation is switched off on this site." `MishkaAutomation.Run`'s own validation
+       (`Validations.SiteOn`) refuses every create on such a site too; this check answers first
+       for a caller that asks before it creates (a trigger).
     3. **Already running**: a start by a trigger (anything but a person by hand) while the workflow
        has a run going (queued, running or waiting) starts nothing: "Skipped: this workflow is
        already running." A person may start one more by hand.
@@ -36,16 +38,11 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   alias MishkaInstaller.Event.Hook
 
   @event "automation:run:before_start"
-  @switch "automation.on"
   @going [:queued, :running, :waiting]
 
   @doc "The event a plugin refuses a start on."
   @spec event() :: String.t()
   def event, do: @event
-
-  @doc "The settings key of the site switch."
-  @spec switch_key() :: String.t()
-  def switch_key, do: @switch
 
   @doc "Whether `workflow` may start a run now; the sentence that says why not otherwise."
   @spec check(map(), map()) :: :ok | {:error, String.t()}
@@ -57,12 +54,12 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   end
 
   defp site_switch(workflow) do
-    case MishkaCmsCore.Settings.get(@switch, nil, workflow.site_id) do
+    case MishkaAutomation.Switch.on?(workflow.site_id) do
+      true ->
+        :ok
+
       false ->
         refused(workflow, :site_switch, gettext("Automation is switched off on this site."))
-
-      _on ->
-        :ok
     end
   end
 
