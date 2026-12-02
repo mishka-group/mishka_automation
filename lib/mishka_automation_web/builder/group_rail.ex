@@ -50,7 +50,18 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   defp chosen(_session), do: nil
 
   defp keep_defaults(%{assigns: %{group: nil}} = socket), do: assign(socket, :kept, nil)
-  defp keep_defaults(%{assigns: %{group: %{id: id}, kept: %{subject: id}}} = socket), do: socket
+  # The form keeps what it was started with while its own changes are typed and saved, but a
+  # group nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live
+  # document, so "Inside group" names the group it is in now.
+  defp keep_defaults(
+         %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
+           socket
+       ) do
+    case kept.parent == group.parent and kept.parents == parents(session.document, group) do
+      true -> socket
+      false -> socket |> assign(:kept, nil) |> keep_defaults()
+    end
+  end
 
   defp keep_defaults(%{assigns: %{group: group, session: session, current_user: user}} = socket) do
     data = group.data || %{}

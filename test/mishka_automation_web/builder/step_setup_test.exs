@@ -320,6 +320,29 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       refute saved_group(workflow, "each")["parent"]
     end
 
+    test "a group nested by a drag on the canvas shows its new parent on the open Group tab", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+
+      refute has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[selected][value=main]"
+             )
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "each", "container" => "main"})
+
+      assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
+
+      assert has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[selected][value=main]"
+             )
+    end
+
     test "a group with a pipe stays out, as the draft's nesting rule says", %{
       conn: conn,
       workflow: workflow
