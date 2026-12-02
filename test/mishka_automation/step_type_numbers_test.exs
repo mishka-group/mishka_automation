@@ -86,7 +86,7 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
     run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     for {state, ms, n} <-
-          [succeeded: 100, succeeded: 300, succeeded: 200, failed: nil] |> with_n() do
+          [succeeded: 100, succeeded: 300, succeeded: 200, failed: 50] |> with_n() do
       Ash.Seed.seed!(StepRun, %{
         site_id: ctx.site.id,
         run_id: run.id,

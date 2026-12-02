@@ -59,8 +59,8 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     assert switch.off_by_id == ctx.admin.id
     assert_receive {_event, ^ref, _measurements, %{key: "delay", off: true}}
 
-    assert MapSet.equal?(StepTypes.off_keys(ctx.site.id), MapSet.new(["delay"]))
-    assert MapSet.size(StepTypes.off_keys(ctx.other.id)) == 0
+    assert StepTypes.off_keys(ctx.site.id) == ["delay"]
+    assert StepTypes.off_keys(ctx.other.id) == []
     refute "delay" in keys(StepTypes.usable(ctx.site.id))
     assert "delay" in keys(StepTypes.usable(ctx.other.id))
     assert "delay" in keys(StepTypes.all())
@@ -86,7 +86,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
 
     assert %StepTypeSwitch{off: false, reason: "For a while"} = on
     assert on.off_by_id == ctx.admin.id
-    assert MapSet.size(StepTypes.off_keys(ctx.site.id)) == 0
+    assert StepTypes.off_keys(ctx.site.id) == []
     assert {:ok, published} = MishkaAutomation.publish_workflow(fresh, opts(ctx))
     assert published.live_version_id
   end
@@ -112,8 +112,8 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
                tenant: ctx.site.id
              )
 
-    assert MapSet.size(StepTypes.off_keys(ctx.other.id)) == 0
-    assert MapSet.size(StepTypes.off_keys(ctx.site.id)) == 0
+    assert StepTypes.off_keys(ctx.other.id) == []
+    assert StepTypes.off_keys(ctx.site.id) == []
   end
 
   defp keys(modules), do: Enum.map(modules, & &1.__step_type__().key)

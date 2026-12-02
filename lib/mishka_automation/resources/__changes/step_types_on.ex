@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
     changeset
     |> Changeset.get_attribute(:draft)
     |> held()
-    |> Enum.filter(&MapSet.member?(off, &1.type))
+    |> Enum.filter(&(&1.type in off))
     |> Enum.reduce(changeset, fn step, acc ->
       Changeset.add_error(acc, field: :draft, message: sentence(step))
     end)

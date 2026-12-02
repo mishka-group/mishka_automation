@@ -49,8 +49,8 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   def check_names!(module) do
     assert StepType.step_type?(module), "#{inspect(module)} uses MishkaAutomation.StepType"
     info = StepType.info(module)
-    assert is_binary(info.label) and info.label != ""
-    assert is_binary(info.summary) and info.summary != ""
+    assert info.label != ""
+    assert info.summary != ""
 
     case info.settings do
       nil ->
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Test.StepTypeCase do
         assert Code.ensure_loaded?(settings) and function_exported?(settings, :builder, 1)
     end
 
-    assert is_list(Fields.rows(module))
+    for row <- Fields.rows(module), do: assert(row.label != "")
   end
 
   @doc false

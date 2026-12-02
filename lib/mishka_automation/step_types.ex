@@ -24,7 +24,7 @@ defmodule MishkaAutomation.StepTypes do
 
   A site may turn a step type off (`MishkaAutomation.StepTypeSwitch`). `all/0` still lists it, so a
   live version that holds it keeps running; `usable/1` leaves it out, for the builder's library,
-  and `off_keys/1` names the ones a new version may not hold.
+  and `off_keys/1` names the ones a new version may not hold (a short list).
   """
 
   require Ash.Query
@@ -73,18 +73,18 @@ defmodule MishkaAutomation.StepTypes do
   @spec usable(String.t() | nil) :: [module()]
   def usable(site_id) do
     off = off_keys(site_id)
-    Enum.reject(all(), &MapSet.member?(off, &1.__step_type__().key))
+    Enum.reject(all(), &(&1.__step_type__().key in off))
   end
 
   @doc "The keys of the step types turned off on `site_id`, read as the system (one query)."
-  @spec off_keys(String.t() | nil) :: MapSet.t(String.t())
-  def off_keys(nil), do: MapSet.new()
+  @spec off_keys(String.t() | nil) :: [String.t()]
+  def off_keys(nil), do: []
 
   def off_keys(site_id) do
     MishkaAutomation.StepTypeSwitch
     |> Ash.Query.filter(off == true)
     |> Ash.Query.select([:key])
     |> Ash.read!(tenant: site_id, authorize?: false)
-    |> MapSet.new(& &1.key)
+    |> Enum.map(& &1.key)
   end
 end
