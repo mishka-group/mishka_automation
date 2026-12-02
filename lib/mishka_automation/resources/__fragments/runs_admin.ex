@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   ## The table
 
   The design's rows are `MishkaAutomationWeb.Templates.RunRows`; the page owns its address
-  (`MishkaCmsCoreWeb.Live.Admin.UrlNames`) and `url_sync` only reads it. The rows follow their runs
+  (`MishkaCmsCoreWeb.Live.Admin.UrlNames`) and `url_sync` only reads it. Its `project` is a
+  combobox of the projects the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`), whose
+  pick the page writes into its address (`MishkaAutomationWeb.PageFilters`). The rows follow their runs
   live (`realtime`, prefix `automation:run`): a run that starts slides in at the top, one on screen
   changes in place. One workflow's Runs tab (#56) draws the same table with the `workflow` filter.
   """
@@ -131,9 +133,24 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :state, value) end
         end
 
-        filter :project, :text do
+        filter :project, :relation do
+          resource MishkaAutomation.Project
+          display_field &MishkaAutomationWeb.Pickers.seen_project/2
+          search_field :name
+          mode :search
+          load &MishkaAutomationWeb.Pickers.seen_projects/2
+
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :project_id, value)
+          end
+
+          preload do
+            master [:site]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "All projects") end
           end
         end
 
@@ -185,6 +202,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
         mode :read_only
         params [:filters]
         prefix "rn"
+      end
+
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No run matches"), icon: "search"
