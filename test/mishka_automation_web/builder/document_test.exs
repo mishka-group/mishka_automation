@@ -410,15 +410,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   defp plain_with(plain, id), do: %{plain | nodes: [%{id: id} | plain.nodes]}
 
-  test "the code view lists the groups, their steps and the pipes", ctx do
-    {:ok, %{document: graph}} = Document.load(ctx(ctx))
-    code = Document.code(graph, ctx(ctx))
-
-    assert code =~ "Collect (in_order)"
-    assert code =~ "Fetch the page: http"
-    assert code =~ ~s(Decide -> Collect when "Redo")
-  end
-
   test "a save is a span with its outcome", ctx do
     ref =
       :telemetry_test.attach_event_handlers(self(), [

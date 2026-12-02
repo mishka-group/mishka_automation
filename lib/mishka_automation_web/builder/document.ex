@@ -775,50 +775,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def code(document, ctx) do
-    draft = to_draft(document)
-    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
-    meta = plain(field(document, :meta))["draft"] || %{}
+  defdelegate code(document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-    [
-      "workflow: #{title(ctx, meta)}",
-      "level: #{get_in(meta, ["limits", "level"]) || 2}",
-      "trigger: #{draft["trigger"]["type"]}",
-      "groups:",
-      Enum.map(draft["groups"], &group_code(&1, draft["steps"])),
-      "pipes:",
-      Enum.map(draft["pipes"], &pipe_code(&1, names))
-    ]
-    |> List.flatten()
-    |> Enum.join("\n")
-  end
+  @impl true
+  defdelegate from_code(text, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-  defp title(_ctx, %{"meta" => %{"name" => name}}) when is_binary(name), do: name
-  defp title(%{id: id}, _meta), do: id
+  @impl true
+  defdelegate part_code(target, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-  defp group_code(group, steps) do
-    [
-      "  - #{group["name"]} (#{group["mode"]})"
-      | for step <- steps, step["group"] == group["key"] do
-          "      - #{step["name"]}: #{step["type"]}, #{step_guard(step)}"
-        end
-    ]
-  end
-
-  defp step_guard(step) do
-    attempts = get_in(step, ["retry", "max_attempts"]) || 3
-    timeout = step["timeout_seconds"] || 300
-    gettext("%{seconds} s, %{attempts} tries", seconds: timeout, attempts: attempts)
-  end
-
-  defp pipe_code(pipe, names) do
-    words = "  - #{names[pipe["from"]]} -> #{names[pipe["to"]]}"
-
-    case pipe["label"] do
-      nil -> words
-      label -> words <> ~s( when "#{label}")
-    end
-  end
+  @impl true
+  defdelegate from_part_code(target, text, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
   @impl true
   defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live

@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     canvas(:graph)
     editing(:single)
     views([:canvas, :outline, :code])
+    code(language: "json", write: true)
     permissions(["admin:dashboard:automation:workflow"])
     document(MishkaAutomationWeb.Builder.Document)
     selection_params(node: "step", container: "group", edge: "pipe")
