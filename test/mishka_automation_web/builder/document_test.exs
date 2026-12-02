@@ -351,6 +351,44 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     end
   end
 
+  describe "new_edge/4, a line dragged between groups" do
+    setup ctx do
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+      groups =
+        graph.containers ++
+          [
+            %Graph.Container{id: "publish", label: "Publish", x: 760, y: 40},
+            %Graph.Container{id: "inner", label: "Inner", parent: "publish", x: 0, y: 0}
+          ]
+
+      %{plain: Graph.dump(%{graph | containers: groups, edges: [hd(graph.edges)]})}
+    end
+
+    test "forwards it is a plain pipe", %{plain: plain} do
+      assert {:ok, %{"from" => "decide", "to" => "publish", "tone" => "plain"} = pipe} =
+               Document.new_edge("decide", "publish", plain, %{})
+
+      assert :ok = Document.check(%{kind: :add_edge, item: pipe}, plain, %{})
+    end
+
+    test "back to a group the run has passed it opens the loop form", %{plain: plain} do
+      assert {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop} =
+               Document.new_edge("decide", "collect", plain, %{})
+    end
+
+    test "to its own group, or to a group inside a group, it is refused", %{plain: plain} do
+      assert {:error, same} = Document.new_edge("decide", "decide", plain, %{})
+      assert same =~ "For the same group, add a loop."
+
+      assert {:error, inside} = Document.new_edge("decide", "inner", plain, %{})
+      assert inside =~ "A group inside a group has no pipes"
+
+      op = %{kind: :add_edge, item: %{"from" => "inner", "to" => "decide"}}
+      assert {:error, ^inside} = Document.check(op, plain, %{})
+    end
+  end
+
   test "a library entry makes a step with a free id", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     plain = Graph.dump(graph)

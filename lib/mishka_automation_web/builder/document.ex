@@ -565,8 +565,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp rule(%{kind: kind, item: item}, _document) when kind in [:add_edge, :set_edge],
-    do: pipe_rule(plain(item))
+  defp rule(%{kind: kind, item: item}, document) when kind in [:add_edge, :set_edge] do
+    pipe = plain(item)
+
+    with :ok <- ends_rule(pipe, document), do: pipe_rule(pipe)
+  end
 
   defp rule(_op, _document), do: :ok
 
@@ -620,6 +623,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  # A pipe joins two groups that sit on the canvas: a group inside a group has no pipes.
+  defp ends_rule(pipe, document) do
+    case Enum.all?([pipe["from"], pipe["to"]], &(is_nil(&1) or top_group?(document, &1))) do
+      true -> :ok
+      false -> {:error, ends_refusal()}
+    end
+  end
+
+  defp ends_refusal,
+    do:
+      gettext(
+        "A pipe joins two groups on the canvas. A group inside a group has no pipes; its result goes back to its parent."
+      )
+
+  defp top_group?(document, id),
+    do: Enum.any?(document.containers, &(field(&1, :id) == id and is_nil(field(&1, :parent))))
+
   defp pipe_rule(%{"from" => same, "to" => same} = item) when is_binary(same) do
     case item["max_visits"] do
       nil -> {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
@@ -659,6 +679,46 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp container?(document, id), do: Enum.any?(document.containers, &(field(&1, :id) == id))
+
+  @doc """
+  The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
+  is a plain pipe. Back to a group the run has already passed (one `from` is reached from), it
+  would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
+  with the two groups filled in. A line to its own group, or to or from a group inside a group,
+  is refused with the rule's sentence.
+  """
+  @impl true
+  def new_edge(from, to, document, _ctx) do
+    cond do
+      from == to ->
+        {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
+
+      not (top_group?(document, from) and top_group?(document, to)) ->
+        {:error, ends_refusal()}
+
+      reaches?(document, to, from) ->
+        {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
+
+      true ->
+        {:ok, %{"from" => from, "to" => to, "tone" => "plain"}}
+    end
+  end
+
+  # Whether the pipes lead from the group `start` to the group `target`.
+  defp reaches?(document, start, target) do
+    next = Enum.group_by(document.edges, &field(&1, :from), &field(&1, :to))
+    reaches?(next, [start], target, MapSet.new())
+  end
+
+  defp reaches?(_next, [], _target, _seen), do: false
+  defp reaches?(_next, [target | _rest], target, _seen), do: true
+
+  defp reaches?(next, [id | rest], target, seen) do
+    case MapSet.member?(seen, id) do
+      true -> reaches?(next, rest, target, seen)
+      false -> reaches?(next, Map.get(next, id, []) ++ rest, target, MapSet.put(seen, id))
+    end
+  end
 
   @impl true
   def new_node(%{type: type} = entry, document, _ctx) do
