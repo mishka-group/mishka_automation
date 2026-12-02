@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       registered ones are in the side menu, each with its count, and the chosen one is drawn. The
       chosen part is in the address (`?section=`); an unknown one opens the first.
     * **Settings for** picks the site with the core's pick (`MishkaCmsCore.Accounts.AdminSite`), so
-      the top bar and every other admin page follow it; a site admin sees only their own site.
+      the top bar and every other admin page follow it; a master picks it in a combobox that
+      searches the sites (`MishkaAutomation.Settings.SiteForm`), a site admin sees only their own
+      site.
     * **Automation is on** switches the site's Automation off, with a reason the others read
       (`MishkaAutomation.Switch`): a rose band says so, with who and why, and "Turn it on again";
       the toast has Undo. On All sites there is no switch: it is one site's.
@@ -61,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Settings"), context: context, record: %{site_id: site_id})
-      |> assign(master?: AdminSite.master?(user), sites: sites(user))
+      |> assign(master?: AdminSite.master?(user))
       |> assign(sections: PageParts.all(@page, :section, context), section: nil)
       |> switch_state()
       |> Ask.attach()
@@ -83,18 +85,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     end
   end
 
-  defp sites(user) do
-    case AdminSite.master?(user) do
-      true ->
-        SiteState.get_active_sites()
-        |> Enum.map(&%{id: &1.id, name: &1.name})
-        |> Enum.sort_by(&String.downcase(&1.name))
-
-      false ->
-        []
-    end
-  end
-
   defp switch_state(%{assigns: %{context: %{site_id: nil}}} = socket),
     do: assign(socket, on?: true, why: nil)
 
@@ -110,24 +100,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   @impl true
   def handle_event("section", %{"section" => key}, socket),
     do: {:noreply, push_patch(socket, to: section_path(key))}
-
-  def handle_event("site", %{"site" => chosen}, socket) do
-    new_socket =
-      case AdminSite.keep(socket.assigns.current_user, chosen) do
-        :ok ->
-          socket
-          |> put_flash(
-            :info,
-            gettext("These are the settings of %{site} now.", site: picked(chosen))
-          )
-          |> push_navigate(to: section_path(socket.assigns.section && socket.assigns.section.key))
-
-        {:error, :refused} ->
-          socket
-      end
-
-    {:noreply, new_socket}
-  end
 
   def handle_event("switch", _params, %{assigns: %{on?: true}} = socket) do
     %{site_id: site_id, site_name: name} = socket.assigns.context
@@ -196,6 +168,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     |> Ash.count!(tenant: site_id, authorize?: false)
   end
 
+  defp keep_site(socket, chosen) do
+    case AdminSite.keep(socket.assigns.current_user, chosen) do
+      :ok ->
+        socket
+        |> put_flash(
+          :info,
+          gettext("These are the settings of %{site} now.", site: picked(chosen))
+        )
+        |> push_navigate(to: section_path(socket.assigns.section && socket.assigns.section.key))
+
+      {:error, :refused} ->
+        socket
+    end
+  end
+
   defp picked(chosen) do
     case AdminSite.all() do
       ^chosen -> gettext("every site")
@@ -207,6 +194,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   defp section_path(key), do: "#{@path}?section=#{key}"
 
   @impl true
+  def handle_info({:settings_site, chosen}, socket) do
+    new_socket =
+      case chosen == (socket.assigns.context.site_id || AdminSite.all()) do
+        true -> socket
+        false -> keep_site(socket, chosen)
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:toast_undo, {:switch_on, _site_id}}, socket),
     do: {:noreply, switch_on(socket)}
 
@@ -343,25 +340,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
               <span class="text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
                 {gettext("Settings for")}
               </span>
-              <form :if={@master?} phx-change="site" id="settings-site-form">
-                <select
-                  name="site"
-                  aria-label={gettext("Site")}
-                  class="mk-in h-9 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[13px] font-semibold"
-                  data-testid="settings-site-select"
-                >
-                  <option value={AdminSite.all()} selected={is_nil(@context.site_id)}>
-                    {gettext("All sites")}
-                  </option>
-                  <option
-                    :for={site <- @sites}
-                    value={site.id}
-                    selected={site.id == @context.site_id}
-                  >
-                    {site.name}
-                  </option>
-                </select>
-              </form>
+              <div :if={@master?} class="w-full max-w-[320px]" data-testid="settings-site-picker">
+                <.live_component
+                  module={MishkaGervaz.Form.Web.Live}
+                  id="settings-site-form"
+                  resource={MishkaAutomation.Settings.SiteForm}
+                  current_user={@current_user}
+                  submit={:external}
+                  defaults={%{site_id: @context.site_id}}
+                />
+              </div>
               <span :if={!@master?} class="text-[13px] font-semibold text-[#17161a]">
                 {@context.site_name}
               </span>

@@ -108,7 +108,7 @@ defmodule MishkaAutomation do
     end
 
     # Track H
-    resource MishkaAutomation.Settings.LimitsForm
+    resource MishkaAutomation.Settings.LimitsForm resource MishkaAutomation.Settings.SiteForm
 
     # Track D (fix wave): a question card's own form
     resource MishkaAutomation.Decisions.AnswerForm

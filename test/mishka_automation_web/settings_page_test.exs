@@ -169,7 +169,41 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       refute has_element?(view, "[data-testid=settings-switch]")
       assert has_element?(view, "[data-testid=settings-limits-every-site]")
-      assert has_element?(view, "[data-testid=settings-site-select]")
+      assert has_element?(view, "[data-testid=settings-site-picker] [role=combobox]")
+    end
+
+    test "a master picks the site in a combobox of the sites, All sites first", ctx do
+      view = open(ctx.conn, @limits)
+      picker = "[id^=search-select-settings-site-form][id$=-site_id]"
+
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "site_id"})
+
+      options =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#{picker} [role=option]")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+
+      assert hd(options) == "All sites"
+      assert ctx.site.name in options
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
+
+      {path, flash} = assert_redirect(view)
+      assert path == @limits
+      assert flash["info"] == "These are the settings of #{ctx.site.name} now."
+    end
+
+    test "a site admin is given no site picker", ctx do
+      view = open(ctx.site_conn, @limits)
+      refute has_element?(view, "[data-testid=settings-site-picker]")
     end
   end
 
