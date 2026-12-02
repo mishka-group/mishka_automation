@@ -28,8 +28,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomationWeb.Builder.Parts
 
-  alias MishkaAutomation.{StepType, StepTypes}
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.{StepType, StepTypes}
   alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.{DocumentSession, Graph}

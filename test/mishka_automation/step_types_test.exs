@@ -16,6 +16,7 @@ defmodule MishkaAutomation.StepTypesTest do
     HealthCheck,
     Http,
     Human,
+    Join,
     Net,
     Question
   }
@@ -298,8 +299,6 @@ defmodule MishkaAutomation.StepTypesTest do
   end
 
   describe "join" do
-    alias MishkaAutomation.StepTypes.Join
-
     test "its rules are the installed join and failure rules, its numbers within their bounds" do
       assert {:ok, _built} =
                Join.Settings.builder(%{"join" => "count", "on_failure" => "continue"})
