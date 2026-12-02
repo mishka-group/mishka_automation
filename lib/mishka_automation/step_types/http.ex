@@ -93,6 +93,18 @@ defmodule MishkaAutomation.StepTypes.Http do
          message: gettext("Headers are at most 50 names and values of plain text, one line each.")
        }}
 
+  @impl MishkaAutomation.StepType
+  @doc "The request a sandbox run writes down: method, address, headers (no secret) and body."
+  @spec preview(struct(), map()) :: map()
+  def preview(settings, context) do
+    MishkaAutomation.Engine.Lines.received(%{
+      "method" => settings.method,
+      "url" => settings.url,
+      "headers" => idempotency(settings, context),
+      "body" => settings.body
+    })
+  end
+
   @impl Jido.Action
   def run(%{settings: settings}, context) do
     request = %{

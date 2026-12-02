@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Wait do
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
   closes, as the listener of `:run_cancelled`
   (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
-  (`MishkaAutomation.Resources.Validations.MayAnswer`). Every minute the `:expire` trigger ends
+  (`MishkaAutomation.Resources.Validations.MayAnswer`). The engine queues a wait's `:expire` job for its own time as it opens it
+  (`MishkaAutomation.Engine.Walk`); every minute the `:expire` trigger's scheduler also ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
   taken from each wait for its job), through a partial index on open waits' `until`. Reading follows the run's project role.
   """

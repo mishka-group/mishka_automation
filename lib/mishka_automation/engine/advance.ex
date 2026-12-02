@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.{Branches, Data, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, Lines, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -51,12 +51,16 @@ defmodule MishkaAutomation.Engine.Advance do
   defp advance(run, actor) do
     :ok = safe!()
     opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
+    :ok = first_job(run)
 
     case definition(run, opts) do
       {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
-      {:error, message} -> failed(message)
+      {:error, message} -> failed(run, message)
     end
   end
+
+  defp first_job(%{state: :queued} = run), do: Lines.run_started(run)
+  defp first_job(_run), do: :ok
 
   @doc false
   @spec safe!() :: :ok
@@ -64,6 +68,52 @@ defmodule MishkaAutomation.Engine.Advance do
     case MishkaAutomation.Engine.Limits.check() do
       :ok -> :ok
       {:error, reason} -> raise ArgumentError, "Automation refuses to run jobs: " <> reason
+    end
+  end
+
+  @doc """
+  Moves a run that has not started yet (`queued`) to begin at `step_id` instead of its first step:
+  "Run again from this step" makes a new run with the steps before it kept in its data, then calls
+  this, in the same transaction, before its job can run. The steps before `step_id` are not run.
+
+  It counts as one round sent back, against `loops.default` (`MishkaAutomation.Defaults`), the
+  same count a person's "ask for changes" moves (`MishkaAutomation.Engine.Walk`): past the cap it
+  answers the cap's sentence and moves nothing. The journal says "Sent back to {step}".
+  """
+  @spec resume_at(MishkaAutomation.Run.t(), String.t(), keyword()) ::
+          {:ok, MishkaAutomation.Run.t()} | {:error, String.t()}
+  def resume_at(%{state: :queued} = run, step_id, opts) do
+    opts = Keyword.merge(opts, tenant: run.site_id, context: %{private: %{ash_oban?: true}})
+
+    with {:ok, definition} <- definition(run, opts),
+         {:ok, step} <- step_of(definition, step_id),
+         {:ok, round} <- Walk.sent_back(run, run.data) do
+      visits = get_in(run.data, ["visits", step_id]) || 0
+
+      data =
+        run.data
+        |> Map.delete("resume")
+        |> Map.put("sent_back", round)
+        |> Map.update("visits", %{step_id => visits + 1}, &Map.put(&1, step_id, visits + 1))
+        |> Map.update("attempts", %{step_id => 1}, &Map.put(&1, step_id, 1))
+
+      moved =
+        run
+        |> Ash.Changeset.for_update(:progress, %{data: data, current_step_id: step_id}, opts)
+        |> Ash.update!()
+
+      :ok = Lines.run_resumed(moved, step, round)
+      {:ok, moved}
+    end
+  end
+
+  def resume_at(_run, _step_id, _opts),
+    do: {:error, gettext("Only a run that has not started yet can begin at another step.")}
+
+  defp step_of(definition, step_id) do
+    case Enum.find(Definition.dump(definition)["steps"], &(&1["id"] == step_id)) do
+      nil -> {:error, gettext("The run has no step %{id}.", id: step_id)}
+      step -> {:ok, step}
     end
   end
 
@@ -163,10 +213,15 @@ defmodule MishkaAutomation.Engine.Advance do
   def ended(state, nil), do: finished(:succeeded, nil, state)
   def ended(state, message), do: finished(:failed, message, state)
 
-  defp finished(final, error, state),
-    do: attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+  defp finished(final, error, state) do
+    :ok = Lines.run_ended(state.run, error)
+    attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+  end
 
-  defp failed(message), do: %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+  defp failed(run, message) do
+    :ok = Lines.run_ended(run, message)
+    %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+  end
 
   # The `:advance` action writes these over the run it loaded at the job's start, and Ash writes
   # only what differs from that row: a value the cursor moved away from (with `:progress`) and

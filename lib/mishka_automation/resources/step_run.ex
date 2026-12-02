@@ -23,7 +23,11 @@ defmodule MishkaAutomation.StepRun do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track X
+      MishkaAutomation.Resources.Fragments.StepRunRecord
+    ]
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Signals
@@ -44,7 +48,7 @@ defmodule MishkaAutomation.StepRun do
 
     create :record do
       description "The engine records a piece before it runs; running it again finds the same row."
-      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id]
+      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id, :input]
       upsert? true
       upsert_identity :one_per_execution
       upsert_fields []
@@ -193,7 +197,7 @@ defmodule MishkaAutomation.StepRun do
 
     update :settle do
       description "The engine writes how the piece ended."
-      accept [:state, :outcome, :output, :error, :finished_at]
+      accept [:state, :outcome, :output, :error, :finished_at, :recorded]
     end
   end
 

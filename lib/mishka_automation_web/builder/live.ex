@@ -66,11 +66,14 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp site(%{site_id: site_id}, _id), do: site_id
 
   defp drawn(overlay, run, actor) do
-    steps =
+    step_runs =
       StepRun
       |> Ash.Query.filter(run_id == ^run.id)
       |> Ash.Query.sort(inserted_at: :asc)
       |> Ash.read!(actor: actor, tenant: run.site_id)
+
+    steps =
+      step_runs
       |> Map.new(&{&1.step_id, state(&1.state)})
       |> Map.put(MishkaAutomationWeb.Builder.TriggerPart.id(), :done)
 
@@ -79,11 +82,32 @@ defmodule MishkaAutomationWeb.Builder.Live do
         id: run.id,
         state: run.state,
         step: run.current_step_id,
-        step_name: step_name(run)
+        step_name: step_name(run, actor),
+        waits_for: waits_for(run, step_runs)
       },
       steps: steps
     })
   end
+
+  # A waiting run waits for a person only when the step it waits at asks one (a step of the
+  # `:human` kind); a delay, a retry's pause or a group's join waits for its time.
+  defp waits_for(%{state: :waiting, current_step_id: id}, step_runs) do
+    step_runs
+    |> Enum.filter(&(&1.step_id == id and &1.state == :waiting))
+    |> List.last()
+    |> waits_for()
+  end
+
+  defp waits_for(_run, _step_runs), do: nil
+
+  defp waits_for(%{type: type}) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> if module.__step_type__().kind == :human, do: :person, else: :time
+      :error -> :time
+    end
+  end
+
+  defp waits_for(nil), do: :time
 
   defp state(:succeeded), do: :done
   defp state(:running), do: :running
@@ -91,27 +115,48 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp state(:failed), do: :failed
   defp state(_other), do: :not_reached
 
-  defp step_name(%{current_step_id: nil}), do: nil
+  defp step_name(%{current_step_id: nil}, _actor), do: nil
 
-  defp step_name(%{current_step_id: id, definition: %{"steps" => steps}}) when is_list(steps) do
+  defp step_name(%{current_step_id: id, definition: %{"steps" => steps}}, _actor)
+       when is_list(steps) do
     Enum.find_value(steps, id, &(&1["id"] == id && &1["name"]))
   end
 
-  defp step_name(%{current_step_id: id}), do: id
+  # A run pinned to a version keeps no definition of its own: the name comes from the version's.
+  defp step_name(%{current_step_id: id} = run, actor) do
+    case Ash.load(run, :current_step_name, actor: actor, tenant: run.site_id) do
+      {:ok, %{current_step_name: name}} when is_binary(name) -> name
+      _unnamed -> id
+    end
+  end
 
   @doc "The words of the live link: what the latest run is doing now."
   @spec link_label(map()) :: String.t()
-  def link_label(%{overlay: %{run: %{state: state, step_name: step}}}) do
+  def link_label(%{overlay: %{run: %{state: state, step_name: step} = run}}) do
+    case {state, Map.get(run, :waits_for)} do
+      {state, _for} when state in [:queued, :running] ->
+        gettext(~s(Live: running "%{step}"), step: step)
+
+      {:waiting, :person} ->
+        gettext(~s(Live: waits for a person at "%{step}"), step: step)
+
+      {:waiting, _time} ->
+        gettext(~s(Live: waits at "%{step}" until its time comes), step: step)
+
+      {state, _for} ->
+        finished_label(state, step)
+    end
+  end
+
+  def link_label(_state), do: gettext("No run yet · try it in the sandbox to see one here")
+
+  defp finished_label(state, step) do
     case state do
-      state when state in [:queued, :running] -> gettext(~s(Live: running "%{step}"), step: step)
-      :waiting -> gettext(~s(Live: waits for a person at "%{step}"), step: step)
       :failed -> gettext(~s(The latest run failed at "%{step}"), step: step)
       :succeeded -> gettext("The latest run finished well")
       _stopped -> gettext("The latest run was stopped")
     end
   end
-
-  def link_label(_state), do: gettext("No run yet · try it in the sandbox to see one here")
 
   @doc "The words of the toolbar's button that hides and shows the run."
   @spec toggle_label(map()) :: String.t()

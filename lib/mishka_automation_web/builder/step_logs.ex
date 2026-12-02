@@ -168,6 +168,16 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     do: gettext("Stopped: %{error}", error: error)
 
   defp what(%{state: :running}), do: gettext("Running")
-  defp what(%{state: :waiting}), do: gettext("Waits for a person")
+
+  defp what(%{state: :waiting, type: type}) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> waits(module.__step_type__().kind)
+      :error -> waits(nil)
+    end
+  end
+
   defp what(%{state: state}), do: to_string(state)
+
+  defp waits(:human), do: gettext("Waits for a person")
+  defp waits(_kind), do: gettext("Waits for its time")
 end
