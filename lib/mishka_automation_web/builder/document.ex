@@ -19,9 +19,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The draft's `trigger` is its own part on the canvas (`MishkaAutomationWeb.Builder.TriggerPart`):
   the node `"trigger"`, first in the first group, which goes back to the draft's `trigger` and is
   never a step. Its `meta`, `inputs`, `limits` and `metadata` ride in the graph's `meta` under
-  `"draft"`, untouched, and go back as they came. A draft whose groups were never placed is
-  laid out in columns on load (`MishkaCmsBuilder.Graph.Layout.tidy/2`), and a step that sits in
-  no group goes into a group "Start".
+  `"draft"`, untouched, and go back as they came, but for one mark: a draft the builder saved says
+  `"placed" => true` in its `metadata`. A draft without that mark whose groups all sit at the
+  stage's corner (made in code, never placed) is laid out in columns on load
+  (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
+  group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
+  and a step that sits in no group goes into a group "Start".
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -86,7 +89,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()
 
     %{
-      document: placed(graph),
+      document: placed(graph, stringified(workflow.draft)),
       title: workflow.name,
       crumbs: [{gettext("Automation"), @base}, {gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
@@ -100,9 +103,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  # Groups never placed (all at the corner) are laid out in columns once, so a draft made in code
-  # opens readable; a draft the builder saved keeps its places.
-  defp placed(%Graph{containers: containers} = graph) do
+  # A draft the builder saved keeps its places. One made in code whose groups were never placed
+  # (all at the corner) is laid out in columns, so it opens readable.
+  defp placed(graph, %{"metadata" => %{"placed" => true}}), do: graph
+
+  defp placed(%Graph{containers: containers} = graph, _draft) do
     case Enum.all?(containers, &(&1.x <= Layout.edge() and &1.y <= Layout.edge())) do
       true -> Layout.tidy(graph)
       false -> graph
@@ -159,6 +164,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     group = stringified(group)
     mode = group["mode"] || "in_order"
     parent = if MapSet.member?(keys, group["parent"]), do: group["parent"]
+    {x, y} = Layout.clamp(round(group["x"] || 0), round(group["y"] || 0))
 
     %{
       id: group["key"],
@@ -166,8 +172,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       label: group["name"] || group["key"],
       badge: mode_label(mode),
       note: group["note"],
-      x: group["x"] || 0,
-      y: group["y"] || 0,
+      x: x,
+      y: y,
       data: %{
         "mode" => mode,
         "rules" => group["rules"] || %{},
@@ -267,11 +273,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
-  groups' order, pipes in the edges' order.
+  groups' order, pipes in the edges' order, and `"placed" => true` in its `metadata`, so the next
+  load keeps the groups where they are.
   """
   @spec to_draft(map()) :: map()
   def to_draft(document) do
     kept = get_in(plain(document.meta), ["draft"]) || %{}
+    metadata = Map.put(kept["metadata"] || %{}, "placed", true)
 
     groups = Enum.map(document.containers, &group/1)
 
@@ -288,7 +296,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "limits" => limits(triggers, kept),
       "groups" => groups,
       "steps" => steps,
-      "pipes" => Enum.map(document.edges, &pipe/1)
+      "pipes" => Enum.map(document.edges, &pipe/1),
+      "metadata" => metadata
     })
   end
 
