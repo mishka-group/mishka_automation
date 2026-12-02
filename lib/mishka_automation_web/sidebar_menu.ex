@@ -8,8 +8,11 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   plugin (`MishkaCmsCore.Sidebar`).
 
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
-  purpose are entries under it (#75): Workflows (`automation.workflows`), gated by the workflow
-  area. The core never names
+  purpose are entries under it (#75): Workflows (`automation.workflows`) with Runs and Templates
+  under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`) and
+  Settings, last. Each is gated by its own area and, but for Settings, the workflow area too; One
+  workflow, One run and One step type are `nav: false` pages that keep Workflows, Runs and
+  Workflows marked. The core never names
   this extension, so removing it removes the entry and nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
   written down. The workflow builder (`automation.workflows.builder`) is mishka_cms_builder's page,
@@ -32,6 +35,11 @@ defmodule MishkaAutomationWeb.SidebarMenu do
 
   @any_area [{:under, "admin:dashboard:automation"}]
   @workflow_area ["admin:dashboard:automation:workflow"]
+  @run_area ["admin:dashboard:automation:run" | @workflow_area]
+  @decision_area ["admin:dashboard:automation:decision" | @workflow_area]
+  @template_area ["admin:dashboard:automation:template" | @workflow_area]
+  @library_area ["admin:dashboard:automation:library" | @workflow_area]
+  @settings_area ["admin:dashboard:automation:settings"]
 
   @items Sidebar.items!([
            %{
@@ -57,6 +65,84 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              parent: "automation",
              order: 20,
              permissions: @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.workflows.show",
+             label: gettext_noop("Workflow"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/workflows",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show,
+             nav: false,
+             mark: "automation.workflows",
+             permissions: @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.runs",
+             label: gettext_noop("Runs"),
+             icon: "hero-play",
+             path: "/admin/dashboard/automation/runs",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index,
+             parent: "automation.workflows",
+             order: 10,
+             permissions: @run_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.runs.show",
+             label: gettext_noop("Run"),
+             icon: "hero-play",
+             path: "/admin/dashboard/automation/runs",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show,
+             nav: false,
+             mark: "automation.runs",
+             permissions: @run_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.templates",
+             label: gettext_noop("Templates"),
+             icon: "hero-document-duplicate",
+             path: "/admin/dashboard/automation/templates",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index,
+             parent: "automation.workflows",
+             order: 20,
+             permissions: @template_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.decisions",
+             label: gettext_noop("Decisions"),
+             icon: "hero-inbox",
+             path: "/admin/dashboard/automation/decisions",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index,
+             parent: "automation",
+             order: 30,
+             count_label: gettext_noop("Cards waiting for a person"),
+             permissions: @decision_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.library.step",
+             label: gettext_noop("Step type"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/library/steps",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType,
+             nav: false,
+             mark: "automation.workflows",
+             permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.settings",
+             label: gettext_noop("Settings"),
+             icon: "hero-cog-6-tooth",
+             path: "/admin/dashboard/automation/settings",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
+             parent: "automation",
+             order: 90,
+             permissions: @settings_area
            },
            %{
              extension: :mishka_automation,

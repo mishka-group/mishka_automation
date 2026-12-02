@@ -35,6 +35,10 @@ defmodule MishkaAutomationWeb.Components do
   @doc false
   def mono_font, do: @mono
 
+  @doc "The design's serif, the font of a page's title."
+  @spec serif_font() :: String.t()
+  def serif_font, do: @serif
+
   ## Motion
 
   @doc """
