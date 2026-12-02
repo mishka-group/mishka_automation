@@ -1,0 +1,280 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.RiskyCards do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomationWeb.DecisionsPageTest.Refund]}}
+end
+
+defmodule MishkaAutomation.Test.DecisionPanels do
+  @moduledoc false
+  use Phoenix.Component
+
+  def call(%{page: "automation.decisions", kind: :panel, parts: parts} = data) do
+    panel = %{key: "test_extension.notes", label: "Notes", order: 50, render: {__MODULE__, :draw}}
+    {:reply, %{data | parts: parts ++ [panel]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def draw(assigns), do: ~H(<p data-testid="card-notes">{@record.title}</p>)
+end
+
+defmodule MishkaAutomationWeb.DecisionsPageTest do
+  @moduledoc """
+  The Decisions page (#30): the deck and the chosen card, the answers and their refusals, the tabs
+  and their empty texts, a card that arrives live, and what a person who may not answer sees.
+  """
+  # serve_localhost!/1 marks the CMS installed for the whole node; the engine's Jido processes
+  # share the sandbox; two tests register plugins on global events.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Test.Engine
+  alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+
+  defmodule Refund do
+    @behaviour MishkaAutomation.CardClass
+    def key, do: "test.refund"
+    def label, do: "Refund"
+    def summary, do: "Money goes back."
+    def settings, do: nil
+    def tone, do: :rose
+    def confirm, do: %{title: "Approve this refund?", ok: "Yes, refund"}
+    def claims?(%{after: after_steps}), do: Enum.any?(after_steps, &(&1.key == "condition"))
+  end
+
+  @path "/admin/dashboard/automation/decisions"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    %{admin: admin, project: project, opts: [actor: admin, tenant: site.id]}
+  end
+
+  defp run!(ctx, name, steps, pipes \\ []) do
+    draft = %{
+      "meta" => %{"name" => name},
+      "trigger" => %{"type" => "manual"},
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
+      "pipes" => pipes
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(ctx.opts)
+      |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    Engine.drain()
+    run
+  end
+
+  defp ask(id, name),
+    do: %{
+      "id" => id,
+      "type" => "approval",
+      "name" => name,
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  defp check(id),
+    do: %{
+      "id" => id,
+      "type" => "condition",
+      "name" => "Check " <> id,
+      "settings" => %{"rules" => [%{"path" => "input.topic", "op" => "eq", "value" => "x"}]}
+    }
+
+  defp question(id) do
+    form = %{
+      "fields" => [
+        %{
+          "name" => "tag",
+          "type" => "select",
+          "label" => "Tag",
+          "options" => [
+            %{"value" => "guides", "label" => "Guides"},
+            %{"value" => "reference", "label" => "Reference"}
+          ]
+        }
+      ]
+    }
+
+    %{
+      "id" => id,
+      "type" => "question",
+      "name" => "Which tag fits?",
+      "settings" => %{
+        "prompt" => "Which tag fits this post?",
+        "answered_by" => ["role:publisher"],
+        "form" => form,
+        "on_timeout" => "reject"
+      }
+    }
+  end
+
+  defp reload_run(ctx, run), do: MishkaAutomation.get_run!(run.id, ctx.opts)
+
+  test "the first waiting card is chosen; a tab change clears it; each tab says when it is empty",
+       ctx do
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
+    assert has_element?(view, "[data-testid=deck-tabs-waiting]", "2")
+
+    assert view |> element("[data-testid=deck-card]", "first post") |> render() =~
+             "Outside action"
+
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    assert_patch(view, @path <> "?tab=answered")
+    render_async(view)
+    assert has_element?(view, "[data-testid=deck-empty]", "You answered nothing yet today")
+    refute has_element?(view, "[data-testid=chosen-card]")
+
+    view |> element("[data-testid=deck-tabs-expired]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=deck-empty]", "No card ended without an answer")
+
+    {:ok, empty, _html} =
+      live(narrow_conn(ctx.site, ["admin:dashboard:automation:decision"]), @path)
+
+    render_async(empty)
+    assert has_element?(empty, "[data-testid=deck-empty]", "Nothing waits for you")
+    assert has_element?(empty, "[data-testid=card-none]", "The deck is empty")
+  end
+
+  test "approving a card answers it, picks the next one and offers to follow the run", ctx do
+    first = run!(ctx, "First", [ask("ask", "Approve the first post")])
+    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> form("#answer-" <> card_id(view)) |> render_submit()
+
+    assert render(view) =~ "Approved. The run goes on."
+    assert render(view) =~ "Follow the run"
+    assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+    Engine.drain()
+    assert reload_run(ctx, first).state == :succeeded
+
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    assert has_element?(view, "[data-testid=lately-row]", "Approve the first post")
+    view |> element("[data-testid=lately-row]") |> render_click()
+    assert has_element?(view, "[data-testid=drawer-answer]", "The run went on")
+  end
+
+  test "a risky card asks first; a refusal needs words; a question needs an option", ctx do
+    Installer.register!(
+      MishkaAutomation.Test.RiskyCards,
+      MishkaAutomation.Plugins.event(:card_classes)
+    )
+
+    risky =
+      run!(ctx, "Refunds", [ask("ask", "Refund order 20418"), check("pay")], [
+        %{"from" => "ask", "to" => "pay", "on" => "approved"}
+      ])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=card-kind]", "Refund")
+    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    assert render(view) =~ "Approve this refund?"
+    assert reload_run(ctx, risky).state == :waiting
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    view |> form("#reject-form", %{"note" => " ", "reason_kind" => "not_now"}) |> render_submit()
+    assert has_element?(view, "[data-testid=reject-error]", "A refusal needs a reason")
+
+    view
+    |> form("#reject-form", %{"note" => "Too early.", "reason_kind" => "not_now"})
+    |> render_submit()
+
+    assert render(view) =~ "Rejected. The run was stopped and the reason was kept."
+
+    run!(ctx, "Tags", [question("pick")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=chosen-option]", "Guides")
+    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    assert render(view) =~ "Pick one of the three answers first."
+
+    view |> element("[data-testid=chosen-option]", "Reference") |> render_click()
+    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
+  end
+
+  test "a card made elsewhere slides in with a toast, and one answered elsewhere leaves", ctx do
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+    _ = render(view)
+    html = render(view)
+
+    assert html =~ "A new decision waits: Approve the second post"
+    assert has_element?(view, "[data-testid=deck-card].mk-new", "Approve the second post")
+
+    {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
+    {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, ctx.opts)
+    _ = render(view)
+    _ = render(view)
+
+    refute has_element?(view, "[data-testid=deck-card]", "Approve the first post")
+  end
+
+  test "another extension's panel is drawn on the chosen card", ctx do
+    Installer.register!(MishkaAutomation.Test.DecisionPanels, PageParts.event())
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=card-notes]", "Approve the first post")
+  end
+
+  test "the reminders and end times need a place to send cards to", ctx do
+    # A site's admin saves the site's own values: the settings cache is the node's, so a global
+    # value would reach every other test.
+    conn = narrow_conn(ctx.site, ["admin:dashboard:automation:*"])
+    {:ok, view, _html} = live(conn, @path)
+    render_async(view)
+    view |> element("[data-testid=decisions-rules]") |> render_click()
+
+    render_submit(view, "rules", %{
+      "remind_after" => "15",
+      "ends_after" => "4",
+      "on_end" => "stop"
+    })
+
+    assert has_element?(view, "[data-testid=rules-error]")
+
+    view
+    |> form("#rules-form", %{
+      "remind_after" => "15",
+      "ends_after" => "4",
+      "on_end" => "stop",
+      "channels" => ["admin"]
+    })
+    |> render_submit()
+
+    assert render(view) =~ "The reminders and end times are saved."
+    assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
+  end
+
+  defp card_id(view) do
+    [_, id] = Regex.run(~r/id="answer-([0-9a-f-]{36})"/, render(view))
+    id
+  end
+end
