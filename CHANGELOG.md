@@ -65,3 +65,10 @@
 - A decision card's time left (Decisions and One run's waiting panel) turns amber in the browser once less than an hour is left, as it ticks.
 - One workflow asks "Discard your changes?" before it changes tab while its Settings tab holds changes.
 - Triggers offer and read every IANA time zone (the core brings `tz`), and the Runs page's "Today" starts at midnight in the site's trigger time zone (`automation.triggers.timezone`).
+- A run has one engine job at a time, whoever queues it, and a job that runs again after a crash writes each journal line once and opens no second card.
+- A wait whose time comes after its run or branch has ended closes quietly, with no failed job; one whose job has not parked it yet waits for the next minute.
+- A rejected approval or question, or a card nobody answered in time, with no pipe for that answer stops the run: it ends as stopped, says why, and its journal says "The run was stopped" (#30).
+- "When it ends: ask the next person / the owner" is followed: a card nobody answered in time goes to the next person who may answer it, or to the workflow's owner, with a new end time and a journal line, instead of stopping the run; with nobody left it ends and the run stops.
+- A run whose engine job failed for good says so in its journal ("{error}. The run stopped.").
+- The step plugins (`automation:step:before_run`, `after_run`, `on_error`) are called for every item of a for-each's chunk lane too, with the item; a plugin stops one item, not the chunk.
+- "Run again from this step" writes "Started again from {step}" and is no round of the loop cap; only a person's "ask for changes" counts as one.

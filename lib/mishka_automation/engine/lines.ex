@@ -21,10 +21,17 @@ defmodule MishkaAutomation.Engine.Lines do
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
+  | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
+  | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
+  | `card_passed` | a card nobody answered in time went to the next person or the owner | "Nobody answered "{card}" in time: it went to {who}, until {time}" |
 
   `meta` keeps what a page may draw beside the sentence (the attempt, the outcome, how long it
   ran, whether the act was real or only written down); never a setting or a secret.
+
+  Each line of one moment carries a key (the run's start and end, a step run's start, end, card or
+  wait, a gate's opening and close, a round sent back): a job that runs again after a crash
+  writes the same lines, and each is kept once (`MishkaAutomation.Journal.write/3`, `:key`).
 
   A line that cannot be written is logged and the run goes on: the journal tells, it never decides.
   """
@@ -49,10 +56,14 @@ defmodule MishkaAutomation.Engine.Lines do
         false -> gettext("Run started by %{who}", who: who)
       end
 
-    write(run, "run_started", message, nil, %{
-      "sandbox" => run.sandbox,
-      "started_by_kind" => to_string(run.started_by_kind)
-    })
+    write(
+      run,
+      "run_started",
+      message,
+      nil,
+      %{"sandbox" => run.sandbox, "started_by_kind" => to_string(run.started_by_kind)},
+      "run_started"
+    )
   end
 
   @doc "A piece of `step` is about to run as `step_run`."
@@ -64,14 +75,15 @@ defmodule MishkaAutomation.Engine.Lines do
         "step_started",
         gettext("%{step}: started", step: name(step)),
         step_run,
-        at(step_run)
+        at(step_run),
+        once("step_started", step_run)
       )
 
   def step_started(run, step, step_run) do
     message =
       gettext("%{step}: round %{round} started", step: name(step), round: step_run.attempt)
 
-    write(run, "step_started", message, step_run, at(step_run))
+    write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
   end
 
   @doc "A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do."
@@ -95,7 +107,7 @@ defmodule MishkaAutomation.Engine.Lines do
     meta =
       Map.merge(at(step_run), %{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
 
-    write(run, "step_done", message, step_run, meta)
+    write(run, "step_done", message, step_run, meta, once("step_done", step_run))
   end
 
   @doc "A step failed and its next attempt starts after `seconds`."
@@ -109,21 +121,22 @@ defmodule MishkaAutomation.Engine.Lines do
         seconds: seconds
       )
 
-    write(run, "step_retried", message, step_run, at(step_run))
+    write(run, "step_retried", message, step_run, at(step_run), once("step_retried", step_run))
   end
 
   @doc "A step failed for good: the cursor follows its error path, or the run ends."
   @spec step_failed(map(), map(), map(), String.t()) :: :ok
   def step_failed(run, step, step_run, error) do
     message = gettext("%{step} failed: %{error}", step: name(step), error: error)
-    write(run, "step_failed", message, step_run, at(step_run))
+    write(run, "step_failed", message, step_run, at(step_run), once("step_failed", step_run))
   end
 
   @doc "A step waits: for a timer until `until`, or for a person's answer."
   @spec waiting(map(), map(), map(), :timer | :decision, DateTime.t() | nil) :: :ok
   def waiting(run, _step, step_run, :decision, until) do
     message = gettext("A card was sent. The run is parked.")
-    write(run, "wait_opened", message, step_run, Map.put(at(step_run), "until", until))
+    meta = Map.put(at(step_run), "until", until)
+    write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
   end
 
   def waiting(run, step, step_run, :timer, until) do
@@ -133,7 +146,8 @@ defmodule MishkaAutomation.Engine.Lines do
         time: Calendar.strftime(until, "%H:%M:%S")
       )
 
-    write(run, "step_waiting", message, step_run, Map.put(at(step_run), "until", until))
+    meta = Map.put(at(step_run), "until", until)
+    write(run, "step_waiting", message, step_run, meta, once("step_waiting", step_run))
   end
 
   @doc "A group opened `total` branches at its gate."
@@ -142,7 +156,8 @@ defmodule MishkaAutomation.Engine.Lines do
     message =
       gettext("%{step}: %{total} branches started", step: name(step), total: gate.branches_total)
 
-    write(run, "gate_opened", message, gate, %{"total" => gate.branches_total})
+    meta = %{"total" => gate.branches_total}
+    write(run, "gate_opened", message, gate, meta, once("gate_opened", gate))
   end
 
   @doc "The run's cursor joined a group whose gate closed."
@@ -162,7 +177,7 @@ defmodule MishkaAutomation.Engine.Lines do
       "closed_as" => to_string(gate.closed_as)
     }
 
-    write(run, "gate_closed", message, join_step_run, meta)
+    write(run, "gate_closed", message, join_step_run, meta, once("gate_closed", join_step_run))
   end
 
   @doc "A step of a for-each's chunk ran over its `count` items, `failed` of them failed."
@@ -176,24 +191,35 @@ defmodule MishkaAutomation.Engine.Lines do
         failed: failed
       )
 
-    write(run, "chunk_step", message, nil, %{
+    meta = %{
       "step_id" => step["id"],
       "branch_id" => branch.id,
       "items" => count,
       "failed" => failed
-    })
+    }
+
+    write(run, "chunk_step", message, nil, meta, "chunk_step:#{branch.id}:#{step["id"]}")
   end
 
   @doc "A person sent the run back to `step`."
   @spec run_resumed(map(), map(), pos_integer()) :: :ok
   def run_resumed(run, step, round) do
     message = gettext("Sent back to %{step}", step: name(step))
-    write(run, "run_resumed", message, nil, %{"step_id" => step["id"], "round" => round})
+    meta = %{"step_id" => step["id"], "round" => round}
+    write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
+  end
+
+  @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
+  @spec run_restarted(map(), map()) :: :ok
+  def run_restarted(run, step) do
+    message = gettext("Started again from %{step}", step: name(step))
+    write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
   end
 
   @doc "The run ended: well (`nil`), or with a sentence."
   @spec run_ended(map(), String.t() | nil) :: :ok
-  def run_ended(run, nil), do: write(run, "run_finished", gettext("Run finished well"), nil, %{})
+  def run_ended(run, nil),
+    do: write(run, "run_finished", gettext("Run finished well"), nil, %{}, "run_ended")
 
   def run_ended(run, error),
     do:
@@ -202,7 +228,52 @@ defmodule MishkaAutomation.Engine.Lines do
         "run_failed",
         gettext("%{reason}. The run stopped.", reason: trim(error)),
         nil,
-        %{}
+        %{},
+        "run_ended"
+      )
+
+  @doc """
+  A card nobody answered in time went to `person` (`rule`: `"next"` or `"owner"`) with a new end
+  time, instead of stopping the run.
+  """
+  @spec card_passed(map(), map(), String.t()) :: :ok
+  def card_passed(wait, person, rule) do
+    message =
+      gettext("Nobody answered \"%{card}\" in time: it went to %{who}, until %{time}",
+        card: wait.title || wait.step_id,
+        who: to_string(person.email),
+        time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
+      )
+
+    meta = %{
+      "wait_id" => wait.id,
+      "step_id" => wait.step_id,
+      "to_id" => person.id,
+      "rule" => rule,
+      "until" => wait.until
+    }
+
+    write(
+      %{id: wait.run_id, site_id: wait.site_id},
+      "card_passed",
+      message,
+      nil,
+      meta,
+      "card_passed:#{wait.id}:#{person.id}"
+    )
+  end
+
+  @doc "A person refused a step and nothing follows that answer: the run was stopped, why."
+  @spec run_stopped(map(), String.t()) :: :ok
+  def run_stopped(run, reason),
+    do:
+      write(
+        run,
+        "run_cancelled",
+        gettext("%{reason}. The run was stopped.", reason: trim(reason)),
+        nil,
+        %{"by" => "answer"},
+        "run_ended"
       )
 
   @doc "A person stopped the run, with their reason when they gave one."
@@ -214,11 +285,12 @@ defmodule MishkaAutomation.Engine.Lines do
         "run_cancelled",
         gettext("%{reason}. The run stopped.", reason: trim(reason)),
         nil,
-        %{}
+        %{},
+        "run_ended"
       )
 
   def run_cancelled(run),
-    do: write(run, "run_cancelled", gettext("A person stopped the run."), nil, %{})
+    do: write(run, "run_cancelled", gettext("A person stopped the run."), nil, %{}, "run_ended")
 
   @doc """
   `data` as a step run keeps it in `input`: every value under a name that reads like a secret
@@ -241,8 +313,14 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp secret?(name), do: Regex.match?(@secret, to_string(name))
 
-  defp write(run, kind, message, step_run, meta) do
-    case Journal.write(run, kind, message: cut(message), step_run: step_run, meta: meta) do
+  # A line of one moment (a step run's start, the run's end) carries a key, so a job that runs
+  # again writes it once.
+  defp once(kind, %{execution_id: execution_id}), do: "#{kind}:#{execution_id}"
+
+  defp write(run, kind, message, step_run, meta, key) do
+    line = [message: cut(message), step_run: step_run, meta: meta, key: key]
+
+    case Journal.write(run, kind, line) do
       {:ok, _line} ->
         :ok
 

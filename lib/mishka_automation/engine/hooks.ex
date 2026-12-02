@@ -9,9 +9,13 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   | Event | When | Data | A plugin may |
   |---|---|---|---|
-  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain) |
-  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, outcome:, output:}` | read what it did |
-  | `"automation:step:on_error"` | the step failed | `%{run:, step:, step_run:, error:}` | read why |
+  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, item:, stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain) |
+  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, outcome:, output:}` | read what it did |
+  | `"automation:step:on_error"` | the step failed | `%{run:, step:, step_run:, item:, error:}` | read why |
+
+  `item` is nil for a step the walker runs (a branch's item is in its run's data). In the chunk
+  lane of a for-each (`MishkaAutomation.Engine.Chunks`) each event is called once per item, with
+  `item: %{index:, value:}` and the chunk's step run: a plugin stops one item, not the chunk.
 
       defmodule MyExtension.QuietHours do
         use MishkaInstaller.Event.Hook,
@@ -49,9 +53,9 @@ defmodule MishkaAutomation.Engine.Hooks do
   def events, do: [@before_run, @after_run, @on_error]
 
   @doc "Asks the plugins before a step runs: `:go`, or `{:stop, sentence}`."
-  @spec before_run(map(), map(), map()) :: :go | {:stop, String.t()}
-  def before_run(run, step, step_run) do
-    data = %{run: run, step: step, step_run: step_run, stop: nil}
+  @spec before_run(map(), map(), map(), map() | nil) :: :go | {:stop, String.t()}
+  def before_run(run, step, step_run, item \\ nil) do
+    data = %{run: run, step: step, step_run: step_run, item: item, stop: nil}
 
     case Hook.call(@before_run, data, raised: :raised) do
       %{stop: stop} when is_binary(stop) and stop != "" ->
@@ -66,9 +70,17 @@ defmodule MishkaAutomation.Engine.Hooks do
   end
 
   @doc "Tells the plugins a step answered: `:ok`, or `{:stop, sentence}` when one of them raised."
-  @spec after_run(map(), map(), map(), String.t(), term()) :: :ok | {:stop, String.t()}
-  def after_run(run, step, step_run, outcome, output) do
-    data = %{run: run, step: step, step_run: step_run, outcome: outcome, output: output}
+  @spec after_run(map(), map(), map(), String.t(), term(), map() | nil) ::
+          :ok | {:stop, String.t()}
+  def after_run(run, step, step_run, outcome, output, item \\ nil) do
+    data = %{
+      run: run,
+      step: step,
+      step_run: step_run,
+      item: item,
+      outcome: outcome,
+      output: output
+    }
 
     case Hook.call(@after_run, data, raised: :raised) do
       :raised -> stopped(@after_run, run, step, :raised, raised())
@@ -77,9 +89,9 @@ defmodule MishkaAutomation.Engine.Hooks do
   end
 
   @doc "Tells the plugins a step failed; the step fails whatever they answer."
-  @spec on_error(map(), map(), map(), String.t()) :: :ok
-  def on_error(run, step, step_run, error) do
-    Hook.call(@on_error, %{run: run, step: step, step_run: step_run, error: error})
+  @spec on_error(map(), map(), map(), String.t(), map() | nil) :: :ok
+  def on_error(run, step, step_run, error, item \\ nil) do
+    Hook.call(@on_error, %{run: run, step: step, step_run: step_run, item: item, error: error})
     :ok
   end
 

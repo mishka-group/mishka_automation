@@ -738,6 +738,13 @@ defmodule MishkaAutomation.Engine.Branches do
   def ended(state, nil), do: finish(state, :succeeded, state.last, nil)
   def ended(state, message), do: finish(state, :failed, nil, message)
 
+  @doc """
+  A person refused a step of the branch with no pipe for that answer: the branch ends as it did,
+  with what it had, and its gate decides for the group. Only the run's own cursor stops the run.
+  """
+  @impl Walk
+  def stopped(state, _reason), do: ended(state, nil)
+
   defp finish(state, final, output, error) do
     attributes =
       state

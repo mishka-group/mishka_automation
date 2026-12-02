@@ -18,7 +18,10 @@ defmodule MishkaAutomation.Engine.Walk do
       is run again starts where this one stopped. Running a piece again returns its saved answer,
       so a repeat never runs a step twice.
     * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, or before
-      the next attempt of a step that failed (with its backoff, doubled for each attempt).
+      the next attempt of a step that failed (with its backoff, doubled for each attempt). It
+      carries the key of the piece that opened it, so a job that runs again finds it instead of
+      opening a second one; the journal's lines of one moment carry keys too
+      (`MishkaAutomation.Engine.Lines`).
 
   ## Rules on the way
 
@@ -37,6 +40,9 @@ defmodule MishkaAutomation.Engine.Walk do
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
       `attempt_max_seconds`.
     * A step's outcome follows the one edge with that `on`; with none, the cursor has ended.
+      A person's step refused with no edge for it (`rejected`, or `timed_out`: nobody answered
+      in time) stops the cursor instead (`stopped/2`, #30: "Reject and stop the run"; "an ended
+      card is never approved").
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
@@ -44,8 +50,8 @@ defmodule MishkaAutomation.Engine.Walk do
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
       for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
       A run is sent back at most `loops.default` times (`MishkaAutomation.Defaults`, 2 unless
-      the config says otherwise); one more fails it with the cap's sentence
-      (`MishkaAutomation.Engine.Advance.resume_at/3` counts the same rounds).
+      the config says otherwise); one more fails it with the cap's sentence. A new run begun at a
+      step (`MishkaAutomation.Engine.Advance.resume_at/3`) is no round.
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).
@@ -68,8 +74,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
+
+  @refused ["rejected", "timed_out"]
 
   @typedoc """
   A cursor on its way: its owner module, the run, the definition's steps (dumped, by id), its
@@ -110,6 +120,9 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc "The cursor reached its end (`nil`), or failed with a sentence."
   @callback ended(state(), error :: String.t() | nil) :: term()
+
+  @doc "A person refused the current step and nothing follows that answer: the cursor stops, why."
+  @callback stopped(state(), reason :: String.t()) :: term()
 
   @doc "Walks the cursor from its current step and answers what its owner ends with."
   @spec walk(state()) :: term()
@@ -417,9 +430,52 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc "Follows the edge of the current step named `outcome`, or ends the cursor when it has none."
   @spec follow(state(), String.t()) :: term()
-  def follow(%{current: id} = state, outcome), do: take(edge(state, id, outcome), state)
+  def follow(%{current: id} = state, outcome) do
+    case edge(state, id, outcome) do
+      nil -> no_edge(state, outcome)
+      edge -> take(edge, state)
+    end
+  end
 
-  defp take(nil, state), do: state.owner.ended(state, nil)
+  defp no_edge(%{current: id} = state, outcome) when outcome in @refused do
+    step = state.steps[id]
+
+    case human?(step["type"]) do
+      true -> state.owner.stopped(state, refused(step, outcome, Map.get(state, :last)))
+      false -> state.owner.ended(state, nil)
+    end
+  end
+
+  defp no_edge(state, _outcome), do: state.owner.ended(state, nil)
+
+  defp human?(type) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().kind == :human
+      :error -> false
+    end
+  end
+
+  defp refused(step, "rejected", %{"timeout" => true}), do: ended_card(step)
+  defp refused(step, "timed_out", _output), do: ended_card(step)
+
+  defp refused(step, "rejected", %{"note" => note}) when is_binary(note) and note != "",
+    do:
+      gettext("\"%{step}\" was rejected: %{note}",
+        step: step_name(step),
+        note: String.trim_trailing(note, ".")
+      )
+
+  defp refused(step, "rejected", _output),
+    do: gettext("\"%{step}\" was rejected", step: step_name(step))
+
+  defp ended_card(step),
+    do:
+      gettext("Nobody answered \"%{step}\" in time, and an ended card is never approved",
+        step: step_name(step)
+      )
+
+  defp step_name(%{"name" => name}) when is_binary(name) and name != "", do: name
+  defp step_name(%{"id" => id}), do: id
 
   defp take(edge, state) do
     key = "#{edge.from}>#{edge.to}:#{edge.on}"
@@ -551,7 +607,26 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Ash.update!()
   end
 
+  # A wait carries the key of the piece that opened it: a job that runs again (a crash before its
+  # last write, then Oban's retry) gets the saved answer of the piece and finds its wait, so it
+  # opens no second card and queues nothing again.
   defp open_wait!(state, piece, attributes) do
+    key = Piece.durable_id(piece)
+
+    case opened(state, key) do
+      nil -> open_new!(state, piece, Map.put(attributes, :key, key))
+      wait -> wait
+    end
+  end
+
+  defp opened(state, key) do
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(:engine_read, %{}, state.opts)
+    |> Ash.Query.filter(key == ^key)
+    |> Ash.read_one!()
+  end
+
+  defp open_new!(state, piece, attributes) do
     attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
 
     wait =

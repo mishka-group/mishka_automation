@@ -5,8 +5,10 @@
 defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   @moduledoc """
   Queues the run's `:advance` job (`AshOban.run_trigger/3`) once the action that made the run
-  ready has written it, as the actor who asked. AshOban keeps one job per run, so a second request
-  while one is queued or running adds nothing.
+  ready has written it, as the actor who asked. One job per run (`one_job/0`): a job is unique by
+  its record alone, not by who queued it, so the trigger's scheduler (no actor) adds nothing while
+  the person's start (their actor) is queued or running. Two jobs of one run would both run its
+  first step.
   """
 
   use Ash.Resource.Change
@@ -29,12 +31,28 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
     :ok
   end
 
+  @doc """
+  The uniqueness of a run's and a branch's `:advance` jobs: one incomplete job per record, whoever
+  queued it (the job's arguments also keep the actor, which AshOban's default compares).
+  """
+  @spec one_job() :: keyword()
+  def one_job, do: [period: :infinity, states: :incomplete, keys: [:primary_key]]
+
   @doc false
   @spec unique(keyword()) :: keyword()
   def unique(opts) do
     case Keyword.get(opts, :successor, false) do
-      true -> [unique: [period: :infinity, states: [:available, :scheduled, :retryable]]]
-      false -> []
+      true ->
+        [
+          unique: [
+            period: :infinity,
+            states: [:available, :scheduled, :retryable],
+            keys: [:primary_key]
+          ]
+        ]
+
+      false ->
+        []
     end
   end
 end

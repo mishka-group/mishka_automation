@@ -123,6 +123,7 @@ defmodule MishkaAutomation.Run do
         timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         on_error :fail
         actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
         worker_module_name(MishkaAutomation.Engine.Workers.Advance)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
       end
@@ -227,12 +228,17 @@ defmodule MishkaAutomation.Run do
     end
 
     update :fail do
-      description "The job failed for good: the run fails with its error."
+      description "The job failed for good: the run fails with its error, and its journal says so."
       require_atomic? false
       argument :error, :term
       change set_attribute(:state, :failed)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
       change Changes.PutError
+
+      change after_action(fn _changeset, run, _context ->
+               :ok = MishkaAutomation.Engine.Lines.run_ended(run, run.error)
+               {:ok, run}
+             end)
     end
 
     update :cancel do
