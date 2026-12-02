@@ -44,6 +44,30 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert :ignore = Live.overlay(other, overlay, ctx)
   end
 
+  test "a run waiting for its time says so; only a person's step waits for a person",
+       %{ctx: ctx, site: site} do
+    run = %Run{
+      id: Ash.UUID.generate(),
+      workflow_id: ctx.id,
+      site_id: site.id,
+      state: :waiting,
+      current_step_id: "pause",
+      definition: %{"steps" => [%{"id" => "pause", "name" => "Pause a while"}]}
+    }
+
+    heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
+
+    assert {:ok, %{run: %{waits_for: :time}} = overlay} =
+             Live.overlay(heard, %{shown?: true}, ctx)
+
+    label = Live.link_label(%{overlay: overlay})
+    assert label =~ ~s(waits at "Pause a while")
+    refute label =~ "person"
+
+    asking = put_in(overlay, [:run, :waits_for], :person)
+    assert Live.link_label(%{overlay: asking}) =~ ~s(waits for a person at "Pause a while")
+  end
+
   test "a workflow that never ran opens with no run", %{ctx: ctx} do
     assert {:ok, %{run: nil, steps: %{}}} = Live.overlay(:opened, %{shown?: true}, ctx)
     assert Live.link_label(%{overlay: %{run: nil}}) =~ "No run yet"
