@@ -107,6 +107,21 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a step added from the library is chosen and its Step tab opens", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+    assert has_element?(view, "[data-testid=group-rail]")
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
+
+    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-name]", "Wait")
+    assert has_element?(view, "#pb-graph-node-delay[class*=ring-2]")
+  end
+
   test "a Join step is set up with the group rail's choices and numbers, never the engine's maps",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -151,6 +166,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
 
     assert has_element?(view, "#{form} select[name='form[rules][0][op]'] option[value=gte]")
+    assert has_element?(view, "#{form} span", "Rule 1")
+    refute render(view) =~ "Rules 1"
 
     view
     |> form(form, %{
