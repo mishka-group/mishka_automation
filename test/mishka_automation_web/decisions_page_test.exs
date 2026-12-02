@@ -245,7 +245,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   end
 
   test "the reminders and end times need a place to send cards to", ctx do
-    {:ok, view, _html} = live(ctx.conn, @path)
+    # A site's admin saves the site's own values: the settings cache is the node's, so a global
+    # value would reach every other test.
+    conn = narrow_conn(ctx.site, ["admin:dashboard:automation:*"])
+    {:ok, view, _html} = live(conn, @path)
     render_async(view)
     view |> element("[data-testid=decisions-rules]") |> render_click()
 
