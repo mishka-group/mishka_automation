@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
       id: record.id,
       name: to_string(record.name),
       description: record.description,
-      site: SiteCell.shown?(state) && SiteCell.name(record)
+      site: site(SiteCell.shown?(state), record)
     }
 
     ~H"""
@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
       <span class="flex min-w-0 flex-col">
         <span class="flex min-w-0 items-center gap-1.5">
           <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
-          <Components.chip :if={@site not in [nil, false, ""]} testid="project-site">
+          <Components.chip :if={@site} testid="project-site">
             {@site}
           </Components.chip>
         </span>
@@ -44,6 +44,15 @@ defmodule MishkaAutomationWeb.Projects.Cells do
     </span>
     """
   end
+
+  defp site(true, record) do
+    case SiteCell.name(record) do
+      "" -> nil
+      name -> name
+    end
+  end
+
+  defp site(false, _record), do: nil
 
   @doc "How many workflows the project holds."
   @spec workflows(map()) :: Phoenix.LiveView.Rendered.t()
