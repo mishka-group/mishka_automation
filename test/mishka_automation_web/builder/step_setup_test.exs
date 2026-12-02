@@ -236,4 +236,75 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert said =~ "editor"
   end
+
+  describe "a group inside a group" do
+    setup %{site: site, workflow: workflow} do
+      draft = %{
+        "trigger" => %{"type" => "manual"},
+        "groups" => [
+          %{"key" => "main", "name" => "Main"},
+          %{"key" => "each", "name" => "Each"},
+          %{"key" => "after", "name" => "After"}
+        ],
+        "steps" => [],
+        "pipes" => [%{"from" => "main", "to" => "after"}]
+      }
+
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(workflow, draft, authorize?: false, tenant: site.id)
+
+      %{workflow: workflow}
+    end
+
+    defp inside(view, group, parent) do
+      view
+      |> form("#group-setup-#{group}-form", %{"form" => %{"parent" => parent}})
+      |> render_change()
+    end
+
+    defp saved_group(workflow, key) do
+      {:ok, saved} =
+        Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+      Enum.find(saved.draft["groups"], &(&1["key"] == key))
+    end
+
+    test "is chosen on the Group tab, saved, and drawn inside its parent", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+
+      assert has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[value=main]"
+             )
+
+      refute has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[value=each]"
+             )
+
+      inside(view, "each", "main")
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      assert saved_group(workflow, "each")["parent"] == "main"
+      assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
+
+      inside(view, "each", "")
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      refute saved_group(workflow, "each")["parent"]
+    end
+
+    test "a group with a pipe stays out, as the draft's nesting rule says", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "after"))
+      inside(view, "after", "main")
+
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "after"))
+      refute saved_group(workflow, "after")["parent"]
+    end
+  end
 end

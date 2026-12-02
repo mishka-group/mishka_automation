@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Builder.Typed do
       put(id, ["retry", "max_attempts"], number(values["attempts"]))
   end
 
-  def ops(MishkaAutomation.Builder.GroupSetup, id, values, _defaults) do
+  def ops(MishkaAutomation.Builder.GroupSetup, id, values, defaults) do
     mode = blank(values["mode"])
 
     rules =
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["mode"], mode) ++
       Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
-      end)
+      end) ++ nest(id, values, defaults)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -163,6 +163,16 @@ defmodule MishkaAutomation.Builder.Typed do
     do: GuardedKeys.keys(module)
 
   def setup_keys(_defaults), do: []
+
+  # A group goes inside the group chosen, or back on the canvas when none is.
+  defp nest(id, %{"parent" => typed}, defaults) do
+    case {blank(typed), defaults[:parent]} do
+      {same, same} -> []
+      {parent, _was} -> [%{"kind" => "nest", "id" => id, "container" => parent}]
+    end
+  end
+
+  defp nest(_id, _values, _defaults), do: []
 
   defp put(_id, _path, nil), do: []
 

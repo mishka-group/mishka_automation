@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Builder.GroupSetup do
   @moduledoc """
   How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
-  its mode, what a failed step does, when a together or for-each group is done, retrying the
+  its mode, the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
   take. Saved as you type (`MishkaAutomation.Builder.Typed`).
 
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
       groups do
         group :how do
-          fields [:mode, :items]
+          fields [:mode, :items, :parent]
         end
 
         group :rules do
@@ -73,6 +73,22 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           ui do
             label fn -> dgettext("mishka_gervaz", "The list it goes through") end
             placeholder fn -> "steps.fetch.output.items" end
+          end
+        end
+
+        field :parent, :select do
+          options fn state -> state.defaults[:parents] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Inside group") end
+            placeholder fn -> dgettext("mishka_gervaz", "None: on the canvas") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A group inside another runs as one step of it. It has no pipes; its result goes back to its parent."
+              )
+            end
           end
         end
 
@@ -164,6 +180,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
       accept [
         :mode,
         :items,
+        :parent,
         :on_failure,
         :join,
         :count,
@@ -182,6 +199,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     uuid_primary_key :id
     attribute :mode, :string, public?: true
     attribute :items, :string, public?: true
+    attribute :parent, :string, public?: true
     attribute :on_failure, :string, public?: true
     attribute :join, :string, public?: true
     attribute :count, :integer, public?: true
