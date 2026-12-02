@@ -86,7 +86,7 @@ defmodule MishkaAutomation.StepTypes.Join do
   by hand.
   """
   @impl MishkaAutomation.StepType
-  def setup_keys do
+  def setup_keys(_context) do
     [
       [name: :join, type: :select, options: choices(:join_rules), label: gettext("Done when")],
       [name: :count, type: :number, label: gettext("How many must succeed")],
