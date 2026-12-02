@@ -202,6 +202,11 @@ defmodule MishkaAutomation.Workflow do
         constraints max_length: 60
       end
 
+      argument :site_id, :uuid do
+        description "The site a master makes it on, picked in the form (`Changes.SiteOfMaster`)."
+      end
+
+      change Changes.SiteOfMaster
       change Changes.NewProject
 
       validate {TenantIsolation,

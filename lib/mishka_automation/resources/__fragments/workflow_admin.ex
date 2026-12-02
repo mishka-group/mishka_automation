@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   alias MishkaAutomation.Workflow.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
@@ -429,7 +430,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         group :basics do
-          fields [:name, :description, :project_id, :new_project]
+          fields [:site_id, :name, :description, :project_id, :new_project]
 
           ui do
             columns 2
@@ -507,13 +508,45 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :project_id, :select do
+        field :site_id, :relation do
+          virtual true
+          resource MishkaCmsCore.Runtime.Site
           required true
-          options &WorkflowParts.project_options/1
+          restricted true
+          show_on :create
+          display_field :name
+          search_field :name
+          mode :search
+          load &Pickers.sites/2
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Site") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A workflow lives on one site. Only a master sees this field."
+              )
+            end
+          end
+        end
+
+        field :project_id, :relation do
+          required true
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          depends_on :site_id
+          load &Pickers.projects/2
           visible &WorkflowParts.picks_project?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of yours matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
@@ -664,12 +697,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :owner_id, :select do
+        field :owner_id, :relation do
           virtual true
-          options &WorkflowParts.people_options/1
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load_action :read
+          depends_on :site_id
+          load &Pickers.people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who owns it") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "The owner hears about failures and may change it.")
@@ -677,13 +718,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :answered_by, :multi_select do
+        field :answered_by, :relation do
           virtual true
-          options &WorkflowParts.people_options/1
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search_multi
+          load_action :read
+          depends_on :site_id
+          load &Pickers.people/2
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
@@ -714,6 +763,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             label fn -> dgettext("mishka_gervaz", "Then") end
           end
         end
+      end
+
+      hooks do
+        on_validate &Pickers.site_picked/2
       end
 
       submit do

@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   alias MishkaAutomation.{Project, ProjectMember, Run, Workflow}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Design, Pickers, Routes}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
@@ -84,16 +84,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
-      |> assign(:choices, %{
-        projects: [],
-        sites: [],
-        counts: %{},
-        people: [],
-        may_make_project: false,
-        loaded?: false
-      })
+      |> assign(:choices, %{projects: [], counts: %{}, people: [], loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
-      |> assign(:new_site, nil)
+      |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
@@ -201,15 +194,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
-  def handle_event("new_site", %{"site" => site_id}, socket) do
-    new_socket =
-      socket
-      |> assign(:new_site, site_id)
-      |> update(:form_round, &(&1 + 1))
-
-    {:noreply, new_socket}
-  end
-
   def handle_event("bulk_cancel", _params, socket),
     do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
 
@@ -247,14 +231,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     new_socket =
       socket
       |> Windows.close(@new_window)
-      |> update(:form_round, &(&1 + 1))
-      |> load_choices()
-      |> Toast.push(:ok, gettext("\"%{name}\" was created as a draft.", name: workflow.name),
-        href: "#{@path}/#{workflow.id}",
-        link_label: gettext("Open it")
-      )
+      |> put_flash(:info, gettext("\"%{name}\" was created as a draft.", name: workflow.name))
+      |> push_navigate(to: Routes.editor_path(workflow.id))
 
     {:noreply, new_socket}
+  end
+
+  def handle_info({:site_picked, Workflow, site_id}, socket) do
+    defaults =
+      Map.merge(socket.assigns.new_defaults, site_defaults(socket.assigns.current_user, site_id))
+
+    {:noreply, assign(socket, :new_defaults, defaults)}
   end
 
   def handle_info({:form_saved, :create, %Run{} = run}, socket) do
@@ -562,31 +549,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   @impl true
-  def handle_async(:choices, {:ok, choices}, socket) do
-    first = List.first(choices.sites)
-
-    new_socket =
-      socket
-      |> start_over_on_new_projects(choices)
-      |> assign(:choices, choices)
-      |> assign_new(:new_site, fn -> first && first.id end)
-      |> then(
-        &if(is_nil(&1.assigns.new_site) and first, do: assign(&1, :new_site, first.id), else: &1)
-      )
-
-    {:noreply, new_socket}
-  end
+  def handle_async(:choices, {:ok, choices}, socket),
+    do: {:noreply, assign(socket, :choices, choices)}
 
   def handle_async(:choices, {:exit, _reason}, socket), do: {:noreply, socket}
-
-  # The New workflow form reads its projects when it is drawn, so a change in them (the first read,
-  # or a project the last draft made) draws it again.
-  defp start_over_on_new_projects(socket, %{projects: projects}) do
-    case Enum.map(socket.assigns.choices.projects, & &1.id) == Enum.map(projects, & &1.id) do
-      true -> socket
-      false -> update(socket, :form_round, &(&1 + 1))
-    end
-  end
 
   defp choices(user) do
     projects =
@@ -611,34 +577,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           projects,
           &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
         ),
-      sites: sites(user),
-      may_make_project: may_make_project?(user),
       loaded?: true,
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
       people: people(members, user)
     }
   end
 
-  # The sites the person may make a workflow on: every active site for a master, from the core's
-  # site cache (`SiteState`, as the top bar's switcher reads it), whether or not it has a project
-  # yet; their own site for anyone else.
-  defp sites(%{site_id: nil}) do
-    SiteState.get_active_sites()
-    |> Enum.sort_by(&String.downcase(to_string(&1.name)))
-    |> Enum.map(&%{id: &1.id, name: &1.name})
-  end
+  # What the New workflow form offers on the site it works in: whether the site has a project the
+  # person may make a workflow in (else it names a new one), and whether they may make one. A site
+  # admin's form knows its site at once; a master's once a site is picked in it.
+  defp new_defaults(user) do
+    base = %{
+      new_project: Project.default_name(),
+      owner_id: user.id,
+      answered_by: [user.id]
+    }
 
-  defp sites(%{site_id: site_id}) do
-    case SiteState.get(site_id) do
-      {:ok, site} -> [%{id: site.id, name: site.name}]
-      _gone -> []
+    case user.site_id do
+      nil -> base
+      site_id -> Map.merge(base, site_defaults(user, site_id))
     end
   end
 
-  defp may_make_project?(%{site_id: nil}), do: true
+  defp site_defaults(user, site_id) do
+    %{
+      site_id: site_id,
+      has_project: Pickers.any_project?(user, site_id),
+      may_make_project: may_make_project?(user, site_id)
+    }
+  end
 
-  defp may_make_project?(user),
-    do: Ash.can?({Project, :create, %{name: "-"}}, user, tenant: user.site_id)
+  defp may_make_project?(%{site_id: nil}, _site_id), do: true
+
+  defp may_make_project?(user, site_id),
+    do: Ash.can?({Project, :create, %{name: "-"}}, user, tenant: site_id)
 
   defp rows({:ok, rows}), do: rows
   defp rows({:error, _error}), do: []
@@ -704,23 +676,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk_sub(_picked), do: nil
 
   @doc false
-  def new_form_id(assigns), do: "new-workflow-form-#{assigns.form_round}-#{assigns.new_site}"
+  def new_form_id(assigns), do: "new-workflow-form-#{assigns.form_round}"
 
   @doc false
   def run_form_id(assigns), do: "run-form-#{assigns.form_round}"
-
-  @doc false
-  def new_form_user(%{current_user: %{site_id: nil} = user, new_site: site_id})
-      when is_binary(site_id),
-      do: AdminSite.acting(user, site_id)
-
-  def new_form_user(%{current_user: user}), do: user
-
-  @doc false
-  def site_projects(%{current_user: %{site_id: nil}, new_site: site_id, choices: choices}),
-    do: for(%{site_id: ^site_id} = project <- choices.projects, do: {project.name, project.id})
-
-  def site_projects(%{choices: choices}), do: Enum.map(choices.projects, &{&1.name, &1.id})
 
   @doc """
   Whether the page shows its first step, "Create your first workflow": what it offers is read, no

@@ -65,6 +65,26 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     |> Enum.map(&String.trim/1)
   end
 
+  # A master on All sites picks the site in the New workflow form's Site combobox, as the browser
+  # does when an option of its list is clicked.
+  defp pick_site(view, site), do: pick(view, "site_id", site.id, site.name)
+
+  defp pick(view, field, id, label) do
+    view
+    |> element("[id^=search-select-new-workflow-form][id$=-#{field}]")
+    |> render_hook("relation_select", %{"filter" => field, "id" => id, "label" => label})
+
+    view
+  end
+
+  defp pick_project(view, project), do: pick(view, "project_id", project.id, project.name)
+
+  defp assert_opens_editor(view, name) do
+    {path, flash} = assert_redirect(view)
+    assert path =~ ~r{^/admin/dashboard/automation/workflows/[^/]+/edit$}
+    assert flash["info"] =~ ~s("#{name}" was created as a draft.)
+  end
+
   defp tick(view, workflow) do
     view
     |> element("[data-testid=workflow-tick][phx-value-id='#{workflow.id}']")
@@ -155,32 +175,56 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert Enum.sort(names(view)) == ["Here", "There"]
     assert has_element?(view, "[data-testid=workflow-site]", "shop")
 
-    sites =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#new-workflow-site-pick option")
-      |> Enum.count()
-
-    assert sites >= 2
+    sites = length(MishkaCmsCore.Runtime.States.SiteState.get_active_sites())
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"
   end
 
-  test "a master's New workflow offers every active site, also one with no project yet", ctx do
+  test "a master's New workflow picks the site in a combobox, also one with no project yet",
+       ctx do
     shop = create_site!(name: "shop", host: "shop.localhost", active: true)
     cache_site(shop)
 
     view = open(ctx.conn)
 
-    sites =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#new-workflow-site-pick option")
-      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    assert has_element?(view, "[id^=new-workflow-form] [role=combobox][phx-value-filter=site_id]")
+    refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
+    refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
 
-    assert "localhost" in sites
-    assert "shop" in sites
+    pick_site(view, shop)
+
+    assert has_element?(
+             view,
+             "[id^=new-workflow-form] input[name='form[new_project]'][value='General']"
+           )
+
+    view
+    |> form("[id^=new-workflow-form] form")
+    |> render_submit(%{"form" => %{"name" => "On the shop"}})
+
+    assert [%{site_id: site_id, project_id: project_id}] =
+             Workflow
+             |> Ash.Query.filter_input(%{name: "On the shop"})
+             |> Ash.read!(authorize?: false, tenant: shop.id)
+
+    assert site_id == shop.id
+
+    assert %{name: "General"} =
+             Ash.get!(MishkaAutomation.Project, project_id, authorize?: false, tenant: shop.id)
+  end
+
+  test "a site's admin is given no Site field, and the project combobox offers its projects",
+       ctx do
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    refute has_element?(view, "[id^=new-workflow-form] [phx-value-filter=site_id]")
+
+    assert has_element?(
+             view,
+             "[id^=new-workflow-form] [role=combobox][phx-value-filter=project_id]"
+           )
+
+    assert has_element?(view, "[id^=new-workflow-form] [phx-value-filter=owner_id]")
+    refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
   end
 
   describe "New workflow on a site with no project" do
@@ -190,9 +234,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "it names a new project, which is made with the draft", ctx do
-      view = open(ctx.conn)
+      view = ctx.conn |> open() |> pick_site(ctx.site)
 
-      refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
+      refute has_element?(view, "[id^=new-workflow-form] [phx-value-filter=project_id]")
 
       assert has_element?(
                view,
@@ -211,7 +255,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                |> Ash.read!(opts(ctx))
 
       assert project_id == shop.id
-      assert render(view) =~ "was created as a draft."
+      assert_opens_editor(view, "First one")
     end
 
     test "the empty page gives the first step, and says a project is made with it", ctx do
@@ -299,20 +343,20 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "a new draft is made from the form and comes first", ctx do
     workflow(ctx, "Old one")
-    view = open(ctx.conn)
+    view = ctx.conn |> open() |> pick_site(ctx.site) |> pick_project(ctx.project)
 
     view
     |> form("[id^=new-workflow-form] form")
-    |> render_submit(%{
-      "form" => %{"name" => "Answer late parcels", "project_id" => ctx.project.id}
-    })
+    |> render_submit(%{"form" => %{"name" => "Answer late parcels"}})
 
-    assert [%{name: "Answer late parcels", state: :draft}] =
+    assert [%{name: "Answer late parcels", state: :draft} = made] =
              Workflow
              |> Ash.Query.filter_input(%{name: "Answer late parcels"})
              |> Ash.read!(opts(ctx))
 
-    assert render(view) =~ "was created as a draft."
+    assert {path, flash} = assert_redirect(view)
+    assert path == MishkaAutomationWeb.Routes.builder_path(made.id)
+    assert flash["info"] =~ "was created as a draft."
   end
 
   describe "the New workflow window's footer" do
@@ -370,7 +414,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "Create the draft saves the form from any tab", ctx do
-      view = open_new(ctx.conn)
+      view = ctx.conn |> open_new() |> pick_site(ctx.site) |> pick_project(ctx.project)
 
       for _step <- 1..4, do: view |> element("[data-testid=new-workflow-next]") |> render_click()
       assert shown_tab(view) == ["people"]
@@ -386,9 +430,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{
-        "form" => %{"name" => "From the last tab", "project_id" => ctx.project.id}
-      })
+      |> render_submit(%{"form" => %{"name" => "From the last tab"}})
 
       assert [%{state: :draft}] =
                Workflow
@@ -553,7 +595,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "levels 3 and 4 are shown but closed, and level 2 can be picked", ctx do
-      view = go_to(new_window(ctx.conn), "trust")
+      view =
+        ctx.conn
+        |> new_window()
+        |> pick_site(ctx.site)
+        |> pick_project(ctx.project)
+        |> go_to("trust")
 
       for level <- ~w(3 4),
           do: assert(has_element?(view, "input[name='form[level]'][value='#{level}'][disabled]"))
@@ -562,9 +609,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{
-        "form" => %{"name" => "Level two", "project_id" => ctx.project.id, "level" => "2"}
-      })
+      |> render_submit(%{"form" => %{"name" => "Level two", "level" => "2"}})
 
       assert [%{level: 2}] =
                Workflow
@@ -572,17 +617,32 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                |> Ash.read!(opts(ctx))
     end
 
-    test "the people who answer its cards are chips that tick on and off", ctx do
-      view = go_to(new_window(ctx.conn), "people")
+    test "who owns it and who answers its cards search the site's people, many answerers at once",
+         ctx do
+      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+      elsewhere = create_site!(name: "elsewhere")
+      stranger = create_user!(site_id: elsewhere.id, email: "mate@elsewhere.test")
 
-      chips =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("[data-role=gervaz-multi-select] input[type=checkbox]")
+      view =
+        ctx.admin |> then(&log_in(build_conn_for_host(), &1)) |> new_window() |> go_to("people")
 
-      refute Enum.empty?(chips)
-      assert LazyHTML.attribute(chips, "name") |> Enum.uniq() == ["form[answered_by][]"]
+      assert has_element?(
+               view,
+               "#new-workflow-form-0-field-answered_by",
+               to_string(ctx.admin.email)
+             )
+
+      view
+      |> element("[id^=multi-select-new-workflow-form][id$=-answered_by]")
+      |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "mate"})
+
+      assert has_element?(view, "#new-workflow-form-0-field-answered_by", to_string(mate.email))
+
+      refute has_element?(
+               view,
+               "#new-workflow-form-0-field-answered_by",
+               to_string(stranger.email)
+             )
     end
   end
 

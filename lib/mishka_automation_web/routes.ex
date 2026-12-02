@@ -76,6 +76,10 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_path(workflow_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/workflows/#{workflow_id}", tab)
 
+  @doc "The address of the Projects page."
+  @spec projects_path() :: String.t()
+  def projects_path, do: "/admin/dashboard/automation/projects"
+
   @doc "The address of one run's page."
   @spec run_path(String.t()) :: String.t()
   def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"
@@ -109,4 +113,15 @@ defmodule MishkaAutomationWeb.Routes do
       query -> path <> "?" <> URI.encode_query(query)
     end
   end
+
+  @doc """
+  Where a workflow just made opens: its builder when mishka_cms_builder is installed, else its own
+  page.
+  """
+  @spec editor_path(String.t()) :: String.t()
+  def editor_path(workflow_id),
+    do: editor_path(workflow_id, MishkaAutomation.Application.builder?())
+
+  defp editor_path(workflow_id, true), do: builder_path(workflow_id)
+  defp editor_path(workflow_id, false), do: workflow_path(workflow_id)
 end
