@@ -200,7 +200,46 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     graph = %{graph | meta: put_in(graph.meta, ["draft", "metadata"], %{"owner" => "ops"})}
 
-    assert Document.to_draft(graph)["metadata"] == %{"owner" => "ops", "placed" => true}
+    assert Document.to_draft(graph)["metadata"] == %{
+             "owner" => "ops",
+             "placed" => true,
+             "pipe_ids" => ["p1", "p2"]
+           }
+  end
+
+  test "a pipe keeps its id for the whole session and across a save", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert Enum.map(graph.edges, & &1.id) == ["p1", "p2"]
+
+    graph = %{
+      graph
+      | edges:
+          tl(graph.edges) ++
+            [%Graph.Edge{id: "e7", from: "collect", to: "decide", tone: :ok, data: %{}}]
+    }
+
+    assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
+
+    {:ok, %{document: reloaded}} = Document.load(ctx(ctx))
+    assert [%{id: "p2", label: "Redo, max 2"}, %{id: "e7", tone: :ok}] = reloaded.edges
+  end
+
+  test "a pipe's problem is pinned on the edge at its place, whatever its id", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+    unanswered = %Graph.Edge{
+      id: "e9",
+      from: "collect",
+      to: "decide",
+      data: %{"condition" => %{"value" => "steps.fetch.output.ok", "is" => "eq"}}
+    }
+
+    plain = Graph.dump(%{graph | edges: tl(graph.edges) ++ [unanswered]})
+
+    assert Enum.any?(
+             Document.problems(plain, %{}),
+             &(&1[:edge] == "e9" and &1.message =~ "compared with")
+           )
   end
 
   test "a group stored past the stage's edge opens inside it", ctx do

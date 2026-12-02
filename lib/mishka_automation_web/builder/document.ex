@@ -14,7 +14,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
-  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (`id` `p<n>`, the same) | `condition`, `at_cap` |
+  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (its kept `id`, the same) | `condition`, `at_cap` |
+
+  A pipe keeps its edge's id for the whole session and across a save: the draft's `metadata` holds
+  the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A
+  problem the draft names by a pipe's place is pinned on the edge at that place.
 
   The draft's `trigger` is its own part on the canvas (`MishkaAutomationWeb.Builder.TriggerPart`):
   the node `"trigger"`, first in the first group, which goes back to the draft's `trigger` and is
@@ -156,18 +160,48 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> TriggerPart.of_draft()
       |> TriggerPart.node(first_key(groups), get_in(plain_draft, ["limits", "max_run_seconds"]))
 
+    taken = MapSet.new([TriggerPart.id() | Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))])
+    pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
+
     %{
       containers: Enum.map(groups, &container(&1, keys)),
       nodes: [trigger | Enum.map(steps, &step_node/1)],
-      edges:
-        draft
-        |> list("pipes")
-        |> Enum.map(&rekey(&1, rekeyed, ["from", "to"]))
-        |> Enum.with_index(1)
-        |> Enum.map(&edge/1),
-      meta: %{"draft" => Map.take(stringified(draft), ~w(meta inputs limits metadata))}
+      edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken),
+      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
     }
   end
+
+  # A pipe keeps the id it had on the canvas: a save writes the ids, in the pipes' order, into the
+  # draft's `metadata` (`"pipe_ids"`). A pipe with no kept id, or one already taken, is `p<n>` by
+  # its place.
+  defp edges(pipes, kept, taken) do
+    kept = if is_list(kept), do: kept, else: []
+
+    {edges, _taken} =
+      pipes
+      |> Enum.with_index(1)
+      |> Enum.map_reduce(taken, fn {pipe, n}, taken ->
+        id = pipe_id(Enum.at(kept, n - 1), n, taken)
+        {edge(pipe, id), MapSet.put(taken, id)}
+      end)
+
+    edges
+  end
+
+  defp pipe_id(kept, n, taken) do
+    Stream.iterate(1, &(&1 + 1))
+    |> Stream.map(fn
+      1 -> "p#{n}"
+      k -> "p#{n}_#{k}"
+    end)
+    |> then(&Stream.concat([kept], &1))
+    |> Enum.find(&free_id?(&1, taken))
+  end
+
+  defp free_id?(id, taken) when is_binary(id) and id != "",
+    do: String.length(id) <= 80 and not MapSet.member?(taken, id)
+
+  defp free_id?(_id, _taken), do: false
 
   # On the canvas a group, a step and the trigger each need their own id. A group whose key is
   # also a step's id (a draft written outside the builder) opens under a free key, `<key>_group`,
@@ -267,11 +301,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  defp edge({pipe, n}) do
+  defp edge(pipe, id) do
     pipe = stringified(pipe)
 
     %{
-      id: "p#{n}",
+      id: id,
       from: pipe["from"],
       to: pipe["to"],
       on: pipe["on"],
@@ -340,13 +374,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
-  groups' order, pipes in the edges' order, and `"placed" => true` in its `metadata`, so the next
-  load keeps the groups where they are.
+  groups' order, pipes in the edges' order, and in its `metadata` `"placed" => true` and the
+  edges' ids (`"pipe_ids"`), so the next load keeps the groups where they are and every pipe its id.
   """
   @spec to_draft(map()) :: map()
   def to_draft(document) do
     kept = get_in(plain(document.meta), ["draft"]) || %{}
-    metadata = Map.put(kept["metadata"] || %{}, "placed", true)
+
+    metadata =
+      Map.merge(kept["metadata"] || %{}, %{
+        "placed" => true,
+        "pipe_ids" => Enum.map(document.edges, &field(&1, :id))
+      })
 
     groups = Enum.map(document.containers, &group/1)
 
@@ -443,24 +482,30 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   # A stored problem names its step by id and its pipe by place; the builder pins it on the node
-  # or the edge, and a group's problem names the group in its sentence.
+  # or on the edge at that place, and a group's problem names the group in its sentence.
   defp pinned(problems, document) do
     names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+
+    pipes =
+      document.edges
+      |> Enum.map(&field(&1, :id))
+      |> Enum.with_index(1)
+      |> Map.new(fn {id, n} -> {n, id} end)
 
     Enum.map(problems, fn problem ->
       problem = stringified(problem)
 
       %{message: problem["message"], level: :error}
-      |> pin(problem, names)
+      |> pin(problem, %{names: names, pipes: pipes})
     end)
   end
 
-  defp pin(found, %{"step" => step}, _names) when is_binary(step), do: Map.put(found, :node, step)
+  defp pin(found, %{"step" => step}, _at) when is_binary(step), do: Map.put(found, :node, step)
 
-  defp pin(found, %{"pipe" => n}, _names) when is_integer(n),
-    do: Map.put(found, :edge, "p#{n}")
+  defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
+    do: Map.put(found, :edge, pipes[n])
 
-  defp pin(found, %{"group" => group}, names) when is_binary(group) do
+  defp pin(found, %{"group" => group}, %{names: names}) when is_binary(group) do
     name = Map.get(names, group, group)
 
     found
@@ -468,7 +513,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> Map.put(:message, gettext("%{group}: %{message}", group: name, message: found.message))
   end
 
-  defp pin(found, _problem, _names), do: found
+  defp pin(found, _problem, _at), do: found
 
   @impl true
   def check(op, document, _ctx), do: rule(op, document)
