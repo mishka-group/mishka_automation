@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.{Limits, Lines, Piece}
+  alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
 
   @typedoc """
@@ -193,15 +193,25 @@ defmodule MishkaAutomation.Engine.Walk do
     piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
 
-    case over_time(step_run, step, state) do
-      nil ->
+    case allowed(step_run, step, state) do
+      :go ->
         started = System.monotonic_time(:millisecond)
         answer = Piece.run(piece)
         ran = System.monotonic_time(:millisecond) - started
         answered(answer, step_run, Map.put(piece, :ran_ms, ran), state)
 
-      message ->
+      {:stop, message} ->
         answered({:failed, message}, step_run, piece, state)
+    end
+  end
+
+  # A step past its own time limit fails; otherwise the plugins before it may stop it, once per
+  # piece (a checkpointed call goes on unasked).
+  defp allowed(step_run, step, state) do
+    case over_time(step_run, step, state) do
+      nil when step_run.slices == 0 -> Hooks.before_run(state.run, step, step_run)
+      nil -> :go
+      message -> {:stop, message}
     end
   end
 
@@ -246,7 +256,10 @@ defmodule MishkaAutomation.Engine.Walk do
   defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
 
-    done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
+    case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
+      :ok -> done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
+      {:stop, message} -> answered({:failed, message}, step_run, piece, state)
+    end
   end
 
   defp answered({:continue, checkpoint}, step_run, piece, state) do
@@ -292,6 +305,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
     step_run = settle!(state, step_run, %{state: :failed, error: message})
+    :ok = Hooks.on_error(state.run, piece.step, step_run, message)
     retry = piece.step["retry"]
 
     again(
