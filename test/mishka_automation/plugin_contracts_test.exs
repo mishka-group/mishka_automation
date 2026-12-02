@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Every core group mode, join rule, failure rule, fallback, card class and connection kind keeps the
+# Every core group mode, join rule, failure rule, fallback, card class, connection kind and trigger type keeps the
 # contract an extension's plugin is held to (`MishkaAutomation.Test.PluginCase`).
 for kind <- [
       :group_modes,
@@ -10,7 +10,8 @@ for kind <- [
       :failure_rules,
       :fallbacks,
       :card_classes,
-      :connection_kinds
+      :connection_kinds,
+      :trigger_types
     ],
     module <- MishkaAutomation.Plugins.core(kind) do
   defmodule Module.concat([MishkaAutomation.PluginContractsTest, module]) do

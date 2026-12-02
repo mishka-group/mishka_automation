@@ -58,7 +58,9 @@ defmodule MishkaAutomation.Run do
       # Track A
       MishkaAutomation.Resources.Fragments.RunsAdmin,
       # Track B
-      MishkaAutomation.Resources.Fragments.RunPage
+      MishkaAutomation.Resources.Fragments.RunPage,
+      # Track E
+      MishkaAutomation.Resources.Fragments.RunTriggerStart
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext

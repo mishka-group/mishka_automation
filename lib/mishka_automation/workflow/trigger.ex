@@ -74,12 +74,19 @@ defmodule MishkaAutomation.Workflow.Trigger do
         default: "Etc/UTC",
         derives: "sanitize(trim) validate(string, max_len=64)",
         validator: {__MODULE__, :timezone}
+
+      field :missed, String.t(),
+        default: "once",
+        derives: "sanitize(trim, downcase) validate(enum=String[once::skip::each])"
     end
 
     @doc false
     def cron(name, value) when is_binary(value) do
-      case Crontab.CronExpression.Parser.parse(String.trim(value)) do
-        {:ok, _expression} -> {:ok, name, value}
+      with 5 <- value |> String.split(" ", trim: true) |> length(),
+           {:ok, _expression} <- Crontab.CronExpression.Parser.parse(String.trim(value)) do
+        {:ok, name, value}
+      else
+        count when is_integer(count) -> {:error, name, gettext("A cron line has five fields.")}
         {:error, _reason} -> {:error, name, gettext("This is not a cron line, like 0 9 * * 1.")}
       end
     end
@@ -101,28 +108,49 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
   defmodule Webhook do
     @moduledoc """
-    Starts when a request reaches the workflow's own address. With `verify` set to
-    `hmac_sha256` the request must be signed with the workflow's secret, which is kept on the
-    workflow, never in its definition.
+    Starts when a request reaches the trigger's own address. How the call is known to be real:
+    `hmac_sha256`, a signature of the body made with the trigger's secret, in a header; `address`,
+    the whole secret in the address; `none`, anyone with the address. The secret is kept sealed on
+    the trigger's row (`MishkaAutomation.Trigger`), never in a definition.
     """
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
       field :verify, String.t(),
         default: "hmac_sha256",
-        derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::none])"
+        derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::address::none])"
     end
   end
 
   defmodule Event do
-    @moduledoc "Starts on a CMS event, such as `blog:post:published`."
+    @moduledoc """
+    Starts on a CMS event, such as `blog:blog_post:after_publish`
+    (`MishkaAutomation.Triggers.Events`), when `only_when` holds for the event's record
+    (`MishkaAutomation.Triggers.OnlyWhen`, such as `language is "en"`); empty means always.
+    """
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
 
     guardedstruct authorized_fields: true do
       field :event, String.t(),
         enforce: true,
         derives:
           "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)"
+
+      field :only_when, String.t(),
+        derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
+        validator: {__MODULE__, :only_when}
+    end
+
+    @doc false
+    def only_when(name, value) do
+      case MishkaAutomation.Triggers.OnlyWhen.parse(value) do
+        {:ok, _rule} ->
+          {:ok, name, value}
+
+        :error ->
+          {:error, name, gettext(~s(Write a condition like language is "en", or leave it empty.))}
+      end
     end
   end
 

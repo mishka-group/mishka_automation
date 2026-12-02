@@ -304,18 +304,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     )
   end
 
-  @doc "The CMS events a workflow may start on."
+  @doc "The CMS events a workflow may start on (`MishkaAutomation.Triggers.Events`)."
   @spec event_options() :: [{String.t(), String.t()}]
-  def event_options do
-    [
-      {gettext("Blog: a post is published"), "blog:post:published"},
-      {gettext("Blog: a comment is created"), "blog:comment:created"},
-      {gettext("Documents: a page is published"), "document:page:published"},
-      {gettext("Shop: an order is paid"), "shop:order:paid"},
-      {gettext("Users: a person signs up"), "user:account:created"},
-      {gettext("Media: a file is uploaded"), "media:file:uploaded"}
-    ]
-  end
+  def event_options, do: MishkaAutomation.Triggers.Events.options()
 
   @doc "How a webhook's call is checked."
   @spec verify_options() :: [{String.t(), String.t()}]

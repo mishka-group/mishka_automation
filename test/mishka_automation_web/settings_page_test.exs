@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     %{admin: admin, site_conn: conn}
   end
 
-  defp open(conn, path \\ @path) do
+  defp open(conn, path \\ @path <> "?section=limits") do
     {:ok, view, _html} = live(conn, path)
     view
   end

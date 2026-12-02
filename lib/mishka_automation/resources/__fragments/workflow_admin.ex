@@ -563,7 +563,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :event, :select do
           virtual true
-          default "blog:post:published"
+          default "blog:blog_post:after_publish"
           options &WorkflowParts.event_options/0
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "event" end
 

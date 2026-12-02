@@ -46,6 +46,16 @@ defmodule MishkaAutomationWeb.Routes do
 
   def routes(:admin_standalone), do: builder(MishkaAutomation.Application.builder?())
 
+  # Track E: a webhook trigger's address, mounted by the host's `:extension_api` pipeline (the
+  # site from the host, no CSRF, no sign-in): the call proves itself
+  # (`MishkaAutomationWeb.Triggers.WebhookController`).
+  def routes(:api) do
+    [
+      {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
+       :receive, private: %{accepts: :any}}
+    ]
+  end
+
   def routes(_type), do: []
 
   defp builder(true) do

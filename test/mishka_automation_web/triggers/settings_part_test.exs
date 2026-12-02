@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
+  @moduledoc """
+  The Triggers part of Settings (#31): the kinds with how many workflows start that way, a kind's
+  drawer, the defaults form (saved, and "a webhook must be signed" taking "Nothing" away from the
+  trigger form), and the live signal log with its filter, Hold and Follow again, and a line's
+  drawer.
+  """
+
+  # serve_localhost!/1 caches the master site for the whole node; the settings cache is every test's.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Settings.TriggerForm
+  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Triggers.Defaults
+
+  @path "/admin/dashboard/automation/settings?section=triggers"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    ctx =
+      Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        site: site
+      )
+
+    [row] = MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: site.id)
+    ctx |> Map.put(:row, row) |> Map.put(:conn, log_in(build_conn_for_host(), ctx.admin))
+  end
+
+  defp open(ctx) do
+    {:ok, view, _html} = live(ctx.conn, @path)
+    view
+  end
+
+  defp settled(view) do
+    render(view)
+    render(view)
+  end
+
+  test "each kind shows how many workflows start that way, and opens its drawer", ctx do
+    view = open(ctx)
+
+    assert has_element?(view, "[data-testid=settings-menu-triggers][aria-selected=true]")
+    assert has_element?(view, "[data-testid=settings-trigger-kind-schedule]", "1")
+    assert has_element?(view, "[data-testid=settings-trigger-kind-webhook]", "0")
+    refute has_element?(view, "[data-testid=settings-trigger-kind-chat]")
+
+    view |> element("[data-testid=settings-trigger-kind-schedule]") |> render_click()
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-trigger-kind-drawer]",
+             "It is not already running."
+           )
+  end
+
+  test "a signal arrives live; Hold keeps it back and Follow again shows it", ctx do
+    view = open(ctx)
+    assert has_element?(view, "[data-testid=settings-signals-empty]")
+
+    {:ok, _signal} = Triggers.fire(ctx.row, %{event_id: "one"})
+    settled(view)
+    assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
+    assert has_element?(view, "[data-testid=settings-signals-today]", "1 today")
+
+    view |> element("[data-testid=settings-signals-hold]") |> render_click()
+    {:ok, _signal} = Triggers.fire(ctx.row, %{event_id: "two"})
+    settled(view)
+    refute has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+    assert has_element?(view, "[data-testid=settings-signals-follow]", "(1)")
+
+    view |> element("[data-testid=settings-signals-follow]") |> render_click()
+    assert has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+
+    view |> element("[data-testid=settings-signals-shown-started]") |> render_click()
+    refute has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+
+    view |> element("[data-testid=settings-signal-line]") |> render_click()
+    assert has_element?(view, "[data-testid=settings-signal-drawer]", "Nightly check")
+    assert has_element?(view, "[data-testid=settings-signal-open-workflow]")
+  end
+
+  test "the defaults are saved; a signed site takes Nothing away from the trigger form", ctx do
+    view = open(ctx)
+    view |> element("[data-testid=settings-triggers-defaults]") |> render_click()
+
+    html =
+      view
+      |> element("#trigger-defaults-1-form")
+      |> render_submit(%{"form" => %{"dedupe_hours" => "500"}})
+
+    assert html =~ "Between 1 and 168."
+    assert Defaults.get("dedupe_hours", ctx.site.id) == 24
+
+    view
+    |> element("#trigger-defaults-1-form")
+    |> render_submit(%{
+      "form" => %{"dedupe_hours" => "48", "signed" => "true", "missed" => "skip"}
+    })
+
+    assert settled(view) =~ "The defaults for triggers are saved."
+    assert Defaults.get("dedupe_hours", ctx.site.id) == 48
+    assert Defaults.get("missed", ctx.site.id) == "skip"
+
+    values = fn signed ->
+      TriggerForm.verify_options(%{defaults: %{signed: signed}}) |> Enum.map(&elem(&1, 1))
+    end
+
+    refute "none" in values.(true)
+    assert "none" in values.(false)
+  end
+end

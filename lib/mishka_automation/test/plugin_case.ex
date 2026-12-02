@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Test.PluginCase do
     * `:connection_kinds`: `sends?/0` is a boolean, and a kind that is sent answers `headers/2`
       with header names and values, all text, from its settings as they build with nothing typed
       (when they do) and a secret.
+    * `:trigger_types`: `icon/0`, `source/0` and `example/0` are text, `started_by/0` is a kind
+      `MishkaAutomation.Run` keeps, `title/1` and `code/2` answer text for its settings built
+      from nothing (or for none), and `next_at/2`, when given, answers a later time or nil.
   """
 
   use ExUnit.CaseTemplate
@@ -151,8 +154,36 @@ defmodule MishkaAutomation.Test.PluginCase do
     end
   end
 
+  def check!(:trigger_types, plugin) do
+    assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
+
+    assert plugin.started_by() in [:person, :schedule, :event, :webhook, :chat, :signal, :source]
+
+    settings = trigger_settings(plugin.settings())
+    assert is_binary(plugin.title(settings))
+    assert is_binary(plugin.code(settings, %{host: "site.test"}))
+
+    if function_exported?(plugin, :next_at, 2) do
+      now = DateTime.utc_now()
+
+      case plugin.next_at(settings, now) do
+        nil -> :ok
+        %DateTime{} = at -> assert DateTime.compare(at, now) == :gt
+      end
+    end
+  end
+
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})
+
+  defp trigger_settings(nil), do: %{}
+
+  defp trigger_settings(module) do
+    case module.builder(%{}) do
+      {:ok, struct} -> struct |> Map.from_struct() |> Map.new(fn {k, v} -> {to_string(k), v} end)
+      {:error, _needs_values} -> %{}
+    end
+  end
 
   defp registered!(steps) do
     for step <- steps,

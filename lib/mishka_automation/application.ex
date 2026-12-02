@@ -36,6 +36,10 @@ defmodule MishkaAutomation.Application do
   # Track G: One step type's own tabs and buttons (`admin:page:parts`).
   @step_type_page [MishkaAutomation.Plugins.StepTypePage]
 
+  # Track E: the triggers' parts of One workflow and of Settings (`admin:page:parts`), and the
+  # listeners of the CMS events a trigger may start on.
+  @triggers [MishkaAutomationWeb.Triggers.Parts | MishkaAutomation.Triggers.Listeners.all()]
+
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
@@ -56,7 +60,8 @@ defmodule MishkaAutomation.Application do
         @settings ++
         @card_settings ++
         @settings_page ++
-        @run_page ++ @sidebar_menus ++ @step_type_page ++ @workflow_page ++ builder(builder?())
+        @run_page ++
+        @triggers ++ @sidebar_menus ++ @step_type_page ++ @workflow_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

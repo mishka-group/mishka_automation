@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Signal do
+  @moduledoc """
+  One incoming event, stored as it reached a trigger (#15, #31): a schedule's time, a webhook call,
+  a CMS event, a named signal, a test. It keeps where it came from (`source`: `schedule`,
+  `webhook`, `cms`, `signal`, `manual`, `test`, or an extension's), the trigger type (`kind`), its
+  id (`event_id`, by which a repeat is found), what happened (`outcome`, with a `note`), the
+  trigger that looked at it, the workflow and the run it started, and what arrived (`payload`,
+  shortened, with every value under a secret-like name hidden).
+
+  | Outcome | The log says | Colour |
+  |---|---|---|
+  | `started` | started a run | green |
+  | `repeated` | started nothing: a repeated id | grey |
+  | `already_running` | skipped: already running | grey |
+  | `skipped` | skipped (the trigger or Automation is off, the workflow is not live, too many starts this minute, a check before the start said no) | amber |
+  | `refused` | refused: the call was not signed right | rose |
+  | `failed` | the run could not start | rose |
+
+  Only the engine stores a signal (`MishkaAutomation.Triggers.fire/2`, `:store`, which passes its
+  policy in AshOban's private context only). The Settings page's Triggers part reads them: its
+  settings area, or all of Automation, opens them, a site user only its own site's.
+
+  Every signal is broadcast on `automation:signal:<site_id>:created` (`MishkaAutomation.Topics.signals/1`).
+  They are kept for the site's days (`MishkaAutomation.Triggers.Defaults`, `signal_days`) and
+  trimmed every night (`MishkaAutomation.Resources.Fragments.SignalTrim`).
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.SignalTrim]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @outcomes [:started, :repeated, :already_running, :skipped, :refused, :failed]
+
+  @doc "Every outcome a signal may have."
+  @spec outcomes() :: [atom()]
+  def outcomes, do: @outcomes
+
+  postgres do
+    table "mishka_automation_signals"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :trigger, on_delete: :nilify
+      reference :workflow, on_delete: :nilify
+      reference :run, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:site_id, :inserted_at]
+      index [:trigger_id, :event_id]
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :store do
+      description "The engine stores one incoming event and what it did."
+
+      accept [
+        :source,
+        :kind,
+        :event_id,
+        :outcome,
+        :note,
+        :payload,
+        :sandbox,
+        :trigger_id,
+        :workflow_id,
+        :run_id
+      ]
+    end
+
+    read :log do
+      description "A site's signals, newest first: all, those that started something, or those that started nothing; of one kind when given."
+      argument :shown, :atom, default: :all, constraints: [one_of: [:all, :started, :nothing]]
+      argument :kind, :string
+
+      filter expr(
+               (^arg(:shown) == :all or (^arg(:shown) == :started and outcome == :started) or
+                  (^arg(:shown) == :nothing and outcome != :started)) and
+                 (is_nil(^arg(:kind)) or kind == ^arg(:kind))
+             )
+
+      prepare build(sort: [inserted_at: :desc, id: :desc])
+      pagination keyset?: true, default_limit: 30, required?: false
+    end
+  end
+
+  policies do
+    bypass [action(:store), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:store) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:settings",
+                      "admin:api:automation:settings",
+                      "admin:dashboard:automation:*",
+                      "admin:api:automation:*"
+                    ]}
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:signal"
+
+    publish_all :create, [[nil, :site_id], "created"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :source, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40
+    end
+
+    attribute :kind, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 80
+    end
+
+    attribute :event_id, :string, public?: true, constraints: [max_length: 200]
+
+    attribute :outcome, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @outcomes
+    end
+
+    attribute :note, :string, public?: true, constraints: [max_length: 500]
+    attribute :payload, :map, allow_nil?: false, default: %{}, public?: true
+    attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
+
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :trigger, MishkaAutomation.Trigger, public?: true
+    belongs_to :workflow, MishkaAutomation.Workflow, public?: true
+
+    belongs_to :run, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+    end
+  end
+end

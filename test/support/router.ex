@@ -52,4 +52,16 @@ defmodule MishkaAutomation.TestRouter do
       extension_routes(:admin_standalone)
     end
   end
+
+  # The host's `:extension_api` pipeline, without its install and maintenance gates: the site of the
+  # request's host, no CSRF and no sign-in (a webhook proves itself).
+  pipeline :extension_api do
+    plug(:fetch_session)
+    plug(MishkaCmsCore.Runtime.Plugs.SiteLookupPlug)
+  end
+
+  scope "/" do
+    pipe_through([:extension_api])
+    extension_routes(:api)
+  end
 end

@@ -67,7 +67,9 @@ defmodule MishkaAutomation.Workflow do
       # Track G
       MishkaAutomation.Resources.Fragments.WorkflowStepTypes,
       # Track C
-      MishkaAutomation.Resources.Fragments.WorkflowPage
+      MishkaAutomation.Resources.Fragments.WorkflowPage,
+      # Track E
+      MishkaAutomation.Resources.Fragments.WorkflowTriggers
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
