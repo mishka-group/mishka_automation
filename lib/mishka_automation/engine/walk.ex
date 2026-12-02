@@ -18,7 +18,10 @@ defmodule MishkaAutomation.Engine.Walk do
       is run again starts where this one stopped. Running a piece again returns its saved answer,
       so a repeat never runs a step twice.
     * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, or before
-      the next attempt of a step that failed (with its backoff, doubled for each attempt).
+      the next attempt of a step that failed (with its backoff, doubled for each attempt). It
+      carries the key of the piece that opened it, so a job that runs again finds it instead of
+      opening a second one; the journal's lines of one moment carry keys too
+      (`MishkaAutomation.Engine.Lines`).
 
   ## Rules on the way
 
@@ -67,6 +70,8 @@ defmodule MishkaAutomation.Engine.Walk do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
@@ -551,7 +556,26 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Ash.update!()
   end
 
+  # A wait carries the key of the piece that opened it: a job that runs again (a crash before its
+  # last write, then Oban's retry) gets the saved answer of the piece and finds its wait, so it
+  # opens no second card and queues nothing again.
   defp open_wait!(state, piece, attributes) do
+    key = Piece.durable_id(piece)
+
+    case opened(state, key) do
+      nil -> open_new!(state, piece, Map.put(attributes, :key, key))
+      wait -> wait
+    end
+  end
+
+  defp opened(state, key) do
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(:engine_read, %{}, state.opts)
+    |> Ash.Query.filter(key == ^key)
+    |> Ash.read_one!()
+  end
+
+  defp open_new!(state, piece, attributes) do
     attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
 
     wait =

@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Wait do
   closes, as the listener of `:run_cancelled`
   (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). The engine queues a wait's `:expire` job for its own time as it opens it
-  (`MishkaAutomation.Engine.Walk`); every minute the `:expire` trigger's scheduler also ends
+  (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
+  job that runs again opens no second wait (identity `:one_per_key`); every minute the `:expire` trigger's scheduler also ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
   taken from each wait for its job), through a partial index on open waits' `until`. Reading follows the run's project role.
   """
@@ -109,7 +110,7 @@ defmodule MishkaAutomation.Wait do
 
     create :open do
       description "The engine opens a wait when a step asks for one."
-      accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision]
+      accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision, :key]
     end
 
     update :answer do
@@ -226,6 +227,13 @@ defmodule MishkaAutomation.Wait do
       description "`retry`: the backoff before a failed step's next attempt."
     end
 
+    attribute :key, :string do
+      public? true
+      constraints max_length: 300
+
+      description "The piece that opened it (`MishkaAutomation.Engine.Piece.durable_id/1`): a job that runs again finds it instead of opening a second."
+    end
+
     attribute :until, :utc_datetime_usec, public?: true
     attribute :decision, :map, public?: true
     attribute :answer, :map, public?: true
@@ -260,5 +268,9 @@ defmodule MishkaAutomation.Wait do
         args: [:gate_id],
         delivery: {AshOban.Signals, queue: :automation}
     end
+  end
+
+  identities do
+    identity :one_per_key, [:key]
   end
 end

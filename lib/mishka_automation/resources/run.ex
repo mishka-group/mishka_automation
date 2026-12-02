@@ -123,6 +123,7 @@ defmodule MishkaAutomation.Run do
         timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         on_error :fail
         actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
         worker_module_name(MishkaAutomation.Engine.Workers.Advance)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
       end
