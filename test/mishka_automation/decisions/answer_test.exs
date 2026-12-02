@@ -149,4 +149,32 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
     assert {:ok, _} =
              MishkaAutomation.answer_wait(given, %{"answer" => "approved"}, opts(ctx, publisher))
   end
+
+  test "asking for changes needs words and a step of the card, and keeps how it was answered",
+       ctx do
+    publisher = ctx.people.publisher
+    no_steps = %{"answer" => "changes", "back_to" => "x", "note" => "Plainer."}
+
+    assert {:error, error} =
+             MishkaAutomation.answer_wait(ctx.card, no_steps, opts(ctx, publisher))
+
+    assert Exception.message(error) =~ "cannot be sent back"
+
+    card = %{
+      ctx.card
+      | decision: Map.put(ctx.card.decision, "back_to", [%{"id" => "draft", "name" => "Draft"}])
+    }
+
+    empty = %{"answer" => "changes", "back_to" => "draft", "note" => " "}
+    assert {:error, error} = MishkaAutomation.answer_wait(card, empty, opts(ctx, publisher))
+    assert Exception.message(error) =~ "Say what should change"
+
+    spent = %{card | decision: Map.merge(card.decision, %{"round" => 2, "rounds_cap" => 2})}
+    words = %{"answer" => "changes", "back_to" => "draft", "note" => "Plainer."}
+    assert {:error, error} = MishkaAutomation.answer_wait(spent, words, opts(ctx, publisher))
+    assert Exception.message(error) =~ "Decide now"
+
+    assert {:ok, sent} = MishkaAutomation.answer_wait(card, words, opts(ctx, publisher))
+    assert sent.answer_kind == :changes
+  end
 end

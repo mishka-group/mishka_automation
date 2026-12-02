@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Decisions.Card do
       next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
+    * `round` and `rounds_cap`: how often the run was sent back already, and how often it may be
+      (`loops.default`), so "Ask for changes" is offered only while a round is left;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from.
@@ -75,6 +77,8 @@ defmodule MishkaAutomation.Decisions.Card do
     field :workflow_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
+    field :round, integer(), default: 0, derives: "validate(integer)"
+    field :rounds_cap, integer(), default: 2, derives: "validate(integer)"
   end
 
   @doc """
@@ -112,7 +116,9 @@ defmodule MishkaAutomation.Decisions.Card do
           "workflow_id" => run.workflow_id,
           "workflow_name" => run.workflow.name,
           "project_name" => run.workflow.project && run.workflow.project.name,
-          "run_number" => run.number
+          "run_number" => run.number,
+          "round" => get_in(run.data || %{}, ["sent_back"]) || 0,
+          "rounds_cap" => MishkaAutomation.Defaults.get(run.site_id).loops.default
         },
         Map.reject(given, fn {_key, value} -> is_nil(value) end)
       )

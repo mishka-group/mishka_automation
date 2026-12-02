@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   defp kind(%{"answer" => "approved"}), do: :approved
   defp kind(%{"answer" => "rejected"}), do: :rejected
+  defp kind(%{"answer" => "changes"}), do: :changes
   defp kind(_form), do: :answered
 
   defp reason(:rejected, answer), do: Map.get(@reasons, answer["reason_kind"], :other)
@@ -49,4 +50,5 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp then_text(:approved), do: gettext("The run went on")
   defp then_text(:rejected), do: gettext("Stopped. The reason was kept")
   defp then_text(:answered), do: gettext("The run went on with the answer")
+  defp then_text(:changes), do: gettext("Went back with the words")
 end

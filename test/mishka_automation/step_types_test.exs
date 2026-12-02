@@ -264,6 +264,11 @@ defmodule MishkaAutomation.StepTypesTest do
                exec(Approval, approval, %{resume: %{"timeout" => true}})
 
       assert {:error, _} = exec(Approval, approval, %{resume: %{"answer" => "maybe"}})
+
+      assert {:ok, %{outcome: "changes", output: %{"back_to" => "draft", "note" => "Plainer."}}} =
+               exec(Approval, approval, %{
+                 resume: %{"answer" => "changes", "back_to" => "draft", "note" => "Plainer."}
+               })
     end
 
     test "an approval fails on timeout when set to" do

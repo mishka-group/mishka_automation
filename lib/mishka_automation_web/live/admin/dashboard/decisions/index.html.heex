@@ -292,6 +292,81 @@ SPDX-License-Identifier: Apache-2.0
   </UIAdapter.window>
 
   <UIAdapter.window
+    id={window_ids().changes}
+    icon="undo"
+    title={gettext("Ask for changes")}
+    sub={gettext("The run goes back to an earlier step with your note, then asks again.")}
+    request_close={Windows.ask_close(window_ids().changes)}
+    class="sm:w-[min(640px,calc(100vw-48px))]"
+  >
+    <form
+      id="changes-form"
+      phx-submit="changes"
+      class="flex flex-col gap-4"
+      data-testid="changes-form"
+    >
+      <input type="hidden" name="card" value={@card_id || chosen_card_id(@deck)} />
+      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
+        <span>{gettext("What should change?")} <span class="text-[#b3445c]">*</span></span>
+        <textarea
+          name="note"
+          rows="3"
+          maxlength="2000"
+          placeholder={gettext("The title promises too much. Make it plain.")}
+          class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
+          data-testid="changes-note"
+        >{@changes["note"]}</textarea>
+        <span class="text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("The step reads this as part of its input.")}
+        </span>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
+        {gettext("Send it back to")}
+        <select
+          name="back_to"
+          class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
+          data-testid="changes-back-to"
+        >
+          <option
+            :for={{step, n} <- Enum.with_index(chosen_back_to(@deck))}
+            value={step["id"]}
+            selected={
+              step["id"] == @changes["back_to"] or (is_nil(@changes["back_to"]) and n == 0)
+            }
+          >
+            {step["name"]}
+          </option>
+        </select>
+        <span class="text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("A workflow allows a few rounds of changes. After that it asks you to decide.")}
+        </span>
+      </label>
+      <span
+        :if={@errors != %{}}
+        role="alert"
+        class="text-xs font-semibold text-[#a23a52]"
+        data-testid="changes-error"
+      >
+        {@errors |> Map.values() |> List.first()}
+      </span>
+    </form>
+    <:footer>
+      <span class="flex-auto"></span>
+      <Components.action_button phx-click={Windows.ask_close(window_ids().changes)}>
+        {gettext("Cancel")}
+      </Components.action_button>
+      <Components.action_button
+        variant={:primary}
+        type="submit"
+        form="changes-form"
+        data-testid="changes-submit"
+      >
+        {gettext("Send it back")}
+      </Components.action_button>
+    </:footer>
+  </UIAdapter.window>
+
+  <UIAdapter.window
     id={window_ids().give}
     icon="users"
     title={gettext("Give this card to someone else")}

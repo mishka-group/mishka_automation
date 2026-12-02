@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @path "/admin/dashboard/automation/decisions"
   @drawer "card-drawer"
   @reject "reject-window"
+  @changes "changes-window"
   @give "give-window"
   @rules "rules-window"
   @lately 6
@@ -75,7 +76,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
-      |> assign(errors: %{}, people: [], rules: nil, reject: @reject_start, give: %{})
+      |> assign(
+        errors: %{},
+        people: [],
+        rules: nil,
+        reject: @reject_start,
+        give: %{},
+        changes: %{}
+      )
       |> Windows.attach()
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
@@ -243,6 +251,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end)
   end
 
+  def handle_event("open_changes", %{"id" => id}, socket) do
+    with_card(socket, id, fn _card ->
+      socket |> assign(errors: %{}, changes: %{}) |> Windows.open(@changes)
+    end)
+  end
+
+  def handle_event("changes", %{"card" => id} = params, socket) do
+    with_card(socket, id, fn card ->
+      answer = %{
+        "answer" => "changes",
+        "back_to" => params["back_to"],
+        "note" => params["note"] || ""
+      }
+
+      socket
+      |> assign(:changes, Map.take(params, ["back_to", "note"]))
+      |> answered(card, answer, fn ->
+        gettext("Sent back for changes. You are asked again when it is ready.")
+      end)
+    end)
+  end
+
   def handle_event("reject_change", params, socket),
     do: {:noreply, assign(socket, :reject, Map.take(params, ["reason_kind", "note"]))}
 
@@ -399,6 +429,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
         socket
         |> Windows.close(@reject)
+        |> Windows.close(@changes)
         |> assign(choice: nil, errors: %{})
         |> Toast.push(:ok, words.(),
           navigate: Routes.run_path(done.run_id),
@@ -418,7 +449,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # A refusal of the Reject window is drawn under its words; any other in a toast.
   defp refused(socket, error) do
-    case Windows.open?(socket.assigns, @reject) do
+    case Windows.open?(socket.assigns, @reject) or Windows.open?(socket.assigns, @changes) do
       true -> socket
       false -> toast_refusal(socket, error)
     end
@@ -1011,6 +1042,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {@ok_text}
               </button>
               <Components.action_button
+                :if={may_send_back?(@card)}
+                phx-click="open_changes"
+                phx-value-id={@card.id}
+                data-testid="chosen-changes"
+              >
+                {gettext("Ask for changes")}
+              </Components.action_button>
+              <Components.action_button
                 phx-click="open_reject"
                 phx-value-id={@card.id}
                 data-testid="chosen-reject"
@@ -1092,6 +1131,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
+  # "Ask for changes" is offered on an approval with a step to go back to and a round left.
+  defp may_send_back?(%{decision: %{"kind" => "approval", "back_to" => [_ | _]} = d}),
+    do: (d["round"] || 0) < (d["rounds_cap"] || 2)
+
+  defp may_send_back?(_card), do: false
+
+  defp chosen_back_to(%{ok?: true, result: deck}) do
+    case deck.chosen || first_open(deck) do
+      %{decision: %{"back_to" => steps}} when is_list(steps) -> steps
+      _none -> []
+    end
+  end
+
+  defp chosen_back_to(_deck), do: []
+
   defp ok_text(_class, "question"), do: gettext("Answer")
   defp ok_text("pub", _kind), do: gettext("Approve and publish")
   defp ok_text(_class, _kind), do: gettext("Approve")
@@ -1106,5 +1160,5 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   @doc false
   def window_ids,
-    do: %{drawer: @drawer, reject: @reject, give: @give, rules: @rules}
+    do: %{drawer: @drawer, reject: @reject, give: @give, rules: @rules, changes: @changes}
 end
