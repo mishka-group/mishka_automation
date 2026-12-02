@@ -67,7 +67,8 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:checkpoint) => map() | nil,
           optional(:ran_ms) => integer(),
           optional(:timeout_ms) => pos_integer(),
-          optional(:sandbox) => boolean()
+          optional(:sandbox) => boolean(),
+          optional(:input) => map()
         }
 
   @typedoc "What a piece answers."

@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     seqs = Enum.map(lines, & &1.seq)
     assert seqs == Enum.sort(seqs) and length(Enum.uniq(seqs)) == length(seqs)
-    assert hd(lines).message =~ "Run started by"
+    assert hd(lines).message =~ "Run started by #{ctx.admin.email}, by hand"
     assert Enum.at(lines, 1).message =~ "Call a"
     assert Enum.all?(Enum.filter(lines, &(&1.kind == "step_done")), &(&1.meta["real"] == true))
 

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
   | `wait_opened` | a step asks a person | "A card was sent. The run is parked." |
+  | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
     message =
       case run.sandbox do
-        true -> gettext("Run started by %{who} in the sandbox", who: who)
+        true -> gettext("Run started by %{who}, in the sandbox", who: who)
         false -> gettext("Run started by %{who}", who: who)
       end
 
@@ -164,6 +165,25 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "gate_closed", message, join_step_run, meta)
   end
 
+  @doc "A step of a for-each's chunk ran over its `count` items, `failed` of them failed."
+  @spec chunk_step(map(), map(), map(), non_neg_integer(), non_neg_integer()) :: :ok
+  def chunk_step(run, step, branch, count, failed) do
+    message =
+      gettext("%{step}: %{count} items of chunk %{chunk}, %{failed} failed",
+        step: name(step),
+        count: count,
+        chunk: branch.key,
+        failed: failed
+      )
+
+    write(run, "chunk_step", message, nil, %{
+      "step_id" => step["id"],
+      "branch_id" => branch.id,
+      "items" => count,
+      "failed" => failed
+    })
+  end
+
   @doc "A person sent the run back to `step`."
   @spec run_resumed(map(), map(), pos_integer()) :: :ok
   def run_resumed(run, step, round) do
@@ -244,6 +264,15 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp cut(message) when byte_size(message) <= @max, do: message
   defp cut(message), do: String.slice(message, 0, @max) <> "…"
+
+  # The person's email is read without a site: a master who started it belongs to none, so the
+  # run's site would never find them.
+  defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
+    case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
+      {:ok, %{email: email}} -> gettext("%{who}, by hand", who: to_string(email))
+      _gone -> gettext("someone, by hand")
+    end
+  end
 
   defp started_by(run) do
     case Ash.load(run, :started_by_text, authorize?: false, tenant: run.site_id) do
