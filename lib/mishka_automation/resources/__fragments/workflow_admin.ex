@@ -17,7 +17,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
   names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
-  `url_sync` only reads. `state` and `scope` are `:tabs` filters whose counts are the counters of
+  `url_sync` only reads. `project` and `owner` are comboboxes that search the projects and people
+  the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
+  handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
+  `state` and `scope` are `:tabs` filters whose counts are the counters of
   the sites the reader sees (`Lanes.state_counts/1`, `Lanes.scope_counts/1`), read again after
   every load and every burst of changes.
 
@@ -95,12 +98,42 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        filter :project, :text do
+        filter :project, :relation do
+          source :project_id
+          resource MishkaAutomation.Project
+          search_field :name
+          mode :search
+          load &Pickers.seen_projects/2
           apply fn query, value, _assigns -> Ash.Query.filter(query, project_id == ^value) end
+
+          display_field fn project, state ->
+            "#{Pickers.seen_project(project, state)} · #{project.active_workflow_count}"
+          end
+
+          preload do
+            always [:active_workflow_count]
+            master [:site]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "All projects") end
+          end
         end
 
-        filter :owner, :text do
+        filter :owner, :relation do
+          source :owner_id
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load &Pickers.seen_people/2
           apply fn query, value, _assigns -> Ash.Query.filter(query, owner_id == ^value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Owner") end
+            placeholder fn -> dgettext("mishka_gervaz", "Anyone") end
+          end
         end
 
         filter :level, :text do
@@ -309,6 +342,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         mode :read_only
         params [:filters, :page, :page_size, :template]
         prefix "wf"
+      end
+
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No workflow matches"), icon: "search"

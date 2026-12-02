@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-board">
-      {render_slot(@filter_actions)}
+      {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
       <Chrome.view_row state={@state} view={:board} />
 
       <div :if={@failed?}>{render_error(assigns)}</div>

@@ -74,7 +74,7 @@ SPDX-License-Identifier: Apache-2.0
     current_user={@current_user}
     url_state={@url_state}
   >
-    <:filter_actions>
+    <:filter_actions :let={table}>
       <div
         class="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 max-[900px]:grid-cols-2"
         data-testid="workflows-filters"
@@ -100,27 +100,9 @@ SPDX-License-Identifier: Apache-2.0
             </span>
           </div>
         </form>
+        <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+        <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
         <form id="workflows-selects" phx-change="filter" class="contents">
-          <.filter_select
-            name="project"
-            label={gettext("Project")}
-            value={@params["project"]}
-            options={
-              [{"", gettext("All %{count} projects", count: length(@choices.projects))}] ++
-                Enum.map(@choices.projects, fn project ->
-                  {project.id, "#{project.label} · #{Map.get(@choices.counts, project.id, 0)}"}
-                end)
-            }
-          />
-          <.filter_select
-            name="owner"
-            label={gettext("Owner")}
-            value={@params["owner"]}
-            options={
-              [{"", gettext("Anyone")}] ++
-                Enum.map(@choices.people, fn {label, id} -> {id, label} end)
-            }
-          />
           <.filter_select
             name="level"
             label={gettext("Level")}

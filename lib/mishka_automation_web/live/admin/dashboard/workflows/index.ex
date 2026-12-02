@@ -17,8 +17,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
   realtime (`MishkaGervaz.Table.Realtime`).
 
-  What the filter row offers (the projects with their counts, and the people who may make
-  workflows) is read once, after the page connects. The count of sites a master on All sites
+  The filter row's Project and Owner are the table's comboboxes, which search the projects and
+  people the reader sees and hand a pick to the page for its address
+  (`MishkaAutomationWeb.PageFilters`); Level and Starts from are the page's own lists. The
+  projects with their counts, for the first step, are read once, after the page connects. The count of sites a master on All sites
   reads in the line under the title is every active site's, from the site cache
   (`MishkaCmsCore.Runtime.States.SiteState`), so it is right before the page connects and counts a
   site that has no project yet.
@@ -40,12 +42,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  require Ash.Query
-
-  alias MishkaAutomation.{Project, ProjectMember, Run, Workflow}
+  alias MishkaAutomation.{Project, Run, Workflow}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.{Design, Pickers, Routes}
-  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
@@ -84,7 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
-      |> assign(:choices, %{projects: [], counts: %{}, people: [], loaded?: false})
+      |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
@@ -264,6 +263,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_info({:form_cancelled, _resource}, socket),
     do: {:noreply, Windows.close(socket, @new_window)}
+
+  def handle_info({:page_filter, name, value}, socket) when name in @filters,
+    do: {:noreply, patch(socket, %{name => value})}
 
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, Actions.undo(socket, action, ids)}
@@ -563,14 +565,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> Ash.read()
       |> rows()
 
-    members =
-      ProjectMember
-      |> Ash.Query.for_read(:read_any, %{}, actor: user)
-      |> Ash.Query.filter(role in [:editor, :publisher])
-      |> Ash.Query.load(member_loads(user))
-      |> Ash.read()
-      |> rows()
-
     %{
       projects:
         Enum.map(
@@ -578,8 +572,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
         ),
       loaded?: true,
-      counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
-      people: people(members, user)
+      counts: Map.new(projects, &{&1.id, &1.active_workflow_count})
     }
   end
 
@@ -619,22 +612,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: "#{project.name} · #{project.site && project.site.name}"
 
   defp project_label(project, _user), do: project.name
-
-  defp member_loads(%{site_id: nil}), do: [user: [:email]]
-  defp member_loads(_user), do: [:user_text, user: [:email]]
-
-  defp member_name(%{user_text: text}) when is_binary(text), do: text
-  defp member_name(member), do: WorkflowParts.email(member.user)
-
-  defp people(members, user) do
-    others =
-      members
-      |> Enum.uniq_by(& &1.user_id)
-      |> Enum.reject(&(&1.user_id == user.id))
-      |> Enum.map(&{member_name(&1), &1.user_id})
-
-    [{to_string(user.email), user.id} | others]
-  end
 
   attr(:name, :string, required: true)
   attr(:label, :string, required: true)

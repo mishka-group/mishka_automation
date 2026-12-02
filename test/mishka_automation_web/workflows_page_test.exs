@@ -133,6 +133,88 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert names(view) == ["A draft"]
   end
 
+  # The table's Project or Owner combobox: opened, its options are read as the browser asks.
+  defp open_filter(view, name) do
+    view
+    |> element("#search-select-#{Index.table_id()}-#{name}")
+    |> render_hook("relation_focus", %{"filter" => name})
+
+    view
+  end
+
+  defp filter_options(view, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#search-select-#{Index.table_id()}-#{name}-list [role=option]")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  # A pick's reads settled, as `open/2` waits on the page's first ones.
+  defp settle(view) do
+    render_async(view)
+    render_async(view)
+  end
+
+  defp pick_filter(view, name, id, label) do
+    view
+    |> element("#search-select-#{Index.table_id()}-#{name}")
+    |> render_hook("relation_select", %{"filter" => name, "id" => id, "label" => label})
+
+    view
+  end
+
+  test "Project and Owner search what the reader sees, and a pick is written into the address",
+       ctx do
+    other = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    workflow(ctx, "Publish a post")
+    workflow(ctx, "Restock", true, other)
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    assert has_element?(view, "[data-testid=workflows-filter-project] [role=combobox]")
+    assert has_element?(view, "[data-testid=workflows-filter-owner] [role=combobox]")
+    refute has_element?(view, "select[name=project]")
+    refute has_element?(view, "select[name=owner]")
+
+    assert view |> open_filter("project") |> filter_options("project") == [
+             "Content · 1",
+             "Ops · 1"
+           ]
+
+    pick_filter(view, "project", other.id, "Ops · 1")
+    assert_patch(view, @path <> "?project=#{other.id}")
+    settle(view)
+    assert names(view) == ["Restock"]
+
+    pick_filter(view, "project", other.id, "Ops · 1")
+    assert_patch(view, @path)
+    settle(view)
+    assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
+
+    assert view |> open_filter("owner") |> filter_options("owner") == [to_string(ctx.admin.email)]
+
+    pick_filter(view, "owner", ctx.admin.id, to_string(ctx.admin.email))
+    assert_patch(view, @path <> "?owner=#{ctx.admin.id}")
+  end
+
+  test "a person with a role in one project is offered only that project", ctx do
+    MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: editor.id, role: :editor},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    view = open(log_in(build_conn_for_host(), editor))
+
+    assert view |> open_filter("project") |> filter_options("project") == ["Content · 0"]
+
+    assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
+             Enum.sort([to_string(ctx.admin.email), to_string(editor.email)])
+  end
+
   test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
     workflow(ctx, "Digest")
     viewer = create_user_with_permissions!([@area], site_id: ctx.site.id)
