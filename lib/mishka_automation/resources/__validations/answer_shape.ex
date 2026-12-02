@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   `"changes"` (words, one of the card's `back_to` steps, and `may_send_back`),
   and a refusal carries the person's words (`"note"`) and, when given, the kind of its reason
   (`"reason_kind"`: `wrong`, `not_now`, `should_not` or `other`); a question's answer is its
-  filled-in form, a map, or a refusal as an approval's. The step checks the form itself when the run wakes.
+  filled-in form, a map, or a refusal as an approval's. Another kind of decision (a group's
+  `recover`) is the step's own to check. The step checks the form itself when the run wakes.
   """
 
   use Ash.Resource.Validation
@@ -67,6 +68,7 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   defp check("question", _answer),
     do: {:error, field: :answer, message: gettext("Pick one of the answers first.")}
 
+  defp check(kind, _answer) when kind not in ["approval", "question"], do: :ok
   defp check(_approval, %{"answer" => "approved"}), do: :ok
 
   defp check(_approval, %{"answer" => "rejected"} = answer) do

@@ -103,7 +103,9 @@ defmodule MishkaAutomation.Engine.BranchWaitsTest do
     assert Enum.all?(waits, & &1.branch_id)
 
     for {wait, answer} <- Enum.zip(Enum.reverse(waits), ["rejected", "approved", "approved"]) do
-      MishkaAutomation.answer_wait!(wait, %{"answer" => answer}, opts(ctx, ctx.publisher))
+      # A refusal carries its reason (#30).
+      answer = %{"answer" => answer, "note" => "Checked by hand."}
+      MishkaAutomation.answer_wait!(wait, answer, opts(ctx, ctx.publisher))
       drain()
     end
 
