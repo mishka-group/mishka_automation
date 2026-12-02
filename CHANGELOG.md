@@ -63,3 +63,4 @@
 - A rejected approval or question, or a card nobody answered in time, with no pipe for that answer stops the run: it ends as stopped, says why, and its journal says "The run was stopped" (#30).
 - "When it ends: ask the next person / the owner" is followed: a card nobody answered in time goes to the next person who may answer it, or to the workflow's owner, with a new end time and a journal line, instead of stopping the run; with nobody left it ends and the run stops.
 - A run whose engine job failed for good says so in its journal ("{error}. The run stopped.").
+- The step plugins (`automation:step:before_run`, `after_run`, `on_error`) are called for every item of a for-each's chunk lane too, with the item; a plugin stops one item, not the chunk.

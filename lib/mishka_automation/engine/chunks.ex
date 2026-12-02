@@ -20,7 +20,16 @@ defmodule MishkaAutomation.Engine.Chunks do
   ## What it gives up
 
   No waiting inside a chunk; the join's count is checked between chunks, not between items; a
-  failed item is failed at once. The chunk's branch keeps its items' outcomes in
+  failed item is failed at once.
+
+  ## Step plugins, per item
+
+  The step plugins (`MishkaAutomation.Engine.Hooks`) are asked for every item, with its index and
+  value: before the map, a plugin may stop one item, which fails with its sentence and is never
+  handed to the step type (the item still goes into the map, so the map's input is the same if the
+  chunk runs again); after the map, each answered item is told to the plugins after the step,
+  and each failed one to those on error. No plugin call reads the database, so an item costs the
+  same queries with them. The chunk's branch keeps its items' outcomes in
   `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list. The journal
   gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`).
 
@@ -34,7 +43,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Data, Hooks, Lines, Piece, Walk}
   alias MishkaAutomation.StepTypes
 
   @size 50
@@ -162,10 +171,13 @@ defmodule MishkaAutomation.Engine.Chunks do
   defp step(state, id, cursors) do
     step = state.steps[id]
     run_steps = Data.resolve(state.run.data["steps"] || %{}, state.opts)
+    durable_id = "#{state.branch.scope}:#{id}:chunk"
+    step_run = record!(state, id, durable_id)
 
     items =
       Enum.map(cursors, fn cursor ->
         key = Piece.key("#{state.branch.scope}:#{cursor.index}", id, 1)
+        stop = stop(Hooks.before_run(state.run, step, step_run, item(cursor)))
 
         %{
           type: step["type"],
@@ -181,12 +193,20 @@ defmodule MishkaAutomation.Engine.Chunks do
             step_id: id,
             visit: 1,
             key: key,
-            sandbox: state.run.sandbox || nil
+            sandbox: state.run.sandbox || nil,
+            stop: stop
           }
         }
       end)
 
-    results = durable!(state, id, items)
+    results =
+      state
+      |> durable!(durable_id, items)
+      |> Enum.zip(cursors)
+      |> Enum.map(fn {result, cursor} ->
+        told(result, state.run, step, step_run, item(cursor))
+      end)
+
     failed = Enum.count(results, &match?(%{status: :error}, &1))
     :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
@@ -205,17 +225,14 @@ defmodule MishkaAutomation.Engine.Chunks do
     |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
   end
 
-  defp durable!(state, id, items) do
+  defp durable!(_state, durable_id, items) do
     :ok = Engine.ensure_started()
-    durable_id = "#{state.branch.scope}:#{id}:chunk"
 
     signal =
       Jido.Signal.new!("mishka.automation.chunk", %{items: items},
         source: "/mishka/automation",
         id: durable_id
       )
-
-    record!(state, id, durable_id)
 
     {:ok, _status} =
       Jido.Durable.start(Engine.instance(), @flow, signal,
@@ -227,6 +244,42 @@ defmodule MishkaAutomation.Engine.Chunks do
     {:ok, %{items: results}} = Jido.Durable.result(Engine.instance(), ref)
     results
   end
+
+  defp item(cursor), do: %{index: cursor.index, value: cursor.value}
+
+  defp stop(:go), do: nil
+  defp stop({:stop, sentence}), do: sentence
+
+  # The plugins after the step read each item's answer (one that raises fails the item); those on
+  # error hear each failed item, a stopped one too.
+  defp told(
+         %{status: :ok, value: %{outcome: outcome, output: output}} = result,
+         run,
+         step,
+         step_run,
+         item
+       ) do
+    output = MishkaAutomation.Shapes.to_data(output)
+
+    case Hooks.after_run(run, step, step_run, outcome, output, item) do
+      :ok ->
+        result
+
+      {:stop, message} ->
+        told(%{status: :error, error: %{message: message}}, run, step, step_run, item)
+    end
+  end
+
+  defp told(%{status: :error, error: error} = result, run, step, step_run, item) do
+    :ok = Hooks.on_error(run, step, step_run, error_message(error), item)
+    result
+  end
+
+  defp told(result, _run, _step, _step_run, _item), do: result
+
+  defp error_message(%{message: message}) when is_binary(message), do: message
+  defp error_message(%{"message" => message}) when is_binary(message), do: message
+  defp error_message(error), do: inspect(error)
 
   # one step run per step of a chunk: its Durable execution, for the page and the cleanup
   defp record!(state, id, durable_id) do
@@ -284,7 +337,7 @@ defmodule MishkaAutomation.Engine.Chunks do
         error:
           gettext("Step %{id} failed: %{message}",
             id: id,
-            message: error[:message] || inspect(error)
+            message: error_message(error)
           )
     }
 

@@ -10,6 +10,9 @@ defmodule MishkaAutomation.Engine.Step do
   `:key`, and `:resume` after a wait; a key with no value is left out, so a step that never
   waited sees no `:resume`).
 
+  An item of a chunk a step plugin stopped (`:stop` in the context, the plugin's sentence) fails
+  with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
+
   In a sandbox run (`:sandbox` in the context) `MishkaAutomation.Engine.Sandbox` answers first:
   a step with an outside effect, or one that asks a person, is written down instead of run.
 
@@ -25,11 +28,13 @@ defmodule MishkaAutomation.Engine.Step do
   alias MishkaAutomation.StepTypes
 
   @impl true
-  def run(%{type: type} = params, _context) do
+  def run(params, _context), do: params |> context() |> run_step(params)
+
+  defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
+
+  defp run_step(context, %{type: type} = params) do
     with {:ok, module} <- step_type(StepTypes.fetch(type), type),
          {:ok, settings} <- settings(module.__step_type__().settings, Map.get(params, :settings)) do
-      context = context(params)
-
       case Sandbox.instead(module, settings, context) do
         :run -> module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context)
         recorded -> recorded
@@ -58,10 +63,11 @@ defmodule MishkaAutomation.Engine.Step do
   end
 
   defp context_key(key)
-       when key in [:run_id, :step_id, :visit, :key, :resume, :checkpoint, :now, :sandbox],
+       when key in [:run_id, :step_id, :visit, :key, :resume, :checkpoint, :now, :sandbox, :stop],
        do: key
 
   defp context_key("sandbox"), do: :sandbox
+  defp context_key("stop"), do: :stop
 
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("run_id"), do: :run_id
