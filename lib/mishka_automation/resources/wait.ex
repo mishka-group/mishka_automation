@@ -136,10 +136,11 @@ defmodule MishkaAutomation.Wait do
     end
 
     update :expire do
-      description "Its time came: a timer ends, a decision times out; its run goes on."
+      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`)."
       require_atomic? false
       validate attribute_equals(:state, :open)
       change set_attribute(:state, :expired)
+      change MishkaAutomation.Resources.Changes.Expire
       emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded

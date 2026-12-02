@@ -385,7 +385,8 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     assert Exception.message(error) =~ "open"
 
-    assert {:error, _stale} =
+    # A stale copy's time coming finds the run stopped: it stays closed and wakes nothing.
+    assert {:ok, %{state: :cancelled}} =
              wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update()
 
     assert reload(ctx, run).state == :cancelled

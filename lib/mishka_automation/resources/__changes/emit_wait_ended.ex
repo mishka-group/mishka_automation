@@ -26,16 +26,22 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   @impl true
   def change(changeset, _opts, _context) do
-    Ash.Changeset.after_action(changeset, fn changeset, wait ->
-      {signal, fields} = ended(wait)
-
-      with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
-           :ok <- spare(wait) do
-        report(wait)
-        {:ok, wait}
-      end
-    end)
+    Ash.Changeset.after_action(changeset, fn changeset, wait -> emit(changeset, wait) end)
   end
+
+  # A wait `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes
+  # nothing.
+  defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired] do
+    {signal, fields} = ended(wait)
+
+    with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
+         :ok <- spare(wait) do
+      report(wait)
+      {:ok, wait}
+    end
+  end
+
+  defp emit(_changeset, wait), do: {:ok, wait}
 
   defp ended(%{branch_id: nil} = wait),
     do:
