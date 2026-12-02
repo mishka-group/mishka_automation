@@ -162,6 +162,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec any_project?(map(), String.t()) :: boolean()
   def any_project?(user, site_id) do
     MishkaAutomation.Project
+    |> Ash.Query.new()
     |> projects(%{current_user: user, defaults: %{site_id: site_id}})
     |> Ash.exists?(tenant: site_id, authorize?: false)
   end
