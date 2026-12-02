@@ -185,14 +185,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   ## The address, written
 
-  defp search(socket, q) do
-    q = String.trim(q)
+  defp search(socket, q), do: searched(socket, String.trim(q), socket.assigns.params["q"] || "")
 
-    case q == (socket.assigns.params["q"] || "") do
-      true -> socket
-      false -> patch(socket, %{"q" => q})
-    end
-  end
+  defp searched(socket, same, same), do: socket
+  defp searched(socket, q, _before), do: patch(socket, %{"q" => q})
 
   defp patch(socket, changes) do
     params = Map.merge(socket.assigns.params, changes)

@@ -203,6 +203,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     view |> element("#runs-search") |> render_submit(%{"q" => "digest"})
     assert_patch(view, @path <> "?q=digest&range=week")
+    render_async(view)
 
     view |> element("[data-testid=runs-range-today]") |> render_click()
     assert_patch(view, @path <> "?q=digest&range=today")
