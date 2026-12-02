@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Triggers do
        trigger keeps `dedupe`), else `repeated`;
     5. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    6. the workflow has no run going, else `already_running`;
+    6. the workflow has no run going, else `already_running`; the checks, the start and the
+       signal hold a Postgres advisory lock on the workflow for their transaction, so two events
+       of one workflow arriving at the same instant start one run;
     7. someone to run as: the workflow's owner, else the person who added the trigger, else
        `failed`.
 
@@ -55,6 +57,9 @@ defmodule MishkaAutomation.Triggers do
   @fired [:mishka_cms, :automation_trigger, :fired]
   @unmatched [:mishka_cms, :automation_trigger, :unmatched]
   @going [:queued, :running, :waiting]
+  # The first key of the advisory lock a trigger's start holds per workflow (`fire/2`), so it
+  # never meets another lock of the database.
+  @lock_space 0x4D41_7472
 
   @typedoc "What arrived: where from, its id, its data, and whether it is a test."
   @type given :: %{
@@ -91,19 +96,41 @@ defmodule MishkaAutomation.Triggers do
     workflow = workflow(trigger)
     source = given[:source] || module.source()
 
-    result =
-      with :ok <- live(trigger, workflow),
-           :ok <- not_repeated(trigger, given[:event_id]),
-           :ok <- not_too_often(workflow),
-           :ok <- not_running(workflow),
-           {:ok, actor} <- runs_as(workflow, trigger) do
-        start(workflow, trigger, module, actor, given)
-      end
+    locked(workflow, fn ->
+      result =
+        with :ok <- live(trigger, workflow),
+             :ok <- not_repeated(trigger, given[:event_id]),
+             :ok <- not_too_often(workflow),
+             :ok <- not_running(workflow),
+             {:ok, actor} <- runs_as(workflow, trigger) do
+          start(workflow, trigger, module, actor, given)
+        end
 
-    {outcome, note, run} = said(result)
+      {outcome, note, run} = said(result)
 
-    store(trigger, workflow, source, outcome, note, run, given)
+      store(trigger, workflow, source, outcome, note, run, given)
+    end)
   end
+
+  # The checks, the start and the signal run in one Ash transaction (its notifications are sent
+  # once it commits) holding a Postgres advisory lock on the workflow, released at its end: a
+  # second event of the same workflow waits there, then sees the first one's run
+  # (`already_running`) or its signal (`repeated`).
+  defp locked(workflow, fun) do
+    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+
+    [Run, Signal]
+    |> Ash.transact(fn ->
+      repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [@lock_space, lock_key(workflow.id)])
+      fun.()
+    end)
+    |> case do
+      {:ok, stored} -> stored
+      {:error, _error} = error -> error
+    end
+  end
+
+  defp lock_key(workflow_id), do: :erlang.phash2(workflow_id, 2_147_483_647)
 
   defp type_or_manual(key) do
     case type(key) do

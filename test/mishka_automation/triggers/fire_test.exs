@@ -151,6 +151,19 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert length(runs(ctx)) == 2
   end
 
+  test "two events of one workflow arriving at once start one run", ctx do
+    fired =
+      for event_id <- ~w(x y z) do
+        Task.async(fn -> Triggers.fire(ctx.row, %{event_id: event_id}) end)
+      end
+      |> Task.await_many()
+      |> Enum.map(fn {:ok, signal} -> signal.outcome end)
+      |> Enum.sort()
+
+    assert fired == [:already_running, :already_running, :started]
+    assert [_one] = runs(ctx)
+  end
+
   test "a site's starts a minute hold a busy workflow", ctx do
     Settings.put(MishkaAutomation.Triggers.Defaults.key("per_minute"), 1, site_id: ctx.site.id)
     assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})

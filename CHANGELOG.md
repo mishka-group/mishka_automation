@@ -62,3 +62,4 @@
 - An empty Automation table draws its design icon through the UI adapter (Connections shows a key) once the table template hands the adapter to its empty state.
 - The Triggers part of Settings counts its kinds in one read, not one count per kind.
 - A CMS event or a named signal that no trigger takes is told on telemetry (`[:mishka_cms, :automation_trigger, :unmatched]`) and in a debug log line, without filling the signals log.
+- Two events of one workflow arriving at the same instant start one run: a trigger's checks and start hold a Postgres advisory lock on the workflow.
