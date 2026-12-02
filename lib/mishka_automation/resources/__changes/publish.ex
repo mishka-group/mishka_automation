@@ -89,7 +89,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     {:error, refused}
   end
 
-  defp build(:draft, stored, changeset), do: built(Workflow.Draft.definition(stored), changeset)
+  defp build(:draft, stored, changeset),
+    do: built(Workflow.Draft.definition(stored, changeset.tenant), changeset)
+
   defp build(:version, stored, changeset), do: built(Definition.builder(stored), changeset)
 
   defp built({:ok, definition}, _changeset), do: {:ok, definition}

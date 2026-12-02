@@ -89,5 +89,8 @@ defmodule MishkaAutomation do
       define :step_log, action: :of_step, args: [:step_run_id]
       define :run_events_after, action: :after_seq, args: [:run_id, :seq]
     end
+
+    # Track H
+    resource MishkaAutomation.Settings.LimitsForm
   end
 end

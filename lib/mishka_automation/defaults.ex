@@ -25,16 +25,18 @@ defmodule MishkaAutomation.Defaults do
           do: {:reply, %{data | ceilings: Map.put(ceilings, :loops, 10)}}
       end
 
-  How long a run may take sits between the app config and the event: a site's own Automation
-  settings (`MishkaAutomation.Plugins.AutomationSettings`, `automation.runs.max_seconds` and
-  `automation.runs.count_waiting`) win over the config when the site, or every site, set them. A
-  workflow's own `limits.max_run_seconds` wins over them all (`run_limit/2`); `0` is no limit.
+  A site's limits sit between the app config and the event: the values the Settings page keeps
+  for the site, or for every site (`MishkaAutomation.SiteLimits`), win over the config when they
+  were set. They are `automation.runs.max_seconds` (how long a run may take),
+  `automation.runs.count_waiting` (whether waiting for a person counts against it) and
+  `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
+  published). A workflow's own
+  `limits.max_run_seconds` wins over them all (`run_limit/2`); `0` is no limit.
 
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
   when a version is published, and the engine clamps to it at run time, so lowering a ceiling never
-  makes an old version stop building. There is no settings page for these yet; the event is where
-  one plugs in.
+  makes an old version stop building.
   """
 
   @event "automation:limits"
@@ -58,8 +60,11 @@ defmodule MishkaAutomation.Defaults do
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{max_seconds: 86_400, count_waiting: false}
 
-  @max_seconds_key "automation.runs.max_seconds"
-  @count_waiting_key "automation.runs.count_waiting"
+  @keys %{
+    max_seconds: "automation.runs.max_seconds",
+    count_waiting: "automation.runs.count_waiting",
+    max_items: "automation.groups.max_items"
+  }
 
   @typedoc "Every default and ceiling, after the config and the event."
   @type t :: %{groups: map(), loops: map(), ceilings: map(), engine: map(), runs: map()}
@@ -73,11 +78,15 @@ defmodule MishkaAutomation.Defaults do
   def get(site_id \\ nil) do
     data = %{
       site_id: site_id,
-      groups: configured(:groups, @groups),
+      groups: :groups |> configured(@groups) |> put_set(:max_items, set(:max_items, site_id)),
       loops: configured(:loops, @loops),
       ceilings: configured(:ceilings, @ceilings),
       engine: configured(:engine, @engine),
-      runs: :runs |> configured(@runs) |> set_by_site(site_id)
+      runs:
+        :runs
+        |> configured(@runs)
+        |> put_set(:max_seconds, set(:max_seconds, site_id))
+        |> put_set(:count_waiting, set(:count_waiting, site_id))
     }
 
     @event
@@ -86,24 +95,38 @@ defmodule MishkaAutomation.Defaults do
     |> Map.take([:groups, :loops, :ceilings, :engine, :runs])
   end
 
-  @doc "The settings keys of a run's limit and whether waiting for a person counts against it."
-  @spec setting_keys() :: %{max_seconds: String.t(), count_waiting: String.t()}
-  def setting_keys, do: %{max_seconds: @max_seconds_key, count_waiting: @count_waiting_key}
+  @doc """
+  The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting` and
+  `:max_items`.
+  """
+  @spec setting_keys() :: %{atom() => String.t()}
+  def setting_keys, do: @keys
 
-  # A site's own value, else every site's, else what the config says (`MishkaCmsCore.Settings`).
-  defp set_by_site(runs, site_id) do
-    runs
-    |> put_set(:max_seconds, MishkaCmsCore.Settings.get(@max_seconds_key, nil, site_id))
-    |> put_set(:count_waiting, MishkaCmsCore.Settings.get(@count_waiting_key, nil, site_id))
+  @doc """
+  The defaults and ceilings Automation ships with: the built-in values and the app config, without
+  any site's settings or a plugin's change. "Back to the defaults" on the Settings page goes here.
+  """
+  @spec shipped() :: t()
+  def shipped do
+    %{
+      groups: configured(:groups, @groups),
+      loops: configured(:loops, @loops),
+      ceilings: configured(:ceilings, @ceilings),
+      engine: configured(:engine, @engine),
+      runs: configured(:runs, @runs)
+    }
   end
 
-  defp put_set(runs, :max_seconds, seconds) when is_integer(seconds) and seconds >= 0,
-    do: %{runs | max_seconds: seconds}
+  # A site's own value, else every site's, else nil (`MishkaCmsCore.Settings`).
+  defp set(name, site_id), do: MishkaCmsCore.Settings.get(Map.fetch!(@keys, name), nil, site_id)
 
-  defp put_set(runs, :count_waiting, count?) when is_boolean(count?),
-    do: %{runs | count_waiting: count?}
+  defp put_set(part, :count_waiting, count?) when is_boolean(count?),
+    do: %{part | count_waiting: count?}
 
-  defp put_set(runs, _key, _unset), do: runs
+  defp put_set(part, key, value) when is_integer(value) and value >= 0,
+    do: Map.put(part, key, value)
+
+  defp put_set(part, _key, _unset), do: part
 
   @doc """
   How long a run may take, in seconds, `nil` for no limit: the workflow's own
