@@ -62,7 +62,11 @@ defmodule MishkaAutomation.Workflow do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
-    fragments: [MishkaAutomation.Resources.Fragments.WorkflowAdmin]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.WorkflowAdmin,
+      # Track E
+      MishkaAutomation.Resources.Fragments.WorkflowTriggers
+    ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 

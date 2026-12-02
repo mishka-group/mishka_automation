@@ -32,7 +32,8 @@ defmodule MishkaAutomation.TestEndpoint do
   plug(Plug.Parsers,
     parsers: [:urlencoded, :multipart, {:json, length: 10_000_000}],
     pass: ["*/*"],
-    json_decoder: Jason
+    json_decoder: Jason,
+    body_reader: {MishkaCmsCore.Runtime.Plugs.RawBody, :read_body, []}
   )
 
   plug(Plug.MethodOverride)

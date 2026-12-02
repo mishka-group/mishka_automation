@@ -65,11 +65,24 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp settings("signal", arguments), do: %{"name" => arguments[:signal]}
   defp settings(_type, _arguments), do: nil
 
-  defp cron("15m", _cron), do: "*/15 * * * *"
-  defp cron("hour", _cron), do: "0 * * * *"
-  defp cron("week", _cron), do: "0 2 * * 1"
-  defp cron("cron", cron) when is_binary(cron), do: cron
-  defp cron(_day, _cron), do: "0 2 * * *"
+  @doc """
+  The cron line of a form's "How often" (`15m`, `hour`, `day`, `week`, or `cron` with the line
+  typed), shared by the "New workflow" form and the trigger form.
+  """
+  @spec cron(String.t(), String.t() | nil) :: String.t()
+  def cron("15m", _cron), do: "*/15 * * * *"
+  def cron("hour", _cron), do: "0 * * * *"
+  def cron("week", _cron), do: "0 2 * * 1"
+  def cron("cron", cron) when is_binary(cron), do: cron
+  def cron(_day, _cron), do: "0 2 * * *"
+
+  @doc "The \"How often\" choice a cron line was made from: `cron` for a line typed by hand."
+  @spec how_often(String.t() | nil) :: String.t()
+  def how_often("*/15 * * * *"), do: "15m"
+  def how_often("0 * * * *"), do: "hour"
+  def how_often("0 2 * * *"), do: "day"
+  def how_often("0 2 * * 1"), do: "week"
+  def how_often(_cron), do: "cron"
 
   defp cards(arguments) do
     cards =

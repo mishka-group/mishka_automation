@@ -1,0 +1,411 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.TriggerForm do
+  @moduledoc """
+  The "Add a trigger" and "Edit the trigger" form of One workflow's Triggers tab (#56): one gervaz
+  form over a resource with no table. "What starts it?" offers every installed trigger type
+  (`MishkaAutomation.Plugins.infos(:trigger_types)`; the manual one is always there, so it is not
+  offered), and each type shows only its own fields. Saving adds the trigger
+  (`MishkaAutomation.Trigger :add`) or changes the one named in `trigger_id` (`:edit`) as the
+  person; a refused value is drawn under its own field.
+
+  The form is opened with `workflow_id`, `trigger_id` (for an edit) and the values to start from
+  in its `defaults` (`defaults/2`). The saved record carries the trigger's `title` and, for a new
+  webhook, its `secret`, which the tab shows once.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes.StartDraft
+  alias MishkaAutomation.Settings.TriggerForm
+  alias MishkaAutomation.Triggers
+  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :trigger_form
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :kind do
+          fields [:workflow_id, :trigger_id, :kind]
+        end
+
+        group :settings do
+          fields [:how_often, :timezone, :cron, :missed, :event, :only_when, :verify, :signal]
+
+          ui do
+            columns 2
+          end
+        end
+
+        group :repeat do
+          fields [:dedupe]
+        end
+      end
+
+      fields do
+        field :workflow_id, :hidden
+        field :trigger_id, :hidden
+
+        field :kind, :choice_cards do
+          default "schedule"
+          options &TriggerForm.kind_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What starts it?") end
+          end
+        end
+
+        field :how_often, :select do
+          default "day"
+          options &WorkflowParts.how_often_options/0
+          visible &TriggerForm.schedule?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How often") end
+          end
+        end
+
+        field :timezone, :select do
+          options &WorkflowParts.timezone_options/0
+          visible &TriggerForm.schedule?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time zone") end
+          end
+        end
+
+        field :cron, :text do
+          default "0 2 * * *"
+
+          visible fn state ->
+            TriggerForm.schedule?(state) and
+              FormState.value(state, :how_often, "day") == "cron"
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Cron line") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Five fields: minute, hour, day, month, weekday. \"0 2 * * *\" is every night at 02:00."
+              )
+            end
+          end
+        end
+
+        field :missed, :select do
+          options &TriggerForm.missed_options/0
+          visible &TriggerForm.schedule?/1
+
+          ui do
+            span 2
+
+            label fn ->
+              dgettext("mishka_gervaz", "When a time was missed (the server was down)")
+            end
+          end
+        end
+
+        field :event, :select do
+          options &Triggers.event_options/0
+          visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Which event") end
+          end
+        end
+
+        field :only_when, :text do
+          max_length 200
+          visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Only when") end
+            placeholder ~s(language is "en")
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A condition on the data of the event. Empty means always."
+              )
+            end
+          end
+        end
+
+        field :verify, :select do
+          default "hmac_sha256"
+          options &TriggerForm.verify_options/1
+          visible fn state -> FormState.value(state, :kind, "schedule") == "webhook" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How we know the call is real") end
+          end
+        end
+
+        field :signal, :text do
+          max_length 120
+          visible fn state -> FormState.value(state, :kind, "schedule") == "signal" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Signal") end
+            placeholder "issue.labeled"
+          end
+        end
+
+        field :dedupe, :toggle do
+          default true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The same event twice starts one run") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Events carry an id. A repeat within 24 hours is dropped."
+              )
+            end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Save the trigger") end
+          loading_label fn -> dgettext("mishka_gervaz", "Saving…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [
+        :workflow_id,
+        :trigger_id,
+        :kind,
+        :how_often,
+        :timezone,
+        :cron,
+        :missed,
+        :event,
+        :only_when,
+        :verify,
+        :signal,
+        :dedupe
+      ]
+
+      manual TriggerForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :workflow_id, :string, public?: true
+    attribute :trigger_id, :string, public?: true
+    attribute :kind, :string, public?: true
+    attribute :how_often, :string, public?: true
+    attribute :timezone, :string, public?: true
+    attribute :cron, :string, public?: true
+    attribute :missed, :string, public?: true
+    attribute :event, :string, public?: true
+    attribute :only_when, :string, public?: true
+    attribute :verify, :string, public?: true
+    attribute :signal, :string, public?: true
+    attribute :dedupe, :boolean, public?: true
+    attribute :title, :string, public?: true
+    attribute :secret, :string, public?: true, sensitive?: true
+    attribute :added?, :boolean, public?: true, default: false
+  end
+
+  @doc "Whether the form shows a schedule's fields."
+  @spec schedule?(map()) :: boolean()
+  def schedule?(state), do: FormState.value(state, :kind, "schedule") == "schedule"
+
+  @doc "Every installed trigger type but the manual one, as cards; chat only while chat is on."
+  @spec kind_options() :: [keyword()]
+  def kind_options do
+    for info <- MishkaAutomation.Plugins.infos(:trigger_types),
+        info.key != "manual",
+        info.key != "chat" or MishkaAutomation.Features.on?(:chat) do
+      [label: info.label, value: info.key, description: info.summary]
+    end
+  end
+
+  @doc "What to do about a time the server missed."
+  @spec missed_options() :: [{String.t(), String.t()}]
+  def missed_options do
+    [
+      {dgettext("mishka_gervaz", "Run once, as soon as it is back"), "once"},
+      {dgettext("mishka_gervaz", "Skip it"), "skip"},
+      {dgettext("mishka_gervaz", "Run every missed time"), "each"}
+    ]
+  end
+
+  @doc "How a webhook's call is checked; \"Nothing\" only while the site allows an unsigned one."
+  @spec verify_options(map()) :: [{String.t(), String.t()}]
+  def verify_options(state) do
+    signed = [
+      {dgettext("mishka_gervaz", "A signature in a header (recommended)"), "hmac_sha256"},
+      {dgettext("mishka_gervaz", "A secret in the address"), "address"}
+    ]
+
+    case state |> Map.get(:defaults, %{}) |> Map.get(:signed, true) do
+      true ->
+        signed
+
+      false ->
+        signed ++
+          [{dgettext("mishka_gervaz", "Nothing: anyone with the address can start it"), "none"}]
+    end
+  end
+
+  @doc """
+  What the form starts from: a new trigger with the site's defaults, or `trigger`'s own values.
+  """
+  @spec defaults(String.t(), MishkaAutomation.Trigger.t() | nil, String.t() | nil) :: map()
+  def defaults(workflow_id, trigger, site_id) do
+    site = MishkaAutomation.Triggers.Defaults.all(site_id)
+
+    base = %{
+      workflow_id: workflow_id,
+      kind: "schedule",
+      how_often: "day",
+      timezone: site["timezone"],
+      missed: site["missed"],
+      cron: "0 2 * * *",
+      verify: "hmac_sha256",
+      dedupe: true,
+      signed: site["signed"]
+    }
+
+    Map.merge(base, values(trigger))
+  end
+
+  defp values(nil), do: %{}
+
+  defp values(%{settings: settings} = trigger) do
+    %{
+      trigger_id: trigger.id,
+      kind: trigger.type,
+      dedupe: trigger.dedupe,
+      how_often: StartDraft.how_often(settings["cron"]),
+      cron: settings["cron"],
+      timezone: settings["timezone"],
+      missed: settings["missed"],
+      event: settings["event"],
+      only_when: settings["only_when"],
+      verify: settings["verify"],
+      signal: settings["name"]
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+end
+
+defmodule MishkaAutomation.Settings.TriggerForm.Save do
+  @moduledoc """
+  Saves the trigger form (`MishkaAutomation.Settings.TriggerForm`): its answers become the type and
+  settings of a `MishkaAutomation.Trigger`, added or changed as the person. The site is the
+  person's own, or for a master the workflow's.
+  """
+  use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes.StartDraft
+
+  @fields %{name: :signal, type: :kind, settings: :kind}
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    typed = changeset.attributes
+    kind = typed[:kind] || "schedule"
+
+    attributes = %{type: kind, settings: settings(kind, typed), dedupe: typed[:dedupe] != false}
+
+    with {:ok, workflow} <- workflow(typed[:workflow_id], actor),
+         {:ok, trigger} <- save(typed[:trigger_id], workflow, attributes, actor) do
+      {:ok,
+       struct(changeset.resource, %{
+         id: trigger.id,
+         workflow_id: workflow.id,
+         trigger_id: trigger.id,
+         kind: trigger.type,
+         title: trigger.title,
+         secret: trigger.__metadata__[:secret],
+         added?: is_nil(typed[:trigger_id])
+       })}
+    else
+      {:error, %Ash.Error.Invalid{errors: errors}} -> {:error, Enum.map(errors, &on_field/1)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp workflow(id, actor) when is_binary(id) do
+    MishkaAutomation.Workflow
+    |> Ash.get(id, action: :read_any, actor: actor)
+  end
+
+  defp workflow(_id, _actor), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp save(nil, workflow, attributes, actor) do
+    attributes
+    |> Map.put(:workflow_id, workflow.id)
+    |> MishkaAutomation.add_trigger(actor: actor, tenant: workflow.site_id)
+  end
+
+  defp save(id, workflow, attributes, actor) do
+    with {:ok, trigger} <-
+           Ash.get(MishkaAutomation.Trigger, id, actor: actor, tenant: workflow.site_id) do
+      MishkaAutomation.edit_trigger(trigger, attributes, actor: actor, tenant: workflow.site_id)
+    end
+  end
+
+  defp settings("schedule", typed) do
+    %{
+      "cron" => StartDraft.cron(typed[:how_often] || "day", typed[:cron]),
+      "timezone" => typed[:timezone],
+      "missed" => typed[:missed]
+    }
+  end
+
+  defp settings("event", typed), do: %{"event" => typed[:event], "only_when" => typed[:only_when]}
+  defp settings("webhook", typed), do: %{"verify" => typed[:verify]}
+  defp settings("signal", typed), do: %{"name" => typed[:signal]}
+  defp settings(_kind, _typed), do: %{}
+
+  defp on_field(%{field: field} = error) when is_atom(field) and not is_nil(field),
+    do: %{error | field: Map.get(@fields, field, field), path: []}
+
+  defp on_field(error), do: error
+
+  @doc false
+  def fields, do: @fields
+end

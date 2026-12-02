@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Actions.TrimSignals do
+  @moduledoc """
+  The `:trim` action of `MishkaAutomation.Signal` (`MishkaAutomation.Resources.Fragments.SignalTrim`):
+  for the action's site, deletes every signal older than the site's `signal_days`
+  (`MishkaAutomation.Triggers.Defaults`), in one statement and one count before it.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_signals, :trimmed]` after each site's trim, with the measurement
+      `:count` and the metadata `:site_id` and `:days`.
+  """
+
+  use Ash.Resource.Actions.Implementation
+
+  require Ash.Query
+
+  @trimmed [:mishka_cms, :automation_signals, :trimmed]
+
+  @doc "The telemetry event of a trim, see the moduledoc."
+  @spec trimmed_event() :: [atom()]
+  def trimmed_event, do: @trimmed
+
+  @impl Ash.Resource.Actions.Implementation
+  def run(input, _opts, context) do
+    site_id = input.tenant || context.tenant
+    days = MishkaAutomation.Triggers.Defaults.get("signal_days", site_id)
+    before = DateTime.add(DateTime.utc_now(), -days, :day)
+
+    old = Ash.Query.filter(MishkaAutomation.Signal, inserted_at < ^before)
+    count = Ash.count!(old, tenant: site_id, authorize?: false)
+
+    result =
+      Ash.bulk_destroy(old, :trimmed, %{},
+        tenant: site_id,
+        authorize?: false,
+        strategy: [:atomic, :stream],
+        return_records?: false,
+        return_errors?: true
+      )
+
+    case result do
+      %Ash.BulkResult{status: :success} ->
+        :telemetry.execute(@trimmed, %{count: count}, %{site_id: site_id, days: days})
+        {:ok, count}
+
+      %Ash.BulkResult{errors: errors} ->
+        {:error, errors}
+    end
+  end
+end

@@ -104,5 +104,30 @@ defmodule MishkaAutomation do
       define :make_run_export, action: :make
       define :get_run_export, action: :read, get_by: :id
     end
+
+    # Track E
+    resource MishkaAutomation.Trigger do
+      define :list_triggers, action: :of_workflow, args: [:workflow_id]
+      define :add_trigger, action: :add
+      define :edit_trigger, action: :edit
+      define :switch_trigger, action: :switch, args: [:on]
+      define :remove_trigger, action: :remove
+      define :bring_back_trigger, action: :bring_back
+    end
+
+    resource MishkaAutomation.Signal do
+      define :signal_log, action: :log
+    end
+
+    resource MishkaAutomation.Settings.TriggerForm
+    resource MishkaAutomation.Settings.TriggerDefaultsForm
   end
+
+  # Track E
+  @doc """
+  Sends the named signal `name` on `site_id`: every trigger of the site that listens on it starts
+  its workflow (`MishkaAutomation.Triggers.signal/4`). Answers how many triggers were queued.
+  """
+  @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
+  defdelegate signal(site_id, name, payload \\ %{}, opts \\ []), to: MishkaAutomation.Triggers
 end

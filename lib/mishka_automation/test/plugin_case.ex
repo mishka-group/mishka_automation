@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Test.PluginCase do
     * `:card_classes`: `tone/0` is one of the design's, `confirm/0` is nil or a title and a
       button, and `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
+    * `:trigger_types`: `icon/0`, `source/0` and `example/0` are text, `started_by/0` is a kind
+      `MishkaAutomation.Run` keeps, `title/1` and `code/2` answer text for its settings built
+      from nothing (or for none), and `next_at/2`, when given, answers a later time or nil.
   """
 
   use ExUnit.CaseTemplate
@@ -132,6 +135,31 @@ defmodule MishkaAutomation.Test.PluginCase do
     for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
         type <- ["approval", "question"] do
       assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
+  def check!(:trigger_types, plugin) do
+    assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
+
+    assert plugin.started_by() in [:person, :schedule, :event, :webhook, :chat, :signal, :source]
+
+    settings = trigger_settings(plugin.settings())
+    assert is_binary(plugin.title(settings))
+    assert is_binary(plugin.code(settings, %{host: "site.test"}))
+
+    if function_exported?(plugin, :next_at, 2) do
+      now = DateTime.utc_now()
+
+      case plugin.next_at(settings, now) do
+        nil -> :ok
+        %DateTime{} = at -> assert DateTime.compare(at, now) == :gt
+      end
+    end
+  end
+
+  defp trigger_settings(nil), do: %{}
+
+  defp trigger_settings(module) do
+    case module.builder(%{}) do
+      {:ok, struct} -> struct |> Map.from_struct() |> Map.new(fn {k, v} -> {to_string(k), v} end)
+      {:error, _needs_values} -> %{}
     end
   end
 

@@ -1,0 +1,178 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.TriggerDefaultsForm do
+  @moduledoc """
+  The "Defaults for triggers" form of the Settings page's Triggers part (#31): one gervaz form over
+  a resource with no table, saving every default at once for the person's site, or for every site
+  when a master looks at All sites (`MishkaAutomation.Triggers.Defaults.save/3`). A value out of
+  its range is refused under its own field and nothing is saved. It is opened with the site's
+  values in its `defaults`.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :trigger_defaults
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :defaults do
+          fields [:site_id, :timezone, :missed, :signed, :dedupe_hours, :per_minute, :signal_days]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :site_id, :hidden
+
+        field :timezone, :select do
+          options &WorkflowParts.timezone_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time zone of schedules") end
+          end
+        end
+
+        field :missed, :select do
+          options &MishkaAutomation.Settings.TriggerForm.missed_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "When a time was missed") end
+          end
+        end
+
+        field :signed, :toggle do
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "A webhook must be signed") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A new webhook trigger cannot choose \"nothing\". An unsigned call is refused."
+              )
+            end
+          end
+        end
+
+        field :dedupe_hours, :number do
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "The same event twice starts one run, for (hours)")
+            end
+
+            placeholder "24"
+          end
+        end
+
+        field :per_minute, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Starts a minute, for one workflow") end
+            placeholder "60"
+            description fn -> dgettext("mishka_gervaz", "More than this wait in the queue.") end
+          end
+        end
+
+        field :signal_days, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Keep signals for (days)") end
+            placeholder "30"
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:site_id, :timezone, :missed, :signed, :dedupe_hours, :per_minute, :signal_days]
+      manual MishkaAutomation.Settings.TriggerDefaultsForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :site_id, :string, public?: true
+    attribute :timezone, :string, public?: true
+    attribute :missed, :string, public?: true
+    attribute :signed, :boolean, public?: true
+    attribute :dedupe_hours, :string, public?: true
+    attribute :per_minute, :string, public?: true
+    attribute :signal_days, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Settings.TriggerDefaultsForm.Save do
+  @moduledoc """
+  Saves the trigger defaults form (`MishkaAutomation.Settings.TriggerDefaultsForm`) for the
+  person's site; a master saves for the site the page shows (its hidden `site_id`), or for every
+  site on All sites. A switch left off is not posted, so "A webhook must be signed" is saved as off
+  when the form does not name it.
+  """
+  use Ash.Resource.ManualCreate
+
+  alias MishkaAutomation.Triggers.Defaults
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    {site_id, attributes} = Map.pop(changeset.attributes, :site_id)
+
+    typed =
+      attributes
+      |> Map.new(fn {name, value} -> {to_string(name), value} end)
+      |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
+      |> Map.put_new("signed", false)
+
+    case Defaults.save(actor, actor.site_id || blank(site_id), typed) do
+      {:ok, values} ->
+        saved =
+          Map.new(values, fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
+
+        {:ok, struct(changeset.resource, Map.put(saved, :id, Ash.UUID.generate()))}
+
+      {:error, %{} = refused} when not is_struct(refused) ->
+        {:error,
+         Enum.map(refused, fn {name, message} ->
+           Ash.Error.Changes.InvalidAttribute.exception(
+             field: String.to_existing_atom(name),
+             message: message
+           )
+         end)}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp blank(""), do: nil
+  defp blank(site_id), do: site_id
+
+  defp shown(value) when is_integer(value), do: to_string(value)
+  defp shown(value), do: value
+end
