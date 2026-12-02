@@ -24,19 +24,19 @@ defmodule MishkaAutomation.Application do
   @settings [MishkaAutomation.Plugins.AutomationSettings]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
-  # page's own tabs (`admin:page:parts`).
+  # page's own tabs (`dashboard:page_parts`).
   @card_settings [MishkaAutomation.Plugins.CardSettings, MishkaAutomationWeb.Decisions.Parts]
 
-  # Track H: the parts of Automation's Settings page (`admin:page:parts`).
+  # Track H: the parts of Automation's Settings page (`dashboard:page_parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
-  # Track B: the tabs of One run's step record (`admin:page:parts`).
+  # Track B: the tabs of One run's step record (`dashboard:page_parts`).
   @run_page [MishkaAutomation.Plugins.RunPage]
 
-  # Track G: One step type's own tabs and buttons (`admin:page:parts`).
+  # Track G: One step type's own tabs and buttons (`dashboard:page_parts`).
   @step_type_page [MishkaAutomation.Plugins.StepTypePage]
 
-  # Track E: the triggers' parts of One workflow and of Settings (`admin:page:parts`), and the
+  # Track E: the triggers' parts of One workflow and of Settings (`dashboard:page_parts`), and the
   # listeners of the CMS events a trigger may start on.
   @triggers [MishkaAutomationWeb.Triggers.Parts | MishkaAutomation.Triggers.Listeners.all()]
 
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Application do
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
 
-  # Track C: One workflow's own tabs and "More actions" entries (`admin:page:parts`).
+  # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
   @workflow_page [MishkaAutomation.Plugins.WorkflowPage]
 
   @doc """

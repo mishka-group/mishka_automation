@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Plugins.RunPage do
   @moduledoc """
-  One run's (#57) own parts, registered on `"admin:page:parts"`
+  One run's (#57) own parts, registered on `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.run` like any other
   extension's, so the page draws ours and theirs the same way.
 
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Plugins.RunPage do
   The page's other slots, `:fact`, `:panel` and `:header_action`, hold no part of ours.
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 10}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Run.Parts
