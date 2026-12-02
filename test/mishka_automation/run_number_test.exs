@@ -70,34 +70,56 @@ defmodule MishkaAutomation.RunNumberTest do
     end
   end
 
-  test "the shown state follows the state, as #29 lists it" do
-    shown = fn refs ->
-      Ash.calculate!(Run, :shown_state,
-        refs:
+  test "the shown state follows the state and the run's open wait, as #29 lists it" do
+    ctx = site_with_workflow()
+    opts = [tenant: ctx.site.id]
+
+    shown = fn changes, waits ->
+      run =
+        Ash.Seed.seed!(
+          Run,
           Map.merge(
             %{
-              state: :succeeded,
-              sandbox: false,
-              asked: false,
-              waits_for_person: false,
-              waits_for_time: false
+              site_id: ctx.site.id,
+              workflow_id: ctx.workflow.id,
+              number: System.unique_integer([:positive])
             },
-            refs
-          )
-      )
+            changes
+          ),
+          opts
+        )
+
+      for {kind, state} <- waits do
+        Ash.Seed.seed!(
+          MishkaAutomation.Wait,
+          %{
+            site_id: ctx.site.id,
+            run_id: run.id,
+            step_id: "fetch",
+            visit: 1,
+            kind: kind,
+            state: state
+          },
+          opts
+        )
+      end
+
+      run
+      |> Ash.load!(:shown_state, Keyword.put(opts, :authorize?, false))
+      |> Map.fetch!(:shown_state)
     end
 
-    assert shown.(%{state: :queued}) == :run
-    assert shown.(%{state: :running, sandbox: true}) == :run
-    assert shown.(%{state: :waiting, waits_for_person: true}) == :wait
-    assert shown.(%{state: :waiting, waits_for_person: true, waits_for_time: true}) == :wait
-    assert shown.(%{state: :waiting, waits_for_time: true}) == :timer
-    assert shown.(%{state: :waiting}) == :run
-    assert shown.(%{state: :failed, sandbox: true}) == :fail
-    assert shown.(%{state: :cancelled}) == :stopped
-    assert shown.(%{sandbox: true, asked: true}) == :sandbox
-    assert shown.(%{asked: true}) == :asked
-    assert shown.(%{}) == :ok
+    assert shown.(%{state: :queued}, []) == :run
+    assert shown.(%{state: :running, sandbox: true}, []) == :run
+    assert shown.(%{state: :waiting}, decision: :open) == :wait
+    assert shown.(%{state: :waiting}, decision: :open, timer: :open) == :wait
+    assert shown.(%{state: :waiting}, timer: :open, decision: :answered) == :timer
+    assert shown.(%{state: :waiting}, []) == :run
+    assert shown.(%{state: :failed, sandbox: true}, []) == :fail
+    assert shown.(%{state: :cancelled}, []) == :stopped
+    assert shown.(%{state: :succeeded, sandbox: true, asked: true}, []) == :sandbox
+    assert shown.(%{state: :succeeded, asked: true}, []) == :asked
+    assert shown.(%{state: :succeeded}, []) == :ok
   end
 
   test "who started a run reads as one phrase, \"you\" for the reader's own" do

@@ -91,10 +91,23 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     |> String.trim()
   end
 
+  defp card!(ctx, run) do
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open,
+      %{run_id: run.id, step_id: "tell", visit: 1, kind: :decision},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
   test "the rows say each run's number, workflow, state, progress and starter", ctx do
     first = run(ctx)
     run(ctx, %{state: :failed, steps_done: 1, current_step_id: "tell"})
-    run(ctx, %{state: :waiting, steps_done: 1, current_step_id: "tell"})
+    waiting = run(ctx, %{state: :waiting, steps_done: 1, current_step_id: "tell"})
+    card!(ctx, waiting)
 
     view = open(ctx.conn)
 
