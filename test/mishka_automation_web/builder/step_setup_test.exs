@@ -1,0 +1,357 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.StepSetupTest do
+  @moduledoc """
+  A step added from the library is set up in the Step tab's Setup, saved as it is typed: after a
+  reload the draft holds the settings, the form shows them, and the step's line on the canvas says
+  it is set up, for every step type with settings to fill.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => []
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow}
+  end
+
+  defp step_line(view, id) do
+    view
+    |> element("[data-testid=automation-step][data-step='#{id}']")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+  end
+
+  defp saved_step(workflow, id) do
+    {:ok, saved} =
+      Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+    Enum.find(saved.draft["steps"], &(&1["id"] == id))
+  end
+
+  for {type, typed, saved} <- [
+        {"delay", %{"seconds" => "5"}, %{"seconds" => 5}},
+        {"http", %{"url" => "https://example.com"}, %{"url" => "https://example.com"}}
+      ] do
+    test "a new #{type} step keeps its Setup after a reload, and its line says so", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      type = unquote(type)
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      assert step_line(view, type) =~ "not set up yet"
+
+      view
+      |> element("#pb-graph-node-#{type}")
+      |> render_click()
+
+      view
+      |> form("#step-setup-#{type}-form", %{
+        "form" => %{"settings" => unquote(Macro.escape(typed))}
+      })
+      |> render_change()
+
+      refute step_line(view, type) =~ "not set up yet"
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
+
+      assert saved_step(workflow, type)["settings"]
+             |> Map.take(Map.keys(unquote(Macro.escape(saved)))) ==
+               unquote(Macro.escape(saved))
+
+      for {key, value} <- unquote(Macro.escape(saved)) do
+        assert view
+               |> has_element?(
+                 "#step-setup-#{type}-form [name='form[settings][#{key}]'][value='#{value}']"
+               )
+      end
+
+      line = step_line(view, type)
+      refute line =~ "not set up yet"
+      assert line =~ type
+    end
+  end
+
+  test "a step added from the library is chosen and its Step tab opens", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+    assert has_element?(view, "[data-testid=group-rail]")
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
+
+    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-name]", "Wait")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-rail-type][href="/admin/dashboard/automation/library/steps/delay"]),
+             "Wait"
+           )
+
+    assert has_element?(view, "#pb-graph-node-delay[class*=ring-2]")
+  end
+
+  test "a Join step is set up with the group rail's choices and numbers, never the engine's maps",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:join", "container" => "main"})
+
+    view |> element("#pb-graph-node-join") |> render_click()
+
+    form = "#step-setup-join-form"
+    assert has_element?(view, "#{form} select[name='form[settings][join]'] option[value=count]")
+
+    assert has_element?(
+             view,
+             "#{form} select[name='form[settings][on_failure]'] option[value=continue]"
+           )
+
+    for map <- ~w(retry join_options failure_options lane),
+        do: refute(has_element?(view, "#{form} [name='form[settings][#{map}]']"))
+
+    view
+    |> form(form, %{"form" => %{"settings" => %{"join" => "count", "count" => "2"}}})
+    |> render_change()
+
+    {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "join"))
+    assert %{"join" => "count", "count" => 2} = saved_step(workflow, "join")["settings"]
+  end
+
+  test "a Choose a path step gets its rules row by row, and is set up once it has one",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:condition", "container" => "main"})
+
+    view |> element("#pb-graph-node-condition") |> render_click()
+    assert step_line(view, "condition") =~ "not set up yet"
+
+    form = "#step-setup-condition-form"
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+
+    assert has_element?(view, "#{form} select[name='form[rules][0][op]'] option[value=gte]")
+    assert has_element?(view, "#{form} span", "Rule 1")
+    refute render(view) =~ "Rules 1"
+
+    view
+    |> form(form, %{
+      "form" => %{
+        "match" => "any",
+        "rules" => %{"0" => %{"path" => "input.count", "op" => "gte", "value" => "3"}}
+      }
+    })
+    |> render_change()
+
+    refute step_line(view, "condition") =~ "not set up yet"
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+
+    assert %{
+             "match" => "any",
+             "rules" => [%{"path" => "input.count", "op" => "gte", "value" => "3"}]
+           } = saved_step(workflow, "condition")["settings"]
+
+    assert has_element?(view, "#{form} [name='form[rules][0][path]'][value='input.count']")
+
+    view
+    |> element("#{form} [phx-click=remove_nested][phx-value-field=rules][phx-value-index='0']")
+    |> render_click()
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
+    assert saved_step(workflow, "condition")["settings"]["rules"] in [nil, []]
+    assert step_line(view, "condition") =~ "not set up yet"
+  end
+
+  test "an address that names a group opens the Group tab on a fresh load", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+
+    assert has_element?(view, "[data-testid=group-rail]")
+    refute has_element?(view, "[data-testid=step-rail-empty]")
+  end
+
+  test "the Rename window puts the cursor in its Name field as it opens", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
+
+    view |> element("#pb-graph-node-delay") |> render_click()
+    view |> element("#step-rename") |> render_click()
+
+    [mounted] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=builder-form-body]")
+      |> LazyHTML.attribute("phx-mounted")
+
+    assert mounted =~ "focus_first"
+    assert mounted =~ "-form"
+  end
+
+  test "a project's viewer is refused the editor, in words", %{site: site, workflow: workflow} do
+    reader =
+      create_admin(
+        "reader@example.com",
+        site.id,
+        ~w(admin:dashboard:automation:workflow admin:dashboard:automation:project)
+      )
+
+    MishkaAutomation.add_member!(
+      %{project_id: workflow.project_id, user_id: reader.id, role: :viewer},
+      authorize?: false,
+      tenant: site.id
+    )
+
+    conn = log_in(build_conn_for_host("localhost"), reader)
+
+    assert {:error, {:redirect, %{flash: %{"error" => said}}}} =
+             live(conn, Routes.builder_path(workflow.id))
+
+    assert said =~ "editor"
+  end
+
+  describe "a group inside a group" do
+    setup %{site: site, workflow: workflow} do
+      draft = %{
+        "trigger" => %{"type" => "manual"},
+        "groups" => [
+          %{"key" => "main", "name" => "Main"},
+          %{"key" => "each", "name" => "Each"},
+          %{"key" => "after", "name" => "After"}
+        ],
+        "steps" => [],
+        "pipes" => [%{"from" => "main", "to" => "after"}]
+      }
+
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(workflow, draft, authorize?: false, tenant: site.id)
+
+      %{workflow: workflow}
+    end
+
+    defp inside(view, group, parent) do
+      view
+      |> form("#group-setup-#{group}-form", %{"form" => %{"parent" => parent}})
+      |> render_change()
+    end
+
+    defp saved_group(workflow, key) do
+      {:ok, saved} =
+        Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+      Enum.find(saved.draft["groups"], &(&1["key"] == key))
+    end
+
+    test "is chosen on the Group tab, saved, and drawn inside its parent", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+
+      assert has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[value=main]"
+             )
+
+      refute has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[value=each]"
+             )
+
+      inside(view, "each", "main")
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      assert saved_group(workflow, "each")["parent"] == "main"
+      assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
+
+      inside(view, "each", "")
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      refute saved_group(workflow, "each")["parent"]
+    end
+
+    test "a group nested by a drag on the canvas shows its new parent on the open Group tab", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+
+      refute has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[selected][value=main]"
+             )
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_nest", %{"id" => "each", "container" => "main"})
+
+      assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
+
+      assert has_element?(
+               view,
+               "#group-setup-each-form select[name='form[parent]'] option[selected][value=main]"
+             )
+    end
+
+    test "a group with a pipe stays out, as the draft's nesting rule says", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "after"))
+      inside(view, "after", "main")
+
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "after"))
+      refute saved_group(workflow, "after")["parent"]
+    end
+  end
+end

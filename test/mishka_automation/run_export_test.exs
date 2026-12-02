@@ -1,0 +1,176 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.RunExportTest do
+  @moduledoc """
+  The runs export (#29): a file with one line per run and the chosen columns, made at once for
+  today and 7 days and in the background for 30, with "Your export is ready" in the bell; a site's
+  admin never exports another site's run; it is swept after 7 days; and another extension adds a
+  column group.
+  """
+  # One test registers a plugin on a global event.
+  use MishkaAutomation.DataCase, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.RunExport
+  alias MishkaCmsCore.Notify.Notification
+  alias MishkaCmsCore.Test.Installer
+
+  @draft %{
+    "meta" => %{"name" => "Weekly digest"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "wait",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Wait a bit",
+        "settings" => %{"seconds" => 5}
+      }
+    ]
+  }
+
+  setup do
+    ctx = site_with_runs("site")
+    Map.put(ctx, :other, site_with_runs("shop"))
+  end
+
+  defp site_with_runs(name) do
+    site = create_site!(name: name)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+
+    workflow =
+      %{project_id: project.id, draft: @draft}
+      |> MishkaAutomation.create_workflow!(opts)
+      |> MishkaAutomation.publish_workflow!(opts)
+
+    runs =
+      for label <- ["=SUM(A1)", "Telegram"] do
+        %{workflow_id: workflow.id}
+        |> MishkaAutomation.start_run!(opts)
+        |> Ash.Seed.update!(%{
+          state: :succeeded,
+          started_by_kind: :webhook,
+          started_by_label: label,
+          data: %{"ok" => 1}
+        })
+      end
+
+    %{site: site, admin: admin, opts: opts, runs: runs}
+  end
+
+  defp lines(body), do: body |> String.split("\r\n", trim: true)
+
+  test "today's file is made at once, one line per run and the chosen columns", ctx do
+    export =
+      MishkaAutomation.make_run_export!(%{range: :today, columns: ["started_by", "io"]}, ctx.opts)
+
+    assert %{state: :ready, count: 2} = export
+    [header | rows] = lines(export.body)
+
+    assert header ==
+             "run,workflow,project,state,started_at,finished_at,time,started_by,started_by_kind,input,output"
+
+    assert [_one, _two] = rows
+    assert Enum.all?(rows, &String.contains?(&1, "Weekly digest,Content,ok"))
+    assert export.body =~ ~s("{""ok"":1}")
+  end
+
+  test "a cell a spreadsheet would run as a formula is written as text", ctx do
+    export =
+      MishkaAutomation.make_run_export!(
+        %{range: :today, columns: ["started_by"], format: :csv},
+        ctx.opts
+      )
+
+    refute export.body =~ ",=SUM"
+    assert export.body =~ "'=SUM(A1)"
+  end
+
+  test "JSON lines hold one object per run", ctx do
+    export = MishkaAutomation.make_run_export!(%{range: :week, format: :jsonl}, ctx.opts)
+    objects = export.body |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+
+    assert [%{"workflow" => "Weekly digest", "steps_total" => _}, _second] = objects
+  end
+
+  test "a site's admin never exports another site's run", ctx do
+    export = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    assert export.count == 2
+    refute export.body =~ "shop"
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.make_run_export(%{range: :today},
+               actor: ctx.admin,
+               tenant: ctx.other.site.id
+             )
+  end
+
+  test "30 days are made in the background and the bell says the export is ready", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        MishkaAutomation.Resources.Changes.MakeExport.made_event()
+      ])
+
+    export = MishkaAutomation.make_run_export!(%{range: :month}, ctx.opts)
+    assert %{state: :making, body: nil} = export
+
+    assert %{success: 1} = Oban.drain_queue(queue: :automation)
+    assert_received {[:mishka_cms, :automation_export, :made], ^ref, %{runs: 2}, %{range: :month}}
+
+    assert %{state: :ready, count: 2} = Ash.get!(RunExport, export.id, ctx.opts)
+
+    assert [%{title: "Your export is ready", link: link} = notice] =
+             Notification
+             |> Ash.Query.filter(user_id == ^ctx.admin.id)
+             |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+    assert link == MishkaAutomationWeb.Routes.export_path(export.id)
+    assert MishkaCmsCore.Notify.download?(notice), "the bell's link is not a file download"
+  end
+
+  test "only a made export gives its file, named for its range and day", ctx do
+    made = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    making = MishkaAutomation.make_run_export!(%{range: :month}, ctx.opts)
+
+    assert {:ok, %{body: body, filename: "runs-today-" <> _day, content_type: "text/csv"}} =
+             MishkaAutomation.Run.Export.file(made)
+
+    assert body == made.body
+    assert MishkaAutomation.Run.Export.file(making) == :error
+  end
+
+  test "a file is swept after 7 days", ctx do
+    kept = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    old = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+    AshOban.Test.schedule_and_run_triggers({RunExport, :sweep}, with_recursion: true)
+
+    assert [%{id: id}] = Ash.read!(RunExport, ctx.opts)
+    assert id == kept.id
+  end
+
+  test "another extension adds a column group", ctx do
+    :ok =
+      Installer.register!(
+        MishkaAutomation.Test.Plugins.ExportColumns,
+        MishkaAutomation.Run.Export.event()
+      )
+
+    assert {"Label", "test.label"} in MishkaAutomation.Run.Export.options()
+
+    export =
+      MishkaAutomation.make_run_export!(%{range: :today, columns: ["test.label"]}, ctx.opts)
+
+    [header | _rows] = lines(export.body)
+
+    assert String.ends_with?(header, ",label")
+    assert export.body =~ "Telegram"
+  end
+end

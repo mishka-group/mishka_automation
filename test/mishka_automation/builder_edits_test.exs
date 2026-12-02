@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.EditsTest do
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.Builder.{AddPipe, MoveStep, Rename}
+
+  defp make(resource, action, params) do
+    resource
+    |> Ash.Changeset.for_create(action, params, authorize?: false)
+    |> Ash.create(authorize?: false)
+  end
+
+  defp messages({:error, %{errors: errors}}),
+    do: Enum.map(errors, &{&1.field, Exception.message(&1)})
+
+  describe "Rename the step and the group" do
+    test "a step's name is a rename op and #33's sentence" do
+      assert {:ok, edit} = make(Rename, :rename, %{subject: "fetch", name: "Fetch the page"})
+      assert edit.op == %{"kind" => "rename", "id" => "fetch", "label" => "Fetch the page"}
+      assert edit.said =~ ~s(The step is called "Fetch the page" now.)
+      assert edit.select == {:node, "fetch"}
+    end
+
+    test "a step takes 40 characters, a group 24" do
+      long = String.duplicate("a", 30)
+      assert {:ok, _} = make(Rename, :rename, %{subject: "s", name: long})
+
+      refused = make(Rename, :rename, %{subject: "g", of: "group", name: long})
+
+      assert Enum.any?(messages(refused), fn {_field, message} ->
+               message =~ "At most 24 characters."
+             end)
+
+      assert {:ok, %{said: said, select: {:container, "g"}}} =
+               make(Rename, :rename, %{subject: "g", of: "group", name: "Write"})
+
+      assert said =~ ~s(The group is called "Write" now.)
+    end
+  end
+
+  test "a step is not moved to the group it is in" do
+    refused =
+      make(MoveStep, :move, %{subject: "fetch", name: "Fetch", from: "collect", to: "collect"})
+
+    assert Enum.any?(messages(refused), fn {_f, m} -> m =~ "It is already in this group." end)
+
+    assert {:ok, %{op: %{"kind" => "move_node", "container" => "write"}, said: said}} =
+             make(MoveStep, :move, %{
+               subject: "fetch",
+               name: "Fetch",
+               from: "collect",
+               to: "write"
+             })
+
+    assert said =~ ~s("Fetch" was moved.)
+  end
+
+  describe "Add a condition and a pipe, Add a loop" do
+    @pipe %{
+      from: "decide",
+      to: "publish",
+      value: "steps.approve.output",
+      is: "eq",
+      compared_with: "approved",
+      name: "If approved"
+    }
+
+    test "a pipe is a green edge with its condition" do
+      assert {:ok, edit} = make(AddPipe, :add, @pipe)
+      %{"kind" => "add_edge", "item" => item} = edit.op
+
+      assert %{"from" => "decide", "to" => "publish", "tone" => "ok", "label" => "If approved"} =
+               item
+
+      assert item["data"]["condition"] == %{
+               "value" => "steps.approve.output",
+               "is" => "eq",
+               "compared_with" => "approved"
+             }
+
+      assert edit.said =~ ~s(The pipe "If approved" was added to the draft.)
+    end
+
+    test "#33's errors: the same group, a name too long, nothing to compare with" do
+      same = make(AddPipe, :add, %{@pipe | to: "decide"})
+      assert Enum.any?(messages(same), fn {_f, m} -> m =~ "For the same group, add a loop." end)
+
+      long = make(AddPipe, :add, %{@pipe | name: String.duplicate("a", 29)})
+      assert Enum.any?(messages(long), fn {_f, m} -> m =~ "At most 28 characters." end)
+
+      bare = make(AddPipe, :add, %{@pipe | compared_with: nil})
+      assert Enum.any?(messages(bare), fn {_f, m} -> m =~ "compared with" end)
+
+      assert {:ok, _} = make(AddPipe, :add, %{@pipe | compared_with: nil, is: "empty"})
+    end
+
+    test "a loop may go to its own group, keeps its cap on the pipe and says it on the label" do
+      loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{rounds: 2})
+      assert {:ok, edit} = make(AddPipe, :add, loop)
+      item = edit.op["item"]
+      assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, max 2"} = item
+      assert item["data"]["at_cap"] == "pipe"
+      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
+
+      too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
+      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 1, at most 5." end)
+    end
+  end
+end

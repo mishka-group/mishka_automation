@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Decisions.RemindTest do
+  # The engine runs: its Jido processes share the sandbox.
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Plugins.CardSettings
+  alias MishkaAutomation.Test.Engine
+  alias MishkaCmsCore.Sidebar.Counts
+
+  @workflow "admin:dashboard:automation:workflow"
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    runner = create_user_with_permissions!([@workflow], site_id: site.id)
+
+    MishkaAutomation.add_member!(%{project_id: project.id, user_id: runner.id, role: :runner},
+      actor: admin,
+      tenant: site.id
+    )
+
+    draft = %{
+      "meta" => %{"name" => "Reminders"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => %{"prompt" => "Go?", "answered_by" => ["user:" <> admin.id]}
+        }
+      ]
+    }
+
+    workflow =
+      %{project_id: project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
+      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: runner, tenant: site.id)
+    Engine.drain()
+    {:ok, [card]} = MishkaAutomation.deck_waiting(actor: admin, tenant: site.id)
+
+    %{site: site, admin: admin, card: card}
+  end
+
+  defp remind!(ctx, card, now) do
+    card
+    |> Ash.Changeset.for_update(:remind, %{},
+      tenant: ctx.site.id,
+      authorize?: false,
+      context: %{now: now, private: %{ash_oban?: true}}
+    )
+    |> Ash.update!()
+  end
+
+  test "a reminder is sent and the next one set; the quiet hours hold it, not the end", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        [:mishka_cms, :automation_card, :reminded],
+        [:mishka_cms, :automation_card, :held]
+      ])
+
+    day = ~U[2026-12-02 12:00:00Z]
+    sent = remind!(ctx, ctx.card, day)
+
+    assert sent.reminders_sent == 1
+    next = DateTime.add(day, Settings.get().remind_after * 60, :second)
+    assert DateTime.compare(sent.remind_at, next) == :eq
+    assert_receive {[:mishka_cms, :automation_card, :reminded], ^ref, %{sent: 1}, _meta}
+
+    night = ~U[2026-12-02 23:30:00Z]
+    held = remind!(ctx, sent, night)
+
+    assert held.reminders_sent == 1
+    assert DateTime.compare(held.remind_at, ~U[2026-12-03 07:00:00Z]) == :eq
+    assert held.until == ctx.card.until
+    assert_receive {[:mishka_cms, :automation_card, :held], ^ref, %{count: 1}, _meta}
+  end
+
+  test "the menu count follows the open cards of the site", ctx do
+    assert %{"automation.decisions" => {1, :attention}} = Counts.for_viewer(ctx.site.id)
+
+    {:ok, _} =
+      MishkaAutomation.answer_wait(ctx.card, %{"answer" => "approved"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    assert Counts.for_viewer(ctx.site.id)["automation.decisions"] in [nil, {0, :plain}]
+  end
+
+  test "the card settings are registered for the Settings page, with their checks" do
+    keys = CardSettings.definitions() |> Enum.map(& &1.key) |> MapSet.new()
+
+    assert keys == Settings.keys() |> Map.values() |> MapSet.new()
+    assert CardSettings.channels?(["admin", "email"])
+    refute CardSettings.channels?([])
+    refute CardSettings.channels?(["chat"])
+    assert Settings.defaults().ends_after == 24
+    assert Settings.card_hours(nil, nil, Settings.defaults()) == 24
+    assert Settings.card_hours(nil, 2, Settings.defaults()) == 2
+    assert Settings.card_hours(5, 2, Settings.defaults()) == 5
+  end
+end

@@ -1,0 +1,174 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Parts do
+  @moduledoc """
+  The pieces a group mode (`MishkaAutomation.GroupMode`) compiles a group from, public so an
+  extension's mode is a few lines over them: a chain of steps, a together part (a made `fan_out`
+  step, every member, a made `join`), a for-each part (a made `for_each` step, the chain, a made
+  `join`), and the made steps and edges themselves.
+
+  A step made here has an id holding two underscores (`write__join`), which a person's step may
+  not have, so `MishkaAutomation.Workflow.Draft.of/1` can tell it apart. Every step and edge carries
+  the key of its group, so an error the Definition finds on it is shown on the group.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.StepTypes
+
+  @made "__"
+
+  @doc "What a made step's id holds between its group's key and its own name."
+  @spec made() :: String.t()
+  def made, do: @made
+
+  @doc "The part of a group with no members: nothing to enter or leave."
+  @spec empty(map()) :: MishkaAutomation.GroupMode.part()
+  def empty(group), do: %{key: group.key, steps: [], edges: [], entry: nil, exit: nil, on: "ok"}
+
+  @doc """
+  A member as a link of a part: a step is entered and left at itself, on its first outcome; a
+  group sitting inside this one (its compiled part) is entered at its entry and left at its exit.
+  """
+  @spec link(map()) :: map()
+  def link(%{entry: _entry, exit: _exit, steps: _steps} = part), do: part
+
+  def link(step),
+    do: %{entry: step.id, exit: step.id, on: first_outcome(step), steps: [step], edges: []}
+
+  @doc "The members one after the other, each going on with its first outcome."
+  @spec in_order(map(), [map()]) :: MishkaAutomation.GroupMode.part()
+  def in_order(group, members) do
+    links = Enum.map(members, &link/1)
+    last = List.last(links)
+
+    %{
+      key: group.key,
+      steps: Enum.flat_map(links, & &1.steps),
+      edges: Enum.flat_map(links, & &1.edges) ++ link_chain(links, group.key),
+      entry: hd(links).entry,
+      exit: last.exit,
+      on: last.on
+    }
+  end
+
+  @doc "Every member at once, after a made `fan_out` step, gathered by a made `join` step."
+  @spec together(map(), [map()], map()) :: MishkaAutomation.GroupMode.part()
+  def together(group, members, join_settings \\ %{}) do
+    links = Enum.map(members, &link/1)
+
+    fan =
+      made_step(
+        group,
+        "together",
+        "fan_out",
+        gettext("%{group}: start together", group: group.name)
+      )
+
+    join =
+      group
+      |> made_step("join", "join", gettext("%{group}: wait for all", group: group.name))
+      |> settings(join_settings)
+
+    edges =
+      Enum.flat_map(links, fn member ->
+        [
+          edge(fan.id, member.entry, "ok", group: group.key),
+          edge(member.exit, join.id, member.on, group: group.key)
+        ]
+      end)
+
+    %{
+      key: group.key,
+      steps: [fan | Enum.flat_map(links, & &1.steps)] ++ [join],
+      edges: Enum.flat_map(links, & &1.edges) ++ edges,
+      entry: fan.id,
+      exit: join.id,
+      on: "ok"
+    }
+  end
+
+  @doc "The members as a chain once for each item of the list at `items`, gathered by a made `join` step."
+  @spec for_each(map(), [map()], String.t() | nil, map()) :: MishkaAutomation.GroupMode.part()
+  def for_each(group, members, items, join_settings \\ %{}) do
+    each =
+      group
+      |> made_step("each", "for_each", gettext("%{group}: for each item", group: group.name))
+      |> Map.put(:settings, %{"items" => items})
+
+    join =
+      group
+      |> made_step("join", "join", gettext("%{group}: gather the items", group: group.name))
+      |> settings(join_settings)
+
+    links = Enum.map([each | members] ++ [join], &link/1)
+
+    %{
+      key: group.key,
+      steps: Enum.flat_map(links, & &1.steps),
+      edges: Enum.flat_map(links, & &1.edges) ++ link_chain(links, group.key),
+      entry: each.id,
+      exit: join.id,
+      on: "ok"
+    }
+  end
+
+  defp link_chain(links, key) do
+    links
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> edge(from.exit, to.entry, from.on, group: key) end)
+  end
+
+  defp settings(step, settings) when settings == %{}, do: step
+  defp settings(step, settings), do: Map.put(step, :settings, settings)
+
+  @doc "A step the compiler makes for `group`: its id is the group's key, two underscores and `suffix`."
+  @spec made_step(map(), String.t(), String.t(), String.t()) :: map()
+  def made_step(group, suffix, type, name),
+    do: %{id: group.key <> @made <> suffix, type: type, name: name, group: group.key}
+
+  @doc """
+  A made step that fails the run with the group's sentence: where a fallback with nowhere else to
+  go leads.
+  """
+  @spec stop(map(), map()) :: %{steps: [map()], edges: [map()], entry: String.t()}
+  def stop(group, _context) do
+    step =
+      group
+      |> made_step("stop", "caught", gettext("%{group}: stop", group: group.name))
+      |> Map.merge(%{
+        settings: %{"group" => group.name, "fail" => true},
+        retry: %{"max_attempts" => 1}
+      })
+
+    %{steps: [step], edges: [], entry: step.id}
+  end
+
+  @doc "Edges joining `steps` one after the other, each on its first outcome."
+  @spec chain([map()], String.t()) :: [map()]
+  def chain(steps, key) do
+    steps
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> edge(from.id, to.id, first_outcome(from), group: key) end)
+  end
+
+  @doc "An edge, with where it came from (`group:` or `pipe:`, `max_visits:`)."
+  @spec edge(String.t(), String.t(), String.t(), keyword()) :: map()
+  def edge(from, to, on, origin) do
+    origin
+    |> Map.new()
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.merge(%{from: from, to: to, on: on})
+  end
+
+  @doc "The first outcome of a step's type, `ok` for a type that is not registered."
+  @spec first_outcome(map()) :: String.t()
+  def first_outcome(%{type: type}) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> hd(module.__step_type__().outcomes)
+      :error -> "ok"
+    end
+  end
+end

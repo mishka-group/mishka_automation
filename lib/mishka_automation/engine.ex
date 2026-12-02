@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine do
+  @moduledoc """
+  The run engine (ADR 0004): `Jido.Durable` runs each piece of a workflow, AshOban hosts it, and
+  `Run`, `StepRun` and `Wait` rows are the record.
+
+  ## The Jido instance
+
+  Automation has one Jido instance, `instance/0`, whose records go through
+  `Jido.Persistence.Ecto` on the CMS repo into `MishkaAutomation.DurableRecord`. A Jido instance
+  reads and writes its storage when it starts, and in the CMS the repo starts after the
+  extension's application, so the instance is not started at boot: `ensure_started/0` starts it
+  on first use, under `MishkaAutomation.Engine.Instances`, and a later call finds it running.
+  Only the engine's own jobs reach it, never a request, with ids built from a row read under the
+  site's policies, so one instance serves every site.
+  """
+
+  @instance :mishka_automation_jido
+  @namespace "mishka_automation"
+
+  @doc "The name of Automation's Jido instance."
+  @spec instance() :: atom()
+  def instance, do: @instance
+
+  @doc "Starts the Jido instance when it is not running, and answers `:ok` once it is."
+  @spec ensure_started() :: :ok | {:error, term()}
+  def ensure_started do
+    MishkaAutomation.Engine.Instances
+    |> DynamicSupervisor.start_child(child_spec())
+    |> started()
+  end
+
+  defp started({:ok, _pid}), do: :ok
+  defp started({:error, {:already_started, _pid}}), do: :ok
+  defp started({:error, reason}), do: {:error, reason}
+
+  defp child_spec do
+    persistence =
+      {Jido.Persistence.Ecto,
+       repo: Application.fetch_env!(:mishka_cms_core, :repo),
+       schema: MishkaAutomation.DurableRecord}
+
+    Supervisor.child_spec(
+      {Jido, name: @instance, namespace: @namespace, persistence: persistence},
+      id: @instance,
+      restart: :permanent
+    )
+  end
+end

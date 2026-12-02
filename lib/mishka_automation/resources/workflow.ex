@@ -1,0 +1,626 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow do
+  @moduledoc """
+  A workflow of one site: its name, its state, its autonomy level, the draft the Builder edits
+  and the version that runs.
+
+  ## Draft and versions
+
+  The draft is the Builder's `MishkaAutomation.Workflow.Draft` (groups, steps and pipes) as it last
+  saved it, as data, which may still be incomplete; `:save_draft` keeps it and records what
+  compiling and building it says (`MishkaAutomation.Workflow.Draft.definition/1`) in
+  `draft_problems`, so the Builder shows the problems without blocking a save.
+  `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
+  runs; a draft that does not build is refused with the same problems. `:restore` publishes an
+  earlier version again as a new one, so the history only grows.
+
+  ## Who may do what
+
+  The pages and the API open with the workflow area (`admin:dashboard:automation:workflow`). What
+  a person may then do with one workflow is their role in its project
+  (`MishkaAutomation.Resources.Checks.ProjectRole`): a viewer reads it, an editor makes one and
+  saves its draft, a publisher publishes, restores, pauses, archives, moves, lowers and deletes
+  it; moving needs the publisher role in both projects. A master and a
+  person holding all of Automation hold every role.
+
+  ## States
+
+  `draft` (never published), `active`, `paused` (starts nothing; keeps why, who and when),
+  `archived` (hidden from the list, and the only state a workflow can be deleted from).
+
+  The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
+  and an active workflow by its newest run: `running` (queued or running), `waiting`, `failing`
+  (it failed), else `healthy`. The Workflows list reads it with the newest run (`latest_run`), the
+  last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
+  `trigger_kind`) and its steps (`step_count`), all in the page's own read: aggregates and
+  calculations, and two relationship loads for the whole page.
+
+  The list reads with `:lanes` (one site) or `:master_read` (every site, for a master on All
+  sites), a page at a time. Both take `per_state`, which keeps
+  the newest few of each shown state, the Board's columns
+  (`MishkaAutomation.Resources.Preparations.FirstOfEachState`).
+
+  ## Real time
+
+  Every change is broadcast on the endpoint (`Ash.Notifier.PubSub`), so a page updates without a
+  reload, in mishka_gervaz's realtime shape: `automation:workflow:created|updated|destroyed` for
+  every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
+  `automation:workflow:<id>` for one workflow's page.
+
+  Another extension reacts to a workflow through mishka_installer: every action fires
+  `MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook.event_name(MishkaAutomation.Workflow, action)`,
+  such as the one after `:publish`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    fragments: [
+      MishkaAutomation.Resources.Fragments.WorkflowAdmin,
+      # Track G
+      MishkaAutomation.Resources.Fragments.WorkflowStepTypes,
+      # Track C
+      MishkaAutomation.Resources.Fragments.WorkflowPage,
+      # Track E
+      MishkaAutomation.Resources.Fragments.WorkflowTriggers,
+      # Track F
+      MishkaAutomation.Resources.Fragments.WorkflowTemplate
+    ]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  postgres do
+    table "mishka_automation_workflows"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :project, on_delete: :restrict
+      reference :owner, on_delete: :nilify
+      reference :created_by, on_delete: :nilify
+      reference :paused_by, on_delete: :nilify
+      reference :archived_by, on_delete: :nilify
+      reference :live_version, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:site_id, :state]
+      index [:project_id]
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+    dynamic_field :draft,
+      doc: "The Builder's draft as given, keys kept; `MishkaAutomation.Workflow.Draft` checks it."
+
+    field :paused_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+
+    field :level_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+
+    field :archived_reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+  end
+
+  actions do
+    defaults [:read]
+
+    read :lanes do
+      description "Reads the workflows of one site, a page at a time: the Workflows list."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :per_state, :integer do
+        description "Only the newest this many of each shown state, the Board's columns."
+        constraints min: 1, max: 20
+      end
+
+      prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+      prepare build(load: MishkaAutomation.Workflow.Lanes.site_loads())
+    end
+
+    read :master_read do
+      description "Reads the workflows of every site at once: a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :per_state, :integer do
+        description "Only the newest this many of each shown state, the Board's columns."
+        constraints min: 1, max: 20
+      end
+
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
+      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
+    end
+
+    read :read_any do
+      description "Reads a workflow of any site, for the core's site check (TenantIsolation)."
+      multitenancy :bypass
+    end
+
+    create :create do
+      description "Starts a workflow as a draft: a name, and a draft from a template or an import."
+      primary? true
+      accept [:name, :project_id]
+
+      argument :draft, :map do
+        description "A definition to start from, as data; a manual trigger and no steps when empty."
+      end
+
+      argument :start_with, :string do
+        description "How it was started: `empty`, the only way until templates and the assistant come."
+        constraints match: ~r/^empty$/
+      end
+
+      argument :description, :string, constraints: [max_length: 200]
+      argument :level, :integer, constraints: [min: 1, max: 2]
+
+      argument :trigger_type, :string do
+        description "How a workflow started empty starts; with it the answers below build the trigger."
+        constraints match: ~r/^(manual|schedule|webhook|event|chat|signal)$/
+      end
+
+      argument :how_often, :string, constraints: [match: ~r/^(15m|hour|day|week|cron)$/]
+      argument :timezone, :string, constraints: [max_length: 64]
+      argument :cron, :string, constraints: [max_length: 120]
+      argument :event, :string, constraints: [max_length: 120]
+      argument :verify, :string, constraints: [match: ~r/^(hmac_sha256|none)$/]
+      argument :channel, :string, constraints: [max_length: 120]
+      argument :signal, :string, constraints: [max_length: 120]
+
+      argument :owner_id, :uuid do
+        description "Who owns it; the person who makes it when none is given."
+      end
+
+      argument :answered_by, {:array, :uuid}
+      argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
+      argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
+
+      argument :new_project, :string do
+        description "A project to make for it, by name, when none is picked: its maker is the project's first publisher."
+        constraints max_length: 60
+      end
+
+      change Changes.NewProject
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      change Changes.StartDraft
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+
+      emit MishkaAutomation.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [by_id: actor(:id)]
+    end
+
+    update :save_draft do
+      description "Keeps the Builder's draft and what is still wrong with it."
+      require_atomic? false
+      argument :draft, :map, allow_nil?: false
+      validate attribute_does_not_equal(:state, :archived)
+      change Changes.SaveDraft
+    end
+
+    update :publish do
+      description "Builds the draft and makes it the next version, which then runs."
+      require_atomic? false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change {Changes.Publish, source: :draft}
+    end
+
+    update :restore do
+      description "Publishes an earlier version again, as a new version, and makes it the draft."
+      require_atomic? false
+      argument :version_id, :uuid, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change {Changes.Publish, source: :version}
+    end
+
+    update :pause do
+      description "Stops it from starting runs, and keeps why and who."
+      require_atomic? false
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_equals(:state, :active)
+      change set_attribute(:state, :paused)
+      change set_attribute(:paused_reason, arg(:reason))
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change relate_actor(:paused_by, allow_nil?: true)
+    end
+
+    update :resume do
+      description "Lets a paused workflow start runs again."
+      require_atomic? false
+      validate attribute_equals(:state, :paused)
+      change set_attribute(:state, :active)
+      change set_attribute(:paused_reason, nil)
+      change set_attribute(:paused_by_id, nil)
+    end
+
+    update :archive do
+      description "Hides it from the list and stops it; keeps why, when and who."
+      require_atomic? false
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:state, :archived)
+      change set_attribute(:archived_reason, arg(:reason))
+      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change relate_actor(:archived_by, allow_nil?: true)
+    end
+
+    update :move do
+      description "Moves it to another project of the site; publisher in both."
+      require_atomic? false
+      argument :project_id, :uuid, allow_nil?: false
+      validate attribute_does_not_equal(:state, :archived)
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate MishkaAutomation.Resources.Validations.PublisherOfTarget
+      change set_attribute(:project_id, arg(:project_id))
+    end
+
+    update :lower_level do
+      description "Lowers its autonomy level, never raising it, and keeps why."
+      require_atomic? false
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
+      argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
+      change Changes.LowerLevel
+
+      emit MishkaAutomation.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
+        where: [changing(:level)]
+    end
+
+    update :unarchive do
+      description "Brings it back, paused when it has a version and as a draft when not."
+      require_atomic? false
+      validate attribute_equals(:state, :archived)
+      change Changes.Unarchive
+    end
+
+    destroy :destroy do
+      description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived."
+      primary? true
+      require_atomic? false
+      validate MishkaAutomation.Resources.Validations.MayDelete
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    # A master reaches every site's rows; a site user only its own site's.
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer}
+    end
+
+    policy action([:create, :save_draft]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor}
+    end
+
+    policy action([
+             :publish,
+             :restore,
+             :pause,
+             :resume,
+             :archive,
+             :unarchive,
+             :destroy,
+             :move,
+             :lower_level
+           ]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :publisher}
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:workflow"
+
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
+    publish_all :update, [:id]
+    publish_all :destroy, [:id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 120
+    end
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :draft
+      constraints one_of: [:draft, :active, :paused, :archived]
+    end
+
+    attribute :level, :integer do
+      allow_nil? false
+      public? true
+      default 2
+      constraints min: 1, max: 4
+      description "The autonomy level of the draft, 1 (asks every time) to 4 (runs alone)."
+    end
+
+    attribute :draft, :map do
+      allow_nil? false
+      public? true
+      default %{}
+    end
+
+    attribute :draft_problems, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "What `Draft.definition/1` says about the draft: `message`, and `group`, `step` or `pipe`."
+    end
+
+    attribute :level_reason, :string, public?: true
+
+    attribute :paused_reason, :string, public?: true
+
+    attribute :paused_at, :utc_datetime_usec do
+      public? true
+      description "When it was last paused; kept after it is turned on again."
+    end
+
+    attribute :archived_reason, :string, public?: true
+    attribute :archived_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :project, MishkaAutomation.Project do
+      allow_nil? false
+      public? true
+      read_action :read_any
+      description "Who may see, run and change it comes from the roles in this project."
+    end
+
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Hears about failures; the person who made it until another is chosen."
+    end
+
+    belongs_to :live_version, MishkaAutomation.Version do
+      public? true
+      read_action :read_any
+      description "The version that runs; none until the first publish."
+    end
+
+    has_many :runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+    end
+
+    has_one :latest_run, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      from_many? true
+      sort inserted_at: :desc
+      description "Its newest run, the one the Workflows list draws."
+    end
+
+    has_many :recent_runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      sort inserted_at: :desc
+      limit 20
+      description "Its last 20 runs, newest first."
+    end
+
+    has_many :versions, MishkaAutomation.Version do
+      public? true
+      sort number: :desc
+    end
+
+    belongs_to :created_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+    end
+
+    belongs_to :paused_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+    end
+
+    belongs_to :archived_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+    end
+  end
+
+  calculations do
+    calculate :shown_state,
+              :atom,
+              expr(
+                cond do
+                  state == :draft -> :draft
+                  state == :paused -> :paused
+                  state == :archived -> :archived
+                  latest_run_state in [:queued, :running] -> :running
+                  latest_run_state == :waiting -> :waiting
+                  latest_run_state == :failed -> :failing
+                  true -> :healthy
+                end
+              ) do
+      public? true
+      constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
+
+      description "The state the pages show (#75): its own state, and for one that runs, its newest run's."
+    end
+
+    calculate :trigger,
+              :map,
+              expr(
+                if is_nil(live_version_id) do
+                  draft[:trigger]
+                else
+                  live_version.definition[:trigger]
+                end
+              ) do
+      public? true
+
+      description "How it starts: the live version's trigger, or the draft's before the first publish."
+    end
+
+    calculate :trigger_kind,
+              :string,
+              expr(
+                if is_nil(live_version_id) do
+                  draft[:trigger][:type]
+                else
+                  live_version.definition[:trigger][:type]
+                end
+              ) do
+      public? true
+    end
+
+    calculate :step_count,
+              :integer,
+              expr(
+                if is_nil(live_version_id) do
+                  fragment("jsonb_array_length(COALESCE(? -> 'steps', '[]'::jsonb))", draft)
+                else
+                  live_version.step_count
+                end
+              ) do
+      public? true
+    end
+
+    calculate :well_share,
+              :float,
+              expr(
+                if finished_run_count == 0 do
+                  nil
+                else
+                  type(succeeded_run_count, :float) / finished_run_count
+                end
+              ) do
+      public? true
+      description "The share of its finished runs that finished well, `nil` before the first."
+    end
+  end
+
+  aggregates do
+    count :version_count, :versions, public?: true
+
+    first :actor_role, [:project, :members], :role do
+      public? true
+      filter expr(user_id == ^actor(:id))
+      multitenancy :bypass
+      authorize? false
+      description "The role the reader holds in its project, `nil` for none."
+    end
+
+    first :latest_run_state, :runs, :state do
+      public? true
+      sort inserted_at: :desc
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :run_count, :runs do
+      public? true
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :finished_run_count, :runs do
+      public? true
+      filter expr(state in [:succeeded, :failed])
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :succeeded_run_count, :runs do
+      public? true
+      filter expr(state == :succeeded)
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :runs_today, :runs do
+      public? true
+      filter expr(inserted_at >= fragment("date_trunc('day', timezone('UTC', now()))"))
+      multitenancy :bypass
+      authorize? false
+    end
+  end
+end

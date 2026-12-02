@@ -1,0 +1,237 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.NotesSection do
+  @moduledoc false
+  use Phoenix.Component
+
+  def call(%{page: "automation.settings", kind: :section, parts: parts} = data) do
+    part = %{
+      key: "test_extension.notes",
+      label: "Notes",
+      order: 10,
+      render: {__MODULE__, :draw},
+      count: {__MODULE__, :count}
+    }
+
+    {:reply, %{data | parts: parts ++ [part]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def draw(assigns), do: ~H(<p data-testid="notes-section">Notes</p>)
+
+  def count(_record), do: 2
+end
+
+defmodule MishkaAutomationWeb.SettingsPageTest do
+  @moduledoc """
+  The Settings page: its parts come from the page parts event and are picked from the address, a
+  site's Automation is switched off with a reason and on again, and the site's limits are edited
+  in place, checked, saved together, put back to their defaults and followed live.
+  """
+  # serve_localhost!/1 caches the master site for the whole node; the parts plugin rebuilds a
+  # global event; the settings cache is every test's.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Defaults, SiteLimits, Switch}
+  alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+
+  @path "/admin/dashboard/automation/settings"
+  @limits @path <> "?section=limits"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    conn = log_in(build_conn_for_host(), admin)
+    %{admin: admin, site_conn: conn}
+  end
+
+  defp open(conn, path \\ @path <> "?section=limits") do
+    {:ok, view, _html} = live(conn, path)
+    view
+  end
+
+  defp limits_form(view), do: element(view, "#site-limits-0-form")
+
+  # What the page hears for its part reaches it in a later message (`send_update/3`), and a toast
+  # the part says in one more: each render waits for the messages sent before it.
+  defp settled(view) do
+    render(view)
+    render(view)
+    render(view)
+  end
+
+  test "only the registered parts are in the menu; an unknown section opens the first", ctx do
+    view = open(ctx.site_conn, @path <> "?section=nope")
+
+    assert has_element?(view, "[data-testid=settings-menu-connections][aria-selected=true]")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "4")
+    assert has_element?(view, "[data-testid=settings-connections]")
+    refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
+
+    Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())
+    view = open(ctx.site_conn, @path <> "?section=test_extension.notes")
+
+    assert has_element?(view, "[data-testid=notes-section]")
+    assert has_element?(view, "[data-testid=settings-menu-test_extension\\.notes-count]", "2")
+
+    view |> element("[data-testid=settings-menu-limits]") |> render_click()
+    assert_patch(view, @path <> "?section=limits")
+    assert has_element?(view, "[data-testid=settings-limits]")
+  end
+
+  describe "the switch" do
+    test "off with a reason: the band says who and why, and Undo turns it on again", ctx do
+      view = open(ctx.site_conn)
+      refute has_element?(view, "[data-testid=settings-off-band]")
+
+      view |> element("[data-testid=settings-switch]") |> render_click()
+      assert render(view) =~ "Switch Automation off on localhost?"
+
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert render(view) =~ "Please say why, in a few words."
+      assert Switch.on?(ctx.site.id)
+
+      render_submit(view, "question_confirm", %{"reason" => "Moving the shop"})
+
+      refute Switch.on?(ctx.site.id)
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-off-band]",
+               "Automation is off on localhost"
+             )
+
+      assert has_element?(view, "[data-testid=settings-off-why]", "Moving the shop")
+      assert has_element?(view, "[data-testid=settings-switch][aria-checked=false]")
+
+      send(view.pid, {:toast_undo, {:switch_on, ctx.site.id}})
+      refute has_element?(view, "[data-testid=settings-off-band]")
+      assert Switch.on?(ctx.site.id)
+    end
+
+    test "Run now on a site switched off is refused with the sentence, and starts nothing", ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      project = MishkaAutomation.create_project!(%{name: "Ops"}, opts)
+
+      draft = %{
+        "meta" => %{"name" => "Digest"},
+        "trigger" => %{"type" => "manual"},
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "wait",
+            "group" => "main",
+            "type" => "delay",
+            "name" => "Wait",
+            "settings" => %{"seconds" => 1}
+          }
+        ]
+      }
+
+      %{project_id: project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts)
+      |> MishkaAutomation.publish_workflow!(opts)
+
+      {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "Moving")
+
+      view = open(ctx.site_conn, "/admin/dashboard/automation/workflows")
+      render_async(view)
+      render_async(view)
+      view |> element("[data-testid=workflow-row] button[title='Run now']") |> render_click()
+      render_click(view, "window_opened", %{"id" => "run-window"})
+
+      html =
+        view |> form("[id^=run-form] form") |> render_submit(%{"form" => %{"reason" => "Go"}})
+
+      assert html =~ "Automation is switched off on this site"
+      assert MishkaAutomation.list_runs!(opts) == []
+    end
+
+    test "a switch turned in another window shows at once", ctx do
+      view = open(ctx.site_conn)
+      {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "Elsewhere")
+
+      assert has_element?(view, "[data-testid=settings-off-band]")
+
+      view |> element("[data-testid=settings-on-again]") |> render_click()
+      refute has_element?(view, "[data-testid=settings-off-band]")
+    end
+
+    test "a master on All sites edits every site's limits and has no switch", ctx do
+      view = open(ctx.conn, @limits)
+
+      refute has_element?(view, "[data-testid=settings-switch]")
+      assert has_element?(view, "[data-testid=settings-limits-every-site]")
+      assert has_element?(view, "[data-testid=settings-site-select]")
+    end
+  end
+
+  describe "the limits" do
+    test "a value out of range is refused under the field and nothing is saved", ctx do
+      view = open(ctx.site_conn, @limits)
+
+      limits_form(view) |> render_change(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
+      assert has_element?(view, "[data-testid=settings-limits-dirty]")
+
+      html =
+        limits_form(view) |> render_submit(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
+
+      assert html =~ "Items in one loop: Between 1 and"
+      assert Defaults.get(ctx.site.id).groups.max_items == 1000
+    end
+
+    test "saved together, read by the engine; Nothing changed; back to the defaults", ctx do
+      view = open(ctx.site_conn, @limits)
+
+      view |> element("[data-testid=settings-limits-save]") |> render_click()
+      assert settled(view) =~ "Nothing changed."
+
+      typed = %{"form" => %{"limits" => %{"longest_run" => "3", "count_waiting" => "true"}}}
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert settled(view) =~ "The limits are saved."
+      assert %{max_seconds: 10_800, count_waiting: true} = Defaults.get(ctx.site.id).runs
+      refute has_element?(view, "[data-testid=settings-limits-dirty]")
+
+      view |> element("[data-testid=settings-limits-defaults]") |> render_click()
+      assert render(view) =~ "Put every limit back to its default?"
+      render_submit(view, "question_confirm", %{})
+
+      assert settled(view) =~ "The limits are back to their defaults."
+      assert %{max_seconds: 86_400, count_waiting: false} = Defaults.get(ctx.site.id).runs
+    end
+
+    test "a save in another window is announced, not written over what is typed", ctx do
+      view = open(ctx.site_conn, @limits)
+      limits_form(view) |> render_change(%{"form" => %{"limits" => %{"journal_days" => "40"}}})
+
+      rows = SiteLimits.rows(ctx.site.id)
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"journal_days" => 50})
+
+      settled(view)
+      assert has_element?(view, "[data-testid=settings-limits-theirs]")
+
+      view |> element("[data-testid=settings-limits-discard]") |> render_click()
+      assert settled(view) =~ "Your changes were discarded."
+      refute has_element?(view, "[data-testid=settings-limits-theirs]")
+    end
+
+    test "a site admin cannot write another site's limits", ctx do
+      other = create_site!()
+      rows = SiteLimits.rows(other.id)
+
+      assert {:error, _refused} =
+               SiteLimits.save(ctx.admin, other.id, rows, %{"journal_days" => 10})
+
+      assert SiteLimits.journal_days(other.id) == 90
+    end
+  end
+end

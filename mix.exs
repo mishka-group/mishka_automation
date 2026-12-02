@@ -16,6 +16,7 @@ defmodule MishkaAutomation.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      compilers: compilers(Mix.env()),
       consolidate_protocols: Mix.env() != :dev,
       aliases: aliases(),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -37,6 +38,12 @@ defmodule MishkaAutomation.MixProject do
       ]
     ]
   end
+
+  # `:ash_signals` finds every listener of each Ash signal once per build and writes its dispatch
+  # modules into the project that compiles it, so only the top project may run it: the CMS does,
+  # for every extension. This suite, run on its own, is the top project.
+  defp compilers(:test), do: [:ash_signals] ++ Mix.compilers()
+  defp compilers(_env), do: Mix.compilers()
 
   defp description do
     "Workflows, durable runs, human decisions, AI agents and an MCP hub for Mishka CMS, as an extension."
@@ -65,19 +72,48 @@ defmodule MishkaAutomation.MixProject do
   def application do
     [
       extra_applications: [:logger],
-      mod: {MishkaAutomation.Application, []}
+      mod: {MishkaAutomation.Application, []},
+      # The engine's Oban queues: runs, and the branches of a group (their own, so a group of
+      # many items never holds every slot runs, wakes and expiries need). The CMS adds every extension's declared queues to its own Oban
+      # config (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
+      # triggers have their queue without the host naming Automation; the host's own entry wins.
+      env: [oban_queues: [automation: 10, automation_branches: 10]]
     ]
   end
 
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      # Jido asks whether OpenTelemetry is there at every Durable checkpoint; with no module the
+      # code server searches every code path each time (87 times per run). The API alone, with no
+      # SDK, answers at once and records nothing (ADR 0005).
+      {:opentelemetry_api, "~> 1.5"},
+      # The AI and agent line is Jido 3 (ADR 0002). Jido 3 is one package (actions, signals, AI)
+      # in beta, so it comes from main at a pinned commit, ahead of the one ash_jido's release/v3
+      # names: the engine needs Jido.Durable as it is on main (ADR 0004). A pin moves only in its
+      # own commit, after the suite passes. `override` makes this pin the one Mix uses.
+      {:jido,
+       github: "agentjido/jido", ref: "14424fe453919d518410e3bbd4b959a7981056bc", override: true},
+      # Ash resources and actions as Jido actions, for Jido 3. Its Hex 3.0.0-beta.1 pins zoi 0.18.7
+      # and cannot sit beside Jido 3, so the release/v3 branch.
+      {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
+      # CMS actions as tools for agents and MCP, vectors for memory.
+      {:ash_ai, "~> 1.5.6"},
       # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
       {:ash, "~> 3.37"},
       {:ash_postgres, "~> 2.15"},
       {:ash_phoenix, "~> 2.3"},
+      # The engine's host: it starts, resumes and recovers the pieces of a run (ADR 0004).
+      {:oban, "~> 2.24"},
+      {:ash_oban, "~> 0.10"},
       # Every struct and map-shaped value, inside a resource or outside it.
       {:guarded_struct, "~> 0.1.11"},
+      # A schedule trigger's cron line is checked when the workflow is saved.
+      {:crontab, "~> 1.2"},
+      # Step types reach other servers through it (`MishkaAutomation.StepTypes.Net`).
+      {:req, "~> 0.7"},
+      # Every outside request and every publish is a span a host can watch and a test can wait on.
+      {:telemetry, "~> 1.4"},
       # LiveView tests read the page through it.
       {:lazy_html, "~> 0.1", only: :test},
       # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin
@@ -87,6 +123,11 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:mishka_installer, "~> 0.1.18"),
       # Every admin table and form.
       mishka_dep(:mishka_gervaz, "~> 0.0.13"),
+      # The slug of a project, for its address.
+      mishka_dep(:mishka_slug, "~> 0.0.3"),
+      # The workflow builder is a kind of its editor (`MishkaAutomationWeb.Builder.WorkflowKind`).
+      # Optional: a host without the builder has no workflow builder, and nothing else changes.
+      mishka_dep(:mishka_cms_builder, "~> 0.0.2", optional: true),
       {:igniter, "~> 0.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
@@ -103,14 +144,14 @@ defmodule MishkaAutomation.MixProject do
   # A Mishka package is its sibling checkout `../<name>` when there is one, and its Hex release
   # otherwise. Only a git checkout counts, so the copy Mix fetched into a host's `deps/` never does,
   # and a `hex.*` task (`mix hex.build`, `mix hex.publish`) always takes Hex, as a package must.
-  defp mishka_dep(name, requirement) do
+  defp mishka_dep(name, requirement, opts \\ []) do
     sibling? =
       File.dir?(Path.expand("../#{name}/.git", __DIR__)) and
         not Enum.any?(System.argv(), &String.starts_with?(&1, "hex."))
 
     case sibling? do
-      true -> {name, path: "../#{name}"}
-      false -> {name, requirement}
+      true -> {name, [path: "../#{name}"] ++ opts}
+      false -> {name, requirement, opts}
     end
   end
 

@@ -8,23 +8,89 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
   setup :serve_localhost!
 
   test "the sidebar entry opens the Automation dashboard for an admin", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
 
     assert has_element?(view, "[data-testid=automation-home]")
+    assert has_element?(view, "h1", "Everything that is working for you")
+    assert has_element?(view, "[data-testid=list-empty]", "No workflow yet")
   end
 
-  test "the entry is one link under Plugins, and every page is gated by it" do
-    assert [%{key: "automation", group: "plugins", path: "/admin/dashboard/automation"}] =
-             MishkaAutomationWeb.SidebarMenu.items()
+  test "the page carries the design's motion styles once", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
 
+    # The test host serves no CSP nonce; the real host does, and `design_styles/1` passes it on
+    # (`MishkaAutomationWeb.ComponentsTest`).
+    assert view |> element("style[data-testid=automation-styles]") |> render() =~ "mk-stripes"
+  end
+
+  test "any Automation area opens the pages, and nothing else does" do
+    site = create_site!()
+    gate = [permissions: MishkaAutomationWeb.SidebarMenu.permissions("automation")]
+
+    workflows =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: site.id)
+
+    blog = create_user_with_permissions!(["admin:dashboard:blog:post"], site_id: site.id)
+
+    assert AccessPermissions.match?(workflows, %{}, gate)
+    refute AccessPermissions.match?(blog, %{}, gate)
+  end
+
+  test "the workflow builder is routed to the builder's page with the kind's key, and gated by the workflow area" do
+    assert [
+             {:live, "/automation/workflows/:id/edit", MishkaCmsBuilderWeb.Live.BuilderLive,
+              :"automation.workflow"}
+           ] =
+             MishkaAutomationWeb.Routes.routes(:admin_standalone)
+
+    assert MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.builder") ==
+             MishkaCmsCore.Builder.Kind.Info.editor_permissions!(
+               MishkaAutomationWeb.Builder.WorkflowKind
+             )
+
+    assert MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch") ==
+             "/admin/dashboard/automation/workflows/w1/edit?step=fetch"
+
+    assert MishkaCmsCore.Builder.Kind.Info.editor_selection_params!(
+             MishkaAutomationWeb.Builder.WorkflowKind
+           )
+           |> Keyword.take([:node, :container]) == [node: "step", container: "group"]
+
+    assert {:ok, "The builder needs a wide screen." <> _rest} =
+             MishkaCmsCore.Builder.Kind.Info.chrome_narrow_notice(
+               MishkaAutomationWeb.Builder.WorkflowKind
+             )
+  end
+
+  test "the entry is a link under Plugins with its pages under it, and every page is gated" do
+    assert [
+             %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
+             %{key: "automation.workflows", parent: "automation"},
+             %{key: "automation.workflows.show", nav: false, mark: "automation.workflows"},
+             %{key: "automation.runs", parent: "automation.workflows"},
+             %{key: "automation.runs.show", nav: false, mark: "automation.runs"},
+             %{key: "automation.templates", parent: "automation.workflows"},
+             %{key: "automation.decisions", parent: "automation"},
+             %{key: "automation.library.step", nav: false, mark: "automation.workflows"},
+             %{key: "automation.settings", parent: "automation"},
+             %{key: "automation.workflows.builder", nav: false, mark: "automation.workflows"}
+           ] = MishkaAutomationWeb.SidebarMenu.items()
+
+    # A page with a record in its address is declared by the part before it, which keeps its
+    # entry marked while it is open.
     for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
+      static = path |> String.split("/:") |> hd()
+
       assert Enum.any?(
                MishkaAutomationWeb.SidebarMenu.items(),
-               &(&1.module == module and &1.path == "/admin/dashboard" <> path)
-             )
+               &(&1.module == module and &1.path == "/admin/dashboard" <> static)
+             ),
+             path
     end
   end
 end

@@ -1,0 +1,386 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepRun do
+  @moduledoc """
+  One attempt of one step of a `MishkaAutomation.Run`, at one visit: its state, outcome, output,
+  error, the stable key it ran under (`run:step:visit`) and its times. A later attempt or a loop's
+  next visit is a new row. A step run made inside a branch of a group carries its `branch_id`.
+  Only the engine writes them; reading follows the run's project role.
+
+  ## The gate
+
+  The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
+  branches it opened (`branches_total`), how many must succeed (`branches_needed`, the join's
+  `count`), how many may run at once (`window`), what a failure does (`on_failure`), the counts so
+  far (`branches_ok`, `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track X
+      MishkaAutomation.Resources.Fragments.StepRunRecord,
+      # Track B
+      MishkaAutomation.Resources.Fragments.StepRunKept
+    ]
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Signals
+
+  postgres do
+    table "mishka_automation_step_runs"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :run, on_delete: :delete
+      reference :branch, on_delete: :delete
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :record do
+      description "The engine records a piece before it runs; running it again finds the same row."
+      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id, :input]
+      upsert? true
+      upsert_identity :one_per_execution
+      upsert_fields []
+    end
+
+    create :open_gate do
+      description "The engine opens a fan-out's or for-each's gate: its own step run, which counts its branches."
+
+      accept [
+        :run_id,
+        :branch_id,
+        :step_id,
+        :type,
+        :visit,
+        :key,
+        :execution_id,
+        :join_step_id,
+        :branches_total,
+        :branches_needed,
+        :branches_ok,
+        :window,
+        :join,
+        :on_failure,
+        :rule_options,
+        :deadline_at
+      ]
+
+      change set_attribute(:state, :waiting)
+      upsert? true
+      upsert_identity :one_per_execution
+      upsert_fields []
+    end
+
+    read :gate do
+      description "One gate by its id; a branch's end reads it with a row lock (`Changes.LockGate`)."
+      argument :id, :uuid, allow_nil?: false
+      get? true
+      filter expr(id == ^arg(:id))
+    end
+
+    read :open_gates_of_run do
+      description "A run's gates still open: the ones `:run_cancelled` closes as cancelled."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and not is_nil(join_step_id) and is_nil(closed_at))
+      pagination keyset?: true, required?: false
+    end
+
+    read :gate_at do
+      description "A run's gate of one fan-out step at one visit: the round a retried group keeps what succeeded of."
+      argument :run_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+
+      filter expr(
+               run_id == ^arg(:run_id) and step_id == ^arg(:step_id) and visit == ^arg(:visit) and
+                 not is_nil(join_step_id)
+             )
+    end
+
+    read :open_gates_under do
+      description "The open gates of a closing gate's branches: groups inside the group, cancelled after commit."
+      argument :gate_id, :uuid, allow_nil?: false
+
+      filter expr(
+               branch.gate_id == ^arg(:gate_id) and not is_nil(join_step_id) and is_nil(closed_at)
+             )
+
+      pagination keyset?: true, required?: false
+    end
+
+    read :of_run do
+      description "A run's step runs: the execution ids whose Jido.Durable records are deleted once it ended."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id))
+    end
+
+    read :open_in_gate do
+      description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting])
+    end
+
+    update :count_branch do
+      description "A branch ended (`:branch_ended`, inline, under the gate's lock): two atomic adds, then the gate's rule."
+      require_atomic? false
+      argument :ok, :integer, allow_nil?: false
+      argument :failed, :integer, allow_nil?: false
+      change atomic_update(:branches_ok, expr(branches_ok + ^arg(:ok)))
+      change atomic_update(:branches_failed, expr(branches_failed + ^arg(:failed)))
+      emit Signals, :slot_freed, dynamic?: true
+      change Changes.CloseGate
+    end
+
+    update :close_gate do
+      description "The gate's rule is met, or its run was cancelled: its open branches are skipped and, unless cancelled, its run wakes at the join."
+      require_atomic? false
+
+      argument :closed_as, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:succeeded, :failed, :cancelled]]
+
+      argument :closed_reason, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:rule, :timed_out, :cancelled]]
+
+      change filter(expr(is_nil(closed_at)))
+      change set_attribute(:closed_as, arg(:closed_as))
+      change set_attribute(:closed_reason, arg(:closed_reason))
+      change set_attribute(:state, arg(:closed_as))
+      change set_attribute(:closed_at, &DateTime.utc_now/0)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit Signals, :gate_closed, fields: [gate_id: :id]
+      emit Signals, :wait_ended, dynamic?: true
+      emit Signals, :inner_gate_closed, dynamic?: true
+      change Changes.WakeJoin
+    end
+
+    update :cancel_gate do
+      description "Its run was cancelled (`:run_cancelled`, after commit): the gate closes as cancelled, which skips its branches and wakes nothing."
+      require_atomic? false
+      change filter(expr(is_nil(closed_at)))
+      change set_attribute(:closed_as, :cancelled)
+      change set_attribute(:closed_reason, :cancelled)
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:closed_at, &DateTime.utc_now/0)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit Signals, :gate_closed, fields: [gate_id: :id]
+      change Changes.WakeJoin
+    end
+
+    update :skip do
+      description "Its branch's gate closed while it ran or waited (`:gate_closed`)."
+      change set_attribute(:state, :skipped)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :slice do
+      description "A checkpointing step did a part of its work: its checkpoint, its calls and its time so far."
+      require_atomic? false
+      argument :checkpoint, :map
+      argument :ran_ms, :integer, allow_nil?: false
+      change set_attribute(:checkpoint, arg(:checkpoint))
+      change atomic_update(:slices, expr(slices + 1))
+      change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
+    end
+
+    update :settle do
+      description "The engine writes how the piece ended."
+      accept [:state, :outcome, :output, :error, :finished_at, :recorded]
+    end
+  end
+
+  policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [
+      action([:record, :open_gate, :slice, :settle, :close_gate]),
+      AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    bypass [action_type(:read), signal_in(Signals, :branch_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action(:count_branch), signal_in(Signals, :branch_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action([:open_gates_of_run, :cancel_gate]), signal_in(Signals, :run_cancelled)] do
+      authorize_if always()
+    end
+
+    bypass [action([:open_gates_under, :cancel_gate]), signal_in(Signals, :gate_closed)] do
+      authorize_if always()
+    end
+
+    bypass [action([:open_in_gate, :skip]), signal_in(Signals, :gate_closed)] do
+      authorize_if always()
+    end
+
+    policy action([
+             :gate,
+             :open_in_gate,
+             :record,
+             :open_gate,
+             :slice,
+             :settle,
+             :count_branch,
+             :close_gate,
+             :cancel_gate,
+             :open_gates_of_run,
+             :open_gates_under,
+             :skip
+           ]) do
+      forbid_if always()
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:step_run"
+
+    publish_all :create, [:run_id]
+    publish_all :update, [:run_id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :step_id, :string, allow_nil?: false, public?: true
+    attribute :type, :string, allow_nil?: false, public?: true
+    attribute :visit, :integer, allow_nil?: false, default: 1, public?: true
+    attribute :attempt, :integer, allow_nil?: false, default: 1, public?: true
+    attribute :key, :string, allow_nil?: false, public?: true
+    attribute :execution_id, :string, allow_nil?: false, public?: true
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :running
+      constraints one_of: [:running, :succeeded, :failed, :waiting, :skipped, :cancelled, :kept]
+    end
+
+    attribute :outcome, :string, public?: true
+    attribute :output, :map, public?: true
+    attribute :error, :string, public?: true
+    attribute :finished_at, :utc_datetime_usec, public?: true
+
+    attribute :join_step_id, :string, public?: true, description: "A gate's: its join step."
+    attribute :branches_total, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_needed, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_ok, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :branches_failed, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :window, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :join, :string do
+      allow_nil? false
+      default "all"
+      public? true
+      description "A gate's: the key of its join rule (`MishkaAutomation.JoinRule`)."
+    end
+
+    attribute :on_failure, :string do
+      allow_nil? false
+      default "fail"
+      public? true
+      description "A gate's: the key of its failure rule (`MishkaAutomation.FailureRule`)."
+    end
+
+    attribute :rule_options, :map do
+      allow_nil? false
+      default %{}
+      public? true
+      description "A gate's: its join and failure rules' own options."
+    end
+
+    attribute :deadline_at, :utc_datetime_usec,
+      public?: true,
+      description: "A gate's: when its group's time limit passes; nil for none."
+
+    attribute :closed_reason, :atom,
+      public?: true,
+      constraints: [one_of: [:rule, :timed_out, :cancelled]]
+
+    attribute :slices, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "How many checkpointed calls the step made so far."
+
+    attribute :checkpoint, :map,
+      public?: true,
+      description: "The state a checkpointing step handed back, for its next call."
+
+    attribute :run_ms, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "The time the step ran, over all its slices."
+
+    attribute :closed_as, :atom,
+      public?: true,
+      constraints: [one_of: [:succeeded, :failed, :cancelled]]
+
+    attribute :closed_at, :utc_datetime_usec, public?: true
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :branch, MishkaAutomation.Branch, public?: true
+    has_many :branches, MishkaAutomation.Branch, destination_attribute: :gate_id, public?: true
+  end
+
+  signals_in do
+    from Signals do
+      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
+      on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
+
+      on :gate_closed, :cancel_inner_gates,
+        action: :cancel_gate,
+        read_action: :open_gates_under,
+        args: [:gate_id],
+        delivery: {AshOban.Signals, queue: :automation}
+
+      on :run_cancelled, :cancel_gate,
+        read_action: :open_gates_of_run,
+        args: [:run_id],
+        delivery: {AshOban.Signals, queue: :automation}
+    end
+  end
+
+  identities do
+    identity :one_per_execution, [:execution_id]
+  end
+end

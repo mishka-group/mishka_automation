@@ -1,0 +1,663 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
+  @moduledoc """
+  One workflow's page (#56) at `/admin/dashboard/automation/workflows/:id`, its tab in the address
+  (`?tab=`): its head (trail, name, state pill, level and version chips, the buttons of its state
+  and "More actions"), the one banner of its state, which stays when the tab changes, and its tabs.
+
+  The page is thin. The workflow, its newest run, that run's step records and the card it waits
+  on are one read (`MishkaAutomationWeb.Workflow.Page.read/2`); a workflow the person may not
+  read, or none, is "not here". What the buttons do is `MishkaAutomationWeb.Workflow.Actions`, the
+  same as on the Workflows page; how it draws is `MishkaAutomationWeb.Workflow.Parts`.
+
+  ## Parts
+
+  Everything another extension may add comes through `MishkaCmsCoreWeb.Live.Admin.PageParts`
+  for the page `automation.workflow`, ours registered the same way
+  (`MishkaAutomation.Plugins.WorkflowPage`):
+
+    * `:tab`: the tabs; an unknown `tab=` opens the first. Each tab reads its own data when it
+      opens, and a "Try again" of one of its blocks (`MishkaCmsCoreWeb.Live.Admin.Panel`'s
+      `panel_retry`) is handed to the open tab's component as `retry: key`;
+    * `:menu_item`: the entries of "More actions", pressed through their `handle`;
+    * `:header_action`: buttons after the page's own, pressed through their `handle`;
+    * `:banner`: drawn under the state's banner.
+
+  Every part is given the context `%{actor:, site_id:, record: workflow}`. A message the page
+  does not handle itself (a tab's gervaz form saved, its Undo, a broadcast it follows) is handed to
+  the shown tab as `heard: message`, so a tab LiveComponent answers its own. While the Settings
+  tab's form holds changes, changing tab asks "Discard your changes?" first (the core's
+  `Windows.attach/2` `inline:` and `RecordPage.tabs/1` `guard`). A tab draws its own window and
+  has the page open or close it with `{:workflow_window, :open | :close, id}`
+  (`MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one whose form holds changes asks first.
+
+  ## Live
+
+  Once connected it follows its workflow and its versions, its site's runs (another workflow's
+  are dropped) and cards, and its newest run with its steps (`MishkaAutomation.Topics`). A burst
+  of changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): the head, the
+  banner and the lane, and the open tab is told (`changed: true`) to read its blocks again. A
+  card's time left counts down in the browser (`LivePage.countdown/1`).
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission,
+      MishkaAutomationWeb.SidebarMenu.permissions("automation.workflows.show")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaAutomation.{Run, Topics}
+  alias MishkaAutomation.Workflow.{LowerForm, SettingsForm}
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.JS
+
+  @page "automation.workflow"
+
+  @impl true
+  def mount(_params, _session, socket) do
+    new_socket =
+      socket
+      |> assign(
+        page_title: gettext("Workflow"),
+        workflow: nil,
+        tabs: [],
+        tab: nil,
+        menu: [],
+        header_parts: [],
+        banners: [],
+        params: %{},
+        form_round: 0,
+        run_sandbox: false,
+        step: nil,
+        step_numbers: nil,
+        version: nil,
+        moving: nil
+      )
+      |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
+      |> Toast.attach()
+      |> MishkaGervaz.Table.Realtime.attach()
+
+    {:ok, new_socket}
+  end
+
+  @impl true
+  def handle_params(%{"id" => id} = params, _uri, socket) do
+    new_socket =
+      socket
+      |> assign(:params, Map.take(params, ["tab"]))
+      |> load(id)
+
+    {:noreply, new_socket}
+  end
+
+  defp load(socket, id) do
+    case Page.read(id, socket.assigns.current_user) do
+      {:ok, workflow} -> put_workflow(socket, workflow)
+      {:error, _not_here} -> assign(socket, workflow: nil, tabs: [], tab: nil)
+    end
+  end
+
+  defp put_workflow(socket, workflow) do
+    user = socket.assigns.current_user
+    context = %{actor: user, site_id: workflow.site_id, record: workflow}
+    tabs = PageParts.all(@page, :tab, context)
+
+    socket
+    |> follow(workflow)
+    |> assign(
+      page_title: workflow.name,
+      workflow: workflow,
+      context: context,
+      may: may(workflow, user),
+      banner: Page.banner(workflow, user),
+      tabs: tabs,
+      tab: RecordPage.tab(tabs, socket.assigns.params),
+      menu: PageParts.all(@page, :menu_item, context),
+      header_parts: PageParts.all(@page, :header_action, context),
+      banners: PageParts.all(@page, :banner, context)
+    )
+  end
+
+  # The page follows its workflow and versions, its site's runs and cards, and its newest run's
+  # steps, each topic once (`MishkaAutomation.Topics`).
+  defp follow(socket, workflow) do
+    run_id = workflow.latest_run && workflow.latest_run.id
+
+    socket
+    |> subscribe(:followed, workflow.id, fn ->
+      Topics.workflow(workflow.id) ++
+        Topics.runs(workflow.site_id) ++ Topics.cards(workflow.site_id)
+    end)
+    |> subscribe(:followed_run, run_id, fn -> Topics.run(run_id) end)
+  end
+
+  defp subscribe(socket, _key, nil, _topics), do: socket
+
+  defp subscribe(socket, key, id, topics) do
+    case {socket.assigns[key], connected?(socket)} do
+      {^id, _connected} ->
+        socket
+
+      {_other, true} ->
+        Enum.each(topics.(), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        assign(socket, key, id)
+
+      {_other, false} ->
+        socket
+    end
+  end
+
+  # A change of another workflow's run on the site is not this page's.
+  defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
+  defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
+  defp ours?(_message, _workflow), do: true
+
+  @doc false
+  def refresh(socket) do
+    socket = reload(socket)
+
+    case socket.assigns do
+      %{tab: %{component: tab, key: key}} when tab != nil ->
+        send_update(tab, id: "workflow-tab-" <> key, changed: true)
+
+      _none ->
+        :ok
+    end
+
+    socket
+  end
+
+  defp may(workflow, user) do
+    %{
+      run: WorkflowParts.may?(workflow, user, :runner),
+      edit: WorkflowParts.may?(workflow, user, :editor),
+      publish: WorkflowParts.may?(workflow, user, :publisher)
+    }
+  end
+
+  defp reload(%{assigns: %{workflow: %{id: id}}} = socket), do: load(socket, id)
+  defp reload(socket), do: socket
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("run_now", _params, socket), do: {:noreply, open_run(socket, false)}
+  def handle_event("try", _params, socket), do: {:noreply, open_run(socket, true)}
+
+  def handle_event("pause", _params, socket),
+    do: {:noreply, Actions.ask_pause(socket, socket.assigns.workflow)}
+
+  def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket),
+    do: {:noreply, socket |> Actions.pause(id, reason) |> reload()}
+
+  def handle_event("resume", _params, socket),
+    do: {:noreply, socket |> Actions.resume(socket.assigns.workflow.id) |> reload()}
+
+  def handle_event("do_archive", %{"id" => id, "reason" => reason}, socket),
+    do: {:noreply, socket |> Actions.archive(id, reason) |> reload()}
+
+  def handle_event("publish", _params, socket),
+    do: {:noreply, Windows.open(socket, Parts.publish_drawer_id(), :drawer)}
+
+  def handle_event("go_live", _params, socket), do: {:noreply, go_live(socket)}
+
+  def handle_event("part", %{"kind" => "menu_item", "key" => key} = params, socket),
+    do: {:noreply, socket.assigns.menu |> PageParts.handle(key, socket, params) |> reload()}
+
+  def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket) do
+    new_socket =
+      socket.assigns.header_parts
+      |> PageParts.handle(key, socket, params)
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("panel_retry", %{"key" => key}, %{assigns: %{tab: %{component: tab}}} = socket)
+      when tab != nil do
+    send_update(tab, id: "workflow-tab-" <> socket.assigns.tab.key, retry: key)
+    {:noreply, socket}
+  end
+
+  def handle_event("open_step", %{"step" => step_id}, socket) do
+    new_socket =
+      socket
+      |> assign(:step, step_id)
+      |> assign(
+        :step_numbers,
+        Page.step_numbers(socket.assigns.workflow, step_id, socket.assigns.current_user)
+      )
+      |> Windows.open(Parts.step_drawer_id(), :drawer)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("open_version", %{"id" => id}, socket) do
+    new_socket =
+      socket
+      |> assign(:version, Page.version(socket.assigns.workflow, id, socket.assigns.current_user))
+      |> Windows.open(Parts.version_drawer_id(), :drawer)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("roll_back", %{"id" => id}, socket) do
+    case Page.version(socket.assigns.workflow, id, socket.assigns.current_user) do
+      %{version: %{number: number}} -> {:noreply, ask_roll_back(socket, id, number)}
+      _gone -> {:noreply, Actions.refused(socket, :not_found)}
+    end
+  end
+
+  def handle_event("do_roll_back", %{"id" => id, "reason" => reason}, socket),
+    do: {:noreply, roll_back(socket, id, reason)}
+
+  def handle_event("lower", _params, %{assigns: %{workflow: %{level: 1}}} = socket),
+    do: {:noreply, Toast.push(socket, :info, gettext("It is already at level 1, the lowest."))}
+
+  def handle_event("lower", _params, socket) do
+    new_socket =
+      socket
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(Parts.lower_window_id())
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("archive", _params, socket),
+    do: {:noreply, Actions.ask_archive(socket, socket.assigns.workflow)}
+
+  def handle_event("delete", _params, socket), do: {:noreply, ask_delete(socket)}
+
+  def handle_event("do_delete", _params, socket), do: {:noreply, delete(socket)}
+
+  def handle_event("do_move", _params, socket), do: {:noreply, move(socket)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp ask_delete(%{assigns: %{workflow: workflow}} = socket) do
+    case MayDelete.check(workflow) do
+      :ok ->
+        confirm = [
+          title: gettext("Delete \"%{name}\" for good?", name: workflow.name),
+          body:
+            gettext(
+              "This cannot be undone. The draft, its versions and its settings are removed."
+            ),
+          tone: :danger,
+          answer: workflow.name,
+          answer_label: gettext("Type the name of the workflow to confirm"),
+          confirm_label: gettext("Delete it")
+        ]
+
+        Ask.ask(socket, confirm, workflow, "do_delete")
+
+      {:error, error} ->
+        Toast.push(socket, :warn, error[:message])
+    end
+  end
+
+  defp delete(%{assigns: %{workflow: workflow}} = socket) do
+    case MishkaAutomation.destroy_workflow(workflow, Actions.opts(socket, workflow)) do
+      :ok ->
+        socket
+        |> Toast.push(:ok, gettext("\"%{name}\" was deleted.", name: workflow.name),
+          navigate: "/admin/dashboard/automation/workflows",
+          link_label: gettext("Back to Workflows")
+        )
+        |> assign(workflow: nil, tabs: [], tab: nil)
+
+      {:error, error} ->
+        Actions.refused(socket, error)
+    end
+  end
+
+  defp ask_move(%{assigns: %{workflow: workflow}} = socket, values) do
+    opts = Actions.opts(socket, workflow)
+
+    case MishkaAutomation.get_project(values["project_id"], opts) do
+      {:ok, project} ->
+        confirm = [
+          title:
+            gettext("Move \"%{name}\" to %{project}?", name: workflow.name, project: project.name),
+          body:
+            gettext(
+              "People who have a role only in %{old} lose access to it. Its runs and versions stay.",
+              old: workflow.project.name
+            ),
+          tone: :warn,
+          confirm_label: gettext("Move and save")
+        ]
+
+        socket
+        |> assign(:moving, values)
+        |> Ask.ask(confirm, workflow, "do_move")
+
+      {:error, error} ->
+        Actions.refused(socket, error)
+    end
+  end
+
+  defp move(%{assigns: %{workflow: workflow, moving: %{} = values}} = socket) do
+    opts = Actions.opts(socket, workflow)
+
+    with {:ok, moved} <- MishkaAutomation.move_workflow(workflow, values["project_id"], opts),
+         {:ok, _changed?} <- SettingsForm.save(moved, values, opts) do
+      socket
+      |> assign(:moving, nil)
+      |> settings_saved(workflow.name)
+    else
+      {:error, error} -> socket |> assign(:moving, nil) |> Actions.refused(error)
+    end
+  end
+
+  defp move(socket), do: socket
+
+  defp settings_saved(socket, name) do
+    socket
+    |> Toast.push(:ok, gettext("The settings of \"%{name}\" are saved.", name: name))
+    |> reload()
+    |> settings_clean()
+  end
+
+  defp settings_clean(socket) do
+    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+      id: "workflow-tab-settings",
+      dirty: false
+    )
+
+    socket
+  end
+
+  defp ask_roll_back(socket, id, number) do
+    confirm = [
+      title: gettext("Roll back to v%{n}?", n: number),
+      body:
+        gettext(
+          "The live version becomes a copy of v%{n}, as a new version. Runs that are going now finish on the version they started with.",
+          n: number
+        ),
+      tone: :warn,
+      confirm_label: gettext("Roll back"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The new prompt made drafts too short"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, socket.assigns.workflow, "do_roll_back", %{"id" => id})
+  end
+
+  defp roll_back(%{assigns: %{workflow: workflow}} = socket, id, reason) do
+    opts = Actions.opts(socket, workflow)
+
+    with %{version: old} <- Page.version(workflow, id, socket.assigns.current_user),
+         {:ok, back} <- MishkaAutomation.restore_workflow(workflow, id, %{note: reason}, opts) do
+      number = Ash.load!(back, [live_version: [:number]], opts).live_version.number
+
+      socket
+      |> Toast.push(
+        :ok,
+        gettext("Rolled back: v%{old} is live again as v%{new}.", old: old.number, new: number)
+      )
+      |> reload()
+    else
+      {:error, error} -> Actions.refused(socket, error)
+      _gone -> Actions.refused(socket, :not_found)
+    end
+  end
+
+  defp open_run(%{assigns: %{workflow: workflow}} = socket, sandbox?) when workflow != nil do
+    socket
+    |> assign(:run_sandbox, sandbox?)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(Parts.run_window_id())
+  end
+
+  defp open_run(socket, _sandbox?), do: socket
+
+  defp go_live(%{assigns: %{workflow: workflow}} = socket) do
+    opts = Actions.opts(socket, workflow)
+
+    case MishkaAutomation.go_live(workflow, %{}, opts) do
+      {:ok, live} ->
+        number = Ash.load!(live, [live_version: [:number]], opts).live_version.number
+
+        socket
+        |> Windows.close(Parts.publish_drawer_id())
+        |> Toast.push(
+          :ok,
+          gettext("\"%{name}\" is live as version %{n}.", name: live.name, n: number)
+        )
+        |> reload()
+
+      {:error, error} ->
+        Actions.refused(socket, error)
+    end
+  end
+
+  ## What the forms and the toasts say
+
+  @impl true
+  def handle_info({:form_saved, :create, %Run{} = run}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Parts.run_window_id())
+      |> Actions.started(run, socket.assigns.workflow.name)
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %SettingsForm{changed?: false}}, socket),
+    do: {:noreply, Toast.push(socket, :info, gettext("Nothing changed."))}
+
+  def handle_info({:form_saved, :create, %SettingsForm{}}, socket),
+    do: {:noreply, settings_saved(socket, socket.assigns.workflow.name)}
+
+  def handle_info({:form_saved, :create, %LowerForm{level: level}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Parts.lower_window_id())
+      |> Toast.push(
+        :ok,
+        gettext("\"%{name}\" is at level %{n} now.", name: socket.assigns.workflow.name, n: level)
+      )
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, LowerForm}, socket),
+    do: {:noreply, Windows.close(socket, Parts.lower_window_id())}
+
+  def handle_info({:workflow_settings_move, values}, socket),
+    do: {:noreply, ask_move(socket, values)}
+
+  def handle_info({:form_dirty, "workflow-settings" <> _round, dirty?}, socket) do
+    send_update(MishkaAutomationWeb.Workflow.Tabs.Settings,
+      id: "workflow-tab-settings",
+      dirty: dirty?
+    )
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:workflow_window, :open, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:workflow_window, :close, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.close(socket, id)}
+
+  def handle_info({:form_cancelled, Run}, socket),
+    do: {:noreply, Windows.close(socket, Parts.run_window_id())}
+
+  def handle_info({:toast_undo, {action, ids}}, socket),
+    do: {:noreply, socket |> Actions.undo(action, ids) |> reload()}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{} = message,
+        %{assigns: %{workflow: workflow}} = socket
+      )
+      when workflow != nil do
+    case ours?(message, workflow) do
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &__MODULE__.refresh/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_info(message, %{assigns: %{tab: %{component: tab, key: key}}} = socket)
+      when tab != nil do
+    send_update(tab, id: "workflow-tab-" <> key, heard: message)
+    {:noreply, socket}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  ## Drawing
+
+  @impl true
+  def render(%{workflow: nil} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="workflow-page">
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <RecordPage.not_here
+        title={gettext("This workflow is not here")}
+        text={gettext("It was deleted, or you may not see it.")}
+        back={gettext("Back to Workflows")}
+        navigate="/admin/dashboard/automation/workflows"
+      />
+    </div>
+    """
+  end
+
+  def render(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="workflow-page">
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <RecordPage.head
+        title={@workflow.name}
+        title_class={Components.serif_font()}
+        trail={[
+          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+          %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
+          %{label: @workflow.project.name}
+        ]}
+      >
+        <:pill>
+          <Components.state_pill state={@workflow.shown_state} />
+          <Components.chip testid="workflow-level-chip">
+            {gettext("Level %{level}", level: @workflow.level)}
+          </Components.chip>
+          <Components.chip testid="workflow-version-chip">
+            {Page.version_chip(@workflow)}
+          </Components.chip>
+        </:pill>
+        <:sub :if={description(@workflow)}>{description(@workflow)}</:sub>
+        <:actions>
+          <Parts.actions workflow={@workflow} may={@may} />
+          <Components.action_button
+            :for={part <- @header_parts}
+            icon={part.icon}
+            phx-click="part"
+            phx-value-kind="header_action"
+            phx-value-key={part.key}
+            data-testid={"workflow-header-#{part.key}"}
+          >
+            {label(part)}
+          </Components.action_button>
+          <RecordPage.more :if={@menu != []} id="workflow-more">
+            <button
+              :for={part <- @menu}
+              type="button"
+              role="menuitem"
+              phx-click={
+                JS.push("part", value: %{kind: "menu_item", key: part.key})
+                |> JS.set_attribute({"hidden", "hidden"}, to: "#workflow-more-menu")
+              }
+              class={part.tone == :danger && "text-[#a23a52]!"}
+              data-testid={"workflow-menu-#{part.key}"}
+            >
+              {label(part)}
+            </button>
+          </RecordPage.more>
+        </:actions>
+      </RecordPage.head>
+
+      <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
+      <PageParts.part
+        :for={part <- @banners}
+        part={part}
+        id={"workflow-banner-" <> part.key}
+        record={@workflow}
+        context={@context}
+      />
+
+      <RecordPage.tabs
+        tabs={
+          RecordPage.tab_links(
+            @tabs,
+            @workflow,
+            MishkaAutomationWeb.Routes.workflow_path(@workflow.id),
+            @params
+          )
+        }
+        tab={@tab && @tab.key}
+        guard={Windows.inline_dirty?(assigns)}
+      />
+      <PageParts.part
+        :if={@tab}
+        part={@tab}
+        id={"workflow-tab-" <> @tab.key}
+        record={@workflow}
+        context={@context}
+      />
+
+      <Parts.run_window
+        workflow={@workflow}
+        sandbox={@run_sandbox}
+        form_id={"workflow-run-form-#{@form_round}"}
+        user={acting(@current_user, @workflow.site_id)}
+      />
+      <Parts.publish_drawer
+        :if={@may.publish and @workflow.shown_state == :draft}
+        workflow={@workflow}
+      />
+      <Parts.lower_window
+        :if={@may.publish}
+        workflow={@workflow}
+        form_id={"workflow-lower-form-#{@form_round}"}
+        user={acting(@current_user, @workflow.site_id)}
+      />
+      <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
+      <Parts.version_drawer workflow={@workflow} open={@version} />
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
+    </div>
+    """
+  end
+
+  defp acting(%{site_id: nil} = user, site_id), do: AdminSite.acting(user, site_id)
+  defp acting(user, _site_id), do: user
+
+  defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
+
+  defp description(%{draft: %{"meta" => %{"description" => text}}})
+       when is_binary(text) and text != "",
+       do: text
+
+  defp description(_workflow), do: nil
+end

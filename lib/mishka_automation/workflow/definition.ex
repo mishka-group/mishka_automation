@@ -1,0 +1,517 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Definition do
+  @moduledoc """
+  A whole workflow as one guarded shape: what the Builder edits and what a version freezes.
+
+  ```text
+  Definition
+  ├── meta      name, description, tags
+  ├── trigger   one of six types, with its settings      (MishkaAutomation.Workflow.Trigger)
+  ├── inputs    an admin-made shape, or none             (MishkaAutomation.Schema)
+  ├── steps     id, type, name, settings by step type,   (MishkaAutomation.Workflow.Step)
+  │             retry, timeout, position on the canvas
+  ├── edges     from, to, on, max_visits                 (MishkaAutomation.Workflow.Edge)
+  ├── limits    autonomy level, run time, step count, cost
+  ├── groups    the Builder's groups the steps came from   (MishkaAutomation.Workflow.Draft.Group)
+  ├── pipes     the Builder's pipes the edges came from    (MishkaAutomation.Workflow.Draft.Pipe)
+  └── metadata  free-form, keys kept as given
+  ```
+
+  The Builder edits a `MishkaAutomation.Workflow.Draft` and compiles it to this shape
+  (`MishkaAutomation.Workflow.Draft.compile/1`); `groups` and `pipes` are kept beside the compiled
+  steps and edges, so a version gives the Builder its picture back. The engine reads only steps
+  and edges.
+
+  **One way in.** The Builder, a template, an import, the assistant, an MCP tool and a test make a
+  definition only through `builder/1`, so the same rules and the same errors hold everywhere
+  (`docs/agents/guarded-struct.md`). The engine reads only a built definition; a version stores
+  `dump/1` of it, and `builder/1` of that gives the same definition back.
+
+  **The graph rules are part of the shape** (its main validator):
+
+    * at least one step, at most 500, ids unique; the first step is where a run starts;
+    * every step's type is registered, and its settings build with that type's settings module
+      and pass its `check_settings/1`;
+    * every edge joins two steps that exist, on an outcome its step type has (or `error`), and
+      one outcome of one step leads to one place, except from a `fan_out` step, whose edges all
+      go on at once;
+    * every step can be reached from the first;
+    * every loop has an edge with `max_visits`, so no run goes round forever;
+    * a condition rule that reads `steps.<id>` names a step that exists.
+
+  An error of a step or an edge carries `:step` (the step's id, or its place from 1 when it has
+  no id yet) or `:edge` (its place, from 1) beside guarded_struct's keys, so the Builder shows it
+  on that step or edge.
+
+  Every part is built by the main validator: guarded_struct hands it only the plain keys given,
+  and builds a `sub_field` default only when the key was sent (`docs/agents/guarded-struct.md`).
+  A loop is found by Kahn's order over the edges without `max_visits`: if it cannot order every
+  step, a cycle has no capped edge.
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Schema
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
+
+  @max_steps 500
+
+  defmodule Meta do
+    @moduledoc "The name, description and tags of a workflow."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :name, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+      field :description, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
+
+      field :tags, list(),
+        default: [],
+        derives:
+          "sanitize(each=[trim, downcase], reject_empty, uniq) validate(list, max_len=20, each=[string, max_len=40])"
+    end
+  end
+
+  defmodule Limits do
+    @moduledoc "How far one run of a workflow may go."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :level, integer(),
+        default: 2,
+        derives: "validate(integer, min_len=1, max_len=4)",
+        doc: "The autonomy level, 1 (asks every time) to 4 (runs alone)."
+
+      field :max_run_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
+        doc:
+          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Defaults.run_limit/2`)."
+
+      field :card_hours, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=720])",
+        doc:
+          "How long a card of this workflow waits for a person, unless its step says; the site's when empty (`MishkaAutomation.Decisions.Settings`)."
+
+      field :max_steps, integer(),
+        default: 1_000,
+        derives: "validate(integer, min_len=1, max_len=100000)",
+        doc: "How many step runs one run may make, loops and retries included."
+
+      field :max_cost, number(),
+        derives: "validate(optional=[number, min_len=0, max_len=1000000])",
+        doc:
+          "The most one run may spend on paid calls, in the site's currency; no limit when empty."
+
+      field :max_parallel, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000])",
+        doc:
+          "How many branches of a group run at once, unless the group says; the app's when empty."
+
+      field :max_items, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
+        doc: "How long a for-each list may be, unless the group says; the app's when empty."
+
+      field :max_depth, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=20])",
+        doc: "How many groups a step may sit inside; the app's when empty."
+
+      field :max_branches, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=10000000])",
+        doc: "How many branch rows one run may make, every gate together; the app's when empty."
+
+      field :step_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=31536000])",
+        doc:
+          "How long a step may run over all its calls, unless it says itself; `0` is no limit, empty is 300."
+
+      field :loop_default, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=100])",
+        doc: "The cap a new loop of this workflow starts with; the app's when empty."
+
+      field :group_defaults, map(),
+        doc:
+          "Rules every group of this workflow takes when it sets none (`MishkaAutomation.Workflow.GroupRules`)."
+    end
+  end
+
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    field :meta, map(),
+      default: %{},
+      doc: "Name, description and tags, built with `MishkaAutomation.Workflow.Definition.Meta`."
+
+    field :trigger, map(),
+      enforce: true,
+      doc: "Built with `MishkaAutomation.Workflow.Trigger.build/1`."
+
+    field :inputs, struct(),
+      struct: Schema,
+      doc: "What a person or a caller gives when a run starts; none when `nil`."
+
+    field :steps, list(),
+      enforce: true,
+      derives: "validate(list, not_empty, max_len=500)",
+      doc: "Each built with `MishkaAutomation.Workflow.Step`, its settings with its step type."
+
+    field :edges, list(),
+      default: [],
+      derives: "validate(list, max_len=2000)",
+      doc: "Each built with `MishkaAutomation.Workflow.Edge`."
+
+    field :limits, map(),
+      default: %{},
+      doc: "Built with `MishkaAutomation.Workflow.Definition.Limits`; every limit has a default."
+
+    field :groups, list(),
+      default: [],
+      doc: "Each built with `MishkaAutomation.Workflow.Draft.Group`."
+
+    field :pipes, list(),
+      default: [],
+      doc: "Each built with `MishkaAutomation.Workflow.Draft.Pipe`."
+
+    dynamic_field :metadata
+  end
+
+  @doc """
+  What a version stores in its JSON column: string keys and plain values, no structs. Reading it
+  back with `builder/1` gives the same definition, which the round-trip test holds.
+  """
+  @spec dump(t()) :: map()
+  def dump(%__MODULE__{} = definition), do: Shapes.to_data(definition)
+
+  @doc "The first step: a run always starts there, so the Builder draws it as the start."
+  @spec start(t()) :: Step.t()
+  def start(%__MODULE__{steps: [first | _]}), do: first
+
+  @doc false
+  def check(attrs) do
+    with {:ok, meta} <- part(attrs, :meta, __MODULE__.Meta),
+         {:ok, limits} <- part(attrs, :limits, __MODULE__.Limits),
+         {:ok, trigger} <- Trigger.build(Map.get(attrs, :trigger)),
+         {:ok, steps} <- build_steps(Map.get(attrs, :steps)),
+         {:ok, edges} <- build_edges(Map.get(attrs, :edges) || []),
+         {:ok, groups} <- Draft.build_kept(Map.get(attrs, :groups), :groups),
+         {:ok, pipes} <- Draft.build_kept(Map.get(attrs, :pipes), :pipes),
+         by_id = Map.new(steps, &{&1.id, &1}),
+         :ok <- check_edges(edges, by_id),
+         :ok <- check_reachable(steps, edges),
+         :ok <- check_loops(steps, edges),
+         :ok <- check_paths(steps, by_id) do
+      parts = %{
+        meta: meta,
+        limits: limits,
+        trigger: trigger,
+        steps: steps,
+        edges: edges,
+        groups: groups,
+        pipes: pipes
+      }
+
+      checked = Map.merge(attrs, parts)
+      {:ok, checked}
+    end
+  end
+
+  @doc """
+  Builds one part of a shape with its own module: the built part as it is, or a map (or nothing,
+  for a part whose every field has a default) through `module.builder/1`. An error is a
+  `:sub_field` error at `key` that holds the part's own errors.
+  """
+  @spec part(map(), atom(), module()) :: {:ok, struct()} | {:error, [map()]}
+  def part(attrs, key, module), do: build_part(Map.get(attrs, key), key, module)
+
+  defp build_part(%module{} = built, _key, module), do: {:ok, built}
+
+  defp build_part(value, key, module) when is_map(value) or is_nil(value) do
+    value
+    |> Kernel.||(%{})
+    |> module.builder()
+    |> part_errors(key)
+  end
+
+  defp build_part(_value, key, _module), do: error(key, gettext("This part must be a map."))
+
+  defp part_errors({:ok, built}, _key), do: {:ok, built}
+
+  defp part_errors({:error, [first | _] = errors}, key) do
+    wrapped = [%{field: key, action: :sub_field, errors: errors, message: first[:message]}]
+    {:error, wrapped}
+  end
+
+  defp build_steps(steps) when is_list(steps) and length(steps) in 1..@max_steps do
+    with {:ok, built} <- steps |> Shapes.build_each(&build_step/1) |> placed(:step) do
+      unique_ids(built)
+    end
+  end
+
+  defp build_steps(steps) when is_list(steps) and steps != [],
+    do: error(:steps, gettext("A workflow has at most %{max} steps.", max: @max_steps))
+
+  defp build_steps(_steps), do: error(:steps, gettext("A workflow needs at least one step."))
+
+  defp build_step(raw) when is_map(raw) do
+    with {:ok, step} <- Step.builder(raw),
+         {:ok, module} <- step_type(step),
+         {:ok, settings} <- build_settings(module.__step_type__().settings, module, step) do
+      built = %{step | settings: settings}
+      {:ok, built}
+    end
+  end
+
+  defp build_step(_raw), do: error(:steps, gettext("A step must be a map."))
+
+  defp step_type(step) do
+    case StepTypes.fetch(step.type) do
+      {:ok, module} ->
+        {:ok, module}
+
+      :error ->
+        error(:steps, gettext("There is no step type %{type}.", type: step.type), step: step.id)
+    end
+  end
+
+  defp build_settings(nil, _module, %{settings: settings}) when settings in [nil, %{}],
+    do: {:ok, nil}
+
+  defp build_settings(nil, _module, step),
+    do: error(:steps, gettext("This step type takes no settings."), step: step.id)
+
+  defp build_settings(settings_module, module, step) do
+    with {:ok, settings} <- tag(settings_module.builder(step.settings || %{}), step: step.id),
+         :ok <- type_check(own_check(module), settings, step) do
+      {:ok, settings}
+    end
+  end
+
+  defp own_check(module) do
+    case function_exported?(module, :check_settings, 1) do
+      true -> &module.check_settings/1
+      false -> fn _settings -> :ok end
+    end
+  end
+
+  defp type_check(check, settings, step) do
+    case check.(settings) do
+      :ok -> :ok
+      {:error, message} -> error(:steps, message, step: step.id)
+    end
+  end
+
+  defp unique_ids(steps) do
+    ids = Enum.map(steps, & &1.id)
+    unique_ids(steps, ids -- Enum.uniq(ids))
+  end
+
+  defp unique_ids(steps, []), do: {:ok, steps}
+
+  defp unique_ids(_steps, [id | _]),
+    do: error(:steps, gettext("Two steps have the id %{id}.", id: id), step: id)
+
+  defp build_edges(edges) when is_list(edges) do
+    edges
+    |> Shapes.build_each(&build_edge/1)
+    |> placed(:edge)
+  end
+
+  defp build_edges(_edges), do: error(:edges, gettext("The edges must be a list."))
+
+  defp build_edge(raw) when is_map(raw), do: Edge.builder(raw)
+  defp build_edge(_raw), do: error(:edges, gettext("An edge must be a map."))
+
+  defp placed({:ok, built}, _key), do: {:ok, built}
+
+  defp placed({:error, n, errors}, key) do
+    at = Enum.map(errors, &Map.put_new(&1, key, n))
+    {:error, at}
+  end
+
+  defp check_edges(edges, by_id) do
+    edges
+    |> Stream.with_index(1)
+    |> Enum.reduce_while(MapSet.new(), &check_next_edge(&1, &2, by_id))
+    |> edges_checked()
+  end
+
+  defp check_next_edge({%{exhausted_to: to} = edge, n}, _seen, by_id)
+       when is_binary(to) and not is_map_key(by_id, to),
+       do:
+         {:halt,
+          edge_error(
+            n,
+            gettext("Edge %{n} goes to %{id} when its loop is used up, which is not a step.",
+              n: n,
+              id: edge.exhausted_to
+            )
+          )}
+
+  defp check_next_edge({edge, n}, seen, by_id) do
+    case check_edge(edge, n, by_id[edge.from], Map.has_key?(by_id, edge.to), seen) do
+      :ok -> {:cont, MapSet.put(seen, {edge.from, edge.on})}
+      error -> {:halt, error}
+    end
+  end
+
+  defp edges_checked(%MapSet{}), do: :ok
+  defp edges_checked(error), do: error
+
+  defp check_edge(edge, n, nil, _to?, _seen),
+    do:
+      edge_error(
+        n,
+        gettext("Edge %{n} starts at %{id}, which is not a step.", n: n, id: edge.from)
+      )
+
+  defp check_edge(edge, n, _from, false, _seen),
+    do: edge_error(n, gettext("Edge %{n} goes to %{id}, which is not a step.", n: n, id: edge.to))
+
+  defp check_edge(edge, n, from, true, seen) do
+    outcomes = outcomes(from)
+
+    case {edge.on in outcomes,
+          from.type != "fan_out" and MapSet.member?(seen, {edge.from, edge.on})} do
+      {false, _seen?} ->
+        edge_error(n, unknown_outcome(edge, outcomes))
+
+      {true, true} ->
+        edge_error(
+          n,
+          gettext("Step %{id} already has a path for %{on}.", id: edge.from, on: edge.on)
+        )
+
+      {true, false} ->
+        :ok
+    end
+  end
+
+  defp unknown_outcome(edge, outcomes) do
+    gettext("Step %{id} never ends with %{on}; it can end with %{outcomes}.",
+      id: edge.from,
+      on: edge.on,
+      outcomes: Enum.join(outcomes, ", ")
+    )
+  end
+
+  defp edge_error(n, message), do: error(:edges, message, edge: n)
+
+  defp outcomes(step) do
+    {:ok, module} = StepTypes.fetch(step.type)
+    module.__step_type__().outcomes ++ ["error"]
+  end
+
+  defp check_reachable([first | _] = steps, edges) do
+    exhausted = for %{exhausted_to: to} = edge when is_binary(to) <- edges, do: {edge.from, to}
+
+    next =
+      edges
+      |> Enum.map(&{&1.from, &1.to})
+      |> Kernel.++(exhausted)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    reached = walk([first.id], next, MapSet.new([first.id]))
+
+    steps
+    |> Enum.find(&(not MapSet.member?(reached, &1.id)))
+    |> unreached()
+  end
+
+  defp unreached(nil), do: :ok
+
+  defp unreached(step),
+    do: error(:steps, gettext("Nothing leads to step %{id}.", id: step.id), step: step.id)
+
+  defp walk([], _next, reached), do: reached
+
+  defp walk([id | rest], next, reached) do
+    new = next |> Map.get(id, []) |> Enum.reject(&MapSet.member?(reached, &1))
+    walk(rest ++ new, next, Enum.reduce(new, reached, &MapSet.put(&2, &1)))
+  end
+
+  defp check_loops(steps, edges) do
+    plain = Enum.filter(edges, &is_nil(&1.max_visits))
+    incoming = Enum.frequencies_by(plain, & &1.to)
+    next = Enum.group_by(plain, & &1.from, & &1.to)
+    ready = for step <- steps, Map.get(incoming, step.id, 0) == 0, do: step.id
+
+    ready
+    |> kahn(next, incoming, 0)
+    |> ordered(length(steps))
+  end
+
+  defp ordered(count, count), do: :ok
+
+  defp ordered(_count, _steps),
+    do: error(:edges, gettext("A loop has no limit: give one of its edges a most-times value."))
+
+  defp kahn([], _next, _incoming, count), do: count
+
+  defp kahn([id | rest], next, incoming, count) do
+    {ready, incoming} =
+      next
+      |> Map.get(id, [])
+      |> Enum.reduce({rest, incoming}, &lower/2)
+
+    kahn(ready, next, incoming, count + 1)
+  end
+
+  defp lower(to, {ready, incoming}) do
+    incoming = Map.update!(incoming, to, &(&1 - 1))
+    {free(ready, to, incoming[to]), incoming}
+  end
+
+  defp free(ready, to, 0), do: ready ++ [to]
+  defp free(ready, _to, _left), do: ready
+
+  defp check_paths(steps, by_id) do
+    steps
+    |> Enum.filter(&(&1.type == "condition"))
+    |> Enum.flat_map(fn step -> Enum.map(step.settings.rules || [], &{step, &1.path}) end)
+    |> Enum.find_value(:ok, fn {step, path} ->
+      path_error(String.split(path, "."), path, step, by_id)
+    end)
+  end
+
+  defp path_error([root | _], _path, _step, _by_id) when root in ["input", "trigger"], do: nil
+  defp path_error(["steps", id | _], _path, _step, by_id) when is_map_key(by_id, id), do: nil
+
+  defp path_error(["steps", id | _], _path, step, _by_id),
+    do:
+      error(:steps, gettext("A rule reads step %{id}, which is not a step.", id: id),
+        step: step.id
+      )
+
+  defp path_error(_parts, path, step, _by_id) do
+    message =
+      gettext("A rule reads %{path}; a path starts with input, trigger or steps.", path: path)
+
+    error(:steps, message, step: step.id)
+  end
+
+  defp tag({:ok, _} = ok, _where), do: ok
+
+  defp tag({:error, errors}, where) do
+    tagged = Enum.map(errors, &Map.merge(&1, Map.new(where)))
+    {:error, tagged}
+  end
+
+  defp error(field, message, where \\ []) do
+    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
+    {:error, [found]}
+  end
+
+  @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."
+  @spec step_type_info(Step.t()) :: StepType.info()
+  def step_type_info(%{type: type}) do
+    {:ok, module} = StepTypes.fetch(type)
+    StepType.info(module)
+  end
+end

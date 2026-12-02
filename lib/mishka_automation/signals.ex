@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Signals do
+  @moduledoc """
+  What the engine's resources tell each other, as Ash signals (hard rule 23,
+  `docs/agents/ash.md`): the resource that acts emits, the one that reacts listens, and neither
+  depends on the other, only on this contract.
+
+    * `:wait_ended`: a `MishkaAutomation.Wait` of a run ended (a person answered, or its time
+      came), or a gate closed (`MishkaAutomation.StepRun :close_gate`, the payload names the
+      gate). `MishkaAutomation.Run` listens with `:wake`, inline, in the emitter's own
+      transaction: a run that refuses to wake rolls the emitter back.
+    * `:branch_wait_ended`: a `MishkaAutomation.Wait` opened inside a branch ended.
+      `MishkaAutomation.Branch` listens with `:wake`, inline: a branch the gate already skipped
+      refuses, and the answer rolls back. `:wait_ended` never carries a branch's wait, so a run
+      is never woken by one.
+    * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
+      run's open waits with `:close`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
+      open gates as cancelled after commit (`AshOban.Signals`), which skips their branches.
+    * `:inner_gate_closed`: a gate a branch opened (a group inside a group) closed.
+      `MishkaAutomation.Branch :wake` listens on `:waiting_one`, inline: a parent the gate above
+      already skipped matches no row, and the inner gate still closes truthfully.
+    * `:branch_ended`: a `MishkaAutomation.Branch` ended, with how many of its items succeeded
+      and failed. Its gate counts them with `MishkaAutomation.StepRun :count_branch`, inline,
+      under the gate's row lock the branch took first.
+    * `:slot_freed`: a branch ended and its gate stays open. The next `pending` branch of the
+      gate's window starts (`MishkaAutomation.Branch :release`), inline.
+    * `:gate_closed`: a gate's rule was met, or its run was cancelled. Its open branches are
+      skipped (`MishkaAutomation.Branch :skip`) and their open step runs too
+      (`MishkaAutomation.StepRun :skip`), inline; their open waits close after commit
+      (`MishkaAutomation.Wait :close`, `AshOban.Signals`).
+    * `:level_changed`: a `MishkaAutomation.Workflow` was made at a level, or its level was
+      lowered. `MishkaAutomation.LevelChange :record` keeps it as a row of its level history,
+      inline.
+
+  The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
+  would take them the other way round runs after commit (`delivery: {AshOban.Signals, queue:
+  :automation}`, a job that retries); the emitters do not change. Every emitted signal fires
+  `[:ash, :signal, :emitted]`.
+
+  Another extension never listens here: it extends Automation through mishka_installer events
+  (`MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook`).
+  """
+
+  use Ash.Signals
+
+  signals do
+    signal :wait_ended do
+      description "A wait ended, or a gate closed; its run goes on with the answer for its step."
+      argument :run_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map, description: "What the step is handed; nil before a retry."
+    end
+
+    signal :run_cancelled do
+      description "A run was cancelled; its open waits close and its open gates close."
+      argument :run_id, :uuid, allow_nil?: false
+    end
+
+    signal :branch_wait_ended do
+      description "A wait of a branch ended; the branch goes on with the answer for its step."
+      argument :branch_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map, description: "What the step is handed; nil before a retry."
+    end
+
+    signal :inner_gate_closed do
+      description "A gate a branch opened closed; that branch goes on at its join."
+      argument :branch_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map
+    end
+
+    signal :branch_ended do
+      description "A branch ended; its gate counts its items."
+      argument :gate_id, :uuid, allow_nil?: false
+      argument :ok, :integer, allow_nil?: false
+      argument :failed, :integer, allow_nil?: false
+    end
+
+    signal :slot_freed do
+      description "A branch ended and its gate stays open; the next pending branch starts."
+      argument :gate_id, :uuid, allow_nil?: false
+    end
+
+    signal :gate_closed do
+      description "A gate closed; the branches still open are skipped."
+      argument :gate_id, :uuid, allow_nil?: false
+    end
+
+    # Track C
+    signal :level_changed do
+      description "A workflow was made at a level, or its level changed; its history keeps it."
+      argument :workflow_id, :uuid, allow_nil?: false
+      argument :level, :integer, allow_nil?: false
+      argument :from, :integer, description: "The level before; nil when it was made."
+      argument :reason, :string
+      argument :by_id, :uuid, description: "Who changed it; nil when nobody did."
+    end
+  end
+end

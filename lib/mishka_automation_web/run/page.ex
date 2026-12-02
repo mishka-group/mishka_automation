@@ -1,0 +1,359 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Run.Page do
+  @moduledoc """
+  What One run's page (#57) knows about its run, read once and worked out without another query:
+
+    * `read/2`, the run as the person may read it, with its workflow, version, site, who started
+      and stopped it, its step runs outside any branch (a group's gate counts its branches), its
+      open decision cards and how many newer runs of its workflow started since (`loads/0`);
+    * `steps/1`, the steps of the definition the run follows, in order, and `lane/1`, each with
+      its state in the run: `:done`, `:kept`, `:run`, `:wait`, `:fail`, `:stopped`, `:skipped` or
+      `:todo` (not reached), the step run it shows and the meta line under it;
+    * `current/1`, the step the record follows when the person picked none; `record/2`, the step
+      the record shows; `panel/1`, which panel the state of the run draws;
+    * `made/1`, what the run made: the `made` lines its steps handed on (`%{"text", "detail"}` in
+      a step's output), else nothing.
+
+  A step's state comes from its newest step run: `succeeded` is done, `kept` kept from before,
+  `running` running (stopped once the run ended), `waiting` waits, `failed` failed, `skipped`
+  skipped, `cancelled` stopped. A step with no step run is the step a stopped run stopped at, a
+  step a finished run did not take (skipped: its condition was false), or not reached.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Decisions.People
+  alias MishkaAutomation.Resources.Validations.MayAnswer
+  alias MishkaAutomation.{Run, StepRun, Wait}
+  alias MishkaAutomationWeb.Builder.Library
+
+  @doc "What the page's read loads on the run."
+  @spec loads() :: list()
+  def loads do
+    step_runs =
+      StepRun
+      |> Ash.Query.filter(is_nil(branch_id))
+      |> Ash.Query.sort(inserted_at: :asc)
+
+    waits = Ash.Query.filter(Wait, state == :open)
+
+    [
+      :shown_state,
+      :started_by_text,
+      :current_step_name,
+      :newer_count,
+      :newest_id,
+      workflow: [:actor_role, :trigger_kind, :live_version],
+      version: [:number],
+      site: [:name],
+      stopped_by: [:email],
+      restarted_from: [:number],
+      step_runs: step_runs,
+      waits: waits
+    ]
+  end
+
+  @doc """
+  The run `id` as `actor` may read it, with `loads/0`: `{:error, :not_found}` for a run that is
+  gone, or one in a site or a project they cannot see.
+  """
+  @spec read(String.t(), map()) :: {:ok, Run.t()} | {:error, :not_found}
+  def read(id, actor) do
+    with {:ok, %Run{} = run} <- Ash.get(Run, id, action: :read_any, actor: actor),
+         {:ok, %Run{} = loaded} <- Ash.load(run, loads(), actor: actor, tenant: run.site_id) do
+      {:ok, loaded}
+    else
+      _not_here -> {:error, :not_found}
+    end
+  end
+
+  ## The steps
+
+  @doc "The steps of the definition the run follows (its own, or its version's), in order."
+  @spec steps(Run.t()) :: [map()]
+  def steps(%{definition: %{"steps" => steps}}) when is_list(steps), do: steps
+  def steps(%{version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
+  def steps(_run), do: []
+
+  @doc """
+  The lane: each step of `steps/1` with its number, its state in the run, the step run it shows
+  (its newest attempt) and its attempts.
+  """
+  @spec lane(Run.t()) :: [map()]
+  def lane(run) do
+    attempts = Enum.group_by(step_runs(run), & &1.step_id)
+    gates = gates(run)
+
+    for {step, index} <- Enum.with_index(steps(run), 1) do
+      tries = Map.get(attempts, step["id"], [])
+      last = List.last(tries) || Map.get(gates, step["group"])
+      state = state(run, step, last)
+
+      %{
+        id: step["id"],
+        name: step["name"] || step["id"],
+        type: step["type"],
+        group: step["group"],
+        number: index,
+        state: state,
+        step_run: last,
+        attempts: tries,
+        meta: meta(state, last, run)
+      }
+    end
+  end
+
+  defp step_runs(%{step_runs: rows}) when is_list(rows), do: rows
+  defp step_runs(_run), do: []
+
+  # A step inside a side-by-side group runs in its branches, so the run's own rows hold only the
+  # group's gate: such a step shows its gate's state and counts, by the group it sits in.
+  defp gates(run) do
+    groups = Map.new(steps(run), &{&1["id"], &1["group"]})
+
+    for %{branches_total: total, step_id: id} = gate <- step_runs(run),
+        total > 0,
+        group = groups[id],
+        not is_nil(group),
+        into: %{},
+        do: {group, gate}
+  end
+
+  defp state(run, _step, %{state: state})
+       when run.state in [:failed, :cancelled] and state in [:running, :waiting],
+       do: :stopped
+
+  defp state(_run, _step, %{state: state}), do: step_state(state)
+
+  defp state(%{state: :cancelled, current_step_id: id}, %{"id" => id}, nil), do: :stopped
+  defp state(%{state: :succeeded}, _step, nil), do: :skipped
+  defp state(_run, _step, nil), do: :todo
+
+  defp step_state(:succeeded), do: :done
+  defp step_state(:kept), do: :kept
+  defp step_state(:running), do: :run
+  defp step_state(:waiting), do: :wait
+  defp step_state(:failed), do: :fail
+  defp step_state(:skipped), do: :skipped
+  defp step_state(:cancelled), do: :stopped
+
+  @doc "The meta line under a step of the lane (#57's table of step states)."
+  @spec meta(atom(), map() | nil, Run.t()) :: String.t() | nil
+  def meta(:done, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
+  def meta(:done, step_run, _run), do: took(step_run)
+  def meta(:kept, _step_run, _run), do: gettext("not run again")
+  def meta(:run, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
+  def meta(:run, _step_run, _run), do: gettext("working")
+  def meta(:wait, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
+  def meta(:wait, %{type: type}, _run), do: waits_for(Library.kind(type))
+  def meta(:fail, _step_run, _run), do: gettext("stopped")
+  def meta(:skipped, _step_run, _run), do: gettext("condition was false")
+  def meta(_state, _step_run, _run), do: nil
+
+  defp waits_for(:human), do: gettext("a person")
+  defp waits_for(_kind), do: gettext("its time")
+
+  @doc "A gate's counts: \"7 of 10 branches\"."
+  @spec gate_counts(map()) :: String.t()
+  def gate_counts(%{branches_ok: ok, branches_failed: failed, branches_total: total}),
+    do: gettext("%{done} of %{total} branches", done: ok + failed, total: total)
+
+  @doc "The time a step run took: its own run time, else from its start to its end."
+  @spec took(map() | nil) :: String.t() | nil
+  def took(step_run) do
+    case took_ms(step_run) do
+      nil -> nil
+      ms -> ms(ms)
+    end
+  end
+
+  defp took_ms(%{run_ms: ms}) when is_integer(ms) and ms > 0, do: ms
+
+  defp took_ms(%{inserted_at: %DateTime{} = start, finished_at: %DateTime{} = finish}),
+    do: finish |> DateTime.diff(start, :millisecond) |> max(0)
+
+  defp took_ms(_step_run), do: nil
+
+  @doc ~s(Milliseconds as the pages say them: "640 ms", "2.4 s", "3m 5s".)
+  @spec ms(non_neg_integer()) :: String.t()
+  def ms(ms) when ms < 1000, do: gettext("%{n} ms", n: ms)
+  def ms(ms) when ms < 60_000, do: gettext("%{n} s", n: Float.round(ms / 1000, 1))
+  def ms(ms), do: gettext("%{m}m %{s}s", m: div(ms, 60_000), s: div(rem(ms, 60_000), 1000))
+
+  ## The step the record shows
+
+  @doc """
+  The step the record follows when the person picked none: the step the run is at, else its
+  newest step that ran, else its first.
+  """
+  @spec current([map()], Run.t()) :: map() | nil
+  def current(lane, %{current_step_id: id}) when is_binary(id) do
+    Enum.find(lane, &(&1.id == id)) || last_ran(lane)
+  end
+
+  def current(lane, _run), do: last_ran(lane)
+
+  defp last_ran(lane) do
+    lane
+    |> Enum.filter(& &1.step_run)
+    |> Enum.max_by(& &1.step_run.inserted_at, DateTime, fn -> List.first(lane) end)
+  end
+
+  @doc "The step `picked` names in the lane, else the one it follows (`current/2`)."
+  @spec record([map()], Run.t(), String.t() | nil) :: {map() | nil, boolean()}
+  def record(lane, run, picked) do
+    case picked && Enum.find(lane, &(&1.id == picked)) do
+      nil -> {current(lane, run), false}
+      step -> {step, true}
+    end
+  end
+
+  ## The panel under the lane
+
+  @doc "The panel the run's state draws: `:running`, `:waiting` (a person), `:timer` (its own time), `:failed`, `:finished`, `:sandbox` or `:stopped`."
+  @spec panel(Run.t()) :: atom()
+  def panel(%{shown_state: :run}), do: :running
+
+  def panel(%{shown_state: :wait}), do: :waiting
+  def panel(%{shown_state: :timer}), do: :timer
+
+  def panel(%{shown_state: :fail}), do: :failed
+  def panel(%{shown_state: :stopped}), do: :stopped
+  def panel(%{shown_state: :sandbox}), do: :sandbox
+  def panel(_run), do: :finished
+
+  @doc "The share of the run's steps done, from 0 to 100."
+  @spec percent(Run.t()) :: non_neg_integer()
+  def percent(%{steps_total: total, steps_done: done}) when total > 0,
+    do: min(round(done / total * 100), 100)
+
+  def percent(_run), do: 0
+
+  @doc """
+  What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...}` in
+  a step's output, a step type's choice), in the order the steps ran.
+  """
+  @spec made(Run.t()) :: [map()]
+  def made(run) do
+    for %{output: %{"made" => lines}} <- step_runs(run),
+        is_list(lines),
+        %{"text" => text} = line when is_binary(text) <- lines,
+        do: %{text: text, detail: line["detail"]}
+  end
+
+  @doc "The sum of the steps' run times: how long the run took (#57: \"It took\")."
+  @spec took_all(Run.t()) :: String.t()
+  def took_all(run) do
+    run
+    |> step_runs()
+    |> Enum.reject(&(&1.state == :kept))
+    |> Enum.reduce(0, &((took_ms(&1) || 0) + &2))
+    |> ms()
+  end
+
+  @doc "Whether a person asked a step of the run, in the finished sentence."
+  @spec asked?(Run.t()) :: boolean()
+  def asked?(%{asked: true}), do: true
+  def asked?(run), do: Enum.any?(step_runs(run), &(Library.kind(&1.type) == :human))
+
+  @doc "How many steps run again after the step a run was started again from."
+  @spec kept_count(Run.t()) :: non_neg_integer()
+  def kept_count(run), do: Enum.count(step_runs(run), &(&1.state == :kept))
+
+  @doc "The open decision card of a waiting run, or nil."
+  @spec card(Run.t()) :: map() | nil
+  def card(%{waits: waits}) when is_list(waits), do: Enum.find(waits, &(&1.kind == :decision))
+  def card(_run), do: nil
+
+  @doc "The open timer of a run that waits for its time (a delay), or nil."
+  @spec timer(Run.t()) :: map() | nil
+  def timer(%{waits: waits}) when is_list(waits),
+    do: Enum.find(waits, &(&1.kind != :decision and not is_nil(&1.until)))
+
+  def timer(_run), do: nil
+
+  @doc "The address of the run's page, with the step and the tab of its record."
+  @spec path(String.t(), map()) :: String.t()
+  def path(run_id, params) do
+    query =
+      params
+      |> Map.take(["step", "tab", "follow"])
+      |> Enum.reject(fn {_name, value} -> value in [nil, ""] end)
+      |> Enum.sort()
+
+    case query do
+      [] -> MishkaAutomationWeb.Routes.run_path(run_id)
+      query -> MishkaAutomationWeb.Routes.run_path(run_id) <> "?" <> URI.encode_query(query)
+    end
+  end
+
+  @doc "How many steps of the lane ran before `step`: the ones a run started again from it keeps."
+  @spec done_before([map()], map()) :: non_neg_integer()
+  def done_before(lane, step),
+    do: Enum.count(lane, &(&1.number < step.number and &1.state in [:done, :kept]))
+
+  @doc ~s(How long ago `at` was, in a few words: "just now", "5 min ago", "2 h ago".)
+  @spec ago(DateTime.t() | nil) :: String.t()
+  def ago(nil), do: ""
+
+  def ago(at) do
+    seconds = max(DateTime.diff(DateTime.utc_now(), at), 0)
+
+    cond do
+      seconds < 60 -> gettext("just now")
+      seconds < 3600 -> gettext("%{n} min ago", n: div(seconds, 60))
+      seconds < 86_400 -> gettext("%{n} h ago", n: div(seconds, 3600))
+      true -> gettext("%{n} days ago", n: div(seconds, 86_400))
+    end
+  end
+
+  @doc """
+  What the waiting panel says about the run's open card for `person` (#57): whether they may answer
+  it (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`, as the answer itself is checked),
+  whether it is an approval (Approve and Reject are offered on this page; a question is answered
+  on Decisions), and, for someone who may not answer, who can: the first two people, then "and n
+  more" (`MishkaAutomation.Decisions.People.may_answer/2`).
+  """
+  @spec answer(Run.t(), map()) :: %{may?: boolean(), approval?: boolean(), who: String.t() | nil}
+  def answer(run, person) do
+    case card(run) do
+      nil -> %{may?: false, approval?: false, who: nil}
+      card -> answer_of(card, person)
+    end
+  end
+
+  defp answer_of(card, person) do
+    changeset = card |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(card.site_id)
+    may? = MayAnswer.may?(changeset, person)
+    approval? = (card.decision || %{})["kind"] == "approval"
+
+    %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card))}
+  end
+
+  defp who(card) do
+    names = card |> People.may_answer() |> Enum.map(&to_string(&1.email))
+
+    case names do
+      [] ->
+        nil
+
+      [one] ->
+        gettext("%{name} can answer this", name: one)
+
+      [one, two] ->
+        gettext("%{one} or %{two} can answer this", one: one, two: two)
+
+      [one, two | more] ->
+        gettext("%{one}, %{two} and %{n} more can answer this",
+          one: one,
+          two: two,
+          n: length(more)
+        )
+    end
+  end
+end

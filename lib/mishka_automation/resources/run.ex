@@ -1,0 +1,442 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Run do
+  @moduledoc """
+  One run of a workflow, the record the Runs, One run and Overview pages read (ADR 0004). It is
+  pinned to the `MishkaAutomation.Version` it started on (or, for a sandbox run of a draft, keeps
+  the draft it ran), so a later publish never changes a run in flight.
+
+  ## States
+
+  `queued` (made, waiting for the engine), `running`, `waiting` (for a person or a timer, in a
+  `MishkaAutomation.Wait`), `succeeded`, `failed`, `cancelled`. The engine moves a run through
+  them; a person starts one and cancels one.
+
+  ## The engine
+
+  Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
+  job per run), which runs it as far as it goes (`MishkaAutomation.Engine.Advance`). A wait that
+  ends emits `:wait_ended` (`MishkaAutomation.Signals`); the run listens with `:wake`, which
+  queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
+  queued or running and has none, so a run a crashed node left behind goes on: one query over
+  every site (`:engine_read`, keyset on `id` through a partial index on live runs), each job with
+  its run's site. Once a run has ended, `:forget_pieces` (every ten minutes, at a low priority)
+  deletes its Jido.Durable records (`MishkaAutomation.Engine.DurableCleanup`).
+  `:advance`, `:progress` and `:fail`
+  are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
+
+  ## Who may do what
+
+  Starting a run needs the `runner` role in its workflow's project; stopping one needs its
+  workflow's owner or the `publisher` role (#57: the owner, who manages the project, a master), and
+  keeps who stopped it (`stopped_by`); reading needs `viewer` (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all of
+  Automation hold every role. The person who starts a run is kept as its actor; the engine's
+  steps act as them.
+
+  Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
+  every site and `automation:run:<site_id>:created|updated` for one (the Workflows list reads the
+  run's workflow row again on them), and on `automation:run:<id>` for one run's page.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource, AshOban],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunAdmin,
+      # Track 0
+      MishkaAutomation.Resources.Fragments.RunNumber,
+      # Track H
+      MishkaAutomation.Resources.Fragments.SiteSwitch,
+      # Track X
+      MishkaAutomation.Resources.Fragments.RunJournal,
+      # Track A
+      MishkaAutomation.Resources.Fragments.RunsAdmin,
+      # Track B
+      MishkaAutomation.Resources.Fragments.RunPage,
+      # Track E
+      MishkaAutomation.Resources.Fragments.RunTriggerStart
+    ]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @run_areas ["admin:dashboard:automation:run", "admin:api:automation:run"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  postgres do
+    table "mishka_automation_runs"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :workflow, on_delete: :delete
+      reference :version, on_delete: :nilify
+      reference :started_by, on_delete: :nilify
+      # Track B
+      reference :stopped_by, on_delete: :nilify
+      reference :restarted_from, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:site_id, :state]
+      index [:workflow_id, :inserted_at]
+
+      index [:id],
+        name: "mishka_automation_runs_live_id_index",
+        where: "state IN ('queued', 'running')",
+        all_tenants?: true
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    dynamic_field :input, doc: "The run's input, checked by the workflow's input shape."
+
+    field :reason, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
+  end
+
+  oban do
+    triggers do
+      trigger :advance do
+        action :advance
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state in [:queued, :running])
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(5)
+        backoff(:exponential)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        on_error :fail
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
+        worker_module_name(MishkaAutomation.Engine.Workers.Advance)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Advance)
+      end
+
+      trigger :forget_pieces do
+        action :forget_pieces
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state in [:succeeded, :failed, :cancelled] and is_nil(pieces_forgotten_at))
+        queue(:automation)
+        worker_priority(3)
+        scheduler_cron("*/10 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        worker_module_name(MishkaAutomation.Engine.Workers.ForgetPieces)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :engine_read do
+      description "The `:advance` trigger's read: every site's runs in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    read :read_any do
+      description "Reads runs of any site: the runs of the workflows a list shows, for a master on All sites."
+      multitenancy :bypass
+    end
+
+    create :start do
+      description "Starts a run of a workflow by hand, with its input, optionally in the sandbox."
+      primary? true
+      accept [:workflow_id, :input, :sandbox, :reason]
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      change set_attribute(:started_by_kind, :person)
+      change relate_actor(:started_by, allow_nil?: true)
+      change Changes.StartRun
+      change Changes.EnqueueAdvance
+    end
+
+    update :advance do
+      description "The engine's job: runs the run as far as it goes (MishkaAutomation.Engine.Advance)."
+      require_atomic? false
+      transaction? false
+      change set_attribute(:state, :running)
+      change Changes.Advance
+    end
+
+    update :progress do
+      description "The engine's progress after each step."
+      require_atomic? false
+      accept [:data, :current_step_id, :steps_done]
+    end
+
+    update :ask do
+      description "A step inside one of its branches asks a person: the run shows it waits for one."
+      change set_attribute(:asked, true)
+    end
+
+    update :wake do
+      description "A wait ended (`:wait_ended`): the run goes on, with the answer for its step."
+      require_atomic? false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false
+      argument :payload, :map
+      validate attribute_equals(:state, :waiting)
+      change set_attribute(:state, :running)
+      change Changes.PutResume
+      change Changes.EnqueueAdvance
+    end
+
+    update :spare_waiting do
+      description "A person's card of this run ended and waiting does not count: its limit moves by the time it waited."
+      require_atomic? false
+      argument :seconds, :integer, allow_nil?: false, constraints: [min: 0]
+      change Changes.SpareWaiting
+    end
+
+    update :forget_pieces do
+      description "Its Jido.Durable records are deleted once it has ended (`MishkaAutomation.Engine.DurableCleanup`)."
+      require_atomic? false
+      transaction? false
+      change Changes.ForgetPieces
+    end
+
+    update :forget_again do
+      description "A piece of this ended run finished after its Durable records were deleted: they are deleted once more."
+      require_atomic? false
+      change set_attribute(:pieces_forgotten_at, nil)
+      change Changes.ForgetAgain
+    end
+
+    update :fail do
+      description "The job failed for good: the run fails with its error, and its journal says so."
+      require_atomic? false
+      argument :error, :term
+      change set_attribute(:state, :failed)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      change Changes.PutError
+
+      change after_action(fn _changeset, run, _context ->
+               :ok = MishkaAutomation.Engine.Lines.run_ended(run, run.error)
+               {:ok, run}
+             end)
+    end
+
+    update :cancel do
+      description "Stops a run that has not finished; its open waits close."
+      require_atomic? false
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_in(:state, [:queued, :running, :waiting])
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:error, arg(:reason))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit MishkaAutomation.Signals, :run_cancelled, fields: [run_id: :id]
+    end
+  end
+
+  policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [action_type(:read), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+      authorize_if always()
+    end
+
+    bypass [action(:wake), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+      authorize_if always()
+    end
+
+    bypass [
+      action([:advance, :progress, :ask, :forget_pieces, :forget_again, :fail]),
+      AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    policy action(:engine_read) do
+      forbid_if always()
+    end
+
+    policy action([:advance, :progress, :ask, :forget_pieces, :forget_again, :wake, :fail]) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @areas ++ @run_areas}
+    end
+
+    policy action_type([:create, :update, :destroy, :action]) do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action([:read, :list, :cancel, :start_from]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+
+    policy action([:start, :start_from]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+
+    policy action(:cancel) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if expr(workflow.owner_id == ^actor(:id))
+      authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:run"
+
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :update, [:id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :queued
+      constraints one_of: [:queued, :running, :waiting, :succeeded, :failed, :cancelled]
+    end
+
+    attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
+
+    attribute :started_by_kind, :atom do
+      allow_nil? false
+      public? true
+      default :person
+      constraints one_of: [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
+    end
+
+    attribute :reason, :string, public?: true, description: "Why, as the person wrote it."
+    attribute :input, :map, allow_nil?: false, default: %{}, public?: true
+
+    attribute :data, :map do
+      allow_nil? false
+      default %{}
+      public? true
+      description "What its steps answered so far: `steps.<id>.outcome` and `.output`."
+    end
+
+    attribute :definition, :map do
+      public? true
+
+      description "The draft a sandbox run of a never-published workflow ran; nil when pinned to a version."
+    end
+
+    attribute :level_at_start, :integer, allow_nil?: false, default: 1, public?: true
+    attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :steps_total, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :piece, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :current_step_id, :string, public?: true
+    attribute :asked, :boolean, allow_nil?: false, default: false, public?: true
+    attribute :error, :string, public?: true
+    attribute :finished_at, :utc_datetime_usec, public?: true
+
+    attribute :pieces_forgotten_at, :utc_datetime_usec,
+      public?: true,
+      description: "When its Jido.Durable records were deleted, after it ended."
+
+    attribute :deadline_at, :utc_datetime_usec,
+      public?: true,
+      description:
+        "When its time limit passes (`MishkaAutomation.Defaults.run_limit/2`); nil for no limit."
+
+    attribute :waiting_counts, :boolean,
+      allow_nil?: false,
+      default: true,
+      public?: true,
+      description:
+        "Whether time waiting for a person counts against its limit (`automation.runs.count_waiting`); when not, each answered or expired card moves `deadline_at` by the time it waited."
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :workflow, MishkaAutomation.Workflow, allow_nil?: false, public?: true
+
+    belongs_to :version, MishkaAutomation.Version do
+      public? true
+      read_action :read_any
+    end
+
+    belongs_to :started_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    has_many :step_runs, MishkaAutomation.StepRun, public?: true
+    has_many :waits, MishkaAutomation.Wait, public?: true
+    has_many :branches, MishkaAutomation.Branch, public?: true
+  end
+
+  signals_in do
+    from MishkaAutomation.Signals do
+      on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
+    end
+  end
+
+  calculations do
+    calculate :current_step_name,
+              :string,
+              expr(
+                fragment(
+                  "(SELECT s ->> 'name' FROM jsonb_array_elements(COALESCE(?, ?) -> 'steps') AS s WHERE s ->> 'id' = ? LIMIT 1)",
+                  definition,
+                  version.definition,
+                  current_step_id
+                )
+              ) do
+      public? true
+      description "The name of the step it is at, from the definition it runs."
+    end
+  end
+end

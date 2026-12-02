@@ -1,0 +1,177 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Nodes do
+  @moduledoc """
+  How the workflow builder draws its parts on the builder's graph canvas (#33), named in
+  `MishkaAutomationWeb.Builder.WorkflowKind`'s `graph` section. The canvas draws the card, the
+  drag and the selection; these draw what is inside:
+
+    * `step/1`: a step's icon tile in its family's colour, its name, its small line and its status
+      dot (grey until a run is shown over it); the trigger (`MishkaAutomationWeb.Builder.TriggerPart`)
+      the same, in the Triggers colour, with what it starts on as its line. A line is read from the
+      node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
+      what the Step tab saves;
+    * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
+    * `pipe_label/1`: the words on a pipe, after a diamond: `label_text/1`, which the builder's
+      router and layout also read to make room for the pill (`MishkaCmsBuilder.Graph.Scene.options/1`).
+  """
+  use Phoenix.Component
+
+  alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
+  alias MishkaAutomationWeb.Components
+
+  attr(:node, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+  attr(:overlay, :map, default: %{})
+
+  @doc "A step: its tile, its name, its small line and its dot."
+  def step(assigns) do
+    node = face(assigns.node)
+    {tile, ink} = Library.colours(node.tone || "action")
+
+    assigns =
+      assign(assigns,
+        node: node,
+        tile: tile,
+        ink: ink,
+        dot: dot(assigns.overlay, assigns.node.id)
+      )
+
+    ~H"""
+    <span
+      data-testid="automation-step"
+      data-step={@node.id}
+      class={[
+        "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
+        @selected? && "bg-[#faf9ff]"
+      ]}
+    >
+      <span
+        class="grid size-7 flex-none place-items-center rounded-lg"
+        style={"background:#{@tile};color:#{@ink}"}
+      >
+        <Components.glyph name={@node.icon || "bolt"} size={15} stroke="1.7" />
+      </span>
+      <span class="block min-w-0 flex-1">
+        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@node.label}</span>
+        <span :if={@node.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+          {@node.line}
+        </span>
+      </span>
+      <span
+        data-testid="automation-step-dot"
+        data-state={@dot.state}
+        class={["size-2 flex-none rounded-full", @dot.class]}
+      />
+    </span>
+    """
+  end
+
+  # The trigger's icon and line follow the trigger it holds, which the library sets with ops on its
+  # data (`MishkaAutomationWeb.Builder.TriggerPart`).
+  defp face(%{type: "trigger"} = node) do
+    trigger = TriggerPart.of_node(node)
+
+    %{
+      node
+      | icon: TriggerPart.icon(trigger["type"]),
+        line: TriggerPart.line(trigger),
+        tone: "trigger"
+    }
+  end
+
+  # A step's line follows its data too, so it changes as its Setup and Guard are typed.
+  defp face(%{type: type, data: data} = node) when is_binary(type) do
+    data = data || %{}
+    step = %{"type" => type, "settings" => data["settings"], "retry" => data["retry"]}
+    %{node | line: Library.line(step)}
+  end
+
+  defp face(node), do: node
+
+  # The dot of a step: grey until a run is drawn over the canvas (`MishkaAutomationWeb.Builder.Live`).
+  defp dot(%{shown?: true, steps: steps}, id) when is_map_key(steps, id), do: dot_of(steps[id])
+  defp dot(_overlay, _id), do: dot_of(:not_reached)
+
+  @doc false
+  @spec dot_of(atom()) :: %{state: atom(), class: String.t()}
+  def dot_of(:done), do: %{state: :done, class: "bg-[#1f9d6b]"}
+  def dot_of(:running), do: %{state: :running, class: "bg-[#6d69e6] animate-pulse"}
+  def dot_of(:waiting), do: %{state: :waiting, class: "bg-[#e0a23a] animate-pulse"}
+  def dot_of(:failed), do: %{state: :failed, class: "bg-[#c8546d]"}
+  def dot_of(_state), do: %{state: :not_reached, class: "bg-[#cfcdc6]"}
+
+  attr(:container, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+
+  @doc "A group's header: the grip, the name and the badge of its mode."
+  def group(assigns) do
+    mode = Map.get(assigns.container.data || %{}, "mode", "in_order")
+    assigns = assign(assigns, :badge, Document.mode_label(mode))
+
+    ~H"""
+    <span class="flex min-w-0 flex-1 items-center gap-2" data-testid="automation-group">
+      <svg
+        :if={is_nil(Map.get(@container, :parent))}
+        data-testid="group-grip"
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        class="flex-none fill-[#8a877f]"
+      >
+        <path d="M8 5h2v2H8zM14 5h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 17h2v2H8zM14 17h2v2h-2z" />
+      </svg>
+      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-[#17161a]">
+        {@container.label}
+      </span>
+      <span class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]">
+        {@badge}
+      </span>
+    </span>
+    """
+  end
+
+  attr(:edge, :map, required: true)
+  attr(:selected?, :boolean, default: false)
+
+  @doc "The words on a pipe (`label_text/1`), after a diamond."
+  def pipe_label(assigns) do
+    assigns = assign(assigns, :text, label_text(assigns.edge))
+
+    ~H"""
+    <span class="inline-flex items-center gap-1.5">
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        class="fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2.2]"
+      >
+        <path d="M12 3l9 9-9 9-9-9z" />
+      </svg>
+      {@text}
+    </span>
+    """
+  end
+
+  @doc """
+  The words `pipe_label/1` draws on `edge`: a loop's name and its cap ("Redo, max 3", or "Go back,
+  max 3" when it has no name), read from the edge each time so the cap always shows; any other
+  pipe's label.
+  """
+  @spec label_text(map()) :: String.t() | nil
+  def label_text(%{max_visits: cap} = edge) when is_integer(cap) do
+    case (Map.get(edge, :data) || %{})["name"] do
+      name when is_binary(name) and name != "" ->
+        Document.pipe_label(%{"label" => name, "max_visits" => cap})
+
+      _unnamed ->
+        Map.get(edge, :label) || Document.pipe_label(%{"max_visits" => cap})
+    end
+  end
+
+  def label_text(edge), do: Map.get(edge, :label)
+end

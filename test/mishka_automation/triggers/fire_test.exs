@@ -1,0 +1,334 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Triggers.FireTest do
+  @moduledoc """
+  Triggers fire on their own (#15): a schedule's time starts a run (and follows its missed-time
+  rule), a CMS event and a named signal start one in the record's site only, every incoming event
+  is one stored signal with its outcome, a repeated id starts nothing, and nothing starts while
+  the trigger, the site's Automation or the workflow is off. Every start goes through
+  `MishkaAutomation.start_run` and says what started it.
+  """
+
+  # The settings cache, the compiled events and the job queue are every test's.
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.{Run, Signal, Switch, Trigger, Triggers}
+  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaCmsCore.Settings
+
+  @engine %{private: %{ash_oban?: true}}
+
+  setup do
+    ctx = Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "* * * * *"}})
+
+    [row] =
+      MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    Map.put(ctx, :row, row)
+  end
+
+  defp runs(ctx), do: MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+
+  defp signals(ctx),
+    do:
+      Signal
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+  defp due(row, seconds_ago) do
+    row
+    |> Ash.Changeset.for_update(
+      :fired,
+      %{next_at: DateTime.add(DateTime.utc_now(), -seconds_ago, :second)},
+      context: @engine
+    )
+    |> Ash.update!()
+  end
+
+  defp cancel_all(ctx) do
+    for run <- runs(ctx),
+        run.state in [:queued, :running, :waiting],
+        do: MishkaAutomation.cancel_run!(run, actor: ctx.admin, tenant: ctx.site.id)
+  end
+
+  defp tick, do: AshOban.Test.schedule_and_run_triggers({Trigger, :tick})
+
+  test "a schedule whose time came starts one run, says so, and moves on", ctx do
+    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.fired_event()])
+    due(ctx.row, 5)
+
+    tick()
+
+    assert [run] = runs(ctx)
+    assert run.started_by_kind == :schedule
+    assert run.started_by_label == "Every minute"
+    assert run.started_by_id == ctx.admin.id, "it runs as the workflow's owner"
+
+    assert [%Signal{outcome: :started, source: "schedule", run_id: run_id}] = signals(ctx)
+    assert run_id == run.id
+    assert_received {[:mishka_cms, :automation_trigger, :fired], ^ref, _, %{outcome: :started}}
+
+    row = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
+    assert row.last_fired_at
+    assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
+
+    tick()
+    assert length(signals(ctx)) == 1, "nothing is due until its next time"
+  end
+
+  test "a missed time runs once, is skipped, or runs each, as the trigger says", ctx do
+    due(ctx.row, 600)
+    tick()
+    assert [_once] = runs(ctx)
+    row = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
+    assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
+
+    {:ok, skip} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "schedule",
+          settings: %{"cron" => "* * * * *", "missed" => "skip"}
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    MishkaAutomation.switch_trigger!(ctx.row, false, actor: ctx.admin, tenant: ctx.site.id)
+    due(skip, 600)
+    tick()
+    assert [_still_one] = runs(ctx)
+
+    {:ok, each} =
+      MishkaAutomation.edit_trigger(
+        skip,
+        %{settings: %{"cron" => "* * * * *", "missed" => "each"}},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    cancel_all(ctx)
+    due(each, 600)
+    tick()
+    each = Ash.get!(Trigger, each.id, tenant: ctx.site.id, authorize?: false)
+    assert length(runs(ctx)) == 2
+
+    assert DateTime.compare(each.next_at, DateTime.utc_now()) == :lt,
+           "the next missed time is caught up next"
+  end
+
+  test "a paused workflow starts nothing and fills no log", ctx do
+    MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+    due(ctx.row, 5)
+    tick()
+
+    assert runs(ctx) == []
+    assert signals(ctx) == []
+  end
+
+  test "nothing starts while the site's Automation or the trigger is off; a repeat is dropped",
+       ctx do
+    Settings.put(Switch.keys().on, false, site_id: ctx.site.id)
+    {:ok, off} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert off.outcome == :skipped and off.note =~ "switched off"
+
+    Settings.put(Switch.keys().on, true, site_id: ctx.site.id)
+    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+
+    cancel_all(ctx)
+    assert {:ok, %{outcome: :repeated}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "b"})
+    assert {:ok, %{outcome: :already_running}} = Triggers.fire(ctx.row, %{event_id: "c"})
+
+    switched =
+      MishkaAutomation.switch_trigger!(ctx.row, false, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert {:ok, %{outcome: :skipped, note: "The trigger is off."}} =
+             Triggers.fire(switched, %{event_id: "d"})
+
+    assert length(runs(ctx)) == 2
+  end
+
+  test "two events of one workflow arriving at once start one run", ctx do
+    fired =
+      for event_id <- ~w(x y z) do
+        Task.async(fn -> Triggers.fire(ctx.row, %{event_id: event_id}) end)
+      end
+      |> Task.await_many()
+      |> Enum.map(fn {:ok, signal} -> signal.outcome end)
+      |> Enum.sort()
+
+    assert fired == [:already_running, :already_running, :started]
+    assert [_one] = runs(ctx)
+  end
+
+  test "a site's starts a minute hold a busy workflow", ctx do
+    Settings.put(MishkaAutomation.Triggers.Defaults.key("per_minute"), 1, site_id: ctx.site.id)
+    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    cancel_all(ctx)
+    assert {:ok, %{outcome: :skipped, note: note}} = Triggers.fire(ctx.row, %{event_id: "b"})
+    assert note =~ "starts a minute"
+  end
+
+  test "a CMS event starts a run in the record's site only, when its condition holds", ctx do
+    other =
+      Setup.live_workflow(%{
+        "type" => "event",
+        "settings" => %{"event" => "blog:blog_post:after_publish"}
+      })
+
+    {:ok, _english} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "event",
+          settings: %{
+            "event" => "blog:blog_post:after_publish",
+            "only_when" => ~s(language is "en")
+          }
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    post = %{id: Ash.UUID.generate(), site_id: ctx.site.id, language: "de", title: "Hallo"}
+    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 0
+
+    post = %{post | language: "en"}
+    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 1
+    Oban.drain_queue(queue: :automation)
+
+    assert [run] = runs(ctx)
+    assert run.started_by_kind == :event
+    assert run.input["title"] == "Hallo"
+    assert MishkaAutomation.list_runs!(actor: other.admin, tenant: other.site.id) == []
+  end
+
+  test "a CMS event no trigger takes is told, not stored as a signal", ctx do
+    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.unmatched_event()])
+    site_id = ctx.site.id
+    post = %{id: Ash.UUID.generate(), site_id: site_id, language: "de", title: "Hallo"}
+
+    level = Logger.level()
+    Logger.configure(level: :debug)
+    on_exit(fn -> Logger.configure(level: level) end)
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+        assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+      end)
+
+    assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 0},
+                     %{site_id: ^site_id, kind: "event", name: "blog:blog_post:after_publish"}}
+
+    assert log =~ "blog:blog_post:after_publish"
+    assert signals(ctx) == []
+
+    {:ok, _english_only} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "event",
+          settings: %{
+            "event" => "blog:blog_post:after_publish",
+            "only_when" => ~s(language is "en")
+          }
+        },
+        actor: ctx.admin,
+        tenant: site_id
+      )
+
+    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+    assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 1}, _meta}
+
+    assert Triggers.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
+             site_id: site_id
+           }) == 1
+
+    refute_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, _measures, _meta}
+  end
+
+  test "an installer event reaches its listener and starts the run", ctx do
+    {:ok, _trigger} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "event",
+          settings: %{"event" => "cms_core:media:after_create"}
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    listener = MishkaAutomation.Triggers.Listeners.CmsCoreMediaAfterCreate
+    MishkaCmsCore.Test.Installer.register!(listener, "cms_core:media:after_create")
+
+    MishkaInstaller.Event.Hook.call(
+      "cms_core:media:after_create",
+      %{id: Ash.UUID.generate(), name: "a.png"},
+      meta: %{site_id: ctx.site.id},
+      return: false
+    )
+
+    Oban.drain_queue(queue: :automation)
+    assert [%{started_by_kind: :event}] = runs(ctx)
+  end
+
+  test "a named signal starts the workflows that listen on it", ctx do
+    {:ok, _trigger} =
+      MishkaAutomation.add_trigger(
+        %{workflow_id: ctx.workflow.id, type: "signal", settings: %{"name" => "issue.labeled"}},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    assert MishkaAutomation.signal(ctx.site.id, "issue.other") == 0
+
+    assert MishkaAutomation.signal(ctx.site.id, "issue.labeled", %{"label" => "agent:fix"},
+             event_id: "7"
+           ) == 1
+
+    Oban.drain_queue(queue: :automation)
+
+    assert [%{started_by_kind: :signal, input: %{"label" => "agent:fix"}}] = runs(ctx)
+    assert [%Signal{source: "signal", event_id: "7", outcome: :started}] = signals(ctx)
+  end
+
+  test "Send a test starts a sandbox run as the person, even of a draft", ctx do
+    draft =
+      %{project_id: ctx.project.id, draft: Setup.draft(%{"type" => "manual"})}
+      |> MishkaAutomation.create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, trigger} =
+      MishkaAutomation.add_trigger(
+        %{workflow_id: draft.id, type: "signal", settings: %{"name" => "x"}},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    assert {:ok, %Signal{outcome: :started, source: "test", sandbox: true, run_id: run_id}} =
+             Triggers.test(trigger, ctx.admin)
+
+    run = Ash.get!(Run, run_id, actor: ctx.admin, tenant: ctx.site.id)
+    assert run.sandbox and run.workflow_id == draft.id
+
+    assert is_nil(
+             Ash.get!(Trigger, trigger.id, tenant: ctx.site.id, authorize?: false).last_fired_at
+           )
+  end
+
+  test "a payload keeps no secret and no long text" do
+    cut =
+      Triggers.cut(%{
+        "token" => "abc",
+        "nested" => %{"password" => "x"},
+        "text" => String.duplicate("a", 500)
+      })
+
+    assert cut["token"] == "[hidden]"
+    assert cut["nested"]["password"] == "[hidden]"
+    assert String.length(cut["text"]) == 301
+  end
+end

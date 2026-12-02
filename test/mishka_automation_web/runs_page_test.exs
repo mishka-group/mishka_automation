@@ -1,0 +1,349 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.RunsPageTest do
+  @moduledoc """
+  The Runs page (#29): the design's rows, 14 then 8 more, the empty card's two texts, the error
+  bar that keeps the rows, the tiles that filter, the filters in the address, the list that
+  follows its runs live, Pause live, and a master on All sites against a site's admin.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node, and
+  # one test registers a plugin on a global event.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaCmsCore.Test.Installer
+
+  @path "/admin/dashboard/automation/runs"
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Fetch the page",
+        "settings" => %{"seconds" => 5}
+      },
+      %{
+        "id" => "tell",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Tell a person",
+        "settings" => %{"seconds" => 5}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    ctx = %{site: site, admin: admin, project: project}
+    %{admin: admin, project: project, digest: workflow(ctx, "Weekly digest")}
+  end
+
+  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+
+  defp workflow(ctx, name) do
+    draft = Map.put(@draft, "meta", %{"name" => name})
+
+    %{project_id: ctx.project.id, draft: draft}
+    |> MishkaAutomation.create_workflow!(opts(ctx))
+    |> MishkaAutomation.publish_workflow!(opts(ctx))
+  end
+
+  defp run(ctx, changes \\ %{}) do
+    run = MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+
+    Ash.Seed.update!(
+      run,
+      Map.merge(%{state: :succeeded, steps_total: 2, steps_done: 2}, changes)
+    )
+  end
+
+  defp open(conn, path \\ @path) do
+    {:ok, view, _html} = live(conn, path)
+    render_async(view)
+    render_async(view)
+    view
+  end
+
+  defp numbers(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=run-number]")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  defp text(view, testid) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=#{testid}]")
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+
+  defp card!(ctx, run) do
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open,
+      %{run_id: run.id, step_id: "tell", visit: 1, kind: :decision},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
+  test "the rows say each run's number, workflow, state, progress and starter", ctx do
+    first = run(ctx)
+    run(ctx, %{state: :failed, steps_done: 1, current_step_id: "tell"})
+    waiting = run(ctx, %{state: :waiting, steps_done: 1, current_step_id: "tell"})
+    card!(ctx, waiting)
+
+    view = open(ctx.conn)
+
+    assert has_element?(view, "h1", "Runs")
+    assert numbers(view) == ["#3", "#2", "#1"]
+    assert has_element?(view, "[data-state=wait] [data-testid=run-state]", "Waits for a person")
+    assert has_element?(view, "[data-state=fail]", ~s(failed at "Tell a person"))
+    assert has_element?(view, "[data-state=ok]", "ran to the end")
+    assert has_element?(view, "[data-testid=run-started-by]", "by hand")
+    assert has_element?(view, "a[href='/admin/dashboard/automation/runs/#{first.id}']", "#1")
+    refute render(view) =~ "Cost"
+  end
+
+  test "the first page holds 14 rows and Load older runs adds 8", ctx do
+    for _ <- 1..25, do: run(ctx)
+    view = open(ctx.conn)
+
+    assert length(numbers(view)) == 14
+    assert text(view, "runs-foot") =~ "Showing the newest 14 of 25 today."
+
+    view |> element("[data-role=gervaz-load-more]") |> render_click()
+    render_async(view)
+    assert length(numbers(view)) == 22
+
+    view |> element("[data-role=gervaz-load-more]") |> render_click()
+    render_async(view)
+    assert length(numbers(view)) == 25
+    refute has_element?(view, "[data-role=gervaz-load-more]")
+  end
+
+  test "an empty list says why, with the search's own words", ctx do
+    run(ctx)
+    view = open(ctx.conn, @path <> "?q=nothing-like-this")
+
+    assert has_element?(view, "[data-testid=runs-empty]", "No run matches")
+    assert text(view, "runs-empty-text") =~ ~s(Nothing fits "nothing-like-this".)
+
+    view = open(ctx.conn, @path <> "?state=sandbox")
+    assert text(view, "runs-empty-text") =~ "No run has this mix of state, project and starter"
+    refute has_element?(view, "[data-role=gervaz-load-more]")
+  end
+
+  test "older runs that fail to load show the error bar, and the rows stay", ctx do
+    :ok =
+      Installer.register!(
+        MishkaAutomation.Test.Plugins.RunsLoads,
+        MishkaCmsCoreWeb.Live.Admin.PageParts.event()
+      )
+
+    on_exit(fn -> :persistent_term.erase(MishkaAutomation.Test.Plugins.RunsLoads) end)
+
+    for _ <- 1..16, do: run(ctx)
+    view = open(ctx.conn)
+    assert length(numbers(view)) == 14
+
+    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [:not_a_field])
+    view |> element("[data-role=gervaz-load-more]") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=runs-more-error]", "Older runs could not be loaded")
+    assert length(numbers(view)) == 14
+
+    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [])
+    view |> element("[data-testid=runs-more-retry]") |> render_click()
+    render_async(view)
+
+    refute has_element?(view, "[data-testid=runs-more-error]")
+    assert length(numbers(view)) == 16
+  end
+
+  test "a tile filters the list, and pressed again it clears", ctx do
+    run(ctx)
+    failed = run(ctx, %{state: :failed, steps_done: 1, current_step_id: "tell"})
+    view = open(ctx.conn)
+
+    assert text(view, "runs-tile-failed-value") == "1"
+    assert text(view, "runs-tile-finished-value") == "1"
+
+    view |> element("[data-testid=runs-tile-failed]") |> render_click()
+    assert_patch(view, @path <> "?state=failed")
+    render_async(view)
+    assert numbers(view) == ["##{failed.number}"]
+    assert has_element?(view, "[data-testid=runs-title]", "1 run matches")
+
+    view |> element("[data-testid=runs-tile-failed]") |> render_click()
+    assert_patch(view, @path)
+    render_async(view)
+    assert length(numbers(view)) == 2
+  end
+
+  test "the filters live in the address and Clear keeps the range", ctx do
+    run(ctx)
+    old = run(ctx, %{inserted_at: DateTime.add(DateTime.utc_now(), -3, :day), number: 48_214})
+
+    view = open(ctx.conn, @path <> "?range=week&q=48,214")
+    assert numbers(view) == ["#48,214"]
+
+    assert numbers(view) == [
+             "#" <> MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index.count(old.number)
+           ]
+
+    view |> element("[data-testid=runs-clear]") |> render_click()
+    assert_patch(view, @path <> "?range=week")
+    render_async(view)
+    assert length(numbers(view)) == 2
+
+    view |> element("#runs-search") |> render_submit(%{"q" => "digest"})
+    assert_patch(view, @path <> "?q=digest&range=week")
+    render_async(view)
+
+    view |> element("[data-testid=runs-range-today]") |> render_click()
+    assert_patch(view, @path <> "?q=digest&range=today")
+    render_async(view)
+    assert length(numbers(view)) == 1
+  end
+
+  test "a run that starts elsewhere arrives at the top, and one that fails turns its pill", ctx do
+    run(ctx)
+    view = open(ctx.conn)
+
+    started = MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    render_async(view)
+    assert hd(numbers(view)) == "##{started.number}"
+    assert has_element?(view, "[data-state=run]")
+
+    started
+    |> Ash.Changeset.for_update(:fail, %{error: "boom"})
+    |> Ash.update!(authorize?: false, tenant: ctx.site.id)
+
+    render_async(view)
+    assert has_element?(view, "[data-state=fail]")
+    refute has_element?(view, "[data-state=run]")
+  end
+
+  test "Pause live holds the changes and Resume applies them", ctx do
+    run(ctx)
+    view = open(ctx.conn)
+
+    view |> element("[data-testid=runs-live]") |> render_click()
+    MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    render(view)
+
+    assert has_element?(view, "[data-testid=runs-live-band]", "1 change waits")
+    assert length(numbers(view)) == 1
+
+    view |> element("[data-testid=runs-live-band-resume]") |> render_click()
+    render_async(view)
+    assert length(numbers(view)) == 2
+  end
+
+  test "a master on All sites sees every site's runs with their site; a site's admin its own",
+       ctx do
+    run(ctx)
+    other = create_site!(name: "shop")
+
+    shop_admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    shop_project =
+      MishkaAutomation.create_project!(%{name: "Shop"}, actor: shop_admin, tenant: other.id)
+
+    shop = %{site: other, admin: shop_admin, project: shop_project}
+    shop_flow = workflow(shop, "Restock")
+    MishkaAutomation.start_run!(%{workflow_id: shop_flow.id}, opts(shop))
+
+    view = open(ctx.conn)
+    assert length(numbers(view)) == 2
+    assert has_element?(view, "[data-testid=run-site]", "shop")
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+    assert numbers(view) == ["#1"]
+    refute has_element?(view, "[data-testid=run-site]")
+  end
+
+  test "Export for today downloads the file at once, 30 days tells in a toast", ctx do
+    run(ctx)
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    view
+    |> form("[id^=export-form] form")
+    |> render_submit(%{"form" => %{"range" => "today", "format" => "csv"}})
+
+    assert render(view) =~ "The file with 1 run is ready."
+
+    [src] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=runs-download]")
+      |> LazyHTML.attribute("src")
+
+    assert src =~ "/admin/dashboard/automation/runs/exports/"
+
+    view
+    |> form("[id^=export-form] form")
+    |> render_submit(%{"form" => %{"range" => "month", "format" => "csv"}})
+
+    assert render(view) =~ "The export was started. You get a link when it is ready."
+  end
+
+  test "the head draws its Export and All workflows as the page's own header parts", ctx do
+    keys =
+      "automation.runs"
+      |> MishkaCmsCoreWeb.Live.Admin.PageParts.all(:header_action, %{
+        actor: ctx.admin,
+        site_id: ctx.site.id
+      })
+      |> Enum.map(& &1.key)
+
+    assert keys == ["export", "all_workflows"]
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+    refute has_element?(view, "[data-testid=runs-export]")
+
+    view |> element("[data-testid=runs-header-export]") |> render_click()
+    assert_push_event(view, "gervaz:exec-js", %{target: "export-window"})
+
+    assert {:error, {:live_redirect, %{to: "/admin/dashboard/automation/workflows"}}} =
+             view |> element("[data-testid=runs-header-all_workflows]") |> render_click()
+  end
+
+  test "only its maker downloads the file", ctx do
+    run(ctx)
+    export = MishkaAutomation.make_run_export!(%{range: :today}, opts(ctx))
+    path = MishkaAutomationWeb.Routes.export_path(export.id)
+
+    conn = build_conn_for_host() |> log_in(ctx.admin) |> get(path)
+    assert response(conn, 200) == export.body
+    assert [disposition] = get_resp_header(conn, "content-disposition")
+    assert disposition =~ "runs-today-"
+
+    stranger =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    assert_error_sent(404, fn ->
+      build_conn_for_host() |> log_in(stranger) |> get(path)
+    end)
+  end
+end

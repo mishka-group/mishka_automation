@@ -1,0 +1,217 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.TemplatesSetupPart do
+  @moduledoc false
+  use Phoenix.Component
+
+  def call(%{page: "automation.templates", kind: :setup_step, parts: parts} = data) do
+    part = %{key: "test_extension.tip", label: "Tip", area: "pick", render: {__MODULE__, :draw}}
+    {:reply, %{data | parts: parts ++ [part]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def draw(assigns), do: ~H(<p data-testid="setup-tip">A tip for {@record.name}</p>)
+end
+
+defmodule MishkaAutomationWeb.TemplatesPageTest do
+  @moduledoc """
+  Templates (#34): the gallery with its chips, search and empty state, all in the address; the
+  setup panel walked in order (a jump ahead is refused, the questions are checked), the needs of
+  a template, one try in the sandbox that turns its steps as the run goes, and the workflow made
+  from it; another extension's block in the panel.
+  """
+  # serve_localhost!/1 caches the master site for the whole node; one test registers a page parts
+  # plugin, and Req.Test's stub is shared with the engine's job process.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.StepTypes.Net
+  alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+
+  @root "/admin/dashboard/automation/templates"
+  @public "http://93.184.215.14"
+
+  setup :serve_localhost!
+  setup :set_req_test_to_shared
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    MishkaAutomation.create_project!(%{name: "Monitoring"}, actor: admin, tenant: site.id)
+    %{site_conn: narrow_conn(site, ["admin:dashboard:automation:*"]), admin: admin}
+  end
+
+  defp open(ctx, query \\ "") do
+    {:ok, view, _html} = live(ctx.site_conn, @root <> query)
+    render_async(view)
+    {view, render(view)}
+  end
+
+  test "the gallery, its chips, its search and its empty state, in the address", ctx do
+    {view, html} = open(ctx)
+
+    for key <- ~w(watch_site call_after_approval check_addresses),
+        do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
+
+    assert has_element?(view, "[data-testid=templates-chip-all]", "3")
+    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "2")
+    refute has_element?(view, "[data-testid=templates-more]")
+    refute html =~ "Describe what you want"
+
+    view |> element("[data-testid=templates-chip-Monitoring]") |> render_click()
+    assert_patch(view, @root <> "?cat=Monitoring")
+    refute has_element?(view, "[data-testid=template-card-call_after_approval]")
+
+    view |> element("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
+    assert_patch(view, @root <> "?cat=Monitoring&q=LIST+addresses")
+    assert has_element?(view, "[data-testid=template-card-check_addresses]")
+    refute has_element?(view, "[data-testid=template-card-watch_site]")
+
+    view |> element("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
+
+    assert has_element?(view, "[data-testid=templates-empty]", "No template matches")
+
+    view |> element("[data-testid=templates-show-all]") |> render_click()
+    assert_patch(view, @root)
+    assert has_element?(view, "[data-testid=template-card-watch_site]")
+  end
+
+  test "the panel goes in order, checks the questions, tries once and makes the workflow", ctx do
+    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "ok"))
+    {view, _html} = open(ctx)
+
+    view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert_patch(view, @root <> "?step=1&template=watch_site")
+    assert has_element?(view, "[data-testid=template-card-watch_site]", "In setup →")
+    assert has_element?(view, "[data-testid=template-steps]", "Check the address")
+    assert has_element?(view, "[data-testid=template-steps]", "A person decides")
+
+    view |> element("[data-testid=template-mark-4]") |> render_click()
+    assert render(view) =~ "Finish &quot;Pick&quot; first."
+
+    view |> element("[data-testid=template-next]") |> render_click()
+    assert_patch(view, @root <> "?step=3&template=watch_site")
+
+    assert has_element?(view, "[data-testid=template-mark-2] svg"),
+           "Connect is done: it needs nothing"
+
+    form = "[data-testid=template-questions] form"
+
+    view
+    |> element(form)
+    |> render_submit(%{"form" => %{"answers" => %{"address" => "ftp://nope"}}})
+
+    assert render(view) =~ "The address must start with http:// or https://."
+    assert has_element?(view, "[data-testid=template-setup][data-step=\"3\"]")
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{"answers" => %{"address" => @public, "approver" => "role:publisher"}}
+    })
+
+    assert_patch(view, @root <> "?step=4&template=watch_site")
+    assert has_element?(view, "[data-testid=template-try-check]", "waits")
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+
+    assert has_element?(view, "[data-testid=template-try-worked]")
+    assert has_element?(view, "[data-testid=template-try-check][data-status=done]")
+    assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+    assert has_element?(view, "[data-testid=template-created]")
+    assert render(view) =~ "was created as a draft from the template."
+
+    [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    assert workflow.level == 1
+    refute workflow.template_try
+
+    assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
+             workflow.draft["steps"]
+
+    assert has_element?(
+             view,
+             "[data-testid=template-open][href=\"/admin/dashboard/automation/workflows/#{workflow.id}\"]"
+           )
+
+    refute has_element?(view, "[data-testid=template-back]")
+  end
+
+  test "choosing another card drops a try that was not kept", ctx do
+    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "ok"))
+    {view, _html} = open(ctx, "?template=check_addresses&step=3")
+
+    assert has_element?(view, "[data-testid=template-no-questions]")
+    view |> element("[data-testid=template-next]") |> render_click()
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    assert [_try] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+
+    view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert has_element?(view, "[data-testid=template-setup][data-step=\"1\"]")
+    assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+  end
+
+  test "a template that needs a connection says so and offers to connect it", ctx do
+    {view, _html} = open(ctx, "?template=call_after_approval&step=2")
+
+    assert has_element?(view, "[data-testid='template-need-The service']", "The service")
+    assert has_element?(view, "[data-testid=template-needs-warning]", "One connection is missing")
+    assert has_element?(view, "[data-testid=template-need-connect]")
+
+    MishkaAutomation.create_connection!(
+      %{
+        name: "The service",
+        kind: "bearer",
+        base_url: "https://service.example.com",
+        secret: "a-long-enough-secret"
+      },
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    {view, _html} = open(ctx, "?template=call_after_approval&step=2")
+    assert has_element?(view, "[data-testid=template-need-connected]")
+    refute has_element?(view, "[data-testid=template-needs-warning]")
+  end
+
+  test "another extension draws a block in the setup panel", ctx do
+    :ok = Installer.register!(MishkaAutomation.Test.TemplatesSetupPart, PageParts.event())
+    {view, _html} = open(ctx, "?template=watch_site")
+
+    assert has_element?(
+             view,
+             "[data-testid=setup-tip]",
+             "A tip for Watch a site and tell a person"
+           )
+  end
+
+  test "One step type's Use it in a new workflow sets up a draft with one step of it", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "/admin/dashboard/automation/library/steps/http")
+
+    {:error, {:live_redirect, %{to: to}}} =
+      view |> element("[data-testid=step-type-header-new_workflow]") |> render_click()
+
+    assert to == @root <> "?template=step.http"
+
+    {view, _html} = open(ctx, "?template=step.http&step=4")
+    assert has_element?(view, "[data-testid=template-try-http]", "waits")
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    assert has_element?(view, "[data-testid=template-try-refused]", "fix them in the builder")
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+    assert has_element?(view, "[data-testid=template-created]")
+
+    [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    assert [%{"type" => "http"}] = workflow.draft["steps"]
+    assert workflow.template_key == "step.http"
+  end
+end

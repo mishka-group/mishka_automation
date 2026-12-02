@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Run.Words do
+  @moduledoc """
+  What every page says about a run, in one place, so Runs, One run and One workflow say the same
+  words (#29, #57): its number (`#48,214`), its state word (from its `shown_state`, as
+  `MishkaAutomationWeb.Design.run_state/1` names it and `Components.run_pill/1` draws it), who
+  started it (its `started_by_text`), the line under its progress, and how long it took.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Design
+
+  @doc ~s(The run's number as the pages print it: "#48,214".)
+  @spec number(map()) :: String.t()
+  def number(%{number: number}) when is_integer(number), do: "#" <> thousands(number)
+
+  defp thousands(number) do
+    number
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.graphemes()
+    |> Enum.chunk_every(3)
+    |> Enum.map_join(",", &Enum.join/1)
+    |> String.reverse()
+  end
+
+  @doc "The state word of a shown state (`:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
+  @spec state(atom()) :: String.t()
+  def state(shown_state), do: Design.run_state(shown_state).label
+
+  @doc "Who or what started the run, from its loaded `started_by_text`."
+  @spec started_by(map()) :: String.t()
+  def started_by(%{started_by_text: text}) when is_binary(text), do: text
+  def started_by(_run), do: gettext("someone")
+
+  @doc """
+  The line under a run's progress (#29): "ran to the end", `at "Fetch"`, `waits at "Ask"`,
+  `stopped at "Fetch"` or `failed at "Fetch"`. Takes `shown_state` and `current_step_name`.
+  """
+  @spec progress(map()) :: String.t()
+  def progress(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
+    do: gettext("ran to the end")
+
+  def progress(%{shown_state: state, current_step_name: step}) when is_binary(step),
+    do: at(state, step)
+
+  def progress(_run), do: ""
+
+  defp at(:wait, step), do: gettext("waits at \"%{step}\"", step: step)
+  defp at(:timer, step), do: gettext("waits at \"%{step}\" until its time", step: step)
+  defp at(:stopped, step), do: gettext("stopped at \"%{step}\"", step: step)
+  defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
+  defp at(_running, step), do: gettext("at \"%{step}\"", step: step)
+
+  @doc """
+  How long the run took, or has taken so far when it has not finished: "45s", "1m 5s", "2h 30m",
+  "3d 4h".
+  """
+  @spec duration(map(), DateTime.t()) :: String.t()
+  def duration(run, now \\ DateTime.utc_now())
+
+  def duration(%{inserted_at: %DateTime{} = start} = run, now) do
+    finish = Map.get(run, :finished_at) || now
+    seconds = max(DateTime.diff(finish, start), 0)
+    span(seconds)
+  end
+
+  def duration(_run, _now), do: ""
+
+  defp span(seconds) when seconds < 60, do: "#{seconds}s"
+  defp span(seconds) when seconds < 3600, do: "#{div(seconds, 60)}m #{rem(seconds, 60)}s"
+
+  defp span(seconds) when seconds < 86_400,
+    do: "#{div(seconds, 3600)}h #{div(rem(seconds, 3600), 60)}m"
+
+  defp span(seconds), do: "#{div(seconds, 86_400)}d #{div(rem(seconds, 86_400), 3600)}h"
+end

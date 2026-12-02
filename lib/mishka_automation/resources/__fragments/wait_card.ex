@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.WaitCard do
+  @moduledoc """
+  A decision wait as the card of the Decisions page (#30, ADR 0007): no second table, the wait the
+  engine locks, wakes on and expires is the card. What the deck filters, sorts and counts on is a
+  column of its own; the rest is the `decision` map (`MishkaAutomation.Decisions.Card`).
+
+    * `card_class`: the kind of card, a key of `MishkaAutomation.CardClasses` (`pub`, `out`,
+      `risk`, `ask`, or an extension's);
+    * `title`: the card's title;
+    * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
+      `permission:<name>`);
+    * `answer_kind` (`approved`, `changes`, `rejected`, `answered`), `reason_kind` (`wrong`,
+      `not_now`, `should_not`, `other`), `answered_where` (`admin`), `waited_seconds` and
+      `then_text`: how it was answered;
+    * `given_to`, `given_by`, `given_at`, `given_note`: who the card was given to (`:give`), until
+      it is taken back (`:take_back`);
+    * `remind_at` and `reminders_sent`: the next reminder and how many went.
+
+  ## Reminders and the menu count
+
+  Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
+  (`MishkaAutomation.Resources.Changes.Remind`), and after any change the site's open cards are
+  counted for the menu (`MishkaAutomation.Resources.Changes.CountCards`).
+
+  An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
+  and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
+  needs its reason in words).
+
+  `MishkaAutomation.Resources.Changes.PutCard` fills them when the wait opens.
+
+  ## The deck
+
+  `:deck_waiting`, `:deck_answered` and `:deck_expired` read the cards of one tab, only those the
+  actor may answer (`MishkaAutomation.Resources.Preparations.MayAnswer`, in the database). The
+  Decisions page counts each tab with the same read. With no tenant they read every site's cards,
+  for a master on All sites; a site user still reads only their own site's.
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshOban]
+
+  changes do
+    change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
+    change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
+    change MishkaAutomation.Resources.Changes.CountCards, on: [:create, :update]
+  end
+
+  oban do
+    triggers do
+      trigger :remind do
+        action :remind
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state == :open and kind == :decision and not is_nil(remind_at) and
+                  remind_at <= now()
+              )
+
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Remind)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Remind)
+      end
+    end
+  end
+
+  validations do
+    validate MishkaAutomation.Resources.Validations.AnswerShape, where: [action_is(:answer)]
+  end
+
+  actions do
+    read :deck_waiting do
+      multitenancy :allow_global
+      description "The cards waiting for an answer that the actor may answer, oldest first."
+      filter expr(kind == :decision and state == :open)
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare build(sort: [inserted_at: :asc, id: :asc])
+      pagination keyset?: true, offset?: true, required?: false, default_limit: 50
+    end
+
+    read :deck_answered do
+      multitenancy :allow_global
+      description "The answered cards the actor may answer, newest answer first."
+      filter expr(kind == :decision and state == :answered)
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare build(sort: [answered_at: :desc, id: :desc])
+      pagination keyset?: true, offset?: true, required?: false, default_limit: 20
+    end
+
+    read :deck_expired do
+      multitenancy :allow_global
+      description "The cards that ended with no answer, that the actor may answer, newest first."
+      filter expr(kind == :decision and state == :expired)
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare build(sort: [until: :desc, id: :desc])
+      pagination keyset?: true, offset?: true, required?: false, default_limit: 20
+    end
+
+    update :give do
+      description "Gives the card to someone else who may answer it; the giver may still answer it."
+      require_atomic? false
+      argument :to_id, :uuid, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.GivenMayAnswer
+      change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :remind do
+      description "Its reminder came: the people are told again, unless the quiet hours hold it."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      change MishkaAutomation.Resources.Changes.Remind
+    end
+
+    update :take_back do
+      description "The card is only the giver's again."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      validate present(:given_to_id), message: "This card is not given to anyone."
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:given_to_id, nil)
+      change set_attribute(:given_by_id, nil)
+      change set_attribute(:given_at, nil)
+      change set_attribute(:given_note, nil)
+    end
+  end
+
+  attributes do
+    attribute :card_class, :string do
+      public? true
+      constraints max_length: 80
+      description "The kind of card, a key of `MishkaAutomation.CardClasses`."
+    end
+
+    attribute :title, :string do
+      public? true
+      constraints max_length: 160
+    end
+
+    attribute :asked, {:array, :string} do
+      public? true
+      allow_nil? false
+      default []
+
+      description "Who may answer, as the step named them: `user:<id>`, `role:<role>`, `permission:<name>`."
+    end
+
+    attribute :answer_kind, :atom do
+      public? true
+      constraints one_of: [:approved, :changes, :rejected, :answered]
+    end
+
+    attribute :reason_kind, :atom do
+      public? true
+      constraints one_of: [:wrong, :not_now, :should_not, :other]
+    end
+
+    attribute :answered_where, :atom do
+      public? true
+      constraints one_of: [:admin]
+    end
+
+    attribute :waited_seconds, :integer, public?: true, constraints: [min: 0]
+
+    attribute :then_text, :string do
+      public? true
+      constraints max_length: 300
+      description "What the run did next, in one sentence."
+    end
+
+    attribute :given_at, :utc_datetime_usec, public?: true
+
+    attribute :given_note, :string do
+      public? true
+      constraints max_length: 500
+    end
+
+    attribute :remind_at, :utc_datetime_usec, public?: true
+
+    attribute :reminders_sent, :integer do
+      public? true
+      allow_nil? false
+      default 0
+      constraints min: 0
+    end
+  end
+
+  relationships do
+    belongs_to :given_to, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :given_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+  end
+end

@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Triggers.Words do
+  @moduledoc """
+  What the Triggers tab and the Settings page's Triggers part say about a trigger and a signal, in
+  one place so both say the same: a trigger type's label and icon, a card's detail and its
+  "last" and "next" lines, its code box, the site's host, a signal's outcome word and tone.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Features, Plugins, Triggers}
+  alias MishkaCmsCore.Localized
+
+  @doc "Every installed trigger type a page shows (chat only while it is on)."
+  @spec kinds() :: [map()]
+  def kinds do
+    for info <- Plugins.infos(:trigger_types),
+        info.key != "chat" or Features.on?(:chat),
+        do: Map.merge(info, %{icon: info.module.icon(), example: info.module.example()})
+  end
+
+  @doc "The type module of a trigger, the manual one when its type is not installed any more."
+  @spec module(String.t()) :: module()
+  def module(key) do
+    case Triggers.type(key) do
+      {:ok, module} -> module
+      :error -> MishkaAutomation.TriggerTypes.Manual
+    end
+  end
+
+  @doc "The host of `site_id`, for a webhook's address; nil when the site has none."
+  @spec host(String.t() | nil) :: String.t() | nil
+  def host(nil), do: nil
+
+  def host(site_id) do
+    case Ash.get(MishkaCmsCore.Runtime.Site, site_id, action: :read_any, authorize?: false) do
+      {:ok, %{host: host}} when is_binary(host) -> host
+      _none -> nil
+    end
+  end
+
+  @doc "The code box of a trigger card."
+  @spec code(MishkaAutomation.Trigger.t(), String.t() | nil) :: String.t()
+  def code(trigger, host),
+    do: module(trigger.type).code(trigger.settings, %{trigger: trigger, host: host})
+
+  @doc "The line under a trigger's title."
+  @spec detail(MishkaAutomation.Trigger.t()) :: String.t()
+  def detail(%{type: "schedule", settings: settings}) do
+    zone = settings["timezone"] || "Etc/UTC"
+
+    case settings["missed"] do
+      "skip" -> gettext("%{zone} · a missed time is skipped", zone: zone)
+      "each" -> gettext("%{zone} · every missed time runs", zone: zone)
+      _once -> gettext("%{zone} · a missed time runs once", zone: zone)
+    end
+  end
+
+  def detail(%{type: "webhook", settings: %{"verify" => "address"}}),
+    do: gettext("Another service calls its address, which holds its secret.")
+
+  def detail(%{type: "webhook", settings: %{"verify" => "none"}}),
+    do: gettext("Anyone with the address can start it.")
+
+  def detail(%{type: "webhook"}),
+    do: gettext("Another service calls its address and signs the call.")
+
+  def detail(%{type: "event", settings: %{"only_when" => only}})
+      when is_binary(only) and only != "",
+      do: gettext("Only when %{condition}", condition: only)
+
+  def detail(%{type: "event"}), do: gettext("Every time the event happens.")
+  def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
+  def detail(%{type: type}), do: module(type).summary()
+
+  @doc "The \"last\" line of a trigger card."
+  @spec last(MishkaAutomation.Trigger.t()) :: String.t()
+  def last(%{last_fired_at: nil}), do: gettext("last: never")
+  def last(%{last_fired_at: at}), do: gettext("last: %{when}", when: Localized.ago(at))
+
+  @doc "The second line of a trigger card: when it fires next, or how it fires."
+  @spec next(MishkaAutomation.Trigger.t()) :: String.t()
+  def next(%{on: false}), do: gettext("off: it starts nothing")
+
+  def next(%{type: "schedule", next_at: %DateTime{} = at}),
+    do: gettext("next: %{when}", when: Localized.ago(at))
+
+  def next(%{type: "webhook", settings: %{"verify" => "hmac_sha256"}}),
+    do: gettext("signed with a header")
+
+  def next(%{type: "webhook"}), do: gettext("fires with the call")
+  def next(%{type: "event"}), do: gettext("fires with the event")
+  def next(%{type: "signal"}), do: gettext("fires with the signal")
+  def next(%{type: "manual"}), do: gettext("Anyone who may run it can press Run now")
+  def next(_trigger), do: ""
+
+  @doc "A signal's outcome as the log says it."
+  @spec outcome(atom()) :: String.t()
+  def outcome(:started), do: gettext("started a run")
+  def outcome(:repeated), do: gettext("started nothing: repeated id")
+  def outcome(:already_running), do: gettext("skipped: already running")
+  def outcome(:skipped), do: gettext("skipped")
+  def outcome(:refused), do: gettext("refused")
+  def outcome(:failed), do: gettext("could not start")
+  def outcome(_other), do: gettext("started nothing")
+
+  @doc "The colour of a signal's outcome in the dark log (#31): green, grey, amber, rose."
+  @spec tone(atom()) :: String.t()
+  def tone(:started), do: "text-[#5fd39a]"
+  def tone(outcome) when outcome in [:repeated, :already_running], do: "text-[#8a877f]"
+  def tone(:skipped), do: "text-[#e9b949]"
+  def tone(_refused_or_failed), do: "text-[#f08a8a]"
+end

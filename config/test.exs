@@ -13,7 +13,11 @@ config :mishka_automation, MishkaAutomation.Repo,
   hostname: System.get_env("POSTGRES_HOST", "localhost"),
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: 10
+  # the scale benchmark runs twenty engine jobs at once, each with Jido's writes
+  pool_size: String.to_integer(System.get_env("AUTOMATION_POOL", "10")),
+  # a test whose processes share the sandbox's one connection (two trigger events at once) waits
+  # for the other's whole transaction, longer than the default 50 ms under a busy machine
+  queue_target: 5_000
 
 config :mishka_automation, ecto_repos: [MishkaAutomation.Repo]
 
@@ -54,12 +58,25 @@ config :ash, policies: [show_policy_breakdowns?: true], disable_async?: true
 # test sees a word go through `MishkaCmsCore.Gettext` in the reader's locale without a `.po` for it.
 config :mishka_cms_core, :gettext_marks_untranslated, true
 
-# Jobs are asserted on, not run, so nothing drains a queue behind a test's back.
-config :mishka_automation, Oban,
-  repo: MishkaAutomation.Repo,
-  testing: :manual,
-  queues: false,
-  plugins: false
+# Jobs are asserted on, not run, so nothing drains a queue behind a test's back; only the scale
+# benchmark (`AUTOMATION_SCALE=1`, test/mishka_automation/engine/scale_test.exs) runs the
+# engine's queues for real.
+case System.get_env("AUTOMATION_SCALE") do
+  nil ->
+    config :mishka_automation, Oban,
+      repo: MishkaAutomation.Repo,
+      testing: :manual,
+      queues: false,
+      plugins: false
+
+  _scale ->
+    config :mishka_automation, Oban,
+      repo: MishkaAutomation.Repo,
+      testing: :disabled,
+      queues: [automation: 10, automation_branches: 10],
+      plugins: false,
+      stage_interval: 100
+end
 
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false
@@ -103,3 +120,7 @@ config :mishka_installer, MishkaInstaller.MnesiaRepo,
 
 # Whose admin routes `extension_routes(:admin)` mounts — on its own, this extension's.
 config :mishka_cms_core, extensions: [MishkaAutomationWeb]
+
+# Step types reach other servers through Req (`MishkaAutomation.StepTypes.Net`); in the suite every
+# request goes to a `Req.Test` stub instead of the network.
+config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepTypes.Net}]

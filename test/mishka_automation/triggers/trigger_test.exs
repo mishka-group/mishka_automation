@@ -1,0 +1,196 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.TriggerTest do
+  @moduledoc """
+  A workflow's triggers are live rows (#15, #56): the builder's card becomes the first row as the
+  workflow goes live, more are added, edited, switched and removed with Undo by a publisher, a
+  webhook's secret is made sealed and handed back once, and the site's defaults hold.
+  """
+
+  # The settings cache is every test's.
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Trigger
+  alias MishkaAutomation.Triggers.{Defaults, Secret}
+  alias MishkaCmsCore.Settings
+
+  setup do
+    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}})
+  end
+
+  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+
+  defp add(ctx, attrs),
+    do: MishkaAutomation.add_trigger(Map.put(attrs, :workflow_id, ctx.workflow.id), opts(ctx))
+
+  defp messages({:error, %Ash.Error.Invalid{errors: errors}}),
+    do: Enum.map(errors, &{&1.field, Exception.message(&1)})
+
+  test "the builder's card is the first row once the workflow is live, and follows it", ctx do
+    assert [row] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
+    assert row.from_draft and row.on
+    assert row.title == "Every day at 02:00"
+    assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
+
+    {:ok, _off} = MishkaAutomation.switch_trigger(row, false, opts(ctx))
+
+    draft = Setup.draft(%{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}})
+
+    ctx.workflow
+    |> MishkaAutomation.save_draft!(draft, opts(ctx))
+    |> MishkaAutomation.publish_workflow!(opts(ctx))
+
+    assert [followed] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
+    assert followed.id == row.id
+    assert followed.title == "Every Monday at 07:30"
+    refute followed.on, "its switch stays as a person left it"
+
+    assert {:error, _} = MishkaAutomation.remove_trigger(followed, opts(ctx))
+
+    assert {:error, _} =
+             MishkaAutomation.edit_trigger(
+               followed,
+               %{settings: %{"cron" => "* * * * *"}},
+               opts(ctx)
+             )
+  end
+
+  test "a trigger is added, edited, switched, removed and brought back", ctx do
+    {:ok, trigger} =
+      add(ctx, %{type: "event", settings: %{"event" => "blog:blog_post:after_publish"}})
+
+    assert trigger.title == "Blog: a post is published"
+    assert is_nil(trigger.next_at)
+
+    {:ok, edited} =
+      MishkaAutomation.edit_trigger(
+        trigger,
+        %{
+          settings: %{"event" => "blog:comment:after_create", "only_when" => ~s(language is "en")}
+        },
+        opts(ctx)
+      )
+
+    assert edited.settings["only_when"] == ~s(language is "en")
+
+    {:ok, removed} = MishkaAutomation.remove_trigger(edited, opts(ctx))
+    assert [_builder] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
+
+    {:ok, _back} = MishkaAutomation.bring_back_trigger(removed, opts(ctx))
+    assert length(MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))) == 2
+
+    assert [{:only_when, _}] =
+             messages(
+               MishkaAutomation.edit_trigger(
+                 edited,
+                 %{settings: %{"event" => "a:b", "only_when" => "language = en"}},
+                 opts(ctx)
+               )
+             )
+  end
+
+  test "a cron line with four fields is refused with the issue's sentence", ctx do
+    assert [{:cron, message}] =
+             messages(add(ctx, %{type: "schedule", settings: %{"cron" => "0 2 * *"}}))
+
+    assert message =~ "A cron line has five fields."
+  end
+
+  test "a type that is not installed is refused", ctx do
+    assert [{:type, message}] = messages(add(ctx, %{type: "chat", settings: %{"channel" => "x"}}))
+    assert message =~ "not installed"
+  end
+
+  test "a webhook gets a sealed secret, handed back once and never read back whole", ctx do
+    {:ok, trigger} = add(ctx, %{type: "webhook", settings: %{"verify" => "hmac_sha256"}})
+
+    secret = trigger.__metadata__.secret
+    assert byte_size(secret) > 30
+    assert trigger.secret_hint == Secret.hint(secret)
+    assert Secret.open(trigger.secret) == secret
+    refute trigger.secret == secret
+
+    reread = Ash.get!(Trigger, trigger.id, opts(ctx))
+    refute Map.has_key?(reread.__metadata__, :secret)
+    refute inspect(reread) =~ secret
+  end
+
+  test "while the site says webhooks are signed, a person cannot pick Nothing", ctx do
+    assert [{:verify, _}] =
+             messages(add(ctx, %{type: "webhook", settings: %{"verify" => "none"}}))
+
+    Settings.put(Defaults.key("signed"), false, site_id: ctx.site.id)
+    assert {:ok, _trigger} = add(ctx, %{type: "webhook", settings: %{"verify" => "none"}})
+  end
+
+  test "a new schedule takes the site's missed-time rule", ctx do
+    Settings.put(Defaults.key("missed"), "skip", site_id: ctx.site.id)
+    {:ok, trigger} = add(ctx, %{type: "schedule", settings: %{"cron" => "*/15 * * * *"}})
+    assert trigger.settings["missed"] == "skip"
+    assert trigger.title == "Every 15 minutes"
+  end
+
+  test "a viewer of the project reads the triggers but may not add one", ctx do
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    assert [_row] =
+             MishkaAutomation.list_triggers!(ctx.workflow.id, actor: viewer, tenant: ctx.site.id)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.add_trigger(
+               %{workflow_id: ctx.workflow.id, type: "signal", settings: %{"name" => "x"}},
+               actor: viewer,
+               tenant: ctx.site.id
+             )
+  end
+
+  test "another site's admin sees none of them", ctx do
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    assert {:ok, []} =
+             MishkaAutomation.list_triggers(ctx.workflow.id, actor: stranger, tenant: other.id)
+  end
+
+  test "the workflows by their first trigger are counted per kind in one read", ctx do
+    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+      site: ctx.site,
+      admin: ctx.admin
+    )
+
+    Setup.live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
+    {:ok, _added} = add(ctx, %{type: "webhook", settings: %{}})
+
+    handler = "trigger-kind-counts-#{ctx.site.id}"
+    me = self()
+
+    :telemetry.attach(
+      handler,
+      [:mishka_automation, :repo, :query],
+      fn _event, _measures, meta, _ -> send(me, {:query, meta.source}) end,
+      nil
+    )
+
+    counts =
+      try do
+        MishkaAutomation.Triggers.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
+      after
+        :telemetry.detach(handler)
+      end
+
+    assert counts == %{"manual" => 1, "schedule" => 2, "webhook" => 0, "event" => 0}
+    assert_received {:query, "mishka_automation_triggers"}
+    refute_received {:query, _source}
+
+    assert MishkaAutomation.Triggers.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
+  end
+end

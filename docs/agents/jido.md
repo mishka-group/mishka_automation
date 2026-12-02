@@ -1,0 +1,80 @@
+# Jido 3, ash_jido and Ash AI: where to read them
+
+Jido 3 is a beta that moves every week, and Mishka Automation builds on it (ADR 0002). Code here
+follows the source and the examples of the exact commits in `mix.lock`, never memory or older docs.
+
+## Fetch and refresh the sources
+
+`tmp/` is gitignored. Clone once, and pull before a task that touches Jido, ash_jido or Ash AI:
+
+```bash
+mkdir -p tmp/refs && cd tmp/refs
+git clone https://github.com/agentjido/jido        # main = Jido 3
+git clone https://github.com/agentjido/ash_jido    # release/v3 = ash_jido for Jido 3
+git clone https://github.com/ash-project/ash_ai
+git clone https://github.com/agentjido/skills      # the Jido Work System skills
+```
+
+```bash
+cd tmp/refs/ash_jido && git fetch origin && git checkout release/v3
+```
+
+Then check out the commits `mix.lock` names, so what you read is what runs.
+
+## What to read
+
+| Need | Read |
+|---|---|
+| How Jido 3 is put together | `jido/README.md`, `jido/components.md` (every component and its boundary), `jido/docs/architecture/` |
+| How to write it | `jido/examples/` (26 chapters, about 200 examples; start with `00_start_here`), `jido/guides/`, `jido/usage-rules.md` |
+| Moving from Jido 2 | `jido/guides/reference/v2-to-v3-migration.md` |
+| Actions, Flows, Signals | `examples/01_actions`, `02_flow_authoring`, `03_flow_execution`, `08_signals_and_messaging` |
+| Durable runs, waits, resume | `examples/12_persistence`, `examples/13_durable_execution`, `guides/durability/`; `Jido.Durable` in `components.md`; ADR 0004 |
+| AI agents and reasoning | `examples/15_ai_agents` to `22_application_evaluation` (Jido AI is inside Jido 3) |
+| Ash resources as Jido actions and agent state | ash_jido `release/v3`: `guides/`, `lib/ash_jido/`; the Ash-backed agent state is on the branch `feat/ash-row-agent-state` (`AshJido.State.DSL`, `guides/agent-state.md`), not merged yet |
+| CMS tools, MCP, vectors | `ash_ai/README.md`, `ash_ai/documentation/`, `ash_ai/lib/ash_ai/mcp/` |
+
+## Known facts (2026-11-30)
+
+- `jido` 3.0.0-beta.3 is on Hex; main has moved past it. It is one package now: `jido_action`,
+  `jido_signal` and `jido_ai` live inside it. It needs `zoi ~> 0.19` and `req_llm ~> 1.30`.
+- `ash_jido` 3.0.0-beta.1 on Hex pins `zoi` 0.18.7 and the old split packages, so it cannot sit
+  beside Jido 3. Its `release/v3` branch builds on Jido main at a pinned commit.
+- A Hex package cannot depend on a Git dependency, so Mishka Automation cannot be published to
+  Hex while it needs these Git pins (it is not released now).
+
+## Jido.Durable, as the engine uses it (ADR 0004)
+
+Checked on main `14424fe4` with a PoC (2026-11-30). Read `lib/jido/durable.ex`,
+`guides/durability/*` and `examples/13_durable_execution` before changing the engine.
+
+- A Flow is acyclic; a loop is a bounded `iterate`, whose body cannot wait. The engine cuts a
+  Definition into acyclic pieces and runs each with `Jido.Durable.start/4` (id `run:piece:visit`).
+- A waiting execution resumes only on the same Flow and Action code (MD5); after a change it
+  returns `:execution_definition_changed`. So no piece waits inside Jido: a wait ends the piece.
+- Durable has no scheduler and no list of executions: the AshOban host starts, resumes and
+  recovers pieces, and writes our rows from `status/2` and `result/2`.
+- `Jido.Persistence.Ecto` accepts only plain `:binary` columns; an Ash resource can own the table
+  with an Ash type whose `ecto_type/0` is `:binary`, so `mix ash.codegen` makes it.
+- Long AI work is Jido's durable ReAct (tool review included), one AI step type (#18).
+
+## Ecosystem packages (checked 2026-11-30)
+
+Hard rule 21: use a Jido ecosystem package before writing our own. Refresh this table with
+`gh repo list agentjido --limit 100 --json name,description,pushedAt` and
+<https://jido.run/ecosystem>. "Fits" means it runs on Jido 3, keeps data in Ash rows or behind an
+Ash boundary, and can isolate sites.
+
+| Package | What it is | Where it would serve us | Fits now? |
+|---|---|---|---|
+| `jido` (main) | Agents, Actions, Flows, Signals, Durable, AI, Statechart and Ecto persistence plugins | Every step is a Jido Action; AI agents; signals | Yes (pinned) |
+| `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned) |
+| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#19, Stage 3) | Check for Jido 3 before #19 |
+| `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels", bots and chat triggers (#22, Stage 6) | Check for Jido 3 before #22 |
+| `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | `release/3.0` is maintainer-only, not on Hex: not yet |
+| `jido_memory` | Memory runtime for agents | Knowledge and memory (#23, Stage 7) | Check before #23 |
+| `jido_browser` | Browser actions for agents | A "read a page" step | Check before use |
+| `jido_eval` | Agent and LLM evaluation | Checks and evals (#25, Stage 9) | Check before #25 |
+| `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
+| `jizoku` + `kansoku` | Durable workflow runtime and its dashboard | — | **Deprecated** (its author, 2026-11-30): its work moved into Jido core as `Jido.Durable`. Do not use it; use `Jido.Durable` (ADR 0004). |
+| `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |

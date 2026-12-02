@@ -1,0 +1,142 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.UIAdapterTest do
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias MishkaAutomationWeb.Design.Icons
+  alias MishkaAutomationWeb.UIAdapter
+
+  defp paths(html),
+    do: html |> LazyHTML.from_fragment() |> LazyHTML.query("path") |> LazyHTML.attribute("d")
+
+  test "a design icon name is drawn with the design's path" do
+    assert paths(render_component(&UIAdapter.icon/1, name: "bolt")) == [Icons.path("bolt")]
+  end
+
+  test "a heroicon name still goes to the stock piece" do
+    html = render_component(&UIAdapter.icon/1, name: "hero-x-mark")
+    assert html =~ "hero-x-mark"
+  end
+
+  test "a button with a design icon keeps its label, its click and the design's icon" do
+    html =
+      render_component(&UIAdapter.button/1,
+        icon: "play",
+        label: "Run it",
+        rest: %{"phx-click": "run"}
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    assert LazyHTML.attribute(LazyHTML.query(doc, "button"), "phx-click") == ["run"]
+    assert paths(html) == [Icons.path("play")]
+    assert LazyHTML.text(LazyHTML.query(doc, ".lbl")) == "Run it"
+  end
+
+  test "a window draws its design icon in its head, and keeps the stock ids a page opens it by" do
+    html =
+      render_component(&UIAdapter.window/1,
+        id: "new-thing",
+        icon: "flow",
+        title: "New thing",
+        inner_block: []
+      )
+
+    doc = LazyHTML.from_fragment(html)
+
+    assert paths(LazyHTML.to_html(LazyHTML.query(doc, "[data-role=gervaz-panel-tile]"))) == [
+             Icons.path("flow")
+           ]
+
+    for id <- ~w(new-thing-panel new-thing-body new-thing-close new-thing-title) do
+      assert LazyHTML.query(doc, "#" <> id) |> Enum.count() == 1
+    end
+  end
+
+  test "a toggle with a label is one card that holds its switch, its label and its note" do
+    html =
+      render_component(&UIAdapter.toggle_input/1,
+        name: "form[sandbox]",
+        id: "sandbox",
+        label: "Run it in the sandbox",
+        note: "Nothing is sent.",
+        checked: true
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    card = LazyHTML.query(doc, "label:has([role=switch])")
+
+    assert LazyHTML.text(card) =~ "Run it in the sandbox"
+    assert LazyHTML.text(card) =~ "Nothing is sent."
+    assert LazyHTML.attribute(LazyHTML.query(card, "[role=switch]"), "checked") == [""]
+  end
+
+  test "a neutral notice is a plain info box, not an alert" do
+    html = render_component(&UIAdapter.alert/1, type: :neutral, content: "You get a canvas.")
+    doc = LazyHTML.from_fragment(html)
+
+    assert LazyHTML.text(LazyHTML.query(doc, "[data-role=automation-info]")) =~
+             "You get a canvas."
+
+    assert Enum.empty?(LazyHTML.query(doc, "[role=alert]"))
+  end
+
+  test "a box of a pick of many is a chip, and a single checkbox stays the stock one" do
+    chip =
+      render_component(&UIAdapter.checkbox/1,
+        name: "form[answered_by][]",
+        value: "u1",
+        label: "Lena",
+        checked: true,
+        hidden_input: false
+      )
+
+    assert LazyHTML.text(LazyHTML.from_fragment(chip)) =~ "✓"
+
+    single =
+      render_component(&UIAdapter.checkbox/1,
+        name: "form[agree]",
+        value: "true",
+        label: "Agree",
+        hidden_input: true
+      )
+
+    refute single =~ "✓"
+  end
+
+  test "a closed choice of the level cards cannot be picked" do
+    html =
+      render_component(&UIAdapter.segmented_control/1,
+        name: "form[level]",
+        id: "level",
+        value: "1",
+        options: [
+          %{label: "Level 1", value: "1", description: "Asks every time", disabled: false},
+          %{label: "Level 3", value: "3", description: "Needs evidence first", disabled: true}
+        ]
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    assert LazyHTML.attribute(LazyHTML.query(doc, "input[disabled]"), "value") == ["3"]
+    assert LazyHTML.attribute(LazyHTML.query(doc, "input[checked]"), "value") == ["1"]
+  end
+
+  test "an empty table draws its design icon; a heroicon still goes to the stock piece" do
+    html =
+      render_component(&UIAdapter.empty_state/1, message: "No connection matches", icon: "key")
+
+    assert paths(html) == [Icons.path("key")]
+    assert html =~ "No connection matches"
+
+    assert render_component(&UIAdapter.empty_state/1, message: "None", icon: "hero-inbox") =~
+             "hero-inbox"
+  end
+
+  test "every other piece is the stock one" do
+    html = render_component(&UIAdapter.empty_state/1, message: "No workflow matches")
+    assert html =~ "No workflow matches"
+  end
+end

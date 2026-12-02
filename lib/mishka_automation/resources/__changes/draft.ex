@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.Draft do
+  @moduledoc """
+  Puts a draft (`MishkaAutomation.Workflow.Draft`) on a workflow changeset: the draft itself, what
+  compiling and building it says (`draft_problems`, through
+  `MishkaAutomation.Workflow.Draft.definition/1`), and the name and level read from it, so the
+  list shows what the Builder shows.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Workflow
+
+  @doc "Sets the draft and everything read from it."
+  @spec put(Changeset.t(), map()) :: Changeset.t()
+  def put(changeset, draft) when is_map(draft) do
+    changeset
+    |> Changeset.force_change_attributes(%{draft: draft, draft_problems: problems(draft)})
+    |> put_name(draft)
+    |> put_level(draft)
+  end
+
+  @doc """
+  What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
+  `"step"` or `"pipe"` when the problem has one). A draft that builds has only its warnings
+  (`Workflow.Draft.warnings/1`, marked `"warning" => true`), or `[]`.
+  """
+  @spec problems(map()) :: [map()]
+  def problems(draft) do
+    case Workflow.Draft.definition(draft) do
+      {:ok, _definition} -> draft |> Workflow.Draft.warnings() |> Enum.map(&warning/1)
+      {:error, errors} -> listed(errors)
+    end
+  end
+
+  # a warning is shown with the problems, marked so, and never stops a publish
+  defp warning(found) do
+    found
+    |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
+    |> Map.put("warning", true)
+  end
+
+  @doc "guarded_struct errors as the plain problem maps of `problems/1`."
+  @spec listed([map()]) :: [map()]
+  def listed(errors), do: Enum.flat_map(errors, &flatten(&1, nil))
+
+  @where [:group, :step, :pipe]
+
+  defp flatten(%{errors: [_ | _] = inner} = error, parent) do
+    Enum.flat_map(
+      inner,
+      &flatten(Map.merge(Map.take(error, @where), &1), path(parent, error))
+    )
+  end
+
+  defp flatten(error, parent) do
+    found =
+      Enum.reduce(
+        @where,
+        %{"field" => path(parent, error), "message" => sentence(error)},
+        &maybe(&2, to_string(&1), Map.get(error, &1))
+      )
+
+    [found]
+  end
+
+  # guarded_struct's own words for a key it does not know and a required key left out name no
+  # key; an admin reads which one instead, and the raw text goes to the log.
+  defp sentence(%{action: :authorized_fields, field: field} = error) do
+    Logger.info("automation draft refused: #{inspect(error)}")
+    gettext(~s("%{field}" is not part of a workflow. Remove it from the draft.), field: field)
+  end
+
+  defp sentence(%{action: :required_fields, field: field} = error) do
+    Logger.info("automation draft refused: #{inspect(error)}")
+    gettext("%{field} is required.", field: label(field))
+  end
+
+  defp sentence(error), do: Map.get(error, :message, "")
+
+  defp label(field),
+    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  defp path(nil, %{field: field}), do: to_string(field)
+  defp path(parent, %{field: field}), do: parent <> "." <> to_string(field)
+  defp path(parent, _error), do: parent
+
+  defp maybe(map, _key, nil), do: map
+  defp maybe(map, key, value), do: Map.put(map, key, value)
+
+  defp put_name(changeset, draft), do: name(changeset, get(draft, ["meta", "name"]))
+
+  defp name(changeset, name) when is_binary(name),
+    do: clean_name(changeset, name |> String.split() |> Enum.join(" "))
+
+  defp name(changeset, _name), do: changeset
+
+  defp clean_name(changeset, ""), do: changeset
+
+  defp clean_name(changeset, name),
+    do: Changeset.force_change_attribute(changeset, :name, String.slice(name, 0, 120))
+
+  defp put_level(changeset, draft), do: level(changeset, get(draft, ["limits", "level"]))
+
+  defp level(changeset, level) when level in 1..4,
+    do: Changeset.force_change_attribute(changeset, :level, level)
+
+  defp level(changeset, _level), do: changeset
+
+  @doc "Reads a value of a draft by its string keys, or the same keys as atoms a caller used."
+  @spec get(map(), [String.t()]) :: term()
+  def get(draft, keys), do: Enum.reduce_while(keys, draft, &read/2)
+
+  defp read(key, %{} = current) when is_map_key(current, key),
+    do: {:cont, Map.fetch!(current, key)}
+
+  defp read(key, %{} = current), do: {:cont, atom_key(current, key)}
+  defp read(_key, _current), do: {:halt, nil}
+
+  defp atom_key(map, key) do
+    Map.get(map, String.to_existing_atom(key))
+  rescue
+    ArgumentError -> nil
+  end
+end

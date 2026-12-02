@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Parts do
+  @moduledoc "Small pieces the workflow builder's rail tabs share."
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @doc """
+  Says `message` as a toast on the builder page (#33's confirmation sentences) and hands `socket`
+  back. A rail tab, a window or a form hook runs in the page's process, but its own `put_flash/3`
+  does not reach the page's toasts; `MishkaCmsBuilderWeb.Live.KindHost.flash/2` does.
+  """
+  @spec say(Phoenix.LiveView.Socket.t(), :info | :error, String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def say(socket, kind, message) do
+    KindHost.flash(kind, message)
+    socket
+  end
+
+  @doc """
+  Applies `op` to the draft through the editor's session (its `check/3`, undo history and
+  autosave), as the rail tab's signed-in admin, and says `said` when it is made, or the refusal
+  when it is not. Hands `socket` back.
+  """
+  @spec apply_op(Phoenix.LiveView.Socket.t(), map(), String.t() | nil) ::
+          Phoenix.LiveView.Socket.t()
+  def apply_op(%{assigns: %{session: session}} = socket, op, said) do
+    case DocumentSession.apply_op(session.token, op,
+           actor: socket.assigns.current_user,
+           params: %{"id" => session.resource_id}
+         ) do
+      {:ok, _session} when is_binary(said) -> say(socket, :info, said)
+      {:ok, _session} -> socket
+      {:error, reason} when is_binary(reason) -> say(socket, :error, reason)
+      {:error, _reason} -> say(socket, :error, gettext("That change could not be made."))
+    end
+  end
+
+  attr(:id, :string, required: true)
+  attr(:click, :string, required: true)
+  attr(:value, :string, default: nil, doc: "sent as `form`")
+  attr(:target, :any, required: true)
+  attr(:danger, :boolean, default: false)
+  slot(:inner_block, required: true)
+
+  @doc "A small button of a rail head: Rename, Move, Remove."
+  def small(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      phx-click={@click}
+      phx-value-form={@value}
+      phx-target={@target}
+      class={[
+        "h-7 rounded-[8px] border px-2.5 text-[11px] font-bold",
+        (@danger && "border-[#f0d5dc] bg-white text-[#a23a52] hover:bg-[#fbeef1]") ||
+          "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#faf9f6]"
+      ]}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+end

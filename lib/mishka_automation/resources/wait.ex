@@ -1,0 +1,277 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Wait do
+  @moduledoc """
+  What a `MishkaAutomation.Run`, or one of its branches (`branch_id`), waits for, between two
+  pieces (ADR 0004): a timer (`until`), a
+  person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
+  backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
+  the run: it emits `:wait_ended` (`MishkaAutomation.Signals`), which the run listens to. `open` until then; `answered`,
+  `expired` or `cancelled` after.
+
+  When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
+  `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
+  closes, as the listener of `:run_cancelled`
+  (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
+  (`MishkaAutomation.Resources.Validations.MayAnswer`). The engine queues a wait's `:expire` job for its own time as it opens it
+  (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
+  job that runs again opens no second wait (identity `:one_per_key`); every minute the `:expire` trigger's scheduler also ends
+  the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
+  taken from each wait for its job), through a partial index on open waits' `until`. Reading follows the run's project role.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban],
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track D
+      MishkaAutomation.Resources.Fragments.WaitCard,
+      # Track A
+      MishkaAutomation.Resources.Fragments.WaitCards
+    ]
+
+  postgres do
+    table "mishka_automation_waits"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :run, on_delete: :delete
+      reference :branch, on_delete: :delete
+      reference :answered_by, on_delete: :nilify
+      # Track D
+      reference :given_to, on_delete: :nilify
+      reference :given_by, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:site_id, :state]
+
+      index [:until],
+        name: "mishka_automation_waits_open_until_index",
+        where: "state = 'open' AND until IS NOT NULL",
+        all_tenants?: true
+
+      # Track D
+      index [:remind_at],
+        name: "mishka_automation_waits_open_remind_at_index",
+        where: "state = 'open' AND remind_at IS NOT NULL",
+        all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :expire do
+        action :expire
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state == :open and not is_nil(until) and until <= now())
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(5)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Expire)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :engine_read do
+      description "The `:expire` trigger's read: every site's waits in one query when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    read :open_of_run do
+      description "A run's open waits, the ones `:run_cancelled` closes."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :open)
+    end
+
+    read :open_of_gate do
+      description "The open waits of a gate's branches: the ones `:gate_closed` closes, after commit."
+      argument :gate_id, :uuid, allow_nil?: false
+      filter expr(branch.gate_id == ^arg(:gate_id) and state == :open)
+      pagination keyset?: true, required?: false
+    end
+
+    create :open do
+      description "The engine opens a wait when a step asks for one."
+      accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision, :key]
+    end
+
+    update :answer do
+      description "A person answers a decision; its run goes on."
+      require_atomic? false
+      argument :answer, :map, allow_nil?: false
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:state, :answered)
+      change set_attribute(:answer, arg(:answer))
+      change set_attribute(:answered_at, &DateTime.utc_now/0)
+      change relate_actor(:answered_by, allow_nil?: true)
+      emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+
+    update :close do
+      description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
+      validate attribute_equals(:state, :open)
+      change set_attribute(:state, :cancelled)
+    end
+
+    update :expire do
+      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`)."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      change set_attribute(:state, :expired)
+      change MishkaAutomation.Resources.Changes.Expire
+      emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+  end
+
+  policies do
+    # Track D: the Decisions page's deck and answers take the decision area or the workflow area;
+    # the deck reads only what the actor may answer, and MayAnswer checks every answer.
+    bypass action([:deck_waiting, :deck_answered, :deck_expired, :answer, :give, :take_back]) do
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:decision",
+                      "admin:api:automation:decision",
+                      "admin:dashboard:automation:workflow",
+                      "admin:api:automation:workflow"
+                    ]}
+    end
+
+    bypass [action([:engine_read, :open, :expire, :remind]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [
+      action([:open_of_run, :close]),
+      signal_in(MishkaAutomation.Signals, :run_cancelled)
+    ] do
+      authorize_if always()
+    end
+
+    bypass [
+      action([:open_of_gate, :close]),
+      signal_in(MishkaAutomation.Signals, :gate_closed)
+    ] do
+      authorize_if always()
+    end
+
+    policy action([:engine_read, :open_of_gate, :open, :expire, :close, :remind]) do
+      forbid_if always()
+    end
+
+    policy action(:answer) do
+      authorize_if always()
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:wait"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :step_id, :string, allow_nil?: false, public?: true
+    attribute :visit, :integer, allow_nil?: false, default: 1, public?: true
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: [:timer, :decision]
+    end
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :open
+      constraints one_of: [:open, :answered, :expired, :cancelled]
+    end
+
+    attribute :purpose, :atom do
+      allow_nil? false
+      public? true
+      default :step
+      constraints one_of: [:step, :retry]
+      description "`retry`: the backoff before a failed step's next attempt."
+    end
+
+    attribute :key, :string do
+      public? true
+      constraints max_length: 300
+
+      description "The piece that opened it (`MishkaAutomation.Engine.Piece.durable_id/1`): a job that runs again finds it instead of opening a second."
+    end
+
+    attribute :until, :utc_datetime_usec, public?: true
+    attribute :decision, :map, public?: true
+    attribute :answer, :map, public?: true
+    attribute :answered_at, :utc_datetime_usec, public?: true
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :branch, MishkaAutomation.Branch, public?: true
+
+    belongs_to :answered_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+  end
+
+  signals_in do
+    from MishkaAutomation.Signals do
+      on :run_cancelled, :close, read_action: :open_of_run, args: [:run_id]
+
+      on :gate_closed, :close_of_gate,
+        action: :close,
+        read_action: :open_of_gate,
+        args: [:gate_id],
+        delivery: {AshOban.Signals, queue: :automation}
+    end
+  end
+
+  identities do
+    identity :one_per_key, [:key]
+  end
+end

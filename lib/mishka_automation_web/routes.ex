@@ -8,7 +8,14 @@ defmodule MishkaAutomationWeb.Routes do
   lists `MishkaAutomationWeb` in `config :mishka_cms_core, extensions: [...]`, and its router's
   `extension_routes(:admin)` puts each `:admin` route under `/admin/dashboard`, behind sign-in.
 
-  Every page here is also an item of `MishkaAutomationWeb.SidebarMenu`, which holds its gate.
+  Every page here is also an item of `MishkaAutomationWeb.SidebarMenu`, which holds its gate. The
+  workflow pages (#56, #29, #57, #30, #34, #63, #31) are all routed here, each a thin LiveView that
+  a later change fills in; none adds a route of its own.
+
+  The workflow builder (#33) is mishka_cms_builder's page opened on Automation's editor kind
+  (`MishkaAutomationWeb.Builder.WorkflowKind`): an `:admin_standalone` route to the builder's
+  `BuilderLive` with the kind's key as its action, so Automation draws no editor page of its own.
+  It is routed only when the builder is installed.
   """
 
   @behaviour MishkaCmsCore.ExtensionRouter
@@ -16,9 +23,90 @@ defmodule MishkaAutomationWeb.Routes do
   @impl true
   def routes(:admin) do
     [
-      {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index}
+      {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index},
+      {:live, "/automation/workflows", MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
+       :index},
+      {:live, "/automation/workflows/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show, :show},
+      {:live, "/automation/runs", MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index, :index},
+      {:live, "/automation/runs/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show, :show},
+      {:live, "/automation/decisions", MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index,
+       :index},
+      {:live, "/automation/templates", MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index,
+       :index},
+      {:live, "/automation/library/steps/:key",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
+      {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
+       :index},
+      # Track A: the file of a runs export, for the person who asked for it (the core's
+      # DownloadController, under RunExport's read policy)
+      MishkaCmsCoreWeb.DownloadController.route(
+        "/automation/runs/exports/:id",
+        MishkaAutomation.RunExport,
+        {MishkaAutomation.Run.Export, :file}
+      )
+    ]
+  end
+
+  def routes(:admin_standalone), do: builder(MishkaAutomation.Application.builder?())
+
+  # Track E: a webhook trigger's address, mounted by the host's `:extension_api` pipeline (the
+  # site from the host, no CSRF, no sign-in): the call proves itself
+  # (`MishkaAutomationWeb.Triggers.WebhookController`).
+  def routes(:api) do
+    [
+      {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
+       :receive, private: %{accepts: :any}}
     ]
   end
 
   def routes(_type), do: []
+
+  defp builder(true) do
+    [
+      {:live, "/automation/workflows/:id/edit", MishkaCmsBuilderWeb.Live.BuilderLive,
+       :"automation.workflow"}
+    ]
+  end
+
+  defp builder(false), do: []
+
+  @doc "The address of one workflow's page, on its tab `tab` when one is given (`?tab=runs`)."
+  @spec workflow_path(String.t(), String.t() | nil) :: String.t()
+  def workflow_path(workflow_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/workflows/#{workflow_id}", tab)
+
+  @doc "The address of one run's page."
+  @spec run_path(String.t()) :: String.t()
+  def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"
+
+  @doc "The address of the file of a runs export (`MishkaAutomation.RunExport`)."
+  @spec export_path(String.t()) :: String.t()
+  def export_path(export_id), do: "/admin/dashboard/automation/runs/exports/#{export_id}"
+
+  @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."
+  @spec step_type_path(String.t()) :: String.t()
+  def step_type_path(key), do: "/admin/dashboard/automation/library/steps/#{URI.encode(key)}"
+
+  defp with_tab(path, nil), do: path
+  defp with_tab(path, tab), do: path <> "?" <> URI.encode_query(%{"tab" => tab})
+
+  @doc """
+  The address of a workflow's builder, opened on a step (`step:`) or a group (`group:`) when one
+  is given, in #33's words (`?step=fetch`).
+  """
+  @spec builder_path(String.t(), keyword()) :: String.t()
+  def builder_path(workflow_id, opts \\ []) do
+    query =
+      opts
+      |> Keyword.take([:step, :group, :view])
+      |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+
+    path = "/admin/dashboard/automation/workflows/#{workflow_id}/edit"
+
+    case query do
+      [] -> path
+      query -> path <> "?" <> URI.encode_query(query)
+    end
+  end
 end

@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Version do
+  @moduledoc """
+  One published version of a workflow: its number, the built `MishkaAutomation.Workflow.Definition`
+  as stored JSON (`Definition.dump/1`), with the Builder's groups and pipes beside the compiled
+  steps and edges, the note written when it was published, who published it,
+  and the counts the Workflows page shows. A version never changes; a run is pinned to the version
+  it started on (ADR 0004).
+
+  It is made only by publishing or restoring a `MishkaAutomation.Workflow`: its own `:create` is
+  refused to everyone, and the workflow's actions make it inside their own transaction.
+
+  A new version is broadcast on `automation:version:<workflow_id>:published`, after the
+  transaction commits.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [
+      # Track C
+      MishkaAutomation.Resources.Fragments.VersionChanges,
+      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies
+    ]
+
+  alias MishkaAutomation.Resources.Changes
+
+  postgres do
+    table "mishka_automation_versions"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :workflow, on_delete: :delete
+      reference :site, on_delete: :delete
+      reference :published_by, on_delete: :nilify
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :definition, :map,
+      struct: MishkaAutomation.Workflow.Definition,
+      doc:
+        "Built with `MishkaAutomation.Workflow.Definition.builder/1`; a draft that does not build is refused."
+
+    field :note, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
+  end
+
+  actions do
+    defaults [:read]
+
+    read :read_any do
+      description "Reads a version of any site: a workflow's live one, for a master on All sites."
+      multitenancy :bypass
+    end
+
+    read :for_workflow do
+      description "One workflow's versions, the newest first."
+      argument :workflow_id, :uuid, allow_nil?: false
+      filter expr(workflow_id == ^arg(:workflow_id))
+      prepare build(sort: [number: :desc])
+    end
+
+    create :create do
+      description "Made only by a workflow's publish or restore."
+      accept [:workflow_id, :number, :definition, :note, :published_by_id]
+      change Changes.VersionCounts
+    end
+  end
+
+  policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action_type(:create) do
+      forbid_if always()
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:version"
+
+    publish :create, [:workflow_id, "published"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :number, :integer do
+      allow_nil? false
+      public? true
+      constraints min: 1
+    end
+
+    attribute :definition, :map do
+      allow_nil? false
+      public? true
+
+      description "The built definition, as `MishkaAutomation.Workflow.Definition.dump/1` gives it."
+    end
+
+    attribute :note, :string do
+      public? true
+      constraints max_length: 500
+    end
+
+    attribute :step_count, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :ai_step_count, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :tool_count, :integer, allow_nil?: false, default: 0, public?: true
+
+    create_timestamp :published_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :workflow, MishkaAutomation.Workflow do
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :published_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+  end
+
+  identities do
+    identity :unique_number, [:workflow_id, :number]
+  end
+end

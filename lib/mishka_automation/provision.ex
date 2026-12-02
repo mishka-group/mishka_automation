@@ -1,0 +1,144 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Provision do
+  @moduledoc """
+  What setting Automation up on a site gives it: the permission names its pages and API are gated
+  by, so a site's admin can be granted them. The names are shared by every site, so the first
+  site's install creates them and every later one finds them; the system writes them, whoever
+  asked, through `MishkaCmsCore.Install.Bootstrap.ensure_permissions/1`, as
+  `MishkaCmsCore.Runtime.ExtensionProvision` does for every extension. Automation ships no
+  components, pages or snippets.
+
+  The module is the extension's plugin on `installer:extension:install`
+  (`MishkaCmsCore.Install.Extensions`): subscribing is what makes the extension installable, and
+  `:extra` is what the installer's picker shows. It answers the payload whose `key` is
+  `"mishka_automation"` with `install/2`'s report, appended to `reports`, and hands every other
+  payload on untouched. Installing needs `admin:dashboard:runtime:site`; a site's admin installs it
+  only on their own site. With no actor it runs only while the CMS itself is being installed.
+
+  ## The names
+
+    * `admin:dashboard:automation:*` and `admin:api:automation:*`: all of Automation.
+    * `…:workflow`: workflows and their versions.
+    * `…:project`: projects and who is a member of them.
+    * `…:run`, `…:decision`, `…:template`, `…:library`, `…:settings`: the Runs, Decisions,
+      Templates, step type and Settings pages (the workflow area opens all but Settings too).
+
+  What a person may do with one workflow is then their role in its project
+  (`MishkaAutomation.Checks.ProjectRole`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  use MishkaInstaller.Event.Hook,
+    event: "installer:extension:install",
+    initial: %{
+      priority: 60,
+      extra: [
+        %{
+          label: gettext_noop("Automation"),
+          summary: gettext_noop("Workflows, runs and the decisions people make on them"),
+          fields: []
+        }
+      ]
+    }
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Install
+  alias MishkaCmsCore.Install.Bootstrap
+  alias MishkaCmsCore.Runtime.ExtensionProvision
+
+  @permissions [
+    {"admin:dashboard:automation:*", "All of Automation on the dashboard."},
+    {"admin:dashboard:automation:workflow",
+     "Workflows and their versions on the dashboard; what one may do with a workflow is the role in its project."},
+    {"admin:dashboard:automation:project", "Projects and their members on the dashboard."},
+    {"admin:dashboard:automation:run", "Runs and their records on the dashboard."},
+    {"admin:dashboard:automation:decision",
+     "The decision cards a run waits on, on the dashboard."},
+    {"admin:dashboard:automation:template", "Templates and starting from one, on the dashboard."},
+    {"admin:dashboard:automation:library",
+     "The step types and what they hold, on the dashboard."},
+    {"admin:dashboard:automation:settings", "Automation's settings of a site, on the dashboard."},
+    {"admin:api:automation:*", "All of Automation over the admin API."},
+    {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
+    {"admin:api:automation:project", "Projects and their members over the admin API."},
+    {"admin:api:automation:run", "Runs and their records over the admin API."},
+    {"admin:api:automation:decision", "The decision cards a run waits on, over the admin API."},
+    {"admin:api:automation:template", "Templates and starting from one, over the admin API."},
+    {"admin:api:automation:library", "The step types and what they hold, over the admin API."},
+    {"admin:api:automation:settings", "Automation's settings of a site, over the admin API."}
+  ]
+
+  @required ["admin:dashboard:runtime:site"]
+
+  @key "mishka_automation"
+
+  @impl true
+  def call(%{key: @key, site_id: site_id, ask: :install, reports: reports} = payload)
+      when is_binary(site_id) do
+    report = install(site_id, Map.get(payload, :actor))
+    {:reply, %{payload | reports: reports ++ [report]}}
+  end
+
+  def call(payload), do: {:reply, payload}
+
+  @doc "The permission names Automation ships, with what each one opens."
+  @spec permissions() :: [{String.t(), String.t()}]
+  def permissions, do: @permissions
+
+  @doc """
+  Installs Automation on `site_id` as `actor` and answers the report the installer shows, in the
+  shape of `t:MishkaCmsCore.Runtime.ExtensionProvision.report/0` (`permissions` names the ones
+  created by this install), or `%{error: message}` when `actor` may not.
+  """
+  @spec install(String.t(), map() | nil) :: ExtensionProvision.report() | %{error: String.t()}
+  def install(site_id, actor), do: site_id |> refusal(actor) |> installed()
+
+  defp installed(nil), do: report(created())
+  defp installed(message), do: %{error: message}
+
+  defp refusal(_site_id, nil), do: wizard_refusal(Install.installed?())
+
+  defp refusal(site_id, %{site_id: own}) when is_binary(own) and own != site_id,
+    do: gettext("A site's admin sets Automation up on their own site only.")
+
+  defp refusal(_site_id, actor) do
+    actor = AccessPermissions.with_permissions(actor)
+
+    @required
+    |> Enum.reject(&AccessPermissions.match?(actor, %{}, permissions: [&1]))
+    |> missing()
+  end
+
+  defp missing([]), do: nil
+  defp missing(names), do: missing_message(names)
+
+  defp wizard_refusal(true), do: missing_message(@required)
+  defp wizard_refusal(false), do: nil
+
+  defp missing_message(names),
+    do:
+      gettext("Setting Automation up needs these permissions: %{names}",
+        names: Enum.join(names, ", ")
+      )
+
+  defp created do
+    {:ok, %{created: created}} = Bootstrap.ensure_permissions(@permissions)
+    Enum.map(created, & &1.name)
+  end
+
+  defp report(created) do
+    %{
+      version: :mishka_automation |> Application.spec(:vsn) |> to_string(),
+      permissions: created,
+      components: [],
+      pages: [],
+      snippets: [],
+      renamed_pages: [],
+      skipped_pages: []
+    }
+  end
+end

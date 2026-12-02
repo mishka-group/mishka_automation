@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
+  @moduledoc """
+  The "Run now" form of the Workflows page (#28) for `MishkaAutomation.Run`, as mishka_gervaz
+  declares it: it starts a run through `:start` with its input, in the sandbox or not, and why.
+
+  The page opens it with `defaults`: `workflow_id`, `sandbox` (on for a draft) and `input_names`,
+  the names of the workflow's input (its input shape's fields, or `input` when it has none), which
+  become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
+  its buttons in the window's footer bar (`submit={:external}`).
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :run_now
+      end
+
+      source do
+        actions do
+          create :start
+          update :cancel
+          read :read
+        end
+      end
+
+      fields do
+        field :workflow_id, :hidden
+
+        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
+          options fn state ->
+            for name <- state.defaults[:input_names] || ["input"],
+                do: [name: name, type: :text, label: name, placeholder: "value"]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Input") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The names come from the trigger of the workflow. A missing value stops the run at its first step."
+              )
+            end
+          end
+        end
+
+        field :sandbox, :toggle do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Run it in the sandbox") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Real input, but every outside action is only written down. Nothing is published, sent or paid."
+              )
+            end
+          end
+        end
+
+        field :reason, :text do
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why (shown on the run)") end
+            placeholder fn -> dgettext("mishka_gervaz", "Checking the fix of this morning") end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Start the run") end
+          loading_label fn -> dgettext("mishka_gervaz", "Starting…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+end

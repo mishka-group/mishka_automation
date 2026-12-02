@@ -1,0 +1,104 @@
+# The Ash ecosystem: what Mishka Automation uses, and why not yet
+
+Hard rules 23 and 24. Read the newest docs before designing: hexdocs for each package at the
+version in `mix.lock` (and the newest one), its CHANGELOG, and the Ash blog
+(<https://ash-hq.org/blog>). The local copies are in `deps/<pkg>/documentation`.
+
+Checked 2026-11-30 with Ash 3.38.1, AshPostgres 2.16.0, AshOban 0.10.3, AshPaperTrail 0.8.1.
+
+## Always
+
+- **Multi-tenant:** every resource is a site row, `multitenancy do strategy :attribute; attribute
+  :site_id; global? false end`, read and written only through Ash with the tenant.
+- **Versioned:** a workflow's published history is our own `Version` rows (a run is pinned to
+  one, ADR 0004).
+- **Event-based:** every change is broadcast (`Ash.Notifier.PubSub`) and fires a mishka_installer
+  event (`PluginHook`); a resource reacting to another's action is a signal (below).
+
+## Signals (Ash 3.36+)
+
+`deps/ash/documentation/topics/resources/signals.md`, `dsls/DSL-Ash.Signals.md`, and the blog
+post <https://ash-hq.org/blog/introducing-signals/>.
+
+- A signal module (`use Ash.Signals`, `signals do signal :name do argument … end end`) is the
+  contract. The emitting action declares `emit Module, :name, fields: [...]`; the listening
+  resource declares `signals_in do from Module do on :name, :action, opts end end`.
+- Inline delivery (the default) runs the listener as a nested action in the emitter's
+  transaction: a failing listener rolls the emitter back. `delivery: {AshOban.Signals, queue: …}`
+  inserts a job in the same transaction that runs after commit and retries.
+- Listeners run as the emitter's actor and tenant, so policies apply. Compile-time checks catch an
+  unknown signal or field. `Ash.Signals.Test.assert_emits_signal/4` in tests.
+- Fire and forget: when the caller needs a result back, call the other resource directly.
+
+**Where we use it** (`MishkaAutomation.Signals`, done 2026-11-30):
+
+| Signal | Emitted by | Listened by |
+|---|---|---|
+| `:wait_ended` (run, step, visit, payload) | `Wait :answer`, `Wait :expire` (`Changes.EmitWaitEnded`, dynamic, it computes the payload) | `Run :wake`, inline, `get_by: [id: :run_id]` |
+| `:run_cancelled` (run) | `Run :cancel` | `Wait :close`, inline, on `read_action: :open_of_run` |
+| `:wait_ended` (as above, payload `%{"gate_id" => …}`) | `StepRun :close_gate` (`Changes.WakeJoin`), unless cancelled | `Run :wake`, inline |
+| `:branch_wait_ended` (branch, step, visit, payload) | `Wait :answer`, `Wait :expire` for a wait with a branch (`Changes.EmitWaitEnded`) | `Branch :wake`, inline, `get_by: [id: :branch_id]` |
+| `:inner_gate_closed` (branch, step, visit, payload) | `StepRun :close_gate` of a gate a branch opened (`Changes.WakeJoin`) | `Branch :wake` on `:waiting_one`, inline (a skipped parent matches no row) |
+| `:gate_closed` (gate), going down | `StepRun :close_gate` | `StepRun :cancel_gate` on `:open_gates_under`, **after commit** (`AshOban.Signals`) |
+| `:branch_ended` (gate, ok, failed) | `Branch :finish` (`Changes.EmitBranchEnded`, after `Changes.LockGate` took the gate's row lock) | `StepRun :count_branch`, inline, `get_by: [id: :gate_id]` |
+| `:slot_freed` (gate) | `StepRun :count_branch` when the gate stays open (`Changes.CloseGate`) | `Branch :release`, inline, on `read_action: :next_pending` |
+| `:gate_closed` (gate) | `StepRun :close_gate`, `StepRun :cancel_gate` | `Branch :skip` on `:open_of_gate` and `StepRun :skip` on `:open_in_gate`, inline; `Wait :close` on `:open_of_gate`, **after commit** (`AshOban.Signals`) |
+| `:run_cancelled` (run) | `Run :cancel` | also `StepRun :cancel_gate` on `:open_gates_of_run`, **after commit** (`AshOban.Signals`) |
+
+**Lock order (ADR 0005, 0006):** a transaction locks at most one gate, and first; then that
+gate's branch rows; then one row above (the run, or a parent branch). A listener that would go
+the other way is delivered after commit by `AshOban.Signals`.
+
+The listeners' policies are `signal_in/2` (for the action and the read that selects the records),
+so no person can run them by hand. Both are inline: a listener that refuses rolls the emitter back.
+A slow listener, or one an agent should hear later, uses `delivery: {AshOban.Signals, queue:
+:automation}` (a job after commit, retried); the emitter does not change.
+
+Not a signal: `Changes.Publish` makes a `Version` and needs its id back (a direct call);
+`EnqueueAdvance` queues the run's own AshOban trigger.
+
+## AshOban triggers on site rows
+
+A trigger's scheduler runs with no tenant (`list_tenants` defaults to `[nil]`), so on a
+`global? false` resource it fails with "require a tenant". Ours (`Wait :expire`, `Run :advance`)
+read through an `:engine_read` action (`multitenancy :allow_global`, keyset pagination) with
+`use_tenant_from_record? true`: one query over every site per tick, and each job carries its row's
+site, so the worker's read and action run in that site. Only AshOban's private context passes
+`:engine_read`'s policy. Not `list_tenants`: a function returning every site id is a query per
+site per tick, most of them empty, and one returning only sites with due rows is the same query
+run twice (`deps/ash_oban/lib/transformers/define_schedulers.ex`, `AshOban.build_trigger/3`).
+
+## Temporal resources (Ash, experimental)
+
+`deps/ash/documentation/topics/advanced/temporal-resources.md`, the AshPostgres guide
+`temporal-resources`, and <https://ash-hq.org/blog/introducing-temporal-resources/>.
+
+- `temporal do strategy :context; attribute :valid_at end` on a resource whose period attribute
+  is an `Ash.Type.Range` over `:utc_datetime_usec`. `as_of:` on reads, writes, loads, aggregates
+  and calculations, passed like `tenant`; `now()` is anchored to it. A write `as_of` a future
+  time schedules a change with no job.
+- AshPaperTrail `mode :temporal_inline` keeps who changed what on the temporal rows.
+- The blog's comparison: of paper trail, event-driven, event sourcing, AshEvents and temporal
+  resources, only temporal resources answer "the state at a past time" in ordinary queries and
+  take changes dated in the future, with the current state still in tables and ordinary app code.
+
+**Requirements and limits:** AshPostgres on **PostgreSQL 18+** (`PRIMARY KEY (id, valid_at
+WITHOUT OVERLAPS)`, `PERIOD` foreign keys with no `ON DELETE` / `ON UPDATE`), concurrent writes
+retried up to 25 times then `AshPostgres.Temporal.WriteConflict`, one point in time per read,
+custom changes and validations marked temporal-safe, manual actions not handled.
+
+**Decision (2026-11-30): not used yet.** The CMS and its CI run PostgreSQL 16, and its tables are
+not temporal. Until the host requires PostgreSQL 18:
+
+- a workflow's history is its `Version` rows; AshPaperTrail stays where the core and the other
+  extensions use it;
+- when the host moves to PostgreSQL 18, look first at: project membership (who held which role
+  when, for an audit of a past decision), workflow settings changed ahead of time (a level or a
+  budget from a date), and the workflow row itself (its state as of a past run).
+
+## Still to check before we write our own
+
+- **AshStateMachine** for the states of `Run`, `Workflow` and `Wait` (today: `one_of`
+  constraints and `attribute_equals` validations per action).
+- **AshEvents** against our PubSub plus mishka_installer events.
+- **AshArchival** for archived workflows (today: a `state` and `archived_at`).

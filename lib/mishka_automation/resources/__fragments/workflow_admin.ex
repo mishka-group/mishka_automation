@@ -1,0 +1,731 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
+  @moduledoc """
+  The Workflows page (#28) of `MishkaAutomation.Workflow` as mishka_gervaz declares it: the lane
+  table and its Board, and the "New workflow" form.
+
+  ## The table
+
+  It reads with `:lanes` (one site) or `:master_read` (every site, a master on All sites), which
+  load what a row draws (`MishkaAutomation.Workflow.Lanes.loads/0`). Its two templates are the
+  design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
+  (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
+  (`per_state`).
+
+  The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
+  names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
+  `url_sync` only reads. `state` and `scope` are `:tabs` filters whose counts are the counters of
+  the sites the reader sees (`Lanes.state_counts/1`, `Lanes.scope_counts/1`), read again after
+  every load and every burst of changes.
+
+  Its rows follow the workflow's own broadcasts and its runs' (`realtime also MishkaAutomation.Run`).
+  Every row action and bulk action is an event of the page, which asks first where #28 asks
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index`).
+
+  ## The form
+
+  "New workflow" makes a draft through `:create` in five tabs: Start, Basics, Trigger, Trust and
+  People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
+  `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
+  writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Workflow.Lanes
+  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
+  @square_danger "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] p-0 text-[#c0473d] [&>.lbl]:sr-only"
+
+  mishka_gervaz do
+    table do
+      identity do
+        name :workflows
+        route "/admin/dashboard/automation/workflows"
+        stream_name :workflows
+      end
+
+      source do
+        actions do
+          read {:master_read, :lanes}
+          get {:master_read, :lanes}
+          destroy {:destroy, :destroy}
+        end
+      end
+
+      columns do
+        default_sort inserted_at: :desc
+
+        column :name do
+          static true
+          label fn -> dgettext("mishka_gervaz", "Workflow") end
+
+          requires [
+            :id,
+            :name,
+            :state,
+            :level,
+            :site_id,
+            :project_id,
+            :owner_id,
+            :live_version_id,
+            :paused_at,
+            :paused_reason,
+            :archived_at,
+            :archived_reason,
+            :inserted_at
+          ]
+        end
+      end
+
+      filters do
+        filter :q, :text do
+          apply fn query, value, _assigns ->
+            Lanes.search(query, value, &Design.trigger_kinds_named/1)
+          end
+        end
+
+        filter :project, :text do
+          apply fn query, value, _assigns -> Ash.Query.filter(query, project_id == ^value) end
+        end
+
+        filter :owner, :text do
+          apply fn query, value, _assigns -> Ash.Query.filter(query, owner_id == ^value) end
+        end
+
+        filter :level, :text do
+          apply fn query, value, _assigns ->
+            case Integer.parse(value) do
+              {level, ""} when level in 1..4 -> Ash.Query.filter(query, level == ^level)
+              _other -> query
+            end
+          end
+        end
+
+        filter :trigger, :text do
+          apply fn query, value, _assigns -> Ash.Query.filter(query, trigger_kind == ^value) end
+        end
+
+        filter :state, :tabs do
+          include_all false
+          counts &Lanes.state_counts/1
+          options Enum.map(Lanes.states(), &{to_string(&1), to_string(&1)})
+
+          apply fn query, value, _assigns ->
+            case Enum.find(Lanes.states(), &(to_string(&1) == value)) do
+              nil -> query
+              state -> Ash.Query.filter(query, shown_state == ^state)
+            end
+          end
+        end
+
+        filter :scope, :tabs do
+          include_all false
+          counts &Lanes.scope_counts/1
+          options [{"active", "active"}, {"archived", "archived"}]
+
+          apply fn
+            query, "archived", _assigns -> Ash.Query.filter(query, state == :archived)
+            query, _active, _assigns -> Ash.Query.filter(query, state != :archived)
+          end
+        end
+      end
+
+      row_actions do
+        actions_layout do
+          inline [:run_now, :builder, :pause, :resume, :archive]
+          width "134px"
+        end
+
+        action :run_now do
+          type :event
+          event "run_now"
+          visible fn record, state -> WorkflowParts.may?(record, state.current_user, :runner) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Run now") end
+            icon "play"
+            class @square
+          end
+        end
+
+        action :builder do
+          type :link
+          path fn record -> MishkaAutomationWeb.Routes.builder_path(record.id) end
+
+          visible fn record, state ->
+            MishkaAutomation.Application.builder?() and
+              WorkflowParts.may?(record, state.current_user, :editor)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Open in the builder") end
+            icon "edit"
+            class @square
+          end
+        end
+
+        action :pause do
+          type :event
+          event "pause"
+
+          visible fn record, state ->
+            record.state == :active and WorkflowParts.may?(record, state.current_user, :publisher)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Pause") end
+            icon "pause"
+            class @square
+          end
+        end
+
+        action :resume do
+          type :event
+          event "resume"
+
+          visible fn record, state ->
+            record.state == :paused and WorkflowParts.may?(record, state.current_user, :publisher)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Turn on again") end
+            icon "play"
+            class @square
+          end
+        end
+
+        action :archive do
+          type :event
+          event "archive"
+
+          visible fn record, state ->
+            WorkflowParts.may?(record, state.current_user, :publisher)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Archive") end
+            icon "trash"
+            class @square_danger
+          end
+        end
+      end
+
+      row do
+        selectable true
+      end
+
+      bulk_actions do
+        action :run_now do
+          handler &WorkflowParts.picked(:run_now, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Run now") end
+          end
+        end
+
+        action :pause do
+          handler &WorkflowParts.picked(:pause, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Pause") end
+          end
+        end
+
+        action :resume do
+          handler &WorkflowParts.picked(:resume, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Turn on") end
+          end
+        end
+
+        action :lower_level do
+          handler &WorkflowParts.picked(:lower_level, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Lower the level") end
+          end
+        end
+
+        action :move do
+          handler &WorkflowParts.picked(:move, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Move to a project") end
+          end
+        end
+
+        action :archive do
+          handler &WorkflowParts.picked(:archive, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Archive") end
+          end
+        end
+      end
+
+      hooks do
+        clear_selection_after_bulk false
+
+        on_load fn query, state ->
+          case state.template.name() do
+            :workflow_board -> Ash.Query.set_argument(query, :per_state, 4)
+            _lanes -> query
+          end
+        end
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:workflow"
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also MishkaAutomation.Run do
+          prefix "automation:run"
+          rows fn notification -> notification.data.workflow_id end
+        end
+      end
+
+      pagination do
+        type :numbered
+        page_size 20
+        page_size_options [20, 50]
+        max_page_size 50
+      end
+
+      url_sync do
+        mode :read_only
+        params [:filters, :page, :page_size, :template]
+        prefix "wf"
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "No workflow matches"), icon: "search"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The workflows could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        template MishkaAutomationWeb.Templates.WorkflowLanes
+        ui_adapter MishkaAutomationWeb.UIAdapter
+
+        switchable_templates [
+          MishkaAutomationWeb.Templates.WorkflowLanes,
+          MishkaAutomationWeb.Templates.WorkflowBoard
+        ]
+      end
+    end
+
+    form do
+      identity do
+        name :new_workflow
+      end
+
+      source do
+        actions do
+          create :create
+          update :save_draft
+          read :read
+        end
+      end
+
+      layout do
+        mode :tabs
+        navigation :free
+
+        step :start do
+          groups [:start]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Start") end
+          end
+        end
+
+        step :basics do
+          groups [:basics]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Basics") end
+          end
+        end
+
+        step :trigger do
+          groups [:trigger]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Trigger") end
+          end
+        end
+
+        step :trust do
+          groups [:trust]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Trust") end
+          end
+        end
+
+        step :people do
+          groups [:people]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "People") end
+          end
+        end
+
+        notice :start_empty do
+          position {:after_group, :start}
+          type :neutral
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "You get an empty canvas with the trigger you choose here. Add steps by dragging them from the library."
+            )
+          end
+
+          show_when fn state -> FormState.value(state, :start_with, "empty") == "empty" end
+        end
+
+        notice :no_project do
+          position {:after_group, :basics}
+          type :warning
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "You hold no role in a project of this site, and may not make one. Ask a person who manages its projects to add you to one."
+            )
+          end
+
+          show_when &WorkflowParts.no_project?/1
+        end
+
+        notice :by_hand do
+          position {:after_group, :trigger}
+          type :neutral
+
+          content fn ->
+            dgettext("mishka_gervaz", "It runs only when someone presses Run now, in the admin.")
+          end
+
+          show_when fn state -> FormState.value(state, :trigger_type, "manual") == "manual" end
+        end
+      end
+
+      groups do
+        group :start do
+          fields [:start_with]
+        end
+
+        group :basics do
+          fields [:name, :description, :project_id, :new_project]
+
+          ui do
+            columns 2
+          end
+        end
+
+        group :trigger do
+          fields [:trigger_type, :how_often, :timezone, :cron, :event, :verify, :channel, :signal]
+
+          ui do
+            columns 2
+          end
+        end
+
+        group :trust do
+          fields [:level]
+        end
+
+        group :people do
+          fields [:owner_id, :answered_by, :card_wait, :card_then]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :start_with, :choice_cards do
+          virtual true
+          default "empty"
+
+          options fn ->
+            [
+              [
+                label: dgettext("mishka_gervaz", "Start empty"),
+                value: "empty",
+                description: dgettext("mishka_gervaz", "An empty canvas with one trigger.")
+              ]
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
+          end
+        end
+
+        field :name, :text do
+          required true
+          max_length 60
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Name") end
+            placeholder fn -> dgettext("mishka_gervaz", "Answer late parcel questions") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Shown in lists, on cards and in the activity log.")
+            end
+          end
+        end
+
+        field :description, :textarea do
+          virtual true
+          max_length 200
+
+          ui do
+            span 2
+            rows 2
+            label fn -> dgettext("mishka_gervaz", "What it does, in one sentence") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Answers a customer who asks where a parcel is.")
+            end
+          end
+        end
+
+        field :project_id, :select do
+          required true
+          options &WorkflowParts.project_options/1
+          visible &WorkflowParts.picks_project?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
+            end
+          end
+        end
+
+        field :new_project, :text do
+          virtual true
+          required true
+          max_length 60
+          visible &WorkflowParts.new_project?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Create a project") end
+            placeholder fn -> dgettext("mishka_gervaz", "General") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "This site has no project yet. It is made with the workflow, and you are its first publisher."
+              )
+            end
+          end
+        end
+
+        field :trigger_type, :choice_cards do
+          virtual true
+          default "manual"
+          options &WorkflowParts.trigger_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "What starts it?") end
+          end
+        end
+
+        field :how_often, :select do
+          virtual true
+          default "day"
+          options &WorkflowParts.how_often_options/0
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How often") end
+          end
+        end
+
+        field :timezone, :select do
+          virtual true
+          default "Etc/UTC"
+          options &WorkflowParts.timezone_options/0
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "schedule" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time zone") end
+          end
+        end
+
+        field :cron, :text do
+          virtual true
+          default "0 2 * * *"
+
+          visible fn state ->
+            FormState.value(state, :trigger_type, "manual") == "schedule" and
+              FormState.value(state, :how_often, "day") == "cron"
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Cron line") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Five fields: minute, hour, day, month, weekday. \"0 2 * * *\" is every night at 02:00."
+              )
+            end
+          end
+        end
+
+        field :event, :select do
+          virtual true
+          default "blog:blog_post:after_publish"
+          options &WorkflowParts.event_options/0
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "event" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Which event") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Events come from the CMS and from every installed plugin."
+              )
+            end
+          end
+        end
+
+        field :verify, :select do
+          virtual true
+          default "hmac_sha256"
+          options &WorkflowParts.verify_options/0
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "webhook" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How we know the call is real") end
+          end
+        end
+
+        field :channel, :text do
+          virtual true
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "chat" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Which channel hears it") end
+            placeholder "support"
+          end
+        end
+
+        field :signal, :text do
+          virtual true
+          default "issue.labeled"
+          visible fn state -> FormState.value(state, :trigger_type, "manual") == "signal" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Signal") end
+          end
+        end
+
+        field :level, :segmented do
+          default "1"
+          options &WorkflowParts.new_level_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How much may it do alone?") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A new workflow starts at level 1 or 2. It can ask for more after enough runs finish well."
+              )
+            end
+          end
+        end
+
+        field :owner_id, :select do
+          virtual true
+          options &WorkflowParts.people_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Who owns it") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The owner hears about failures and may change it.")
+            end
+          end
+        end
+
+        field :answered_by, :multi_select do
+          virtual true
+          options &WorkflowParts.people_options/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
+            end
+          end
+        end
+
+        field :card_wait, :select do
+          virtual true
+          default "24h"
+          options &WorkflowParts.card_wait_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "After that the run stops as \"nobody answered\".")
+            end
+          end
+        end
+
+        field :card_then, :select do
+          virtual true
+          default "stop"
+          options &WorkflowParts.card_then_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Then") end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Create the draft") end
+          loading_label fn -> dgettext("mishka_gervaz", "Creating…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+end

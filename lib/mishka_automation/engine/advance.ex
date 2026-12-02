@@ -1,0 +1,254 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Advance do
+  @moduledoc """
+  Moves a run as far as it can go in one job (ADR 0004): it walks the run's cursor with
+  `MishkaAutomation.Engine.Walk` until the run finishes, fails, or waits, and answers the
+  attributes the `:advance` action writes last: the run's state, and its end. A person's step
+  refused with no pipe for that answer stops the run (`cancelled`, #30).
+
+  As the cursor's owner it writes the run's progress (`:progress`: its data, current step, steps
+  done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
+  stops a run that reached `limits.max_steps` step runs.
+
+  A `fan_out` or `for_each` step opens its group's branches (`MishkaAutomation.Engine.Branches`)
+  and the run waits at the group's join; the gate's close wakes it there, and the join goes on by
+  the gate's end.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_advance, :start | :stop | :exception]` around one job, with
+  `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the run's `:state` and `:steps_done`.
+  The walker's events are in `MishkaAutomation.Engine.Walk`.
+  """
+
+  @behaviour MishkaAutomation.Engine.Walk
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Engine.{Branches, Data, Lines, Walk}
+  alias MishkaAutomation.Workflow.Definition
+
+  @side_by_side ["fan_out", "for_each"]
+
+  @doc "Runs `run` as far as it goes, and answers the attributes to write on it."
+  @spec run(MishkaAutomation.Run.t(), term()) :: map()
+  def run(run, actor) do
+    metadata = %{site_id: run.site_id, run_id: run.id, workflow_id: run.workflow_id}
+
+    :telemetry.span([:mishka_cms, :automation_advance], metadata, fn ->
+      attributes = advance(run, actor)
+
+      {attributes,
+       Map.merge(metadata, %{
+         state: attributes.state,
+         steps_done: Map.get(attributes, :steps_done)
+       })}
+    end)
+  end
+
+  defp advance(run, actor) do
+    :ok = safe!()
+    opts = [actor: actor, tenant: run.site_id, context: %{private: %{ash_oban?: true}}]
+    :ok = first_job(run)
+
+    case definition(run, opts) do
+      {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
+      {:error, message} -> failed(run, message)
+    end
+  end
+
+  defp first_job(%{state: :queued} = run), do: Lines.run_started(run)
+  defp first_job(_run), do: :ok
+
+  @doc false
+  @spec safe!() :: :ok
+  def safe! do
+    case MishkaAutomation.Engine.Limits.check() do
+      :ok -> :ok
+      {:error, reason} -> raise ArgumentError, "Automation refuses to run jobs: " <> reason
+    end
+  end
+
+  @doc """
+  Moves a run that has not started yet (`queued`) to begin at `step_id` instead of its first step:
+  "Run again from this step" makes a new run with the steps before it kept in its data, then calls
+  this, in the same transaction, before its job can run. The steps before `step_id` are not run.
+
+  It is not a round sent back: the loop cap (`loops.default`), which a person's "ask for
+  changes" counts (`MishkaAutomation.Engine.Walk`), is not asked and its count not moved. The
+  journal says "Started again from {step}".
+  """
+  @spec resume_at(MishkaAutomation.Run.t(), String.t(), keyword()) ::
+          {:ok, MishkaAutomation.Run.t()} | {:error, String.t()}
+  def resume_at(%{state: :queued} = run, step_id, opts) do
+    opts = Keyword.merge(opts, tenant: run.site_id, context: %{private: %{ash_oban?: true}})
+
+    with {:ok, definition} <- definition(run, opts),
+         {:ok, step} <- step_of(definition, step_id) do
+      visits = get_in(run.data, ["visits", step_id]) || 0
+
+      data =
+        run.data
+        |> Map.delete("resume")
+        |> Map.update("visits", %{step_id => visits + 1}, &Map.put(&1, step_id, visits + 1))
+        |> Map.update("attempts", %{step_id => 1}, &Map.put(&1, step_id, 1))
+
+      moved =
+        run
+        |> Ash.Changeset.for_update(:progress, %{data: data, current_step_id: step_id}, opts)
+        |> Ash.update!()
+
+      :ok = Lines.run_restarted(moved, step)
+      {:ok, moved}
+    end
+  end
+
+  def resume_at(_run, _step_id, _opts),
+    do: {:error, gettext("Only a run that has not started yet can begin at another step.")}
+
+  defp step_of(definition, step_id) do
+    case Enum.find(Definition.dump(definition)["steps"], &(&1["id"] == step_id)) do
+      nil -> {:error, gettext("The run has no step %{id}.", id: step_id)}
+      step -> {:ok, step}
+    end
+  end
+
+  @doc "The definition a run follows: its version's, or the draft a sandbox run keeps."
+  @spec definition(MishkaAutomation.Run.t(), keyword()) ::
+          {:ok, Definition.t()} | {:error, String.t()}
+  def definition(%{version_id: nil, definition: stored}, _opts), do: build(stored)
+
+  def definition(%{version_id: id}, opts) do
+    case MishkaAutomation.get_version(id, opts) do
+      {:ok, version} -> build(version.definition)
+      {:error, _error} -> {:error, gettext("The version this run is pinned to is gone.")}
+    end
+  end
+
+  defp build(stored) do
+    case Definition.builder(stored) do
+      {:ok, definition} -> {:ok, definition}
+      {:error, _errors} -> {:error, gettext("The workflow this run follows no longer builds.")}
+    end
+  end
+
+  defp state(run, definition, opts) do
+    dumped = Definition.dump(definition)
+
+    %{
+      owner: __MODULE__,
+      run: run,
+      opts: opts,
+      limits: definition.limits,
+      steps: Map.new(dumped["steps"], &{&1["id"], &1}),
+      edges: definition.edges,
+      data: run.data,
+      current: run.current_step_id || Definition.start(definition).id,
+      started_ms: System.monotonic_time(:millisecond),
+      steps_done: run.steps_done,
+      asked: run.asked
+    }
+  end
+
+  @impl Walk
+  def check(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
+    do: {:stop, Walk.fail(state, gettext("The run reached its limit of %{max} steps.", max: max))}
+
+  def check(_state), do: :go
+
+  @impl Walk
+  def own(type, state) when type in @side_by_side, do: {:done, Branches.open(state)}
+
+  def own("join", %{current: id, data: %{"resume" => %{"step_id" => id} = resume}} = state) do
+    case resume["payload"] do
+      %{"gate_id" => gate_id} -> {:done, Branches.join(state, gate_id)}
+      _other -> :walk
+    end
+  end
+
+  def own(_type, _state), do: :walk
+
+  @impl Walk
+  def given(%{data: data, run: run, opts: opts}),
+    do: %{"steps" => Data.resolve(data["steps"] || %{}, opts), "input" => run.input}
+
+  @impl Walk
+  def place(%{run: run}), do: %{scope: run.id, branch_id: nil}
+
+  @impl Walk
+  def progress!(state) do
+    run =
+      state.run
+      |> Ash.Changeset.for_update(
+        :progress,
+        Map.delete(attributes(state, %{}), :asked),
+        state.opts
+      )
+      |> Ash.update!()
+
+    %{state | run: run}
+  end
+
+  @impl Walk
+  def asked(state), do: %{state | asked: true}
+
+  @impl Walk
+  def deadline(%{run: run}), do: run.deadline_at
+
+  @impl Walk
+  def timed_out(state), do: Walk.fail(state, gettext("The run reached its time limit."))
+
+  @impl Walk
+  def yielded(state), do: state |> attributes(%{state: :running}) |> Map.put(:yield, true)
+
+  @impl Walk
+  def waiting(state),
+    do: state |> attributes(%{state: :waiting}) |> Map.merge(Map.take(state, [:branches]))
+
+  @impl Walk
+  def ended(state, nil), do: finished(:succeeded, nil, state)
+  def ended(state, message), do: finished(:failed, message, state)
+
+  @doc """
+  A person refused the run's step and nothing follows that answer: the run is stopped
+  (`cancelled`), with the reason as its error, which the One run page shows under "Why".
+  """
+  @impl Walk
+  def stopped(state, reason) do
+    :ok = Lines.run_stopped(state.run, reason)
+    attributes(state, %{state: :cancelled, error: reason, finished_at: DateTime.utc_now()})
+  end
+
+  defp finished(final, error, state) do
+    :ok = Lines.run_ended(state.run, error)
+    attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+  end
+
+  defp failed(run, message) do
+    :ok = Lines.run_ended(run, message)
+    %{state: :failed, error: message, finished_at: DateTime.utc_now()}
+  end
+
+  # The `:advance` action writes these over the run it loaded at the job's start, and Ash writes
+  # only what differs from that row: a value the cursor moved away from (with `:progress`) and
+  # back to would stay as the last progress wrote it. A job that progressed writes its end once
+  # more, over the row as progress left it.
+  defp attributes(%{progressed: true} = state, final) do
+    state |> Map.delete(:progressed) |> progress!() |> attributes(final)
+  end
+
+  defp attributes(state, final) do
+    Map.merge(
+      %{
+        data: state.data,
+        current_step_id: state.current,
+        steps_done: state.steps_done,
+        asked: state.asked
+      },
+      final
+    )
+  end
+end

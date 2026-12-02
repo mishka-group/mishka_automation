@@ -1,0 +1,254 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Connection do
+  @moduledoc """
+  A named credential of one site (#31, Connections): "Warehouse API" is saved once, with the
+  address it may be sent to, how it signs in and its secret, and a step picks it by its name
+  (`MishkaAutomation.StepTypes.Http`). The secret is sealed when it is saved and is never shown
+  again: a draft, a version, a run's input or output, a step's log, the journal, an export and a
+  template hold only the connection's name.
+
+    * `kind` is a `MishkaAutomation.ConnectionKind` (`MishkaAutomation.Plugins`, kind
+      `:connection_kinds`), so another extension adds its own way to sign in. `options` keeps what
+      the kind keeps beside the secret (a header's name, an account's name), built with the kind's
+      own `settings/0`.
+    * `base_url` is where it may be sent: a step's request with this connection goes to that host
+      and nowhere else, and a step may give only the path (`/orders`). A kind that is never sent (a
+      webhook secret) keeps none.
+    * `sealed_secret` is the secret sealed with the endpoint's `secret_key_base`, as the core seals
+      a `:secret` setting (`MishkaAutomation.Connections`). It is never public and no action
+      returns it opened. `:update` without a `secret` keeps the one saved: a secret can be
+      replaced, never read.
+    * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
+      side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
+
+  Only a person holding the Automation settings area of the site makes, changes or removes one;
+  a person who may build workflows reads the names, to pick one. The engine writes the last use
+  through `:used`, which no person may call.
+
+  ## Real time
+
+  Every write is announced in gervaz's realtime shape: `automation:connection:created|updated|
+  destroyed` and `automation:connection:<site_id>:created|updated|destroyed`, so the Settings
+  part's table follows a new connection and a health that changed without a reload.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.ConnectionAdmin]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
+  @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
+
+  postgres do
+    table "mishka_automation_connections"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+    end
+  end
+
+  actions do
+    read :read do
+      description "The connections of one site, newest first."
+      primary? true
+      pagination keyset?: true, required?: false, countable: true
+    end
+
+    create :create do
+      description "Saves a new connection, its secret sealed."
+      primary? true
+      accept [:name, :description, :kind, :options, :base_url]
+
+      argument :secret, :string do
+        sensitive? true
+
+        description "The key, token, client secret, signing secret or password, before it is sealed."
+      end
+
+      argument :ends_in, :string do
+        default "never"
+        description ~s(When it ends: "never", or "30", "90", "365" days from now.)
+      end
+
+      change Changes.ConnectionSetup
+    end
+
+    update :update do
+      description "Changes a connection; a new secret replaces the saved one, none keeps it."
+      primary? true
+      require_atomic? false
+      accept [:name, :description, :kind, :options, :base_url]
+
+      argument :secret, :string do
+        sensitive? true
+        description "A new secret, or nothing to keep the saved one."
+      end
+
+      argument :ends_in, :string do
+        default "keep"
+        description ~s(When it ends: "keep", "never", or "30", "90", "365" days from now.)
+      end
+
+      argument :paused, :boolean do
+        description "Switched off: no step can use it until it is switched on again."
+      end
+
+      change Changes.ConnectionSetup
+    end
+
+    destroy :destroy do
+      description "Removes a connection. A step that names it fails with a plain sentence."
+      primary? true
+    end
+
+    update :used do
+      description "The engine writes the last use, and whether the other side refused it."
+      require_atomic? false
+
+      argument :refused, :boolean, allow_nil?: false, default: false
+
+      change set_attribute(:last_used_at, &DateTime.utc_now/0)
+
+      change fn changeset, _context ->
+        case Ash.Changeset.get_argument(changeset, :refused) do
+          true -> Ash.Changeset.change_attribute(changeset, :refused_at, DateTime.utc_now())
+          false -> Ash.Changeset.change_attribute(changeset, :refused_at, nil)
+        end
+      end
+    end
+  end
+
+  policies do
+    policy action(:used) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type([:create, :update, :destroy]) do
+      authorize_if {AccessPermissions, permissions: @writers}
+    end
+
+    policy always() do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:connection"
+
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
+  end
+
+  changes do
+    change Changes.CountConnections, on: [:create, :destroy]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :ci_string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40, trim?: true, allow_empty?: false
+      description "What steps pick it by, unique in the site whatever its case."
+    end
+
+    attribute :description, :string do
+      public? true
+      constraints max_length: 120, trim?: true
+    end
+
+    attribute :kind, :string do
+      allow_nil? false
+      public? true
+      description "The key of its `MishkaAutomation.ConnectionKind`."
+    end
+
+    attribute :options, :map do
+      allow_nil? false
+      public? true
+      default %{}
+      description "What its kind keeps beside the secret, never a secret."
+    end
+
+    attribute :base_url, :string do
+      public? true
+      constraints max_length: 2048, trim?: true
+      description "Where it may be sent; nil for a kind that is never sent."
+    end
+
+    attribute :sealed_secret, :string do
+      allow_nil? false
+      sensitive? true
+      description "The secret, sealed (`MishkaAutomation.Connections`)."
+    end
+
+    attribute :ends_at, :utc_datetime_usec, public?: true
+    attribute :paused_at, :utc_datetime_usec, public?: true
+    attribute :last_used_at, :utc_datetime_usec, public?: true
+
+    attribute :refused_at, :utc_datetime_usec do
+      public? true
+      description "When the other side last refused it (401 or 403); nil once it is taken again."
+    end
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      public? true
+    end
+  end
+
+  calculations do
+    calculate :health,
+              :atom,
+              expr(
+                cond do
+                  not is_nil(paused_at) -> :paused
+                  not is_nil(ends_at) and ends_at <= now() -> :ended
+                  not is_nil(refused_at) -> :refused
+                  not is_nil(ends_at) and ends_at <= datetime_add(now(), 7, :day) -> :ends_soon
+                  true -> :ok
+                end
+              ) do
+      public? true
+      constraints one_of: [:ok, :ends_soon, :refused, :ended, :paused]
+    end
+  end
+
+  identities do
+    identity :name_in_site, [:name] do
+      message "A connection with this name exists."
+    end
+  end
+end

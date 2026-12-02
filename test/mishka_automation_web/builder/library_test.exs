@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.LibraryTest do
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Builder.{Library, Nodes}
+
+  test "the library holds every offered step type in its family's section, in the families' order" do
+    entries = Library.steps(%{})
+    sections = entries |> Enum.map(& &1.section) |> Enum.dedup()
+
+    assert sections == Enum.filter(~w(triggers ai logic actions people), &(&1 in sections))
+
+    assert %{section: "actions", section_label: "Actions"} =
+             Enum.find(entries, &(&1[:type] == "http"))
+
+    assert %{section: "people"} = Enum.find(entries, &(&1[:type] == "approval"))
+    assert %{section: "logic"} = Enum.find(entries, &(&1[:type] == "condition"))
+  end
+
+  test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
+    triggers = Enum.filter(Library.steps(%{}), &(&1.section == "triggers"))
+
+    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1.trigger) == []
+    assert Enum.all?(triggers, &(&1.pick == false and not Map.has_key?(&1, :type)))
+    assert %{label: "Schedule"} = Enum.find(triggers, &(&1.trigger == "schedule"))
+  end
+
+  test "the steps a group's rules make are not offered" do
+    types = Enum.map(Library.steps(%{}), & &1[:type])
+    refute "caught" in types
+    refute "recover" in types
+  end
+
+  test "every entry carries its tile colours, its icon's path and its hint" do
+    for entry <- Library.steps(%{}) do
+      assert "#" <> _ = entry.tile
+      assert "#" <> _ = entry.ink
+      assert entry.svg =~ ~r/^[ML]/
+      assert String.length(entry.line) > 0
+    end
+  end
+
+  test "the families are plugins, the core's five first" do
+    assert ~w(triggers ai logic actions people) ==
+             :step_families |> Plugins.core() |> Enum.map(& &1.key())
+  end
+
+  test "a step's dot follows the run drawn over it, and is grey when the run is hidden" do
+    node = %{id: "fetch", label: "Fetch", line: "http", icon: "globe", tone: "action"}
+    shown = %{shown?: true, steps: %{"fetch" => :running}}
+
+    html = render(node, shown)
+    assert html =~ ~s(data-state="running")
+
+    hidden = render(node, %{shown | shown?: false})
+    assert hidden =~ ~s(data-state="not_reached")
+  end
+
+  test "a group's grip is drawn only on a group that can be dragged: one on the canvas" do
+    group = %{id: "main", label: "Main", parent: nil, data: %{"mode" => "in_order"}}
+
+    assert render_component(&Nodes.group/1, container: group) =~ ~s(data-testid="group-grip")
+
+    refute render_component(&Nodes.group/1, container: %{group | parent: "outer"}) =~
+             ~s(data-testid="group-grip")
+  end
+
+  defp render(node, overlay),
+    do: render_component(&Nodes.step/1, node: node, overlay: overlay)
+end

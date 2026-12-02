@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.GroupRail do
+  @moduledoc """
+  The Group tab of the workflow builder's rail (#33, G10), opened when a group is chosen.
+
+  Its head names the group and its steps, with Rename and Remove the group (asked first; a group
+  with steps is not removed). Then how its steps run and its rules for the whole group
+  (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
+  plugins), what an empty rule takes from the workflow and the app
+  (`MishkaAutomation.Workflow.GroupRules.resolve/3`), and the pipes that leave it: each one's
+  condition, the group it goes to, and a loop's cap, which is changed here within the app's
+  ceiling. "+ Add a condition and a pipe" and "+ Add a loop" open their forms on this group.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Builder.Parts
+
+  alias MishkaAutomation.{Defaults, Plugins}
+  alias MishkaAutomation.Workflow.GroupRules
+  alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail}
+  alias MishkaCmsBuilder.Graph
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, form: nil, removing?: false, kept: nil)}
+
+  @impl true
+  def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign(:group, chosen(assigns.session))
+      |> keep_defaults()
+
+    {:ok, new_socket}
+  end
+
+  defp chosen(%{selection: {:container, id}, document: graph}) do
+    case Graph.get(graph, id) do
+      %Graph.Container{} = container -> container
+      _gone -> nil
+    end
+  end
+
+  defp chosen(_session), do: nil
+
+  defp keep_defaults(%{assigns: %{group: nil}} = socket), do: assign(socket, :kept, nil)
+  # The form keeps what it was started with while its own changes are typed and saved, but a
+  # group nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live
+  # document, so "Inside group" names the group it is in now.
+  defp keep_defaults(
+         %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
+           socket
+       ) do
+    case kept.parent == group.parent and kept.parents == parents(session.document, group) do
+      true -> socket
+      false -> socket |> assign(:kept, nil) |> keep_defaults()
+    end
+  end
+
+  defp keep_defaults(%{assigns: %{group: group, session: session, current_user: user}} = socket) do
+    data = group.data || %{}
+    rules = data["rules"] || %{}
+    retry = rules["retry"] || %{}
+
+    defaults =
+      %{
+        token: session.token,
+        actor: user,
+        workflow_id: session.resource_id,
+        subject: group.id,
+        mode: data["mode"] || "in_order",
+        parent: group.parent,
+        parents: parents(session.document, group),
+        items: rules["items"],
+        on_failure: rules["on_failure"],
+        join: rules["join"],
+        count: rules["count"],
+        retry_times: retry["times"],
+        retry_then: retry["then"],
+        max_parallel: rules["max_parallel"],
+        max_items: rules["max_items"],
+        time_limit_seconds: rules["time_limit_seconds"]
+      }
+
+    assign(socket, :kept, defaults)
+  end
+
+  # The groups this one may go inside: any but itself and the groups inside it.
+  defp parents(graph, group) do
+    for other <- graph.containers,
+        other.id != group.id,
+        not inside?(graph, other, group.id),
+        do: {other.label, other.id}
+  end
+
+  defp inside?(_graph, %{parent: nil}, _id), do: false
+  defp inside?(_graph, %{parent: id}, id), do: true
+  defp inside?(graph, %{parent: parent}, id), do: inside?(graph, Graph.get(graph, parent), id)
+  defp inside?(_graph, _gone, _id), do: false
+
+  @forms %{"rename_group" => :rename_group, "add_pipe" => :add_pipe, "add_loop" => :add_loop}
+
+  @impl true
+  def handle_event("open", %{"form" => form}, socket)
+      when form in ~w(rename_group add_pipe add_loop),
+      do: {:noreply, assign(socket, :form, Map.fetch!(@forms, form))}
+
+  def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
+
+  def handle_event("ask_remove", _params, socket),
+    do: {:noreply, assign(socket, :removing?, true)}
+
+  def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :removing?, false)}
+
+  def handle_event("remove", _params, %{assigns: %{group: group}} = socket) do
+    new_socket =
+      socket
+      |> Parts.apply_op(
+        %{"kind" => "remove_container", "id" => group.id},
+        gettext("The group was removed.")
+      )
+      |> assign(:removing?, false)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(event, params, socket) when event in ~w(remove_pipe cap),
+    do: {:noreply, PipeRail.edit(socket, event, params)}
+
+  @impl true
+  def render(%{group: nil} = assigns) do
+    ~H"""
+    <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="group-rail-empty">
+      {gettext("Choose a group on the canvas by its title.")}
+    </div>
+    """
+  end
+
+  def render(assigns) do
+    graph = assigns.session.document
+    steps = Graph.nodes_of(graph, assigns.group.id)
+
+    assigns =
+      assign(assigns,
+        steps: steps,
+        pipes: pipes(graph, assigns.group.id),
+        inherited: inherited(assigns.session)
+      )
+
+    ~H"""
+    <div id={@id} data-testid="group-rail" class="flex flex-col">
+      <div class="border-b border-[#f0efea] px-4 py-3.5">
+        <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="group-rail-name">
+          {gettext(~s(Group "%{name}"), name: @group.label)}
+        </h3>
+        <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
+          {ngettext(
+            "1 step · a group is one stage of the pipeline",
+            "%{count} steps · a group is one stage of the pipeline",
+            length(@steps)
+          )}
+        </p>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <Parts.small id="group-rename" click="open" value="rename_group" target={@myself}>
+            {gettext("Rename")}
+          </Parts.small>
+          <Parts.small id="group-remove" click="ask_remove" target={@myself} danger>
+            {gettext("Remove the group")}
+          </Parts.small>
+        </div>
+      </div>
+
+      <div
+        :if={@removing?}
+        data-testid="group-remove-ask"
+        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-[#f0d5dc] bg-[#fbeef1]"
+      >
+        <p :if={@steps != []} class="text-[12px] font-semibold text-[#8a5a00]">
+          {ngettext(
+            "Move its step to another group first. A group with steps cannot be removed.",
+            "Move its %{count} steps to another group first. A group with steps cannot be removed.",
+            length(@steps)
+          )}
+        </p>
+        <div :if={@steps == []}>
+          <p class="text-[12.5px] font-bold text-[#a23a52]">
+            {gettext(~s(Remove the group "%{name}"?), name: @group.label)}
+          </p>
+          <p class="mt-1 text-[11.5px] font-medium text-[#7a3a48]">
+            {gettext("The group and its pipes leave the draft.")}
+          </p>
+        </div>
+        <div class="mt-2.5 flex justify-end gap-2">
+          <Parts.small id="group-remove-keep" click="keep" target={@myself}>
+            {gettext("Keep it")}
+          </Parts.small>
+          <Parts.small
+            :if={@steps == []}
+            id="group-remove-confirm"
+            click="remove"
+            target={@myself}
+            danger
+          >
+            {gettext("Remove it")}
+          </Parts.small>
+        </div>
+      </div>
+
+      <div class="px-4 py-3" data-testid="group-setup">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"group-setup-#{@group.id}"}
+          resource={MishkaAutomation.Builder.GroupSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@kept}
+        />
+        <p class="mt-1 text-[11px] font-medium text-[#6f6d68]" data-testid="group-inherited">
+          {gettext("Left empty, a rule takes the workflow's or the app's: %{rules}.",
+            rules: @inherited
+          )}
+        </p>
+      </div>
+
+      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="group-pipes">
+        <h4 class="m-0 mb-2 text-[12px] font-bold text-[#17161a]">
+          {gettext("When this group finishes, send the result to")}
+        </h4>
+        <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("Nothing yet: the run ends after this group.")}
+        </p>
+        <PipeRail.card :for={pipe <- @pipes} pipe={pipe} target={@myself} />
+        <div class="mt-1 flex flex-wrap gap-1.5">
+          <Parts.small id="group-add-pipe" click="open" value="add_pipe" target={@myself}>
+            {gettext("+ Add a condition and a pipe")}
+          </Parts.small>
+          <Parts.small id="group-add-loop" click="open" value="add_loop" target={@myself}>
+            {gettext("+ Add a loop")}
+          </Parts.small>
+        </div>
+      </div>
+
+      <.live_component
+        :if={@form}
+        module={FormWindow}
+        id={"#{@id}-form"}
+        form={@form}
+        subject={@group.id}
+        session={@session}
+        current_user={@current_user}
+        close={{__MODULE__, @id}}
+      />
+    </div>
+    """
+  end
+
+  # The pipes that leave the group, as the cards draw them.
+  defp pipes(graph, id), do: Enum.map(Graph.edges_from(graph, id), &PipeRail.describe(graph, &1))
+
+  # What the group's empty rules take, in words: the resolved value of each, named by its plugin.
+  defp inherited(session) do
+    limits = get_in(session.document.meta || %{}, ["draft", "limits"]) || %{}
+    resolved = GroupRules.resolve(%{rules: %{}}, atomized(limits), Defaults.get())
+
+    [
+      {gettext("if a step fails"), label(:failure_rules, resolved["on_failure"])},
+      {gettext("done when"), label(:join_rules, resolved["join"])},
+      {gettext("at most at once"), resolved["max_parallel"]},
+      {gettext("retry"), get_in(resolved, ["retry", "times"])},
+      {gettext("then"), label(:fallbacks, get_in(resolved, ["retry", "then"]))}
+    ]
+    |> Enum.reject(fn {_name, value} -> is_nil(value) end)
+    |> Enum.map_join(", ", fn {name, value} -> "#{name} #{value}" end)
+  end
+
+  defp atomized(limits) do
+    Map.new(limits, fn
+      {"max_parallel", value} -> {:max_parallel, value}
+      {"max_items", value} -> {:max_items, value}
+      {"group_defaults", value} -> {:group_defaults, value}
+      {key, value} -> {key, value}
+    end)
+  end
+
+  defp label(kind, key) when is_binary(key) do
+    case Plugins.fetch(kind, key) do
+      {:ok, module} -> String.downcase(module.label())
+      :error -> key
+    end
+  end
+
+  defp label(_kind, _key), do: nil
+end

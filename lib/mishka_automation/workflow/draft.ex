@@ -1,0 +1,885 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Draft do
+  @moduledoc """
+  The Builder's picture of a workflow (#33), as one guarded shape: steps sit in groups, and groups
+  are joined by pipes. It is what `MishkaAutomation.Workflow`'s `draft` holds; `compile/1` turns it
+  into the plain steps and edges a `MishkaAutomation.Workflow.Definition` takes, and the engine
+  never sees a group.
+
+  ```text
+  Draft
+  ├── meta, trigger, inputs, limits, metadata   as the Definition takes them, passed on as given
+  ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
+  ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
+  └── pipes    from group, to group, on, label, tone, condition, max_visits
+  ```
+
+  ## How a group compiles
+
+  A group's `mode` is the key of a group mode (`MishkaAutomation.GroupMode`), found through
+  `MishkaAutomation.Plugins`: the core's three below, or an extension's; an unknown key is refused
+  on its group. The mode compiles the group (`MishkaAutomation.Workflow.Parts`).
+
+    * `in_order`: its steps in a chain, each going on with its step type's first outcome.
+    * `together`: a `fan_out` step, every step after it at once, and a `join` step after them.
+    * `for_each`: a `for_each` step reading the list at `rules.items`, the steps in a chain, and a
+      `join` step.
+
+  A pipe leaves its group from the group's last step (the join, for the last two modes) on `on`,
+  or on that step's first outcome when `on` is empty, and enters the other group at its first
+  step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
+  one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
+  condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
+  group, so a loop is capped where the Definition looks for it.
+
+  The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
+  person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
+  from a published version.
+
+  ## Where a problem is shown
+
+  Every error carries where the Builder shows it: `:group` (its key, or its place from 1),
+  `:step` (its id, or its place) or `:pipe` (its place from 1). An error the Definition finds on
+  a step or an edge `compile/1` made is moved to the group or pipe that step or edge came from
+  (`definition/1`).
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
+
+  @made "__"
+
+  defmodule Group do
+    @moduledoc "One group of the Builder: a stage of the workflow whose steps run one way."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :key, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24, regex=^[a-z][a-z0-9_]*$)"
+
+      field :name, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, squish) validate(string, not_empty, max_len=80)"
+
+      field :mode, String.t(),
+        default: "in_order",
+        derives: "sanitize(trim, downcase) validate(string, max_len=80)",
+        doc: "The key of a group mode (`MishkaAutomation.Plugins`, `:group_modes`)."
+
+      field :x, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+
+      field :y, integer(),
+        default: 0,
+        derives: "sanitize(clamp=[-100000, 100000]) validate(integer)"
+
+      field :note, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=200])"
+
+      field :parent, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[string, max_len=24])",
+        doc: "The key of the group it sits inside; empty for a top-level group."
+
+      field :place, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=500])",
+        doc: "Where it sits among its parent's steps: after that many of them; last when empty."
+
+      sub_field :rules, struct(), authorized_fields: true do
+        field :items, String.t(),
+          derives:
+            "sanitize(trim) validate(optional=[string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$])",
+          doc:
+            "For a group that runs for each item: the path of the list, `steps.fetch.output.items`."
+
+        field :on_failure, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+          doc:
+            "The key of a failure rule: what one failed step or branch does; `fail` when empty."
+
+        field :join, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+          doc:
+            "The key of a join rule: when a together or for-each group is done; `all` when empty."
+
+        field :count, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=100000])",
+          doc: "How many branches must succeed, for the `count` join rule."
+
+        field :max_parallel, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=1000])",
+          doc: "How many branches run at once."
+
+        field :lane, String.t(),
+          derives: "sanitize(trim, downcase) validate(optional=[enum=String[auto::item]])",
+          doc:
+            "For each: `auto` (the default) runs a body that cannot wait in chunks of 50; `item` keeps one branch per item."
+
+        field :max_items, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
+          doc: "How long a for-each list may be."
+
+        field :time_limit_seconds, integer(),
+          derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
+          doc:
+            "How long the group may take, waits included; `0` is no limit, empty the workflow's."
+
+        sub_field :retry, struct(), authorized_fields: true do
+          field :times, integer(),
+            derives: "validate(optional=[integer, min_len=0, max_len=100])",
+            doc: "How many more times the group runs after it failed; 0 when empty."
+
+          field :only, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[enum=String[failed::all]])",
+            doc: "Together and for each: run again only what did not succeed (`failed`), or all."
+
+          field :then, String.t(),
+            derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+            doc: "The key of the fallback once the tries are used up; `pipe` when empty."
+        end
+
+        field :join_options, map(), doc: "The join rule's own options."
+        field :failure_options, map(), doc: "The failure rule's own options."
+      end
+    end
+  end
+
+  defmodule Pipe do
+    @moduledoc "A pipe of the Builder: where a group sends its result, and when."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :from, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24)"
+
+      field :to, String.t(),
+        enforce: true,
+        derives: "sanitize(trim, downcase) validate(string, max_len=24)"
+
+      field :on, String.t(),
+        derives:
+          "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z][a-z0-9_]*$])",
+        doc: "The outcome of the group's last step it follows; its first outcome when empty."
+
+      field :label, String.t(),
+        derives: "sanitize(trim, squish) validate(optional=[string, max_len=28])"
+
+      field :tone, String.t(),
+        default: "plain",
+        derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
+
+      field :max_visits, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=100])",
+        doc:
+          "How many times a run may take it; every loop needs it. The app's loop ceiling (5 unless the config says) is checked when it is published."
+
+      field :at_cap, String.t(),
+        default: "pipe",
+        derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",
+        doc:
+          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, `fail` fails the run."
+
+      sub_field :condition, struct(), authorized_fields: true do
+        field :value, String.t(),
+          enforce: true,
+          derives:
+            "sanitize(trim) validate(string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$)"
+
+        field :is, String.t(),
+          default: "eq",
+          derives:
+            "sanitize(trim, downcase) validate(enum=String[eq::neq::lt::gt::contains::empty])"
+
+        field :compared_with, String.t(),
+          derives: "sanitize(trim) validate(optional=[string, max_len=200])"
+      end
+    end
+  end
+
+  guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+    field :meta, map(), default: %{}
+    field :trigger, map()
+    field :inputs, map()
+    field :limits, map(), default: %{}
+    field :groups, list(), default: [], derives: "validate(list, max_len=200)"
+    field :steps, list(), default: [], derives: "validate(list, max_len=500)"
+    field :pipes, list(), default: [], derives: "validate(list, max_len=500)"
+    dynamic_field :metadata
+  end
+
+  @doc false
+  def check(attrs) do
+    with {:ok, groups} <- build_list(Map.get(attrs, :groups), &Group.builder/1, :group),
+         {:ok, steps} <- build_list(Map.get(attrs, :steps), &Step.builder/1, :step),
+         {:ok, pipes} <- build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe),
+         :ok <- unique_keys(groups),
+         by_key = Map.new(groups, &{&1.key, &1}),
+         :ok <- check_groups(groups, steps),
+         :ok <- check_nesting(groups, by_key, Map.get(attrs, :limits)),
+         :ok <- check_steps(steps, by_key),
+         :ok <- check_pipes(pipes, by_key, steps) do
+      checked = Map.merge(attrs, %{groups: groups, steps: steps, pipes: pipes})
+      {:ok, checked}
+    end
+  end
+
+  @doc """
+  Builds the groups or the pipes a `MishkaAutomation.Workflow.Definition` keeps beside its steps
+  and edges, so a version gives the Builder its picture back.
+  """
+  @spec build_kept(term(), :groups | :pipes) :: {:ok, list()} | {:error, [map()]}
+  def build_kept(items, :groups), do: build_list(items, &Group.builder/1, :group)
+  def build_kept(items, :pipes), do: build_list(items, &Pipe.builder/1, :pipe)
+
+  defp build_list(nil, _build, _key), do: {:ok, []}
+
+  defp build_list(items, build, key) when is_list(items) do
+    case Shapes.build_each(items, &build_item(&1, build, key)) do
+      {:ok, built} -> {:ok, built}
+      {:error, n, errors} -> {:error, Enum.map(errors, &Map.put_new(&1, key, n))}
+    end
+  end
+
+  defp build_list(_items, _build, key), do: error(key, gettext("This part must be a list."))
+
+  defp build_item(raw, build, _key) when is_map(raw), do: build.(raw)
+  defp build_item(_raw, _build, key), do: error(key, gettext("Each item must be a map."))
+
+  defp unique_keys(groups) do
+    keys = Enum.map(groups, & &1.key)
+
+    case keys -- Enum.uniq(keys) do
+      [] ->
+        :ok
+
+      [key | _] ->
+        error(:groups, gettext("Two groups have the key %{key}.", key: key), group: key)
+    end
+  end
+
+  defp check_groups(groups, steps) do
+    ceilings = Defaults.get().ceilings
+
+    Enum.find_value(groups, :ok, fn group ->
+      members = Enum.filter(steps, &(&1.group == group.key))
+
+      group_error(Plugins.fetch(:group_modes, group.mode), group, members) ||
+        rule_error(group) || ceiling_error(group, ceilings)
+    end)
+  end
+
+  # A group inside a group names a parent that exists, never comes back to itself, sits no
+  # deeper than `max_depth`, and has no pipes of its own: its result goes back to its parent.
+  defp check_nesting(groups, by_key, limits) do
+    defaults = Defaults.get()
+    asked = limits_value(limits, :max_depth) || defaults.groups.max_depth
+    max = min(asked, defaults.ceilings.max_depth)
+    Enum.find_value(groups, :ok, &nesting_error(&1, by_key, max))
+  end
+
+  defp limits_value(%{} = limits, key),
+    do: Map.get(limits, key) || Map.get(limits, Atom.to_string(key))
+
+  defp limits_value(_limits, _key), do: nil
+
+  defp nesting_error(%{parent: nil}, _by_key, _max), do: nil
+
+  defp nesting_error(group, by_key, max) do
+    group
+    |> depth(by_key, MapSet.new())
+    |> nesting_message(group, max)
+    |> nesting_found(group)
+  end
+
+  defp nesting_message(:missing, group, _max),
+    do:
+      gettext("Group %{key} sits in %{parent}, which is not a group.",
+        key: group.key,
+        parent: group.parent
+      )
+
+  defp nesting_message(:cycle, group, _max),
+    do: gettext("Group %{key} sits inside itself.", key: group.key)
+
+  defp nesting_message(depth, _group, max) when depth > max,
+    do: gettext("Groups may sit at most %{max} deep.", max: max)
+
+  defp nesting_message(_depth, _group, _max), do: nil
+
+  defp nesting_found(nil, _group), do: nil
+  defp nesting_found(message, group), do: error(:groups, message, group: group.key)
+
+  @doc false
+  @spec depth(map(), map(), MapSet.t()) :: pos_integer() | :missing | :cycle
+  def depth(%{parent: nil}, _by_key, _seen), do: 1
+
+  def depth(group, by_key, seen) do
+    cond do
+      MapSet.member?(seen, group.key) ->
+        :cycle
+
+      not Map.has_key?(by_key, group.parent) ->
+        :missing
+
+      true ->
+        group.parent
+        |> then(&by_key[&1])
+        |> depth(by_key, MapSet.put(seen, group.key))
+        |> deeper()
+    end
+  end
+
+  defp deeper(depth) when is_integer(depth), do: depth + 1
+  defp deeper(other), do: other
+
+  defp rule_error(%{rules: %{} = rules} = group) do
+    Enum.find_value(
+      [join_rules: rules.join, failure_rules: rules.on_failure, fallbacks: retry_then(rules)],
+      fn
+        {_kind, nil} ->
+          nil
+
+        {kind, key} ->
+          case Plugins.fetch(kind, key) do
+            {:ok, _module} ->
+              nil
+
+            :error ->
+              error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
+          end
+      end
+    )
+  end
+
+  defp rule_error(_group), do: nil
+
+  defp retry_then(%{retry: %{then: then}}), do: then
+  defp retry_then(_rules), do: nil
+
+  defp ceiling_error(%{rules: %{} = rules} = group, ceilings) do
+    Enum.find_value([:max_parallel, :max_items], fn key ->
+      value = Map.get(rules, key)
+      max = Map.fetch!(ceilings, key)
+
+      if value && value > max do
+        error(
+          :groups,
+          gettext("This group asks for %{value}; this app allows at most %{max}.",
+            value: value,
+            max: max
+          ),
+          group: group.key
+        )
+      end
+    end)
+  end
+
+  defp ceiling_error(_group, _ceilings), do: nil
+
+  defp group_error(:error, group, _members),
+    do:
+      error(:groups, gettext("There is no group mode %{mode}.", mode: group.mode),
+        group: group.key
+      )
+
+  defp group_error({:ok, mode}, group, members) do
+    with true <- function_exported?(mode, :check, 2),
+         {:error, message} <- mode.check(group, members) do
+      error(:groups, message, group: group.key)
+    else
+      _ok -> nil
+    end
+  end
+
+  defp check_steps(steps, by_key), do: Enum.find_value(steps, :ok, &step_error(&1, by_key))
+
+  defp step_error(%{id: id} = step, by_key) do
+    cond do
+      String.contains?(id, @made) ->
+        error(:steps, gettext("A step id may not hold two underscores in a row."), step: id)
+
+      is_nil(step.group) ->
+        error(:steps, gettext("Put step %{id} in a group.", id: id), step: id)
+
+      not Map.has_key?(by_key, step.group) ->
+        message =
+          gettext("Step %{id} is in %{group}, which is not a group.", id: id, group: step.group)
+
+        error(:steps, message, step: id)
+
+      true ->
+        nil
+    end
+  end
+
+  defp check_pipes(pipes, by_key, steps) do
+    filled = steps |> Enum.map(& &1.group) |> MapSet.new()
+
+    pipes
+    |> Stream.with_index(1)
+    |> Enum.find_value(:ok, fn {pipe, n} -> pipe_error(pipe, n, by_key, filled) end)
+  end
+
+  defp pipe_error(pipe, n, by_key, filled),
+    do:
+      loop_error(pipe, n, loop_ceiling()) || child_error(pipe, n, by_key) ||
+        joins_error(pipe, n, by_key, filled)
+
+  defp child_error(pipe, n, by_key) do
+    if child?(by_key[pipe.from]) or child?(by_key[pipe.to]) do
+      message =
+        gettext("A group inside a group has no pipes; its result goes back to its parent.")
+
+      error(:pipes, message, pipe: n)
+    end
+  end
+
+  defp loop_error(%{max_visits: visits}, n, max) when is_integer(visits) and visits > max,
+    do: error(:pipes, gettext("A loop may go round at most %{max} times.", max: max), pipe: n)
+
+  defp loop_error(_pipe, _n, _max), do: nil
+
+  defp joins_error(pipe, n, by_key, filled) do
+    cond do
+      not Map.has_key?(by_key, pipe.from) or not Map.has_key?(by_key, pipe.to) ->
+        error(:pipes, gettext("A pipe joins two groups of this workflow."), pipe: n)
+
+      pipe.from == pipe.to and is_nil(pipe.max_visits) ->
+        error(:pipes, gettext("A pipe goes to another group. For the same group, add a loop."),
+          pipe: n
+        )
+
+      empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
+        message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
+        error(:pipes, message, pipe: n)
+
+      unanswered?(pipe.condition) ->
+        error(:pipes, gettext("Say what the value is compared with."), pipe: n)
+
+      true ->
+        nil
+    end
+  end
+
+  defp child?(%{parent: parent}) when is_binary(parent), do: true
+  defp child?(_group), do: false
+
+  defp loop_ceiling do
+    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
+    min(max, hard)
+  end
+
+  defp unanswered?(%{is: "empty"}), do: false
+  defp unanswered?(%{compared_with: with}) when with in [nil, ""], do: true
+  defp unanswered?(_condition), do: false
+
+  @doc """
+  The attrs `MishkaAutomation.Workflow.Definition.builder/1` takes for a draft (a map, as stored,
+  or built), or the draft's own errors. See the moduledoc for how groups and pipes compile. A
+  group's rules it sets none of come from the defaults of `site_id`, the workflow's site
+  (`MishkaAutomation.Defaults.get/1`; nil is every site's).
+  """
+  @spec compile(map() | t(), String.t() | nil) :: {:ok, map()} | {:error, [map()]}
+  def compile(draft, site_id \\ nil)
+
+  def compile(%__MODULE__{} = draft, site_id), do: {:ok, compiled(draft, site_id)}
+
+  def compile(draft, site_id) when is_map(draft) do
+    with {:ok, built} <- builder(draft), do: compile(built, site_id)
+  end
+
+  @doc """
+  Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
+  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. `site_id`
+  is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
+  """
+  @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
+  def definition(draft, site_id \\ nil) do
+    with {:ok, attrs} <- compile(draft, site_id) do
+      case Definition.builder(attrs) do
+        {:ok, definition} -> {:ok, definition}
+        {:error, errors} -> {:error, Enum.map(errors, &locate(&1, attrs))}
+      end
+    end
+  end
+
+  @doc """
+  What may surprise a person in a draft that builds, without stopping it from being published:
+  a group that starts over when it fails (an in-order group with `retry.times` above 0) and holds
+  a step whose effect cannot be undone (`effect: :permanent`) runs that step again. One map per
+  warning, with `:group`, `:step` and `:message`.
+  """
+  @spec warnings(map() | t()) :: [map()]
+  def warnings(%__MODULE__{} = draft) do
+    for %{mode: "in_order"} = group <- draft.groups,
+        retried?(group),
+        step <- draft.steps,
+        step.group == group.key,
+        permanent?(step) do
+      %{
+        group: group.key,
+        step: step.id,
+        message:
+          gettext(
+            "Group %{group} starts over when it fails, and runs %{step} again, which cannot be undone.",
+            group: group.name,
+            step: step.name
+          )
+      }
+    end
+  end
+
+  def warnings(draft) when is_map(draft) do
+    case builder(draft) do
+      {:ok, built} -> warnings(built)
+      {:error, _errors} -> []
+    end
+  end
+
+  defp retried?(%{rules: %{retry: %{times: times}}}) when is_integer(times) and times > 0,
+    do: true
+
+  defp retried?(_group), do: false
+
+  defp permanent?(%{type: type}) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().effect == :permanent
+      :error -> false
+    end
+  end
+
+  @doc """
+  The draft a built definition was compiled from, as stored data: its groups, its pipes and the
+  steps a person made. Publishing and restoring put it back on the workflow. A limit the person
+  left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
+  empty keeps taking the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  """
+  @spec of(Definition.t() | map()) :: map()
+  def of(definition) do
+    data = Shapes.to_data(definition)
+
+    data
+    |> Map.take(["meta", "trigger", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.update("limits", nil, &set_limits/1)
+    |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp set_limits(%{} = limits), do: Map.reject(limits, fn {_key, value} -> is_nil(value) end)
+  defp set_limits(limits), do: limits
+
+  @doc "Whether a step of a definition was made by `compile/1`, not by a person."
+  @spec made?(map()) :: boolean()
+  def made?(%{"id" => id}) when is_binary(id), do: String.contains?(id, @made)
+  def made?(%{id: id}) when is_binary(id), do: String.contains?(id, @made)
+  def made?(_step), do: false
+
+  defp compiled(draft, site_id) do
+    {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
+    defaults = Defaults.get(site_id)
+
+    rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})
+
+    all_parts = compile_groups(draft, rules)
+    parts = Enum.filter(all_parts, &is_nil(&1.parent))
+    by_key = Map.new(all_parts, &{&1.key, &1})
+
+    catches =
+      draft.groups
+      |> Enum.map(&catch_part(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+      |> Enum.reject(&is_nil/1)
+
+    caught = MapSet.new(catches, & &1.key)
+
+    carried =
+      draft.groups
+      |> Enum.reject(&MapSet.member?(caught, &1.key))
+      |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
+
+    {pipe_steps, pipe_edges} =
+      draft.pipes
+      |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
+      |> Enum.with_index(1)
+      |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
+      |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
+      |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key) end)
+      |> Enum.unzip()
+
+    %{
+      "meta" => draft.meta,
+      "trigger" => draft.trigger,
+      "inputs" => draft.inputs,
+      "limits" => draft.limits,
+      "metadata" => draft.metadata,
+      "groups" => draft.groups,
+      "pipes" => draft.pipes,
+      "steps" =>
+        Enum.flat_map(parts, & &1.steps) ++
+          List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps),
+      "edges" =>
+        Enum.flat_map(parts, & &1.edges) ++
+          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> Shapes.to_data()
+  end
+
+  # A group with a retry or a fallback other than the default gets one made `caught` step every
+  # failure leads to: a capped loop back to its entry, then the fallback (ADR 0006). A group with
+  # neither, and no failure rule that carries on, makes nothing.
+  defp catch_part(_group, %{entry: nil}, _rules, _pipes, _by_key), do: nil
+
+  defp catch_part(group, part, rules, pipes, by_key) do
+    retry = rules["retry"] || %{}
+    times = retry["times"] || 0
+    then = retry["then"] || "pipe"
+
+    case {times, then} do
+      {0, "pipe"} -> nil
+      _caught -> caught(group, part, rules, times, then, pipe_targets(group, part, pipes, by_key))
+    end
+  end
+
+  defp caught(group, part, rules, times, then, context) do
+    {:ok, fallback} = Plugins.fetch(:fallbacks, then)
+    fall = fallback.compile(group, context)
+
+    step =
+      group
+      |> Parts.made_step("failed", "caught", gettext("%{group}: failed", group: group.name))
+      |> Map.merge(%{
+        settings: %{"group" => group.name, "times" => times},
+        retry: %{"max_attempts" => 1}
+      })
+
+    back =
+      case times do
+        0 ->
+          [Parts.edge(step.id, fall.entry, "ok", group: group.key)]
+
+        n ->
+          [
+            Parts.edge(step.id, part.entry, "ok",
+              group: group.key,
+              max_visits: n,
+              exhausted_to: fall.entry
+            )
+          ]
+      end
+
+    %{
+      key: group.key,
+      steps: [step | fall.steps],
+      edges: failures(group, part, rules, step.id) ++ back ++ fall.edges
+    }
+  end
+
+  # An in-order group whose failure rule carries on (`chain: :skip`): a member that failed for good
+  # goes on to the next member, the last one to where the group's pipes go; its output is
+  # `%{"error" => message}`, which later steps read. A together or for-each group carries on
+  # through its gate instead.
+  defp carry_on_edges(_group, %{entry: nil}, _rules, _pipes, _by_key), do: []
+
+  defp carry_on_edges(group, part, rules, pipes, by_key) do
+    with false <- gate?(part),
+         {:ok, rule} <- Plugins.fetch(:failure_rules, rules["on_failure"] || "fail"),
+         :skip <- rule.chain() do
+      links = Enum.map(part.members, &Parts.link/1)
+      targets = pipe_targets(group, part, pipes, by_key)
+      # an "If it fails" pipe already leads the last member's failure
+      after_last = if targets.error_pipe, do: nil, else: targets.carry_on
+      nexts = Enum.map(Enum.drop(links, 1), & &1.entry) ++ [after_last]
+
+      for {link, to} <- Enum.zip(links, nexts),
+          not is_nil(to),
+          do: Parts.edge(link.exit, to, "error", group: group.key)
+    else
+      _no -> []
+    end
+  end
+
+  defp gate?(part) do
+    match?(
+      %{type: type} when type in ["fan_out", "for_each"],
+      Enum.find(part.steps, &(&1.id == part.entry))
+    )
+  end
+
+  # where a failure of the group enters its catch step: the join's error, or each member's
+  defp failures(group, part, _rules, to) do
+    case Enum.find(part.steps, &(&1.id == part.entry)) do
+      %{type: type} when type in ["fan_out", "for_each"] ->
+        [Parts.edge(part.exit, to, "error", group: group.key)]
+
+      _in_order ->
+        Enum.map(part.members, &Parts.edge(Parts.link(&1).exit, to, "error", group: group.key))
+    end
+  end
+
+  defp pipe_targets(group, part, pipes, by_key) do
+    target = fn on ->
+      Enum.find_value(pipes, fn pipe ->
+        (pipe.from == group.key and is_nil(pipe.condition) and (pipe.on || part.on) == on) &&
+          by_key[pipe.to].entry
+      end)
+    end
+
+    %{
+      again: part.entry,
+      carry_on: target.(part.on),
+      error_pipe: target.("error"),
+      name: group.name
+    }
+  end
+
+  # Bottom-up: a group's members are its steps and the groups inside it (each compiled first),
+  # in place order; the parent's mode treats a child's part like one step.
+  defp compile_groups(draft, rules) do
+    children = Enum.group_by(draft.groups, & &1.parent)
+    Enum.map(draft.groups, &compiled_group(&1, draft, children, rules))
+  end
+
+  defp compiled_group(group, draft, children, rules) do
+    steps = Enum.filter(draft.steps, &(&1.group == group.key))
+
+    inner =
+      children
+      |> Map.get(group.key, [])
+      |> Enum.map(&{&1.place || length(steps), compiled_group(&1, draft, children, rules)})
+
+    members = place(steps, inner)
+
+    group
+    |> group_part(members, %{rules: rules[group.key]})
+    |> Map.merge(%{members: members, parent: group.parent})
+  end
+
+  defp place(steps, inner) do
+    inner
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.reverse()
+    |> Enum.reduce(steps, fn {at, part}, members ->
+      List.insert_at(members, min(at, length(steps)), part)
+    end)
+  end
+
+  defp group_part(group, [], _context), do: Parts.empty(group)
+
+  defp group_part(group, members, context) do
+    {:ok, mode} = Plugins.fetch(:group_modes, group.mode)
+    mode.compile(group, members, context)
+  end
+
+  defp pipe_chain(pipes, on, by_key) do
+    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
+    [{first, _n} | _] = pipes
+    start = {by_key[first.from].exit, on}
+    nexts = next_pipes(conditional, plain, by_key)
+
+    {steps, edges, last} =
+      conditional
+      |> Enum.zip(nexts)
+      |> Enum.reduce({[], [], start}, fn {{pipe, n}, next}, {steps, edges, {from, from_on}} ->
+        check = condition_step(pipe, n)
+        into = Parts.edge(from, check.id, from_on, pipe: n)
+
+        out =
+          Parts.edge(check.id, by_key[pipe.to].entry, "true",
+            pipe: n,
+            max_visits: pipe.max_visits,
+            exhausted_to: at_cap(pipe, next)
+          )
+
+        {[check | steps], [out, into | edges], {check.id, "false"}}
+      end)
+
+    {from, from_on} = last
+
+    plain_edges =
+      Enum.map(plain, fn {pipe, n} ->
+        Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
+      end)
+
+    {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
+  end
+
+  # Where each conditional pipe's run goes when it is not taken: the next pipe's check, or the
+  # plain pipe's target, or nowhere.
+  defp next_pipes(conditional, plain, by_key) do
+    fallback =
+      case plain do
+        [{pipe, _n} | _] -> by_key[pipe.to].entry
+        [] -> nil
+      end
+
+    checks = Enum.map(conditional, fn {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n) end)
+    Enum.drop(checks, 1) ++ [fallback]
+  end
+
+  defp at_cap(%{max_visits: nil}, _next), do: nil
+  defp at_cap(%{at_cap: "pipe"}, next), do: next
+  defp at_cap(_pipe, _next), do: nil
+
+  defp condition_step(pipe, n) do
+    rule = %{
+      "path" => pipe.condition.value,
+      "op" => pipe.condition.is,
+      "value" => pipe.condition.compared_with
+    }
+
+    %{
+      id: "pipe" <> @made <> Integer.to_string(n),
+      type: "condition",
+      name: pipe.label || gettext("Pipe %{n}", n: n),
+      pipe: n,
+      settings: %{"match" => "all", "rules" => [rule]}
+    }
+  end
+
+  defp locate(%{step: step} = found, attrs) do
+    attrs["steps"]
+    |> find_step(step)
+    |> origin(found, :step)
+  end
+
+  defp locate(%{edge: n} = found, attrs) when is_integer(n) do
+    attrs["edges"]
+    |> Enum.at(n - 1)
+    |> origin(found, :edge)
+  end
+
+  defp locate(found, _attrs), do: found
+
+  defp find_step(steps, n) when is_integer(n), do: Enum.at(steps, n - 1)
+  defp find_step(steps, id), do: Enum.find(steps, &(&1["id"] == id))
+
+  defp origin(%{"pipe" => n}, found, key) when is_integer(n),
+    do: found |> Map.delete(key) |> Map.put(:pipe, n)
+
+  defp origin(%{"id" => id, "group" => group} = step, found, :step) when is_binary(group) do
+    case made?(step) do
+      true -> found |> Map.delete(:step) |> Map.put(:group, group)
+      false -> Map.merge(found, %{step: id, group: group})
+    end
+  end
+
+  defp origin(%{"group" => group}, found, :edge) when is_binary(group),
+    do: found |> Map.delete(:edge) |> Map.put(:group, group)
+
+  defp origin(_compiled, found, _key), do: found
+
+  defp error(field, message, where \\ []) do
+    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
+    {:error, [found]}
+  end
+end

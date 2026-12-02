@@ -1,0 +1,654 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
+  @moduledoc """
+  One run's page (#57) at `/admin/dashboard/automation/runs/:id`, the step and the tab of its
+  record in the address (`?step=`, `?tab=`; `?follow=newest` while it follows the newest run of
+  its workflow). A run the person may not read, or none, is "not here".
+
+  The page is thin: the run, its workflow, version, site, step runs and open card are one read
+  (`MishkaAutomationWeb.Run.Page.read/2`), worked out into the lane, the record and the panel
+  without another query; it draws with `MishkaAutomationWeb.Run.Parts` on the core's record frame
+  (`MishkaCmsCoreWeb.Live.Admin.RecordPage`). The record's log is a stream of
+  `MishkaAutomation.RunEvent` rows of its step run; the journal reads its last nine lines in a
+  block of its own (`MishkaCmsCoreWeb.Live.Admin.Panel`, with its skeleton and "Try again").
+
+  ## Parts
+
+  Through `MishkaCmsCoreWeb.Live.Admin.PageParts`, page `automation.run`, every part given the
+  context `%{actor:, site_id:, record: run}`:
+
+    * `:tab`: the step record's tabs (ours are `MishkaAutomation.Plugins.RunPage`'s); an unknown
+      `tab=` opens the first, and the tab stays when another step is picked;
+    * `:fact`: rows after the page's own facts;
+    * `:panel`: cards in the right column, under the facts;
+    * `:header_action`: buttons after the page's own, pressed through their `handle`.
+
+  ## Live
+
+  Once connected it follows its run, its step runs, its branches and its lines
+  (`MishkaAutomation.Topics.run/1`), its site's cards and runs (another workflow's runs are
+  dropped). A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
+  since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message changes
+  nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
+  its workflow that starts moves the page to it.
+
+  ## Telemetry
+
+  The actions are the resources': `:cancel`, `:start_from`
+  (`[:mishka_cms, :automation_run, :restarted]`), the journal's lines
+  (`[:mishka_cms, :automation_journal, :written]`) and the parts asked
+  (`[:mishka_cms, :page_parts, :asked]`).
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.runs.show")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.{CardClasses, Run, RunEvent, Topics}
+  alias MishkaAutomationWeb.{Components, Design, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
+  alias MishkaAutomationWeb.Run.{Page, Parts, Words}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
+  alias MishkaGervaz.Toast
+  alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.AsyncResult
+
+  @page "automation.run"
+  @run_window "run-window"
+  @journal 9
+
+  @impl true
+  def mount(_params, _session, socket) do
+    new_socket =
+      socket
+      |> assign(
+        page_title: gettext("Run"),
+        run: nil,
+        params: %{},
+        lane: [],
+        step: nil,
+        picked: false,
+        tabs: [],
+        tab: nil,
+        facts: [],
+        panels: [],
+        header_parts: [],
+        may: %{stop: false, run: false, edit: false},
+        answer: %{may?: false, approval?: false, who: nil},
+        last_seq: 0,
+        log_of: nil,
+        journal_of: nil,
+        all: false,
+        form_round: 0,
+        run_open: false
+      )
+      |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
+      |> stream(:log, [])
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
+      |> LivePage.follow(&site_topics/1)
+
+    {:ok, new_socket}
+  end
+
+  defp site_topics(site_id), do: Topics.cards(site_id) ++ Topics.runs(site_id)
+
+  @impl true
+  def handle_params(%{"id" => id} = params, _uri, socket) do
+    new_socket =
+      socket
+      |> assign(:params, Map.take(params, ["step", "tab", "follow"]))
+      |> assign(:all, false)
+      |> load(id)
+
+    {:noreply, new_socket}
+  end
+
+  defp load(socket, id) do
+    case Page.read(id, socket.assigns.current_user) do
+      {:ok, run} -> socket |> put_run(run) |> follow_run(run) |> moved_on(run)
+      {:error, :not_found} -> assign(socket, run: nil, page_title: gettext("Run"))
+    end
+  end
+
+  defp put_run(socket, run) do
+    user = socket.assigns.current_user
+    context = %{actor: user, site_id: run.site_id, record: run}
+    tabs = PageParts.all(@page, :tab, context)
+    lane = Page.lane(run)
+    {step, picked} = Page.record(lane, run, socket.assigns.params["step"])
+
+    socket
+    |> assign(
+      page_title: gettext("Run %{number}", number: Words.number(run)),
+      run: run,
+      context: context,
+      lane: lane,
+      step: step,
+      picked: picked,
+      tabs: tabs,
+      tab: RecordPage.tab(tabs, socket.assigns.params),
+      facts: PageParts.all(@page, :fact, context),
+      panels: PageParts.all(@page, :panel, context),
+      header_parts: PageParts.all(@page, :header_action, context),
+      may: may(run, user),
+      answer: Page.answer(run, user)
+    )
+    |> read_log(step)
+    |> read_journal(run)
+  end
+
+  defp may(%{workflow: workflow}, user) do
+    %{
+      stop:
+        WorkflowParts.may?(workflow, user, :publisher) or
+          (is_binary(workflow.owner_id) and workflow.owner_id == user.id),
+      run: WorkflowParts.may?(workflow, user, :runner),
+      edit: WorkflowParts.may?(workflow, user, :editor)
+    }
+  end
+
+  # The log of the step run the record shows, read again only when that step run changes.
+  defp read_log(%{assigns: %{log_of: id}} = socket, %{step_run: %{id: id}}), do: socket
+
+  defp read_log(socket, %{step_run: %{id: id}}) do
+    lines =
+      RunEvent
+      |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts(socket))
+      |> Ash.read!()
+
+    socket
+    |> assign(:log_of, id)
+    |> stream(:log, lines, reset: true)
+    |> first_seen(lines)
+  end
+
+  defp read_log(socket, _step),
+    do: socket |> assign(:log_of, nil) |> stream(:log, [], reset: true)
+
+  # Only the first read sets where the live lines start from; later ones come from `lines_since/1`,
+  # so a log read for another step never skips a journal line written before it.
+  defp first_seen(%{assigns: %{last_seq: 0}} = socket, lines), do: seen(socket, lines)
+  defp first_seen(socket, _lines), do: socket
+
+  defp read_journal(%{assigns: %{journal_of: id}} = socket, %{id: id}), do: socket
+
+  defp read_journal(socket, run) do
+    actor = socket.assigns.current_user
+
+    socket
+    |> assign(:journal_of, run.id)
+    |> Panel.read(:journal, fn -> journal(run, actor) end)
+  end
+
+  @doc "The last nine lines of `run`'s journal, oldest first, as `actor` reads them."
+  @spec journal(Run.t(), map()) :: {:ok, [RunEvent.t()]} | {:error, term()}
+  def journal(run, actor) do
+    read =
+      RunEvent
+      |> Ash.Query.sort(seq: :desc)
+      |> Ash.Query.for_read(:journal, %{run_id: run.id}, actor: actor, tenant: run.site_id)
+      |> Ash.Query.limit(@journal)
+      |> Ash.read()
+
+    case read do
+      {:ok, lines} -> {:ok, Enum.reverse(lines)}
+      error -> error
+    end
+  end
+
+  defp seen(socket, lines) do
+    seq = Enum.reduce(lines, socket.assigns.last_seq, &max(&1.seq, &2))
+    assign(socket, :last_seq, seq)
+  end
+
+  # The page follows its run's topics once per run, after it connects.
+  defp follow_run(socket, run) do
+    case {socket.assigns[:followed], connected?(socket)} do
+      {id, _connected} when id == run.id ->
+        socket
+
+      {_other, true} ->
+        Enum.each(Topics.run(run.id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        assign(socket, :followed, run.id)
+
+      {_other, false} ->
+        socket
+    end
+  end
+
+  # While it follows the newest run, a newer run of the workflow moves the page to it.
+  defp moved_on(%{assigns: %{params: %{"follow" => "newest"} = params}} = socket, %{
+         newest_id: id
+       })
+       when is_binary(id),
+       do: push_patch(socket, to: Page.path(id, Map.delete(params, "step")))
+
+  defp moved_on(socket, _run), do: socket
+
+  defp opts(%{assigns: %{run: run, current_user: user}}), do: [actor: user, tenant: run.site_id]
+
+  ## Live
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    case ours?(message, socket.assigns.run) do
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:form_saved, :create, %Run{} = run}, socket) do
+    name = socket.assigns.run.workflow.name
+
+    text =
+      case run.sandbox do
+        true -> gettext("A sandbox run of \"%{name}\" started.", name: name)
+        false -> gettext("A run of \"%{name}\" started.", name: name)
+      end
+
+    new_socket =
+      socket
+      |> Windows.close(@run_window)
+      |> assign(:run_open, false)
+      |> Toast.push(:ok, text,
+        navigate: MishkaAutomationWeb.Routes.run_path(run.id),
+        link_label: gettext("Follow it")
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, Run}, socket),
+    do: {:noreply, socket |> Windows.close(@run_window) |> assign(:run_open, false)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A run of another workflow of the site is not this page's.
+  defp ours?(_message, nil), do: false
+  defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{workflow_id: id}), do: true
+  defp ours?(%{payload: %{data: %Run{}}}, _run), do: false
+  defp ours?(_message, _run), do: true
+
+  @doc false
+  def refresh(%{assigns: %{run: %Run{id: id}}} = socket) do
+    socket
+    |> load(id)
+    |> lines_since()
+  end
+
+  def refresh(socket), do: socket
+
+  # The lines written since the last one the page holds: the record's log grows, the journal keeps
+  # its last nine.
+  defp lines_since(%{assigns: %{run: %Run{} = run, last_seq: seq}} = socket) do
+    lines =
+      RunEvent
+      |> Ash.Query.for_read(:after_seq, %{run_id: run.id, seq: seq}, opts(socket))
+      |> Ash.read!()
+
+    journal_kinds = RunEvent.journal_kinds()
+    told = Enum.filter(lines, &(is_nil(&1.step_run_id) or &1.kind in journal_kinds))
+
+    socket
+    |> seen(lines)
+    |> grow_log(lines)
+    |> grow_journal(told)
+  end
+
+  defp lines_since(socket), do: socket
+
+  defp grow_log(%{assigns: %{log_of: nil}} = socket, _lines), do: socket
+
+  defp grow_log(%{assigns: %{log_of: id}} = socket, lines) do
+    lines
+    |> Enum.filter(&(&1.step_run_id == id))
+    |> Enum.reduce(socket, &stream_insert(&2, :log, &1))
+  end
+
+  defp grow_journal(socket, []), do: socket
+
+  defp grow_journal(%{assigns: %{journal: %AsyncResult{ok?: true, result: held}}} = socket, lines) do
+    grown =
+      (held ++ lines)
+      |> Enum.uniq_by(& &1.seq)
+      |> Enum.take(-@journal)
+
+    assign(socket, :journal, AsyncResult.ok(socket.assigns.journal, grown))
+  end
+
+  defp grow_journal(socket, _lines), do: socket
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("pick_step", %{"step" => step}, socket),
+    do: {:noreply, patch(socket, %{"step" => step})}
+
+  def handle_event("follow_step", _params, socket),
+    do: {:noreply, patch(socket, %{"step" => nil})}
+
+  def handle_event("show_all", _params, socket), do: {:noreply, assign(socket, :all, true)}
+
+  def handle_event("follow_newest", _params, %{assigns: %{run: run, params: params}} = socket) do
+    to = Page.path(run.newest_id || run.id, %{"follow" => "newest", "tab" => params["tab"]})
+
+    new_socket =
+      socket
+      |> Toast.push(:info, gettext("Following the newest run of this workflow."))
+      |> push_patch(to: to)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("stay", _params, %{assigns: %{run: run}} = socket) do
+    text =
+      gettext("Staying on run %{number}. Newer runs are not shown here.",
+        number: Words.number(run)
+      )
+
+    new_socket =
+      socket
+      |> Toast.push(:info, text)
+      |> patch(%{"follow" => nil})
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("stop", _params, %{assigns: %{run: run}} = socket) do
+    confirm = [
+      title: gettext("Stop run %{number}?", number: Words.number(run)),
+      body:
+        gettext(
+          "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Stop the run"),
+      reason: [
+        label: gettext("Why (kept with the run)"),
+        placeholder: gettext("It was started with the wrong link")
+      ]
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, run, "do_stop")}
+  end
+
+  def handle_event("do_stop", params, %{assigns: %{run: run}} = socket) do
+    args =
+      case String.trim(params["reason"] || "") do
+        "" -> %{}
+        reason -> %{reason: reason}
+      end
+
+    new_socket =
+      case MishkaAutomation.cancel_run(run, args, opts(socket)) do
+        {:ok, stopped} ->
+          socket
+          |> Toast.push(:ok, gettext("Run %{number} was stopped.", number: Words.number(stopped)))
+          |> patch(%{"follow" => nil})
+
+        {:error, error} ->
+          refused(socket, error)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("run_again", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:run_open, true)
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(@run_window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("restart", _params, %{assigns: %{run: run, lane: lane}} = socket) do
+    case Enum.find(lane, &(&1.id == run.current_step_id)) do
+      nil -> {:noreply, socket}
+      step -> {:noreply, ask_restart(socket, run, step, Page.done_before(lane, step))}
+    end
+  end
+
+  def handle_event("do_restart", _params, %{assigns: %{run: run, lane: lane}} = socket) do
+    step = Enum.find(lane, &(&1.id == run.current_step_id))
+    name = (step && step.name) || run.current_step_id
+
+    new_socket =
+      case MishkaAutomation.start_run_from(run.id, opts(socket)) do
+        {:ok, again} ->
+          socket
+          |> Toast.push(:ok, gettext("A new run started from \"%{step}\".", step: name))
+          |> push_navigate(to: MishkaAutomationWeb.Routes.run_path(again.id))
+
+        {:error, error} ->
+          refused(socket, error)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("approve", _params, %{assigns: %{run: run}} = socket) do
+    case Page.card(run) do
+      nil -> {:noreply, socket}
+      card -> {:noreply, ask_approve(socket, card, CardClasses.fetch(card.card_class).confirm())}
+    end
+  end
+
+  def handle_event("do_approve", _params, socket) do
+    answered =
+      answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
+
+    {:noreply, answered}
+  end
+
+  def handle_event("reject", _params, %{assigns: %{run: run}} = socket) do
+    confirm = [
+      title: gettext("Reject and stop this run?"),
+      body: gettext("The run stops here. Nothing after this step happens."),
+      tone: :danger,
+      confirm_label: gettext("Reject"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The title promises too much"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, run, "do_reject")}
+  end
+
+  def handle_event("do_reject", params, socket) do
+    answer = %{
+      "answer" => "rejected",
+      "note" => String.trim(params["reason"] || ""),
+      "reason_kind" => "other"
+    }
+
+    {:noreply, answer(socket, answer, gettext("Rejected. The run was stopped."))}
+  end
+
+  def handle_event("part", %{"key" => key} = params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp ask_approve(socket, _card, nil),
+    do: answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
+
+  defp ask_approve(socket, card, %{title: title, ok: ok}) do
+    confirm = [
+      title: title,
+      body:
+        gettext("%{risk} This cannot be undone from here.",
+          risk: (card.decision || %{})["why"] || ""
+        ),
+      tone: :danger,
+      confirm_label: ok
+    ]
+
+    Ask.ask(socket, confirm, card, "do_approve")
+  end
+
+  # A card is answered as the person, and checked as on Decisions (`Wait :answer`); the run then
+  # moves on, or stops, by itself.
+  defp answer(%{assigns: %{run: run}} = socket, answer, words) do
+    with %{} = card <- Page.card(run),
+         {:ok, _answered} <- MishkaAutomation.answer_wait(card, answer, opts(socket)) do
+      socket
+      |> Toast.push(:ok, words)
+      |> refresh()
+    else
+      nil -> Toast.push(socket, :warn, gettext("This card was answered already."))
+      {:error, error} -> refused(socket, error)
+    end
+  end
+
+  defp ask_restart(socket, run, step, kept) do
+    confirm = [
+      title: gettext("Run again from \"%{step}\"?", step: step.name),
+      body:
+        ngettext(
+          "A new run starts with the same input. The step before it is not run again: its result is reused.",
+          "A new run starts with the same input. The %{count} steps before it are not run again: their results are reused.",
+          kept
+        ),
+      tone: :info,
+      confirm_label: gettext("Start it")
+    ]
+
+    Ask.ask(socket, confirm, run, "do_restart")
+  end
+
+  defp patch(%{assigns: %{run: run, params: params}} = socket, changes),
+    do: push_patch(socket, to: Page.path(run.id, Map.merge(params, changes)))
+
+  defp refused(socket, error),
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Run))
+
+  ## What it draws
+
+  @doc false
+  def facts_of(run, user) do
+    days = MishkaAutomation.SiteLimits.journal_days(run.site_id)
+    until = DateTime.add(run.inserted_at, days * 86_400, :second)
+
+    [
+      %{key: "run", label: gettext("Run"), value: Words.number(run)},
+      %{
+        key: "workflow",
+        label: gettext("Workflow"),
+        value: run.workflow.name,
+        navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
+      },
+      %{key: "version", label: gettext("Version"), value: version(run)},
+      %{key: "level", label: gettext("Level at the start"), value: "L#{run.level_at_start}"},
+      %{key: "started_by", label: gettext("Started by"), value: Words.started_by(run)},
+      %{key: "trigger", label: gettext("Trigger"), value: trigger(run)},
+      site(run, user),
+      %{
+        key: "kept_until",
+        label: gettext("Kept until"),
+        value:
+          gettext("%{date}, %{days} days", date: Calendar.strftime(until, "%d %b"), days: days)
+      },
+      restarted(run)
+    ]
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp site(%{site: %{name: name}}, %{site_id: nil}),
+    do: %{key: "site", label: gettext("Site"), value: name}
+
+  defp site(_run, _user), do: nil
+
+  defp version(%{version: %{number: number}}), do: gettext("v%{n}", n: number)
+  defp version(_run), do: gettext("the draft, in the sandbox")
+
+  defp trigger(%{started_by_kind: :person}), do: gettext("By hand")
+
+  defp trigger(%{started_by_kind: kind}) do
+    case Enum.find(Design.trigger_kinds(), &(&1 == kind)) do
+      nil -> to_string(kind)
+      known -> Design.trigger_option(known)
+    end
+  end
+
+  defp restarted(%{restarted_from: %Run{id: id} = from}),
+    do: %{
+      key: "restarted_from",
+      label: gettext("Started again from"),
+      value: Words.number(from),
+      navigate: MishkaAutomationWeb.Routes.run_path(id)
+    }
+
+  defp restarted(_run), do: nil
+
+  @doc false
+  def builder(%{workflow_id: id}, %{id: step_id, group: group}) do
+    case MishkaAutomation.Application.builder?() do
+      true -> MishkaAutomationWeb.Routes.builder_path(id, step: step_id, group: group)
+      false -> nil
+    end
+  end
+
+  def builder(_run, _step), do: nil
+
+  @doc false
+  def sub(run) do
+    version =
+      case run.version do
+        %{number: number} -> gettext("version %{n}", n: number)
+        _draft -> gettext("the draft")
+      end
+
+    gettext("%{workflow} · started %{when} by %{who} · %{version} · level %{level} at the start",
+      workflow: run.workflow.name,
+      when: Calendar.strftime(run.inserted_at, "%d %b %H:%M"),
+      who: Words.started_by(run),
+      version: version,
+      level: run.level_at_start
+    )
+  end
+
+  @doc false
+  def record(assigns) do
+    %{
+      run: assigns.run,
+      step: assigns.step,
+      log: assigns.streams.log,
+      all: assigns.all,
+      definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
+      config_note:
+        gettext(
+          "The config this run used: %{version} of the workflow. A later edit does not change what a finished run shows.",
+          version: version(assigns.run)
+        )
+    }
+  end
+
+  @doc false
+  def run_window, do: @run_window
+
+  @doc false
+  def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
+
+  @doc false
+  def acting(user, site_id), do: Workflows.acting(user, site_id)
+
+  @doc false
+  def run_defaults(run), do: Workflows.run_defaults(run.workflow)
+
+  @doc false
+  def run_note(level), do: Workflows.run_note(level)
+end

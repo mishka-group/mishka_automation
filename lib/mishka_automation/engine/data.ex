@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Data do
+  @moduledoc """
+  What a step reads of its run, in one place. A join keeps a reference to its gate as its output
+  (`%{"$branches" => gate_id, "total" => …}`), so the run's row stays small however many items a
+  group had (ADR 0005); `resolve/2` puts the merged list in its place, one read per join, so the
+  next step maps from it like from any output: one entry per branch or item, in fan-out order,
+  each with `key`, `status` (`ok`, `failed`, `skipped`), `output` and `error`.
+  """
+
+  alias MishkaAutomation.Branch
+
+  @branches "$branches"
+
+  @doc "The key of a join's reference to its gate."
+  @spec branches() :: String.t()
+  def branches, do: @branches
+
+  @doc "The steps' outcomes as a step reads them: every join's reference resolved to its list."
+  @spec resolve(map(), keyword()) :: map()
+  def resolve(steps, opts) do
+    Map.new(steps, fn
+      {id, %{"output" => %{@branches => gate_id}} = step} ->
+        {id, Map.put(step, "output", merged(gate_id, opts))}
+
+      other ->
+        other
+    end)
+  end
+
+  @doc "A gate's branches as the join's list."
+  @spec merged(String.t(), keyword()) :: [map()]
+  def merged(gate_id, opts) do
+    Branch
+    |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, opts)
+    |> Ash.read!()
+    |> Enum.flat_map(&entries/1)
+  end
+
+  defp entries(%{chunk: true, output: %{"items" => items}}), do: items
+
+  defp entries(%{chunk: true, item: %{"values" => values, "from" => from}} = branch) do
+    for {_value, index} <- Enum.with_index(values, from),
+        do: %{
+          "key" => Integer.to_string(index),
+          "status" => status(branch.state),
+          "output" => nil,
+          "error" => nil
+        }
+  end
+
+  defp entries(branch) do
+    [
+      %{
+        "key" => branch.key,
+        "status" => status(branch.state),
+        "output" => branch.output,
+        "error" => branch.error
+      }
+    ]
+  end
+
+  defp status(:succeeded), do: "ok"
+  defp status(:failed), do: "failed"
+  defp status(_open_or_skipped), do: "skipped"
+end

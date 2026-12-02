@@ -1,0 +1,215 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Piece do
+  @moduledoc """
+  Runs one piece of a run with `Jido.Durable` (ADR 0004). A piece is one step today: one
+  execution under the id `run:step:visit:attempt` (`:resume` added after a wait), running
+  `MishkaAutomation.Engine.Step`. Starting the same piece again returns its saved result instead
+  of running the step twice, so the host may always start a piece again after a crash.
+
+  A retry is a new attempt, with its own id, that the host schedules with the step's backoff;
+  Jido makes one attempt per execution.
+
+  ## What it answers
+
+    * `{:done, %{outcome:, output:, recorded:}}`: the step finished; `recorded` when the sandbox
+      only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`).
+    * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
+    * `{:failed, message}`: the step failed; the host retries it or follows `error`.
+    * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
+      with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
+    * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
+      was killed); the host tries it again, since every step with an outside effect sends its key.
+
+  ## Another job holds the piece
+
+  Jido.Durable lets one operation at a time run an execution and answers any other
+  `{:error, :execution_busy}`. That is not the step's failure: another job of the same run or
+  branch is running this piece. `run/1` raises `MishkaAutomation.Engine.Piece.Busy`, so this job
+  writes no failure over the other's step run and Oban tries it again later, when the piece's saved
+  answer is there. One `:advance` job per record keeps this rare
+  (`MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job/0`).
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
+  `:run_id`, `:step_id`, `:type`, `:visit` and `:attempt` (never its settings or data); `:stop`
+  adds `:answer`: `:done`, `:wait`, `:failed` or `:uncertain`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Jido.Durable
+
+  defmodule Busy do
+    @moduledoc "Another job runs this piece now (Jido.Durable's `:execution_busy`)."
+    defexception [:id]
+
+    @impl true
+    def message(%{id: id}), do: "Another job runs the piece #{id} now; this job tries later."
+  end
+
+  alias Jido.Flow.Ref
+  alias MishkaAutomation.Engine
+
+  @flow Jido.Flow.new!(%{
+          name: "automation_piece",
+          components: [
+            %{
+              kind: :step,
+              name: "step",
+              action: MishkaAutomation.Engine.Step,
+              params: %{
+                type: Ref.input(:type),
+                settings: Ref.input(:settings),
+                data: Ref.input(:data),
+                context: Ref.input(:context)
+              }
+            }
+          ],
+          output: Ref.result("step")
+        })
+
+  @typedoc "What the host hands a piece."
+  @type piece :: %{
+          required(:run_id) => String.t(),
+          optional(:scope) => String.t(),
+          required(:step) => map(),
+          required(:visit) => pos_integer(),
+          required(:attempt) => pos_integer(),
+          optional(:data) => map(),
+          optional(:resume) => map() | nil,
+          optional(:slice) => non_neg_integer(),
+          optional(:checkpoint) => map() | nil,
+          optional(:ran_ms) => integer(),
+          optional(:timeout_ms) => pos_integer(),
+          optional(:sandbox) => boolean(),
+          optional(:input) => map()
+        }
+
+  @typedoc "What a piece answers."
+  @type answer ::
+          {:done, map()}
+          | {:wait, map()}
+          | {:continue, map()}
+          | {:failed, String.t()}
+          | {:uncertain, String.t()}
+
+  @doc "The stable key of a step at a visit, the one a step with an outside effect sends."
+  @spec key(String.t(), String.t(), pos_integer()) :: String.t()
+  def key(run_id, step_id, visit), do: "#{run_id}:#{step_id}:#{visit}"
+
+  @doc "The Jido execution id of a piece."
+  @spec execution_id(piece()) :: String.t()
+  def execution_id(%{step: %{"id" => step_id}, visit: visit, attempt: attempt} = piece),
+    do: "#{key(scope(piece), step_id, visit)}:#{attempt}#{resumed(piece)}"
+
+  @doc """
+  What a piece's ids and stable key start with: its run's id, or a branch's scope
+  (`<run>:g<gate visit>:<branch key>`), so two items of a group never share a key.
+  """
+  @spec scope(piece()) :: String.t()
+  def scope(%{scope: scope}) when is_binary(scope), do: scope
+  def scope(%{run_id: run_id}), do: run_id
+
+  @doc "The Durable execution of one call of a piece: its id, and `:s<n>` for a checkpointed call."
+  @spec durable_id(piece()) :: String.t()
+  def durable_id(%{slice: slice} = piece) when is_integer(slice) and slice > 0,
+    do: "#{execution_id(piece)}:s#{slice}"
+
+  def durable_id(piece), do: execution_id(piece)
+
+  defp resumed(%{resume: resume}) when is_map(resume), do: ":resume"
+  defp resumed(_piece), do: ""
+
+  @doc "Runs the piece, or reads its saved answer when it already ran."
+  @spec run(piece()) :: answer()
+  def run(piece) do
+    metadata = %{
+      run_id: piece.run_id,
+      step_id: piece.step["id"],
+      type: piece.step["type"],
+      visit: piece.visit,
+      attempt: piece.attempt
+    }
+
+    :telemetry.span([:mishka_cms, :automation_piece], metadata, fn ->
+      answer = execute(piece)
+      {answer, Map.put(metadata, :answer, elem(answer, 0))}
+    end)
+  end
+
+  defp execute(piece) do
+    id = durable_id(piece)
+
+    with :ok <- Engine.ensure_started() do
+      Engine.instance()
+      |> Durable.start(@flow, signal(piece, id), id: id, exec_opts: exec_opts(piece))
+      |> answer(id)
+    end
+  end
+
+  defp signal(%{run_id: run_id, step: step, visit: visit, data: data} = piece, id) do
+    step_id = step["id"]
+
+    Jido.Signal.new!(
+      "mishka.automation.piece",
+      %{
+        type: step["type"],
+        settings: step["settings"],
+        data: data,
+        context: %{
+          run_id: run_id,
+          step_id: step_id,
+          visit: visit,
+          key: key(scope(piece), step_id, visit),
+          resume: Map.get(piece, :resume),
+          checkpoint: Map.get(piece, :checkpoint),
+          sandbox: sandbox(piece)
+        }
+      },
+      source: "/mishka/automation",
+      id: id
+    )
+  end
+
+  defp sandbox(%{sandbox: true}), do: true
+  defp sandbox(_piece), do: nil
+
+  defp exec_opts(piece), do: [max_attempts: 1, timeout: Map.get(piece, :timeout_ms, 300_000)]
+
+  defp answer({:ok, %{state: :completed}}, id), do: id |> result() |> step_answer()
+  defp answer({:ok, %{state: :failed}}, id), do: {:failed, id |> result() |> failure()}
+  defp answer({:ok, %{state: :uncertain}}, id), do: {:uncertain, id |> result() |> failure()}
+
+  defp answer({:ok, %{state: state}}, _id),
+    do: {:uncertain, gettext("The step stopped as %{state}.", state: state)}
+
+  defp answer({:error, :execution_busy}, id), do: raise(Busy, id: id)
+  defp answer({:error, reason}, _id), do: {:failed, message(reason)}
+
+  defp result(id) do
+    {:ok, ref} = Durable.ref(Engine.instance(), id)
+    Durable.result(Engine.instance(), ref)
+  end
+
+  defp step_answer({:ok, %{outcome: outcome, output: output} = done}),
+    do: {:done, %{outcome: outcome, output: output, recorded: Map.get(done, :recorded, false)}}
+
+  defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
+  defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}
+
+  defp step_answer({:ok, _other}),
+    do: {:failed, gettext("The step answered nothing the engine knows.")}
+
+  defp step_answer({:error, reason}), do: {:failed, message(reason)}
+
+  defp failure({:error, reason}), do: message(reason)
+  defp failure(_result), do: gettext("The step failed.")
+
+  defp message(%{message: message}) when is_binary(message), do: message
+  defp message(message) when is_binary(message), do: message
+  defp message(reason), do: inspect(reason)
+end

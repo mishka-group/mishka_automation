@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.ProvisionTest do
+  use MishkaAutomation.DataCase, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.Provision
+  alias MishkaCmsCore.Accounts.Permission
+
+  @site_admin "admin:dashboard:runtime:site"
+
+  defp names do
+    wanted = Enum.map(Provision.permissions(), &elem(&1, 0))
+
+    Permission
+    |> Ash.Query.filter(name in ^wanted)
+    |> Ash.read!(authorize?: false)
+    |> Enum.map(& &1.name)
+    |> Enum.sort()
+  end
+
+  test "is supervised and answers only its own install" do
+    assert is_pid(Process.whereis(Provision))
+    assert {:reply, %{key: "other"}} = Provision.call(%{key: "other"})
+  end
+
+  test "an admin of the site creates the permission names once" do
+    site = create_site!()
+    admin = create_user_with_permissions!([@site_admin], site_id: site.id)
+
+    assert %{permissions: created} = Provision.install(site.id, admin)
+    assert Enum.sort(created) == Enum.sort(Enum.map(Provision.permissions(), &elem(&1, 0)))
+    assert names() == Enum.sort(created)
+
+    assert %{permissions: []} = Provision.install(site.id, admin)
+  end
+
+  test "refuses an admin of another site and a user without the site permission" do
+    site = create_site!()
+    other = create_site!()
+    stranger = create_user_with_permissions!([@site_admin], site_id: other.id)
+    nobody = create_user!(site_id: site.id)
+
+    assert %{error: _} = Provision.install(site.id, stranger)
+    assert %{error: message} = Provision.install(site.id, nobody)
+    assert message =~ @site_admin
+    assert names() == []
+  end
+end

@@ -81,6 +81,92 @@ end
 generated; their types are linked in `t()`. Check every op above against `usage-rules/derive.md`
 before copying: the example shows the shape, not a tested contract.
 
+## The workflow definition: one shape, one way in
+
+The whole workflow (what the Builder page edits and what a version freezes) is **one** guarded
+shape, `MishkaAutomation.Workflow.Definition`, nested to the bottom:
+
+```text
+Definition
+├── meta          sub_field: name, description, tags, owner
+├── trigger       conditional_field by type: manual · schedule · cms_event · webhook · chat
+├── inputs        sub_field list: name, type, required, default
+├── steps         list of Graph.Step (above): id, type, name, retry, timeout,
+│                 settings (conditional_field by step type), branches
+├── edges         sub_field list: from, to, when
+├── limits        sub_field: max_run_time, max_cost, max_steps, autonomy level
+└── metadata      dynamic_field
+```
+
+- **One way in.** The Builder, a template, an import file, the assistant, an MCP tool and a test
+  all make it only through `Definition.builder/1`. No page or tool assembles a definition by hand,
+  so the same field rules and the same error list apply everywhere.
+- **The Builder shows its errors.** `{:error, [%{field:, message:}]}` maps to the field on the
+  Builder page; the page never re-checks with its own rules.
+- **Graph rules live in the shape too**: every edge points at a step that exists, step ids are
+  unique, a `human` step has who-answers and a timeout. They are `main_validator` checks of the
+  Definition, not checks in the engine or the LiveView.
+- **Each step type brings its own settings module** (`MishkaAutomation.StepType`, `settings:`),
+  and the Definition builds a step's settings with the module its type names. Not a
+  `conditional_field`: step types are plugins an extension adds at runtime
+  (`automation:step_types`), so the list cannot be fixed at compile time. The same settings
+  module is the step's form and its MCP input.
+- **The engine reads only a built Definition.** A version row stores the built map; the run starts
+  from that frozen version.
+- **Tests:** one builder test per step type and trigger type, the graph rules, and a round trip
+  (build, store, load, build again, equal).
+
+### Admin-defined shapes: schemas as data (owner, 2026-11-30)
+
+An admin can make their own shapes in the admin: a workflow's inputs, a custom trigger payload,
+a form a human step asks, a custom step type's settings. These cannot be compiled modules, so a
+shape made in the admin is **data that guarded_struct checks at runtime**:
+
+- **`Schema` (a guarded_struct module) describes one admin-made shape**: a list of `FieldSpec`
+  (name, type, required, default, label, help, a list of options, nested `FieldSpec`s for a
+  group or a list) and a `derives` string built from the ops the form offers.
+- **The schema of a schema is compiled**, so what an admin saves is itself checked by
+  `Schema.builder/1`: names are unique and safe, types come from a fixed list, and every `derives`
+  string parses (`GuardedStruct.Validate.run/2` returns `:bad_parameters` for a bad one and never
+  raises). Ops come from a list the form offers, never free text.
+- **Values are checked at runtime** by walking the saved `Schema`: each field with
+  `GuardedStruct.Validate.run(derives, value)`, nested groups and lists recursively, with errors
+  in guarded_struct's shape (`%{field:, action:, message:}`) so the form shows them on the field.
+- **Where it sits in a compiled shape**: the slot is a `dynamic_field` (keys kept as given) next
+  to the id of the `Schema` version it follows. A `Definition` stores the `Schema` it uses for its
+  inputs, so a version freezes both.
+- **Never `Code.eval_*`, `Module.create` or atoms from admin input.** Field names stay strings.
+- One component renders any `Schema` as a form (the same one for workflow inputs, a human step's
+  question and a custom step type), so a new admin shape needs no new code.
+
+Built (2026-11-30): `MishkaAutomation.Workflow.Definition` (with `Trigger`, `Step`, `Edge`,
+`Definition.Meta`, `Definition.Limits`) and `MishkaAutomation.Schema`, `Schema.Field`, `Schema.Option`
+(`lib/mishka_automation/schema*`). The rules an admin picks are numbers and choices (`min`, `max`,
+`format`, `options`); `Schema.derives/1` turns them into the `derives` string, so no admin text is
+ever parsed as one. `url` is checked by `cast/2` itself, because guarded_struct's `url` op asks DNS.
+
+## A main_validator sees the input, not the struct
+
+Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepared/2`):
+
+- It runs **before** the fields' `derives`, on the values as given: a `type` of `" STRING "` is not
+  trimmed or downcased yet. Clean what you compare inside the validator.
+- It gets **only the keys the input has**: a missing key is not there with its default. Read with
+  `Map.get(attrs, key)`, never `%{attrs | key: …}` or a pattern on the key.
+- It does **not** get `sub_field` or `structs:` data, and a `sub_field` with `default: %{}` is
+  built only when the key was sent; when it is missing the struct holds the raw `%{}`. So a part
+  that must always be built (a workflow's `meta` and `limits`, a step's `retry`) is a plain
+  `map()` field the main validator builds with its own module (`Definition.part/3`).
+- When a rule needs the built children
+  (unique names across a list), make the slot a plain `list()` field and build each item in the
+  main validator with the child module's `builder/1`, as `Schema.Field.build_list/1` does.
+- Inside an Ash resource's `guardedstruct` every nested builder returns a **plain map**, the
+  `struct:` module's own included, and so does any builder its main validator calls. Match on
+  maps (`%{form: nil}`), never on the struct (`%Human{form: nil}`), in code a shape's rules run,
+  so the shape works in a resource and on its own. `Version.definition` relies on this.
+- Declare a field's type as a type, `String.t()` or `boolean()`, not `:string`: the second argument
+  is the typespec, and `:string` makes it the atom, which Dialyzer then reports.
+
 ## Inside an Ash resource
 
 ```elixir

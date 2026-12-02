@@ -1,0 +1,361 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Lines do
+  @moduledoc """
+  The sentences the engine writes in a run's journal and in its steps' logs (#57), each one row
+  through `MishkaAutomation.Journal.write/3`. A step's line carries its step run, so the step's Log
+  tab lists it; the kinds in `MishkaAutomation.RunEvent.journal_kinds/0` are listed in the run's
+  journal too, so one row serves both.
+
+  | Kind | When | Sentence |
+  |---|---|---|
+  | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
+  | `step_started` | a piece is about to run | "{step}: started" ("round {n}" from the second attempt) |
+  | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", or "answered by the sandbox" for a person's step |
+  | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Round {n} starts in {s} seconds." |
+  | `step_failed` | a step failed for good | "{step} failed: {error}" |
+  | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
+  | `wait_opened` | a step asks a person | "A card was sent. The run is parked." |
+  | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
+  | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
+  | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
+  | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
+  | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
+  | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
+  | `card_passed` | a card nobody answered in time went to the next person or the owner | "Nobody answered "{card}" in time: it went to {who}, until {time}" |
+
+  `meta` keeps what a page may draw beside the sentence (the attempt, the outcome, how long it
+  ran, whether the act was real or only written down); never a setting or a secret.
+
+  Each line of one moment carries a key (the run's start and end, a step run's start, end, card or
+  wait, a gate's opening and close, a round sent back): a job that runs again after a crash
+  writes the same lines, and each is kept once (`MishkaAutomation.Journal.write/3`, `:key`).
+
+  A line that cannot be written is logged and the run goes on: the journal tells, it never decides.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.Journal
+
+  @max 1_900
+  @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
+
+  @doc "The run's first job: who started it, and whether in the sandbox."
+  @spec run_started(MishkaAutomation.Run.t()) :: :ok
+  def run_started(run) do
+    who = started_by(run)
+
+    message =
+      case run.sandbox do
+        true -> gettext("Run started by %{who}, in the sandbox", who: who)
+        false -> gettext("Run started by %{who}", who: who)
+      end
+
+    write(
+      run,
+      "run_started",
+      message,
+      nil,
+      %{"sandbox" => run.sandbox, "started_by_kind" => to_string(run.started_by_kind)},
+      "run_started"
+    )
+  end
+
+  @doc "A piece of `step` is about to run as `step_run`."
+  @spec step_started(map(), map(), map()) :: :ok
+  def step_started(run, step, %{attempt: 1} = step_run),
+    do:
+      write(
+        run,
+        "step_started",
+        gettext("%{step}: started", step: name(step)),
+        step_run,
+        at(step_run),
+        once("step_started", step_run)
+      )
+
+  def step_started(run, step, step_run) do
+    message =
+      gettext("%{step}: round %{round} started", step: name(step), round: step_run.attempt)
+
+    write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
+  end
+
+  @doc "A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do."
+  @spec step_done(map(), map(), map(), String.t(), boolean(), integer() | nil) :: :ok
+  def step_done(run, step, step_run, outcome, recorded?, ran_ms) do
+    message =
+      case {recorded?, step_run.output} do
+        {true, %{"answered_by" => "sandbox"}} ->
+          gettext("%{step}: answered by the sandbox: %{outcome}",
+            step: name(step),
+            outcome: outcome
+          )
+
+        {true, _output} ->
+          gettext("%{step}: recorded, not done", step: name(step))
+
+        {false, _output} ->
+          gettext("%{step}: done", step: name(step))
+      end
+
+    meta =
+      Map.merge(at(step_run), %{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
+
+    write(run, "step_done", message, step_run, meta, once("step_done", step_run))
+  end
+
+  @doc "A step failed and its next attempt starts after `seconds`."
+  @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
+  def step_retried(run, step, step_run, error, seconds) do
+    message =
+      gettext("%{step} failed: %{error}. Round %{round} starts in %{seconds} seconds.",
+        step: name(step),
+        error: error,
+        round: step_run.attempt + 1,
+        seconds: seconds
+      )
+
+    write(run, "step_retried", message, step_run, at(step_run), once("step_retried", step_run))
+  end
+
+  @doc "A step failed for good: the cursor follows its error path, or the run ends."
+  @spec step_failed(map(), map(), map(), String.t()) :: :ok
+  def step_failed(run, step, step_run, error) do
+    message = gettext("%{step} failed: %{error}", step: name(step), error: error)
+    write(run, "step_failed", message, step_run, at(step_run), once("step_failed", step_run))
+  end
+
+  @doc "A step waits: for a timer until `until`, or for a person's answer."
+  @spec waiting(map(), map(), map(), :timer | :decision, DateTime.t() | nil) :: :ok
+  def waiting(run, _step, step_run, :decision, until) do
+    message = gettext("A card was sent. The run is parked.")
+    meta = Map.put(at(step_run), "until", until)
+    write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
+  end
+
+  def waiting(run, step, step_run, :timer, until) do
+    message =
+      gettext("%{step}: waits until %{time}",
+        step: name(step),
+        time: Calendar.strftime(until, "%H:%M:%S")
+      )
+
+    meta = Map.put(at(step_run), "until", until)
+    write(run, "step_waiting", message, step_run, meta, once("step_waiting", step_run))
+  end
+
+  @doc "A group opened `total` branches at its gate."
+  @spec gate_opened(map(), map(), map()) :: :ok
+  def gate_opened(run, step, gate) do
+    message =
+      gettext("%{step}: %{total} branches started", step: name(step), total: gate.branches_total)
+
+    meta = %{"total" => gate.branches_total}
+    write(run, "gate_opened", message, gate, meta, once("gate_opened", gate))
+  end
+
+  @doc "The run's cursor joined a group whose gate closed."
+  @spec gate_closed(map(), map(), map(), map()) :: :ok
+  def gate_closed(run, step, join_step_run, gate) do
+    message =
+      gettext("%{step}: %{ok} of %{total} branches ended well",
+        step: name(step),
+        ok: gate.branches_ok,
+        total: gate.branches_total
+      )
+
+    meta = %{
+      "ok" => gate.branches_ok,
+      "failed" => gate.branches_failed,
+      "total" => gate.branches_total,
+      "closed_as" => to_string(gate.closed_as)
+    }
+
+    write(run, "gate_closed", message, join_step_run, meta, once("gate_closed", join_step_run))
+  end
+
+  @doc "A step of a for-each's chunk ran over its `count` items, `failed` of them failed."
+  @spec chunk_step(map(), map(), map(), non_neg_integer(), non_neg_integer()) :: :ok
+  def chunk_step(run, step, branch, count, failed) do
+    message =
+      gettext("%{step}: %{count} items of chunk %{chunk}, %{failed} failed",
+        step: name(step),
+        count: count,
+        chunk: branch.key,
+        failed: failed
+      )
+
+    meta = %{
+      "step_id" => step["id"],
+      "branch_id" => branch.id,
+      "items" => count,
+      "failed" => failed
+    }
+
+    write(run, "chunk_step", message, nil, meta, "chunk_step:#{branch.id}:#{step["id"]}")
+  end
+
+  @doc "A person sent the run back to `step`."
+  @spec run_resumed(map(), map(), pos_integer()) :: :ok
+  def run_resumed(run, step, round) do
+    message = gettext("Sent back to %{step}", step: name(step))
+    meta = %{"step_id" => step["id"], "round" => round}
+    write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
+  end
+
+  @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
+  @spec run_restarted(map(), map()) :: :ok
+  def run_restarted(run, step) do
+    message = gettext("Started again from %{step}", step: name(step))
+    write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
+  end
+
+  @doc "The run ended: well (`nil`), or with a sentence."
+  @spec run_ended(map(), String.t() | nil) :: :ok
+  def run_ended(run, nil),
+    do: write(run, "run_finished", gettext("Run finished well"), nil, %{}, "run_ended")
+
+  def run_ended(run, error),
+    do:
+      write(
+        run,
+        "run_failed",
+        gettext("%{reason}. The run stopped.", reason: trim(error)),
+        nil,
+        %{},
+        "run_ended"
+      )
+
+  @doc """
+  A card nobody answered in time went to `person` (`rule`: `"next"` or `"owner"`) with a new end
+  time, instead of stopping the run.
+  """
+  @spec card_passed(map(), map(), String.t()) :: :ok
+  def card_passed(wait, person, rule) do
+    message =
+      gettext("Nobody answered \"%{card}\" in time: it went to %{who}, until %{time}",
+        card: wait.title || wait.step_id,
+        who: to_string(person.email),
+        time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
+      )
+
+    meta = %{
+      "wait_id" => wait.id,
+      "step_id" => wait.step_id,
+      "to_id" => person.id,
+      "rule" => rule,
+      "until" => wait.until
+    }
+
+    write(
+      %{id: wait.run_id, site_id: wait.site_id},
+      "card_passed",
+      message,
+      nil,
+      meta,
+      "card_passed:#{wait.id}:#{person.id}"
+    )
+  end
+
+  @doc "A person refused a step and nothing follows that answer: the run was stopped, why."
+  @spec run_stopped(map(), String.t()) :: :ok
+  def run_stopped(run, reason),
+    do:
+      write(
+        run,
+        "run_cancelled",
+        gettext("%{reason}. The run was stopped.", reason: trim(reason)),
+        nil,
+        %{"by" => "answer"},
+        "run_ended"
+      )
+
+  @doc "A person stopped the run, with their reason when they gave one."
+  @spec run_cancelled(map()) :: :ok
+  def run_cancelled(%{error: reason} = run) when is_binary(reason) and reason != "",
+    do:
+      write(
+        run,
+        "run_cancelled",
+        gettext("%{reason}. The run stopped.", reason: trim(reason)),
+        nil,
+        %{},
+        "run_ended"
+      )
+
+  def run_cancelled(run),
+    do: write(run, "run_cancelled", gettext("A person stopped the run."), nil, %{}, "run_ended")
+
+  @doc """
+  `data` as a step run keeps it in `input`: every value under a name that reads like a secret
+  (a password, a token, a key, an authorization or cookie header, a signature) becomes
+  `"[hidden]"`, at any depth.
+  """
+  @spec received(term()) :: term()
+  def received(data) when is_map(data) and not is_struct(data) do
+    Map.new(data, fn
+      {name, _value} = pair when is_binary(name) or is_atom(name) -> hide(pair, secret?(name))
+      {name, value} -> {name, received(value)}
+    end)
+  end
+
+  def received(data) when is_list(data), do: Enum.map(data, &received/1)
+  def received(data), do: data
+
+  defp hide({name, _value}, true), do: {name, "[hidden]"}
+  defp hide({name, value}, false), do: {name, received(value)}
+
+  defp secret?(name), do: Regex.match?(@secret, to_string(name))
+
+  # A line of one moment (a step run's start, the run's end) carries a key, so a job that runs
+  # again writes it once.
+  defp once(kind, %{execution_id: execution_id}), do: "#{kind}:#{execution_id}"
+
+  defp write(run, kind, message, step_run, meta, key) do
+    line = [message: cut(message), step_run: step_run, meta: meta, key: key]
+
+    case Journal.write(run, kind, line) do
+      {:ok, _line} ->
+        :ok
+
+      {:error, error} ->
+        Logger.warning(
+          "Automation could not write a #{kind} line of run #{run.id}: #{inspect(error)}"
+        )
+
+        :ok
+    end
+  end
+
+  defp at(%{attempt: attempt, visit: visit}), do: %{"attempt" => attempt, "visit" => visit}
+
+  defp name(%{"name" => name}) when is_binary(name) and name != "", do: name
+  defp name(%{"id" => id}), do: id
+
+  defp trim(text), do: text |> String.trim() |> String.trim_trailing(".")
+
+  defp cut(message) when byte_size(message) <= @max, do: message
+  defp cut(message), do: String.slice(message, 0, @max) <> "…"
+
+  # The person's email is read without a site: a master who started it belongs to none, so the
+  # run's site would never find them.
+  defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
+    case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
+      {:ok, %{email: email}} -> gettext("%{who}, by hand", who: to_string(email))
+      _gone -> gettext("someone, by hand")
+    end
+  end
+
+  defp started_by(run) do
+    case Ash.load(run, :started_by_text, authorize?: false, tenant: run.site_id) do
+      {:ok, %{started_by_text: text}} when is_binary(text) -> text
+      _unknown -> gettext("a trigger")
+    end
+  end
+end

@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.StartRun do
+  @moduledoc """
+  What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
+  one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
+  workflow's level, the number of steps, its time limit (the workflow's own `max_run_seconds`,
+  else the site's, `MishkaAutomation.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
+  (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
+  input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
+  nothing; a draft starts only in the sandbox. Before anything is written, the checks before a
+  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, "already running", plugins) may
+  refuse it with their sentence.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Schema
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+
+  @impl true
+  def change(changeset, _opts, context) do
+    Changeset.before_action(changeset, &start(&1, context))
+  end
+
+  defp start(changeset, context) do
+    workflow_id = Changeset.get_attribute(changeset, :workflow_id)
+    sandbox = Changeset.get_attribute(changeset, :sandbox) == true
+
+    with {:ok, workflow} <- workflow(workflow_id, changeset, context),
+         {:ok, stored, version_id} <- pinned(workflow, sandbox),
+         :ok <- before_start(workflow, changeset, context, sandbox),
+         {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
+         defaults = Defaults.get(workflow.site_id),
+         {:ok, input} <-
+           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
+      Changeset.force_change_attributes(changeset, %{
+        version_id: version_id,
+        definition: snapshot(version_id, definition),
+        level_at_start: workflow.level,
+        steps_total: length(definition.steps),
+        deadline_at: deadline(workflow.max_run_seconds, defaults),
+        waiting_counts: defaults.runs.count_waiting,
+        input: input
+      })
+    else
+      {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+      {:error, errors} -> Changeset.add_error(changeset, errors)
+    end
+  end
+
+  # The checks before a run starts (`MishkaAutomation.Engine.BeforeStart`).
+  defp before_start(workflow, changeset, context, sandbox) do
+    start = %{
+      actor: context.actor,
+      sandbox: sandbox,
+      started_by_kind: Changeset.get_attribute(changeset, :started_by_kind),
+      input: Changeset.get_attribute(changeset, :input) || %{}
+    }
+
+    case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      :ok -> :ok
+      {:error, sentence} -> {:error, :workflow_id, sentence}
+    end
+  end
+
+  # The workflow's own limit, else the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  defp deadline(own, defaults) do
+    case Defaults.run_limit(own, defaults) do
+      nil -> nil
+      seconds -> DateTime.add(DateTime.utc_now(), seconds, :second)
+    end
+  end
+
+  defp build(draft, nil, site_id), do: Draft.definition(draft, site_id)
+  defp build(stored, _version_id, _site_id), do: Definition.builder(stored)
+
+  defp snapshot(nil, definition), do: Definition.dump(definition)
+  defp snapshot(_version_id, _definition), do: nil
+
+  defp workflow(id, changeset, context) do
+    id
+    |> MishkaAutomation.get_workflow(
+      actor: context.actor,
+      tenant: changeset.tenant,
+      load: [:live_version]
+    )
+    |> found()
+  end
+
+  defp found({:ok, workflow}), do: {:ok, workflow}
+
+  defp found({:error, _error}),
+    do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
+
+  defp pinned(%{state: :active, live_version: %{id: id, definition: stored}}, _sandbox),
+    do: {:ok, stored, id}
+
+  defp pinned(%{state: :draft, draft: draft}, true), do: {:ok, draft, nil}
+
+  defp pinned(%{state: :draft}, false),
+    do: {:error, :workflow_id, gettext("A draft runs only in the sandbox until it is published.")}
+
+  defp pinned(%{state: :paused}, _sandbox),
+    do: {:error, :workflow_id, gettext("A paused workflow starts nothing. Turn it on first.")}
+
+  defp pinned(_workflow, _sandbox),
+    do: {:error, :workflow_id, gettext("An archived workflow starts nothing.")}
+
+  defp built({:ok, definition}), do: {:ok, definition}
+
+  defp built({:error, _errors}),
+    do: {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+
+  defp input(nil, given), do: {:ok, given}
+
+  defp input(shape, given) do
+    case Schema.cast(shape, given) do
+      {:ok, input} -> {:ok, input}
+      {:error, errors} -> {:error, Enum.map(errors, &input_error/1)}
+    end
+  end
+
+  defp input_error(%{field: "", message: message}), do: [field: :input, message: message]
+
+  defp input_error(%{field: path, message: message}) do
+    [name | _inner] = String.split(path, ".")
+    [field: name, path: [:input], message: message]
+  end
+end

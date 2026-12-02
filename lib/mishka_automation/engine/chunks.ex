@@ -1,0 +1,357 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Chunks do
+  @moduledoc """
+  The chunk lane of a for-each (ADR 0005 point 5): a body that cannot wait runs its items in
+  chunks of #{50}, one `MishkaAutomation.Branch` per chunk, and each step of the body as one
+  `Jido.Durable` execution running a `map` over the chunk's items (on_error `:collect_errors`).
+  So 1000 items of two steps are 40 Durable runs, not 2000; a crash repeats at most one step of
+  one chunk, each item with its own stable key.
+
+  ## Which bodies
+
+  `chunked?/2`: every step between the for-each and its join has a step type that never waits
+  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), and no
+  group inside; the gate's join and failure rules are the core's. Anything else runs one branch
+  per item.
+
+  ## What it gives up
+
+  No waiting inside a chunk; the join's count is checked between chunks, not between items; a
+  failed item is failed at once.
+
+  ## Step plugins, per item
+
+  The step plugins (`MishkaAutomation.Engine.Hooks`) are asked for every item, with its index and
+  value: before the map, a plugin may stop one item, which fails with its sentence and is never
+  handed to the step type (the item still goes into the map, so the map's input is the same if the
+  chunk runs again); after the map, each answered item is told to the plugins after the step,
+  and each failed one to those on error. No plugin call reads the database, so an item costs the
+  same queries with them. The chunk's branch keeps its items' outcomes in
+  `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list. The journal
+  gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`).
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_chunk, :step]` after each step of a chunk, with `:run_id`,
+  `:branch_id` and `:step_id`; measurements `:items`, `:failed`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Jido.Flow.Ref
+  alias MishkaAutomation.Engine
+  alias MishkaAutomation.Engine.{Data, Hooks, Lines, Piece, Walk}
+  alias MishkaAutomation.StepTypes
+
+  @size 50
+  @core_rules [{"all", "fail"}, {"all", "continue"}, {"count", "fail"}, {"count", "continue"}]
+
+  @flow Jido.Flow.new!(%{
+          name: "automation_chunk",
+          components: [
+            %{
+              kind: :map,
+              name: "items",
+              collection: Ref.input(:items),
+              action: MishkaAutomation.Engine.Step,
+              params: %{
+                type: Ref.item(:type),
+                settings: Ref.item(:settings),
+                data: Ref.item(:data),
+                context: Ref.item(:context)
+              },
+              on_error: :collect_errors
+            }
+          ],
+          output: %{items: Ref.result("items")}
+        })
+
+  @doc "How many items one chunk holds."
+  @spec size() :: pos_integer()
+  def size, do: @size
+
+  @doc "Whether the for-each `step`'s body runs in chunks (see the moduledoc)."
+  @spec chunked?(map(), map()) :: boolean()
+  def chunked?(state, %{"group" => group} = step) do
+    body =
+      state.steps
+      |> Map.values()
+      |> Enum.filter(&(&1["group"] == group and &1["id"] != step["id"] and &1["type"] != "join"))
+
+    rules =
+      {get_in(join(state, group), ["settings", "join"]) || "all",
+       get_in(join(state, group), ["settings", "on_failure"]) || "fail"}
+
+    lane = get_in(join(state, group), ["settings", "lane"]) || "auto"
+    lane == "auto" and body != [] and rules in @core_rules and Enum.all?(body, &plain?/1)
+  end
+
+  defp join(state, group),
+    do: state.steps |> Map.values() |> Enum.find(&(&1["type"] == "join" and &1["group"] == group))
+
+  defp plain?(step) do
+    case StepTypes.fetch(step["type"]) do
+      {:ok, module} ->
+        not Map.get(module.__step_type__(), :waits, false) and
+          step["type"] not in ["fan_out", "for_each"] and
+          get_in(step, ["retry", "max_attempts"]) == 1
+
+      :error ->
+        false
+    end
+  end
+
+  @doc "The chunks of a for-each's items, as `{key, start, item}` for `Engine.Branches`."
+  @spec starts([term()], String.t()) :: [map()]
+  def starts(items, start) do
+    items
+    |> Enum.with_index()
+    |> Enum.chunk_every(@size)
+    |> Enum.with_index()
+    |> Enum.map(fn {chunk, n} ->
+      %{
+        key: "c#{n}",
+        start: start,
+        item: %{"values" => Enum.map(chunk, &elem(&1, 0)), "from" => elem(hd(chunk), 1)},
+        chunk: true
+      }
+    end)
+  end
+
+  @doc """
+  Walks every item of a chunk's branch to the join, a step at a time, each step one Durable map.
+  Answers the branch's end: `{state, output, steps_done}`, or `:skipped` when its gate or run went
+  away between two steps.
+  """
+  @spec run(map(), (map() -> :go | {:stop, term()})) ::
+          {:succeeded | :failed, map(), non_neg_integer()} | :skipped
+  def run(state, check) do
+    %{"values" => values, "from" => from} = state.branch.item
+
+    cursors =
+      values
+      |> Enum.with_index(from)
+      |> Enum.map(fn {value, index} ->
+        %{
+          index: index,
+          value: value,
+          current: state.branch.current_step_id,
+          steps: %{},
+          last: nil,
+          status: :open,
+          error: nil,
+          done: 0
+        }
+      end)
+
+    walk(cursors, state, check)
+  end
+
+  defp walk(cursors, state, check) do
+    case Enum.filter(cursors, &(&1.status == :open)) do
+      [] ->
+        finish(cursors)
+
+      open ->
+        state |> check.() |> next(open, cursors, state, check)
+    end
+  end
+
+  defp next({:stop, _answer}, _open, _cursors, _state, _check), do: :skipped
+
+  defp next(:go, open, cursors, state, check) do
+    id = open |> hd() |> Map.fetch!(:current)
+    stepped = step(state, id, Enum.filter(open, &(&1.current == id)))
+    cursors |> Enum.map(&Map.get(stepped, &1.index, &1)) |> walk(state, check)
+  end
+
+  defp step(state, id, cursors) do
+    step = state.steps[id]
+    run_steps = Data.resolve(state.run.data["steps"] || %{}, state.opts)
+    durable_id = "#{state.branch.scope}:#{id}:chunk"
+    step_run = record!(state, id, durable_id)
+
+    items =
+      Enum.map(cursors, fn cursor ->
+        key = Piece.key("#{state.branch.scope}:#{cursor.index}", id, 1)
+        stop = stop(Hooks.before_run(state.run, step, step_run, item(cursor)))
+
+        %{
+          type: step["type"],
+          settings: step["settings"],
+          data: %{
+            "steps" => Map.merge(run_steps, cursor.steps),
+            "input" => state.run.input,
+            "item" => cursor.value,
+            "index" => cursor.index
+          },
+          context: %{
+            run_id: state.run.id,
+            step_id: id,
+            visit: 1,
+            key: key,
+            sandbox: state.run.sandbox || nil,
+            stop: stop
+          }
+        }
+      end)
+
+    results =
+      state
+      |> durable!(durable_id, items)
+      |> Enum.zip_with(cursors, fn result, cursor ->
+        told(result, state.run, step, step_run, item(cursor))
+      end)
+
+    failed = Enum.count(results, &match?(%{status: :error}, &1))
+    :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_chunk, :step],
+      %{items: length(items), failed: failed},
+      %{
+        run_id: state.run.id,
+        branch_id: state.branch.id,
+        step_id: id
+      }
+    )
+
+    cursors
+    |> Enum.zip(results)
+    |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
+  end
+
+  defp durable!(_state, durable_id, items) do
+    :ok = Engine.ensure_started()
+
+    signal =
+      Jido.Signal.new!("mishka.automation.chunk", %{items: items},
+        source: "/mishka/automation",
+        id: durable_id
+      )
+
+    {:ok, _status} =
+      Jido.Durable.start(Engine.instance(), @flow, signal,
+        id: durable_id,
+        exec_opts: [max_attempts: 1, max_concurrency: 10]
+      )
+
+    {:ok, ref} = Jido.Durable.ref(Engine.instance(), durable_id)
+    {:ok, %{items: results}} = Jido.Durable.result(Engine.instance(), ref)
+    results
+  end
+
+  defp item(cursor), do: %{index: cursor.index, value: cursor.value}
+
+  defp stop(:go), do: nil
+  defp stop({:stop, sentence}), do: sentence
+
+  # The plugins after the step read each item's answer (one that raises fails the item); those on
+  # error hear each failed item, a stopped one too.
+  defp told(
+         %{status: :ok, value: %{outcome: outcome, output: output}} = result,
+         run,
+         step,
+         step_run,
+         item
+       ) do
+    output = MishkaAutomation.Shapes.to_data(output)
+
+    case Hooks.after_run(run, step, step_run, outcome, output, item) do
+      :ok ->
+        result
+
+      {:stop, message} ->
+        told(%{status: :error, error: %{message: message}}, run, step, step_run, item)
+    end
+  end
+
+  defp told(%{status: :error, error: error} = result, run, step, step_run, item) do
+    :ok = Hooks.on_error(run, step, step_run, error_message(error), item)
+    result
+  end
+
+  defp told(result, _run, _step, _step_run, _item), do: result
+
+  defp error_message(%{message: message}) when is_binary(message), do: message
+  defp error_message(%{"message" => message}) when is_binary(message), do: message
+  defp error_message(error), do: inspect(error)
+
+  # one step run per step of a chunk: its Durable execution, for the page and the cleanup
+  defp record!(state, id, durable_id) do
+    MishkaAutomation.StepRun
+    |> Ash.Changeset.for_create(
+      :record,
+      %{
+        run_id: state.run.id,
+        branch_id: state.branch.id,
+        step_id: id,
+        type: state.steps[id]["type"],
+        visit: 1,
+        attempt: 1,
+        key: durable_id,
+        execution_id: durable_id
+      },
+      state.opts
+    )
+    |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
+  end
+
+  defp moved(cursor, %{status: :ok, value: %{outcome: outcome, output: output}}, state, id) do
+    output = MishkaAutomation.Shapes.to_data(output)
+
+    cursor = %{
+      cursor
+      | steps: Map.put(cursor.steps, id, %{"outcome" => outcome, "output" => output}),
+        last: output,
+        done: cursor.done + 1
+    }
+
+    case Walk.edge(state, id, outcome) do
+      nil ->
+        %{cursor | status: :ok}
+
+      %{to: to} ->
+        if(state.steps[to]["type"] == "join",
+          do: %{cursor | status: :ok},
+          else: %{cursor | current: to}
+        )
+    end
+  end
+
+  defp moved(cursor, %{status: :ok}, _state, id),
+    do: %{
+      cursor
+      | status: :failed,
+        error: gettext("Step %{id} waited, which a chunk cannot do.", id: id)
+    }
+
+  defp moved(cursor, %{status: :error, error: error}, _state, id),
+    do: %{
+      cursor
+      | status: :failed,
+        error:
+          gettext("Step %{id} failed: %{message}",
+            id: id,
+            message: error_message(error)
+          )
+    }
+
+  defp finish(cursors) do
+    entries =
+      Enum.map(cursors, fn cursor ->
+        %{
+          "key" => Integer.to_string(cursor.index),
+          "status" => if(cursor.status == :ok, do: "ok", else: "failed"),
+          "output" => cursor.last,
+          "error" => cursor.error
+        }
+      end)
+
+    final = if Enum.any?(cursors, &(&1.status == :failed)), do: :failed, else: :succeeded
+    {final, %{"items" => entries}, Enum.reduce(cursors, 0, &(&1.done + &2))}
+  end
+end

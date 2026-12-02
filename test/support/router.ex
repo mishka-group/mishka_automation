@@ -42,5 +42,26 @@ defmodule MishkaAutomation.TestRouter do
       ] do
       extension_routes(:admin)
     end
+
+    # The workflow builder is an editor, which the CMS routes in a live session of its own.
+    ash_authentication_live_session :test_authenticated_standalone_routes,
+      on_mount: [
+        {MishkaCmsCore.LiveUserAuth, :live_user_required},
+        {MishkaCmsCore.LiveUserAuth, {:require_permission, [{:under, "admin:dashboard"}]}}
+      ] do
+      extension_routes(:admin_standalone)
+    end
+  end
+
+  # The host's `:extension_api` pipeline, without its install and maintenance gates: the site of the
+  # request's host, no CSRF and no sign-in (a webhook proves itself).
+  pipeline :extension_api do
+    plug(:fetch_session)
+    plug(MishkaCmsCore.Runtime.Plugs.SiteLookupPlug)
+  end
+
+  scope "/" do
+    pipe_through([:extension_api])
+    extension_routes(:api)
   end
 end

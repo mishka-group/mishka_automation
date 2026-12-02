@@ -1,0 +1,366 @@
+<%!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+--%>
+
+<div class="flex flex-col gap-4" data-testid="workflows-page">
+  <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+  <Components.page_head
+    title={gettext("Workflows")}
+    crumbs={[
+      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      %{label: gettext("Workflows")}
+    ]}
+  >
+    <:sub>
+      {if @all_sites,
+        do:
+          ngettext(
+            "Every workflow of the %{count} site in one list, each with its site. Filter, select many and change them together. Press one to open it.",
+            "Every workflow of the %{count} sites in one list, each with its site. Filter, select many and change them together. Press one to open it.",
+            @site_count
+          ),
+        else:
+          gettext(
+            "Every workflow of this site in one list. Filter, select many and change them together. Press one to open it."
+          )}
+    </:sub>
+    <:actions>
+      <Components.action_button
+        variant={:primary}
+        icon="plus"
+        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        data-testid="workflows-new"
+      >
+        {gettext("New workflow")}
+      </Components.action_button>
+    </:actions>
+  </Components.page_head>
+
+  <Components.banner
+    :if={first_workflow?(assigns)}
+    tone={:info}
+    icon="flow"
+    testid="workflows-first"
+  >
+    <strong>{gettext("Create your first workflow")}</strong>
+    <span :if={site_projects(assigns) == []} class="block font-medium">
+      {gettext(
+        "This site has no project yet. One named General is made with your first workflow, and you are its first publisher."
+      )}
+    </span>
+    <span :if={site_projects(assigns) != []} class="block font-medium">
+      {gettext("It starts as a draft. Nothing runs until you publish it.")}
+    </span>
+    <:actions>
+      <Components.action_button
+        variant={:primary}
+        icon="plus"
+        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        data-testid="workflows-first-new"
+      >
+        {gettext("Create your first workflow")}
+      </Components.action_button>
+    </:actions>
+  </Components.banner>
+
+  <.live_component
+    :if={@url_state}
+    module={MishkaGervaz.Table.Web.Live}
+    id={table_id()}
+    resource={MishkaAutomation.Workflow}
+    current_user={@current_user}
+    url_state={@url_state}
+  >
+    <:filter_actions>
+      <div
+        class="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 max-[900px]:grid-cols-2"
+        data-testid="workflows-filters"
+      >
+        <form id="workflows-search" phx-submit="search" role="search">
+          <label for="workflows-q" class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">
+            {gettext("Search")}
+          </label>
+          <div class="relative">
+            <input
+              id="workflows-q"
+              type="text"
+              name="q"
+              value={@params["q"]}
+              phx-blur="search"
+              placeholder={gettext("Search by name, project, owner or trigger…")}
+              aria-label={gettext("Search workflows")}
+              data-testid="workflows-q"
+              class="mk-field box-border h-[42px] w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-9 text-[12.5px] font-medium text-[#3a382f] outline-none"
+            />
+            <span class="absolute top-[13px] left-3 flex text-[#6f6d68]">
+              <Components.glyph name="search" size={15} />
+            </span>
+          </div>
+        </form>
+        <form id="workflows-selects" phx-change="filter" class="contents">
+          <.filter_select
+            name="project"
+            label={gettext("Project")}
+            value={@params["project"]}
+            options={
+              [{"", gettext("All %{count} projects", count: length(@choices.projects))}] ++
+                Enum.map(@choices.projects, fn project ->
+                  {project.id, "#{project.label} · #{Map.get(@choices.counts, project.id, 0)}"}
+                end)
+            }
+          />
+          <.filter_select
+            name="owner"
+            label={gettext("Owner")}
+            value={@params["owner"]}
+            options={
+              [{"", gettext("Anyone")}] ++
+                Enum.map(@choices.people, fn {label, id} -> {id, label} end)
+            }
+          />
+          <.filter_select
+            name="level"
+            label={gettext("Level")}
+            value={@params["level"]}
+            options={[
+              {"", gettext("Any level")},
+              {"1", gettext("Level 1 · asks every time")},
+              {"2", gettext("Level 2 · asks before outside actions")},
+              {"3", gettext("Level 3 · asks only when unsure")},
+              {"4", gettext("Level 4 · runs alone")}
+            ]}
+          />
+          <.filter_select
+            name="trigger"
+            label={gettext("Starts from")}
+            value={@params["trigger"]}
+            options={
+              [{"", gettext("Any trigger")}] ++
+                Enum.map(Design.trigger_kinds(), &{to_string(&1), Design.trigger_option(&1)})
+            }
+          />
+        </form>
+      </div>
+    </:filter_actions>
+  </.live_component>
+
+  <UIAdapter.window
+    id={window_ids().new}
+    icon="flow"
+    title={gettext("New workflow")}
+    sub={gettext("It is saved as a draft. Nothing runs until you publish it.")}
+    request_close={Windows.ask_close(window_ids().new)}
+    class="sm:w-[min(820px,calc(100vw-48px))]"
+  >
+    <form
+      :if={@all_sites}
+      id="new-workflow-site"
+      phx-change="new_site"
+      class="mb-9 flex flex-col gap-[5px]"
+    >
+      <label
+        for="new-workflow-site-pick"
+        class="text-xs leading-[1.45] font-bold text-[#3a382f]"
+      >
+        {gettext("Site")}
+      </label>
+      <select
+        id="new-workflow-site-pick"
+        name="site"
+        class="mk-field h-[42px] rounded-[11px] border border-[#e2e0d9] bg-white px-2.5 text-[13px] font-semibold text-[#17161a]"
+      >
+        <option :for={site <- @choices.sites} value={site.id} selected={site.id == @new_site}>
+          {site.name}
+        </option>
+      </select>
+      <span class="text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]">
+        {gettext("A workflow lives on one site. Only a master sees this field.")}
+      </span>
+    </form>
+    <.live_component
+      module={MishkaGervaz.Form.Web.Live}
+      id={new_form_id(assigns)}
+      resource={MishkaAutomation.Workflow}
+      current_user={new_form_user(assigns)}
+      submit={:external}
+      notify_dirty
+      notify_step
+      defaults={
+        %{
+          projects: site_projects(assigns),
+          may_make_project: @choices.may_make_project,
+          new_project: MishkaAutomation.Project.default_name(),
+          people: @choices.people,
+          owner_id: @current_user.id,
+          answered_by: [@current_user.id]
+        }
+      }
+    />
+    <:footer>
+      <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
+        {gettext("A draft costs nothing. You can change every answer later in its settings.")}
+      </p>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(window_ids().new)}
+        data-testid="new-workflow-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={Live.step_after(Workflow, @new_step[new_form_id(assigns)])}
+        type="button"
+        phx-click={Live.next_step(new_form_id(assigns))}
+        data-testid="new-workflow-next"
+        class="h-10 rounded-[11px] border border-[#c3c1f0] bg-[#f2f1fc] px-3.5 text-[12.5px] font-bold text-[#4f4bcc] hover:bg-[#ebe9fb]"
+      >
+        {gettext("Next")}
+      </button>
+      <button
+        type="submit"
+        form={new_form_id(assigns) <> "-form"}
+        data-testid="new-workflow-create"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Creating…")}>
+          {gettext("Create the draft")}
+        </Tailwind.working>
+      </button>
+    </:footer>
+  </UIAdapter.window>
+
+  <UIAdapter.window
+    id={window_ids().run}
+    icon="play"
+    title={@run_workflow && gettext("Run \"%{name}\" now", name: @run_workflow.name)}
+    sub={gettext("It starts by hand, as you, with the input below.")}
+    request_close={Windows.ask_close(window_ids().run)}
+    class="sm:w-[min(640px,calc(100vw-48px))]"
+  >
+    <div :if={@run_workflow}>
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={run_form_id(assigns)}
+        resource={MishkaAutomation.Run}
+        current_user={acting(@current_user, @run_workflow.site_id)}
+        submit={:external}
+        notify_dirty
+        defaults={run_defaults(@run_workflow)}
+      />
+    </div>
+    <:footer>
+      <p
+        :if={@run_workflow}
+        class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
+        data-testid="run-note"
+      >
+        {run_note(@run_workflow.level)}
+      </p>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(window_ids().run)}
+        data-testid="run-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={@run_workflow}
+        type="submit"
+        form={run_form_id(assigns) <> "-form"}
+        data-testid="run-start"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Starting…")}>
+          {gettext("Start the run")}
+        </Tailwind.working>
+      </button>
+    </:footer>
+  </UIAdapter.window>
+
+  <UIAdapter.window
+    id={window_ids().bulk}
+    title={bulk_title(@picked)}
+    sub={bulk_sub(@picked)}
+    request_close={JS.push("bulk_cancel")}
+    class="sm:w-[min(640px,calc(100vw-48px))]"
+  >
+    <form
+      :if={@picked && @picked.kind in ["lower_level", "move"]}
+      id="bulk-form"
+      phx-submit="bulk_form"
+      class="flex flex-col gap-4"
+      data-testid="bulk-form"
+    >
+      <input type="hidden" name="kind" value={@picked.kind} />
+      <div :if={@picked.kind == "lower_level"} class="flex flex-col gap-4">
+        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
+          {gettext("New level")}
+          <select
+            name="level"
+            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
+          >
+            <option :for={level <- 1..4} value={level}>
+              {gettext("Level %{level}", level: level)} · {Design.level(level).rule}
+            </option>
+          </select>
+          <span class="text-xs font-medium text-[#6f6d68]">
+            {gettext("A workflow that is already at or under this level stays as it is.")}
+          </span>
+        </label>
+        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
+          <span>{gettext("Why")} <span class="text-[#b3445c]">*</span></span>
+          <input
+            name="reason"
+            type="text"
+            maxlength="500"
+            placeholder={gettext("A check started to fail")}
+            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-medium"
+          />
+          <span :if={@bulk_error} role="alert" class="text-xs font-semibold text-[#a23a52]">
+            {@bulk_error}
+          </span>
+        </label>
+      </div>
+      <div :if={@picked.kind == "move"} class="flex flex-col gap-4">
+        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
+          {gettext("Project")}
+          <select
+            name="project_id"
+            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
+          >
+            <option :for={project <- @choices.projects} value={project.id}>
+              {project.label}
+            </option>
+          </select>
+        </label>
+        <Components.banner tone={:warn}>
+          {gettext(
+            "People who have a role only in the old project lose access to these workflows."
+          )}
+        </Components.banner>
+      </div>
+      <div class="flex justify-end gap-2">
+        <Components.action_button phx-click="bulk_cancel">{gettext("Cancel")}</Components.action_button>
+        <Components.action_button variant={:primary} type="submit">
+          {if @picked.kind == "move", do: gettext("Move them"), else: gettext("Lower the level")}
+        </Components.action_button>
+      </div>
+    </form>
+  </UIAdapter.window>
+
+  <Ask.window question={@question} />
+  <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+</div>

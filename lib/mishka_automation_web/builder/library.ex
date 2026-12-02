@@ -1,0 +1,177 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Library do
+  @moduledoc """
+  The workflow builder's library (#33) and what it shows for a step type: its icon, the colour of
+  its tile, and the small line under a step's name on the canvas. Every step type registered on
+  `"automation:step_types"` (`MishkaAutomation.StepTypes`) is drawn from here, an extension's as
+  well as the core's.
+
+  `steps/1` is the Steps tab of the library: every step type, in the section of the first step
+  family that claims it (`MishkaAutomation.StepFamily`, `MishkaAutomation.Plugins`), the families in
+  their order and the step types in theirs. A family that claims none is not shown. The Triggers
+  family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
+  there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
+  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepTypes.usable/1`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomationWeb.Builder.TriggerPart
+  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Design.Icons
+
+  @icons %{
+    "http" => "globe",
+    "health_check" => "check",
+    "delay" => "clock",
+    "condition" => "branch",
+    "approval" => "user",
+    "question" => "chat",
+    "fan_out" => "split",
+    "for_each" => "list",
+    "join" => "route"
+  }
+
+  @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}
+
+  # The design's library tones: the tile's background and its ink.
+  @colours %{
+    trigger: {"#e9f6ef", "#177a53"},
+    action: {"#f2f1ec", "#5c5a54"},
+    ai: {"#eeedfb", "#4f4bcc"},
+    checks: {"#eef1fb", "#3d55b8"},
+    human: {"#fdf3dc", "#8a5a00"},
+    cms: {"#fbf0e3", "#8a5a00"}
+  }
+
+  @doc """
+  The Steps tab: one entry per step type a family claims, each `%{type, label, icon, section,
+  section_label, tile, ink, line}`, where `section` is the family's key. The builder's palette
+  (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
+  """
+  @spec steps(map()) :: [map()]
+  def steps(ctx) do
+    families = Plugins.all(:step_families)
+    claimers = Enum.reverse(families)
+
+    by_family =
+      ctx
+      |> site()
+      |> StepTypes.usable()
+      |> Enum.map(&MishkaAutomation.StepType.info/1)
+      |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
+
+    for family <- families,
+        entry <- own(family) ++ Enum.map(Map.get(by_family, family, []), &step_entry/1) do
+      {tile, ink} = Map.get(@colours, family.tone(), @colours.action)
+
+      Map.merge(entry, %{
+        section: family.key(),
+        section_label: family.label(),
+        tile: tile,
+        ink: ink
+      })
+    end
+  end
+
+  # A master edits a workflow of any site: the library is the workflow's site's.
+  defp site(%{site_id: site_id}) when is_binary(site_id), do: site_id
+
+  defp site(%{id: id}) when is_binary(id) do
+    case Ash.get(MishkaAutomation.Workflow, id, action: :read_any, authorize?: false) do
+      {:ok, workflow} -> workflow.site_id
+      _gone -> nil
+    end
+  end
+
+  defp site(_ctx), do: nil
+
+  # The Triggers family holds the ways a workflow starts, which set its trigger
+  # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
+  defp own(family) do
+    case family.key() do
+      "triggers" -> TriggerPart.entries()
+      _other -> []
+    end
+  end
+
+  defp step_entry(info) do
+    %{
+      type: info.key,
+      label: info.label,
+      icon: icon(info.key),
+      svg: Icons.path(icon(info.key)),
+      line: info.summary
+    }
+  end
+
+  @doc "The tile colours `{background, ink}` of a tone `tone/1` gives."
+  @spec colours(String.t()) :: {String.t(), String.t()}
+  def colours(tone) do
+    key = Enum.find(Map.keys(@colours), &(Atom.to_string(&1) == tone)) || :action
+    Map.fetch!(@colours, key)
+  end
+
+  @doc "The design icon of a step type: its own, else its kind's."
+  @spec icon(String.t() | nil) :: String.t()
+  def icon(type) do
+    case Map.fetch(@icons, type) do
+      {:ok, icon} -> icon
+      :error -> kind_icon(type)
+    end
+  end
+
+  defp kind_icon(type) do
+    case kind(type) do
+      nil -> "bolt"
+      kind -> Design.step_kind(kind).icon
+    end
+  end
+
+  @doc "The colour of a step type's tile: `ai`, `human`, `checks` or `action`."
+  @spec tone(String.t() | nil) :: String.t()
+  def tone(type), do: Map.get(@tones, kind(type), "action")
+
+  @doc "The kind of a step type (`MishkaAutomation.StepType`), or `nil` when it is not installed."
+  @spec kind(String.t() | nil) :: MishkaAutomation.StepType.kind() | nil
+  def kind(type) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().kind
+      :error -> nil
+    end
+  end
+
+  @doc """
+  The small line under a step's name, read from the step as the draft holds it (`"type"`,
+  `"settings"`, `"retry"`): `new · not set up yet` while its settings do not build with its step
+  type's settings module, then its type and how often it is tried again when it fails
+  (`http · 2 retries`).
+  """
+  @spec line(map()) :: String.t()
+  def line(step) do
+    retries = (get_in(step, ["retry", "max_attempts"]) || 3) - 1
+
+    case {set_up?(step), retries} do
+      {false, _retries} -> gettext("new · not set up yet")
+      {true, 0} -> step["type"]
+      {true, n} -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
+    end
+  end
+
+  # A step type that is not installed shows its type; the draft's problems say the rest.
+  defp set_up?(%{"type" => type} = step) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> builds?(module.__step_type__().settings, step["settings"] || %{})
+      :error -> true
+    end
+  end
+
+  defp builds?(nil, _settings), do: true
+
+  defp builds?(settings_module, settings),
+    do: match?({:ok, _built}, settings_module.builder(settings))
+end

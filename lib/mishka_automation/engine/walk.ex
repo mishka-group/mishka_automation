@@ -1,0 +1,692 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Walk do
+  @moduledoc """
+  The engine's one cursor walker (ADR 0004): it runs the current step as a piece
+  (`MishkaAutomation.Engine.Piece`), follows the edge its outcome names, and goes on until its
+  cursor ends, fails, or waits. A run's cursor (`MishkaAutomation.Engine.Advance`) and a branch's
+  (`MishkaAutomation.Engine.Branches`) both walk with it; the cursor's owner, a module with the
+  `MishkaAutomation.Engine.Walk` callbacks, says how progress is written, what a step reads, what
+  a step the owner handles itself does, and what the end is.
+
+  ## What it writes, and when
+
+    * A `MishkaAutomation.StepRun` for each piece before it runs, settled after.
+    * The owner's progress when the cursor takes an edge, so a page follows it live and a job that
+      is run again starts where this one stopped. Running a piece again returns its saved answer,
+      so a repeat never runs a step twice.
+    * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, or before
+      the next attempt of a step that failed (with its backoff, doubled for each attempt). It
+      carries the key of the piece that opened it, so a job that runs again finds it instead of
+      opening a second one; the journal's lines of one moment carry keys too
+      (`MishkaAutomation.Engine.Lines`).
+
+  ## Rules on the way
+
+    * A step that answers `continue` (a checkpoint) is called again with it, each call its own
+      Durable execution; between calls the job may yield, and the next job goes on from the
+      checkpoint its step run keeps. Its time limit counts all its calls; one call is held to
+      `attempt_max_seconds`. Calls are not steps: they do not count toward `max_steps`.
+    * Before each step the cursor's nearest time limit (`deadline/1`) is compared with the clock,
+      with no query; past it, the owner says what happens (`timed_out/1`). One attempt ends by
+      that limit, and a wait (a person, a timer, a retry's pause) ends by it too.
+    * A wait with a time queues its own `:expire` job (`MishkaAutomation.Wait`) for that time, so
+      the cursor wakes when its time comes, not at the next minute; the trigger's scheduler stays
+      as the net under a lost job.
+    * One job never outlives Oban's Lifeline: before a step, a job that ran past
+      `slice_seconds`, or that has no room left for one more attempt, writes where it is and
+      queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
+      `attempt_max_seconds`.
+    * A step's outcome follows the one edge with that `on`; with none, the cursor has ended.
+      A person's step refused with no edge for it (`rejected`, or `timed_out`: nobody answered
+      in time) stops the cursor instead (`stopped/2`, #30: "Reject and stop the run"; "an ended
+      card is never approved").
+    * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
+      edge, or the cursor fails with the step's error.
+    * An edge with `max_visits` is taken at most that many times; one more goes to its
+      `exhausted_to`, or fails the cursor when it has none.
+    * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
+      for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
+      A run is sent back at most `loops.default` times (`MishkaAutomation.Defaults`, 2 unless
+      the config says otherwise); one more fails it with the cap's sentence. A new run begun at a
+      step (`MishkaAutomation.Engine.Advance.resume_at/3`) is no round.
+
+  Its writes are the engine's own: they carry AshOban's private context, which only those actions'
+  policies accept (`AshOban.Checks.AshObanInteraction`).
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_piece, :sliced]` after each call of a checkpointing step, with
+  `:run_id`, `:step_id` and `:branch_id`; measurements `:slice` and `:run_ms` (its time so far).
+
+  `[:mishka_cms, :automation_walk, :yielded]` when a job stops before a step and queues its
+  successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
+
+  `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
+  its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
+
+  `[:mishka_cms, :automation_wait, :opened]` when a cursor starts to wait, with `:site_id`,
+  `:run_id`, `:branch_id` (nil for a run's own wait), `:step_id`, `:kind` and `:purpose`;
+  measurement `:wait_ms`, the time until it ends by itself (0 when it has no time).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
+  alias MishkaAutomation.Shapes
+
+  @refused ["rejected", "timed_out"]
+
+  @typedoc """
+  A cursor on its way: its owner module, the run, the definition's steps (dumped, by id), its
+  edges and limits, the owner's `data`, the current step, the steps done, and what the owner keeps
+  beside them.
+  """
+  @type state :: map()
+
+  @doc "Whether the cursor may run its current step: `:go`, or the end to answer instead."
+  @callback check(state()) :: :go | {:stop, term()}
+
+  @doc "A step of a type the owner runs itself (a fan-out, a join), or `:walk` for a piece."
+  @callback own(type :: String.t(), state()) :: :walk | {:done, term()}
+
+  @doc "What the current step reads: the run's input and the steps done so far, at least."
+  @callback given(state()) :: map()
+
+  @doc "The scope of the cursor's pieces and what their step runs and waits carry."
+  @callback place(state()) :: %{scope: String.t(), branch_id: String.t() | nil}
+
+  @doc "Writes where the cursor is; answers the state with the row as written."
+  @callback progress!(state()) :: state()
+
+  @doc "A step asked a person: the run shows it waits for one."
+  @callback asked(state()) :: state()
+
+  @doc "The nearest time limit over the cursor (its run's, its group's, the groups' above), or nil."
+  @callback deadline(state()) :: DateTime.t() | nil
+
+  @doc "The cursor's time limit passed before its next step; answers what its job ends with."
+  @callback timed_out(state()) :: term()
+
+  @doc "The job stops before its next step and queues its successor; answers what it ends with."
+  @callback yielded(state()) :: term()
+
+  @doc "The cursor waits; answers what the owner's job ends with."
+  @callback waiting(state()) :: term()
+
+  @doc "The cursor reached its end (`nil`), or failed with a sentence."
+  @callback ended(state(), error :: String.t() | nil) :: term()
+
+  @doc "A person refused the current step and nothing follows that answer: the cursor stops, why."
+  @callback stopped(state(), reason :: String.t()) :: term()
+
+  @doc "Walks the cursor from its current step and answers what its owner ends with."
+  @spec walk(state()) :: term()
+  def walk(%{owner: owner, current: id} = state) do
+    with :go <- owner.check(state),
+         :go <- in_time(owner.deadline(state)),
+         :walk <- owner.own(state.steps[id]["type"], state),
+         :go <- fits(state) do
+      visit = get_in(state.data, ["visits", id]) || 1
+      attempt = get_in(state.data, ["attempts", id]) || 1
+
+      state
+      |> put_in_data(["visits", id], visit)
+      |> put_in_data(["attempts", id], attempt)
+      |> run_step(visit, attempt)
+    else
+      {:stop, answer} -> answer
+      {:done, answer} -> answer
+      :yield -> yield(state)
+      :late -> state.owner.timed_out(state)
+    end
+  end
+
+  defp in_time(nil), do: :go
+
+  defp in_time(deadline) do
+    case DateTime.compare(DateTime.utc_now(), deadline) do
+      :lt -> :go
+      _passed -> :late
+    end
+  end
+
+  # what is left of the cursor's time, in milliseconds; an attempt and a wait end by then
+  defp left(state) do
+    case state.owner.deadline(state) do
+      nil -> nil
+      deadline -> max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 1)
+    end
+  end
+
+  # A job yields before a step once it ran past its slice, or when one more attempt would not
+  # end before the job's timeout (`MishkaAutomation.Engine.Limits`).
+  defp fits(state) do
+    started = Map.get_lazy(state, :started_ms, fn -> System.monotonic_time(:millisecond) end)
+
+    case Limits.yield?(
+           started,
+           Map.get(state, :stepped, false),
+           System.monotonic_time(:millisecond)
+         ) do
+      true -> :yield
+      false -> :go
+    end
+  end
+
+  defp yield(state) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_walk, :yielded],
+      %{steps_done: state.steps_done},
+      %{
+        site_id: state.run.site_id,
+        run_id: state.run.id,
+        branch_id: state.owner.place(state).branch_id,
+        step_id: state.current
+      }
+    )
+
+    state.owner.yielded(state)
+  end
+
+  defp run_step(%{current: id, data: data, owner: owner} = state, visit, attempt) do
+    step = Map.fetch!(state.steps, id)
+    place = owner.place(state)
+
+    piece = %{
+      run_id: state.run.id,
+      scope: place.scope,
+      step: step,
+      visit: visit,
+      attempt: attempt,
+      data: owner.given(state),
+      resume: resume(data["resume"], id, visit),
+      sandbox: state.run.sandbox,
+      timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
+    }
+
+    step_run = record!(state, Map.put(piece, :input, received(piece, state)), place)
+    started(state.run, step, step_run, piece)
+    piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
+    state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
+
+    case allowed(step_run, step, state) do
+      :go ->
+        started = System.monotonic_time(:millisecond)
+        answer = Piece.run(piece)
+        ran = System.monotonic_time(:millisecond) - started
+        answered(answer, step_run, Map.put(piece, :ran_ms, ran), state)
+
+      {:stop, message} ->
+        answered({:failed, message}, step_run, piece, state)
+    end
+  end
+
+  # A step past its own time limit fails; otherwise the plugins before it may stop it, once per
+  # piece (a checkpointed call goes on unasked).
+  defp allowed(step_run, step, state) do
+    case over_time(step_run, step, state) do
+      nil when step_run.slices == 0 -> Hooks.before_run(state.run, step, step_run)
+      nil -> :go
+      message -> {:stop, message}
+    end
+  end
+
+  # A step's own time limit counts every one of its checkpointed calls together.
+  defp over_time(%{slices: 0}, _step, _state), do: nil
+
+  defp over_time(step_run, step, state) do
+    case Limits.step_ms(step, state.limits) do
+      limit when is_integer(limit) and step_run.run_ms >= limit ->
+        gettext("The step ran past its time limit.")
+
+      _within ->
+        nil
+    end
+  end
+
+  # What the attempt received, as its step run keeps it (no secret): its settings, the output of the
+  # step before it in this job, the run's input, and the answer it woke with.
+  defp received(piece, state) do
+    %{
+      "settings" => piece.step["settings"],
+      "previous" => Map.get(state, :last),
+      "input" => state.run.input,
+      "resume" => piece.resume
+    }
+    |> Map.reject(fn {_name, value} -> is_nil(value) end)
+    |> Lines.received()
+  end
+
+  # A piece's first call says it started; a call after a wait or a checkpoint goes on quietly.
+  defp started(run, step, %{slices: 0} = step_run, %{resume: nil}),
+    do: Lines.step_started(run, step, step_run)
+
+  defp started(_run, _step, _step_run, _piece), do: :ok
+
+  defp min_left(nil, ms), do: ms
+  defp min_left(left, ms), do: min(left, ms)
+
+  defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
+  defp resume(_resume, _id, _visit), do: nil
+
+  defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
+    output = Shapes.to_data(output)
+
+    case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
+      :ok -> done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
+      {:stop, message} -> answered({:failed, message}, step_run, piece, state)
+    end
+  end
+
+  defp answered({:continue, checkpoint}, step_run, piece, state) do
+    sliced =
+      step_run
+      |> Ash.Changeset.for_update(
+        :slice,
+        %{checkpoint: Shapes.to_data(checkpoint), ran_ms: piece.ran_ms},
+        state.opts
+      )
+      |> Ash.update!()
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_piece, :sliced],
+      %{slice: sliced.slices, run_ms: sliced.run_ms},
+      %{run_id: state.run.id, step_id: piece.step["id"], branch_id: state.place.branch_id}
+    )
+
+    walk(state)
+  end
+
+  defp answered({:wait, %{until: until}}, step_run, piece, state) do
+    settle!(state, step_run, %{state: :waiting})
+    wait = open_wait!(state, piece, %{kind: :timer, until: until})
+    Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
+    wait(state)
+  end
+
+  defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
+    settle!(state, step_run, %{state: :waiting})
+
+    wait =
+      open_wait!(state, piece, %{
+        kind: :decision,
+        until: decision.expires_at,
+        decision: Shapes.to_data(decision)
+      })
+
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+
+    state |> state.owner.asked() |> wait()
+  end
+
+  defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
+    step_run = settle!(state, step_run, %{state: :failed, error: message})
+    :ok = Hooks.on_error(state.run, piece.step, step_run, message)
+    retry = piece.step["retry"]
+
+    again(
+      piece.attempt < retry["max_attempts"],
+      retry,
+      message,
+      piece,
+      Map.put(state, :failed, step_run)
+    )
+  end
+
+  defp done(recorded?, outcome, output, step_run, piece, state) do
+    settled =
+      settle!(state, step_run, %{
+        state: :succeeded,
+        outcome: outcome,
+        output: output,
+        recorded: recorded?
+      })
+
+    Lines.step_done(state.run, piece.step, settled, outcome, recorded?, Map.get(piece, :ran_ms))
+
+    state
+    |> put_step(piece.step["id"], outcome, output)
+    |> go_on(outcome, output)
+  end
+
+  defp go_on(%{current: id} = state, "changes", %{"back_to" => to})
+       when is_binary(to) and is_map_key(state.steps, to) do
+    case edge(state, id, "changes") do
+      nil -> send_back(state, to)
+      _edge -> follow(state, "changes")
+    end
+  end
+
+  defp go_on(state, outcome, _output), do: follow(state, outcome)
+
+  @doc """
+  Sends the cursor back to step `to`, one more round of the run's sent-back count, or fails it
+  when the count reached `loops.default` (`MishkaAutomation.Defaults`).
+  """
+  @spec send_back(state(), String.t()) :: term()
+  def send_back(state, to) do
+    case sent_back(state.run, state.data) do
+      {:ok, round} ->
+        Lines.run_resumed(state.run, state.steps[to], round)
+
+        state
+        |> Map.update!(:data, &Map.put(&1, "sent_back", round))
+        |> move(to)
+
+      {:error, message} ->
+        fail(state, message)
+    end
+  end
+
+  @doc """
+  The round a run sent back once more would be (`{:ok, round}`), or the cap's sentence when it was
+  sent back `loops.default` times already.
+  """
+  @spec sent_back(map(), map()) :: {:ok, pos_integer()} | {:error, String.t()}
+  def sent_back(run, data) do
+    cap = MishkaAutomation.Defaults.get(run.site_id).loops.default
+    round = (data["sent_back"] || 0) + 1
+
+    case round > cap do
+      false ->
+        {:ok, round}
+
+      true ->
+        :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+          site_id: run.site_id,
+          run_id: run.id,
+          from: nil,
+          to: nil,
+          exhausted_to: nil
+        })
+
+        {:error, gettext("The run was sent back %{cap} times, its limit.", cap: cap)}
+    end
+  end
+
+  defp again(true, retry, message, piece, state) do
+    delay = retry["backoff_seconds"] * Integer.pow(2, piece.attempt - 1)
+    Lines.step_retried(state.run, piece.step, state.failed, message, delay)
+    until = DateTime.add(DateTime.utc_now(), delay, :second)
+    state = put_in_data(state, ["attempts", piece.step["id"]], piece.attempt + 1)
+    open_wait!(state, piece, %{kind: :timer, until: until, purpose: :retry})
+    wait(state)
+  end
+
+  defp again(false, _retry, message, piece, state) do
+    id = piece.step["id"]
+    Lines.step_failed(state.run, piece.step, state.failed, message)
+
+    case edge(state, id, "error") do
+      nil -> fail(state, gettext("Step %{id} failed: %{message}", id: id, message: message))
+      _edge -> state |> put_step(id, "error", %{"error" => message}) |> follow("error")
+    end
+  end
+
+  @doc "Follows the edge of the current step named `outcome`, or ends the cursor when it has none."
+  @spec follow(state(), String.t()) :: term()
+  def follow(%{current: id} = state, outcome) do
+    case edge(state, id, outcome) do
+      nil -> no_edge(state, outcome)
+      edge -> take(edge, state)
+    end
+  end
+
+  defp no_edge(%{current: id} = state, outcome) when outcome in @refused do
+    step = state.steps[id]
+
+    case human?(step["type"]) do
+      true -> state.owner.stopped(state, refused(step, outcome, Map.get(state, :last)))
+      false -> state.owner.ended(state, nil)
+    end
+  end
+
+  defp no_edge(state, _outcome), do: state.owner.ended(state, nil)
+
+  defp human?(type) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().kind == :human
+      :error -> false
+    end
+  end
+
+  defp refused(step, "rejected", %{"timeout" => true}), do: ended_card(step)
+  defp refused(step, "timed_out", _output), do: ended_card(step)
+
+  defp refused(step, "rejected", %{"note" => note}) when is_binary(note) and note != "",
+    do:
+      gettext("\"%{step}\" was rejected: %{note}",
+        step: step_name(step),
+        note: String.trim_trailing(note, ".")
+      )
+
+  defp refused(step, "rejected", _output),
+    do: gettext("\"%{step}\" was rejected", step: step_name(step))
+
+  defp ended_card(step),
+    do:
+      gettext("Nobody answered \"%{step}\" in time, and an ended card is never approved",
+        step: step_name(step)
+      )
+
+  defp step_name(%{"name" => name}) when is_binary(name) and name != "", do: name
+  defp step_name(%{"id" => id}), do: id
+
+  defp take(edge, state) do
+    key = "#{edge.from}>#{edge.to}:#{edge.on}"
+    taken = (get_in(state.data, ["edges", key]) || 0) + 1
+    over(edge.max_visits && taken > edge.max_visits, edge, key, taken, state)
+  end
+
+  defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
+    message =
+      gettext("The loop from %{from} to %{to} reached its limit.", from: edge.from, to: edge.to)
+
+    fail(state, message)
+  end
+
+  defp over(true, edge, _key, _taken, state) do
+    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      from: edge.from,
+      to: edge.to,
+      exhausted_to: edge.exhausted_to
+    })
+
+    move(state, edge.exhausted_to)
+  end
+
+  defp over(_within, edge, key, taken, state) do
+    state
+    |> put_in_data(["edges", key], taken)
+    |> move(edge.to)
+  end
+
+  defp move(state, to) do
+    visit = (get_in(state.data, ["visits", to]) || 0) + 1
+
+    state =
+      state
+      |> put_in_data(["visits", to], visit)
+      |> put_in_data(["attempts", to], 1)
+      |> Map.put(:current, to)
+
+    state
+    |> state.owner.progress!()
+    |> Map.put(:progressed, true)
+    |> walk()
+  end
+
+  @doc "The edge from `from` on `on`, or nil."
+  @spec edge(state(), String.t(), String.t()) :: map() | nil
+  def edge(state, from, on), do: Enum.find(state.edges, &(&1.from == from and &1.on == on))
+
+  @doc "Keeps a step's outcome and output in the cursor's data and counts it as done."
+  @spec put_step(state(), String.t(), String.t(), term()) :: state()
+  def put_step(state, id, outcome, output) do
+    state
+    |> put_in_data(["steps", id], %{"outcome" => outcome, "output" => output})
+    |> Map.update!(:data, &Map.delete(&1, "resume"))
+    |> Map.update!(:steps_done, &(&1 + 1))
+    |> Map.put(:last, output)
+  end
+
+  @doc "Puts `value` at `[group, key]` of the cursor's data."
+  @spec put_in_data(state(), [String.t()], term()) :: state()
+  def put_in_data(state, [group, key], value) do
+    data = Map.update(state.data, group, %{key => value}, &Map.put(&1, key, value))
+    %{state | data: data}
+  end
+
+  @doc """
+  Records the current step as settled when its owner ran it itself (a join), with `attributes`
+  (`state`, `outcome`, `output`, `error`).
+  """
+  @spec record_step!(state(), map()) :: MishkaAutomation.StepRun.t()
+  def record_step!(%{current: id, owner: owner} = state, attributes) do
+    place = owner.place(state)
+
+    piece = %{
+      run_id: state.run.id,
+      scope: place.scope,
+      step: state.steps[id],
+      visit: get_in(state.data, ["visits", id]) || 1,
+      attempt: 1
+    }
+
+    state |> record!(piece, place) |> then(&settle!(state, &1, attributes))
+  end
+
+  @doc "Moves the cursor to `to` (a new visit), writes where it is, and walks on."
+  @spec jump(state(), String.t()) :: term()
+  def jump(state, to), do: move(state, to)
+
+  @doc "Fails the cursor with a sentence."
+  @spec fail(state(), String.t()) :: term()
+  def fail(state, message), do: state.owner.ended(state, message)
+
+  defp wait(state) do
+    state
+    |> Map.update!(:data, &Map.delete(&1, "resume"))
+    |> state.owner.waiting()
+  end
+
+  defp record!(state, piece, place) do
+    MishkaAutomation.StepRun
+    |> Ash.Changeset.for_create(
+      :record,
+      %{
+        run_id: piece.run_id,
+        branch_id: place.branch_id,
+        step_id: piece.step["id"],
+        type: piece.step["type"],
+        visit: piece.visit,
+        attempt: piece.attempt,
+        key: Piece.key(piece.scope, piece.step["id"], piece.visit),
+        execution_id: Piece.execution_id(piece),
+        input: Map.get(piece, :input)
+      },
+      state.opts
+    )
+    |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
+  end
+
+  defp settle!(state, step_run, attributes) do
+    step_run
+    |> Ash.Changeset.for_update(
+      :settle,
+      Map.put(attributes, :finished_at, DateTime.utc_now()),
+      state.opts
+    )
+    |> Ash.update!()
+  end
+
+  # A wait carries the key of the piece that opened it: a job that runs again (a crash before its
+  # last write, then Oban's retry) gets the saved answer of the piece and finds its wait, so it
+  # opens no second card and queues nothing again.
+  defp open_wait!(state, piece, attributes) do
+    key = Piece.durable_id(piece)
+
+    case opened(state, key) do
+      nil -> open_new!(state, piece, Map.put(attributes, :key, key))
+      wait -> wait
+    end
+  end
+
+  defp opened(state, key) do
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(:engine_read, %{}, state.opts)
+    |> Ash.Query.filter(key == ^key)
+    |> Ash.read_one!()
+  end
+
+  defp open_new!(state, piece, attributes) do
+    attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
+
+    wait =
+      MishkaAutomation.Wait
+      |> Ash.Changeset.for_create(
+        :open,
+        Map.merge(attributes, %{
+          run_id: piece.run_id,
+          branch_id: state.place.branch_id,
+          step_id: piece.step["id"],
+          visit: piece.visit
+        }),
+        state.opts
+      )
+      |> Ash.create!()
+
+    :ok = wake_at(wait)
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_wait, :opened],
+      %{wait_ms: wait_ms(wait.until)},
+      %{
+        site_id: wait.site_id,
+        run_id: wait.run_id,
+        branch_id: wait.branch_id,
+        step_id: wait.step_id,
+        kind: wait.kind,
+        purpose: wait.purpose
+      }
+    )
+
+    wait
+  end
+
+  # A wait with a time queues its own `:expire` job for that time, so a delay of ten seconds ends
+  # after ten seconds; the trigger's scheduler (every minute) stays as the net under a lost job.
+  defp wake_at(%{until: nil}), do: :ok
+
+  defp wake_at(wait) do
+    AshOban.run_trigger(wait, :expire, scheduled_at: wait.until)
+    :ok
+  end
+
+  # A person's card keeps its own expiry when the run does not count time waiting for a person
+  # (`MishkaAutomation.Defaults`, `runs.count_waiting`): only a branch's own limit holds it. Every
+  # other wait ends by the cursor's nearest limit.
+  defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
+    do: state |> Map.get(:branch) |> branch_deadline()
+
+  defp wait_cap(state, _attributes), do: state.owner.deadline(state)
+
+  defp branch_deadline(%{deadline_at: deadline}), do: deadline
+  defp branch_deadline(_none), do: nil
+
+  defp earliest(until, nil), do: until
+  defp earliest(nil, deadline), do: deadline
+
+  defp earliest(until, deadline),
+    do: if(DateTime.compare(until, deadline) == :gt, do: deadline, else: until)
+
+  defp wait_ms(nil), do: 0
+  defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
+end

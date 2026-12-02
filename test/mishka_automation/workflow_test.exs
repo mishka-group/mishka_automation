@@ -1,0 +1,378 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.WorkflowTest do
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.{Version, Workflow}
+
+  @area "admin:dashboard:automation:workflow"
+
+  @steps [
+    %{
+      "id" => "fetch",
+      "group" => "main",
+      "type" => "http",
+      "name" => "Fetch",
+      "settings" => %{"url" => "https://example.com"}
+    },
+    %{
+      "id" => "ask",
+      "group" => "main",
+      "type" => "approval",
+      "name" => "Ask",
+      "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+    }
+  ]
+
+  setup do
+    site = create_site!()
+    other = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    publisher = create_user_with_permissions!([@area], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: project.id, user_id: publisher.id, role: :publisher},
+      actor: admin,
+      tenant: site.id
+    )
+
+    %{
+      site: site,
+      other: other,
+      project: project,
+      publisher: publisher,
+      stranger: create_user_with_permissions!([@area], site_id: other.id),
+      nobody: create_user!(site_id: site.id),
+      master: create_user_with_permissions!(["admin:dashboard:*"])
+    }
+  end
+
+  defp create(ctx, params, actor \\ nil) do
+    in_project = Map.put_new(params, :project_id, ctx.project.id)
+
+    MishkaAutomation.create_workflow(in_project,
+      actor: actor || ctx.publisher,
+      tenant: ctx.site.id
+    )
+  end
+
+  defp act(ctx, workflow, action, params \\ %{}, actor \\ nil) do
+    opts = [actor: actor || ctx.publisher, tenant: ctx.site.id]
+
+    case action do
+      :save_draft ->
+        MishkaAutomation.save_draft(workflow, params.draft, opts)
+
+      :restore ->
+        MishkaAutomation.restore_workflow(
+          workflow,
+          params.version_id,
+          Map.delete(params, :version_id),
+          opts
+        )
+
+      :publish ->
+        MishkaAutomation.publish_workflow(workflow, params, opts)
+
+      :pause ->
+        MishkaAutomation.pause_workflow(workflow, params, opts)
+
+      :resume ->
+        MishkaAutomation.resume_workflow(workflow, params, opts)
+
+      :archive ->
+        MishkaAutomation.archive_workflow(workflow, params, opts)
+
+      :unarchive ->
+        MishkaAutomation.unarchive_workflow(workflow, params, opts)
+    end
+  end
+
+  defp good_draft(name \\ "Digest") do
+    %{
+      "meta" => %{"name" => name},
+      "trigger" => %{"type" => "manual"},
+      "steps" => @steps,
+      "groups" => [%{"key" => "main", "name" => "Main"}]
+    }
+  end
+
+  defp versions(ctx, workflow) do
+    workflow.id
+    |> MishkaAutomation.list_versions!(actor: ctx.publisher, tenant: ctx.site.id)
+    |> Enum.reverse()
+  end
+
+  test "starts as a draft with its problems listed, and the person who made it", ctx do
+    assert {:ok, workflow} = create(ctx, %{name: "  Morning digest  "})
+
+    assert workflow.state == :draft
+    assert workflow.name == "Morning digest"
+    assert workflow.created_by_id == ctx.publisher.id
+    assert workflow.owner_id == ctx.publisher.id
+    assert workflow.project_id == ctx.project.id
+    assert workflow.draft["meta"]["name"] == "Morning digest"
+    assert workflow.draft["trigger"] == %{"type" => "manual"}
+    assert [%{"field" => "steps"} | _] = workflow.draft_problems
+  end
+
+  test "starts from a given draft, whose name it takes when none is given", ctx do
+    assert {:ok, workflow} = create(ctx, %{draft: good_draft("Imported")})
+    assert workflow.name == "Imported"
+    assert workflow.draft_problems == []
+  end
+
+  test "saving a draft keeps it even when it does not build yet, and reads name and level", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Digest"})
+    broken = Map.put(good_draft("Renamed"), "pipes", [%{"from" => "main", "to" => "ghost"}])
+    broken = Map.put(broken, "limits", %{"level" => 3})
+
+    assert {:ok, saved} = act(ctx, workflow, :save_draft, %{draft: broken})
+    assert saved.draft == broken
+    assert saved.name == "Renamed"
+    assert saved.level == 3
+    assert [%{"pipe" => 1, "message" => message}] = saved.draft_problems
+    assert message =~ "group"
+  end
+
+  test "publishing refuses a draft that does not build, and makes nothing", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Digest"})
+    assert {:error, error} = act(ctx, workflow, :publish, %{note: "first"})
+    assert Exception.message(error) =~ "step"
+    assert versions(ctx, workflow) == []
+  end
+
+  test "a draft with keys a workflow does not have is refused in plain words", ctx do
+    old_shape =
+      good_draft()
+      |> Map.put("edges", [])
+      |> put_in(["steps", Access.at(0), "position"], %{"x" => 0, "y" => 0})
+
+    {:ok, workflow} = create(ctx, %{draft: old_shape})
+    messages = Enum.map(workflow.draft_problems, & &1["message"])
+
+    assert messages != []
+    refute Enum.any?(messages, &(&1 =~ "Unauthorized"))
+    assert Enum.any?(messages, &(&1 =~ "edges"))
+
+    assert {:error, error} = act(ctx, workflow, :publish, %{note: "first"})
+    refute Exception.message(error) =~ "Unauthorized"
+    assert Exception.message(error) =~ "edges"
+  end
+
+  test "a required field left empty is named in plain words", ctx do
+    draft = Map.put(good_draft(), "trigger", %{"type" => "schedule", "settings" => %{}})
+    {:ok, workflow} = create(ctx, %{draft: draft})
+
+    assert [%{"message" => message}] = workflow.draft_problems
+    refute message =~ "Please submit required fields"
+    assert message =~ "Cron"
+  end
+
+  test "publishing makes numbered versions with counts, and a draft becomes active", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+
+    assert {:ok, published} = act(ctx, workflow, :publish, %{note: "First"})
+    assert published.state == :active
+
+    assert [%Version{number: 1, note: "First", step_count: 2, tool_count: 1} = v1] =
+             versions(ctx, workflow)
+
+    assert published.live_version_id == v1.id
+    assert v1.published_by_id == ctx.publisher.id
+
+    changed = put_in(good_draft(), ["steps", Access.at(0), "name"], "Fetch it")
+    {:ok, saved} = act(ctx, published, :save_draft, %{draft: changed})
+    {:ok, again} = act(ctx, saved, :publish, %{})
+
+    assert [%Version{number: 1}, %Version{number: 2} = v2] = versions(ctx, workflow)
+    assert again.live_version_id == v2.id
+  end
+
+  test "each publish is a telemetry span with its outcome", ctx do
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_publish, :stop]])
+
+    {:ok, broken} = create(ctx, %{name: "Broken"})
+    {:error, _} = act(ctx, broken, :publish)
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    {:ok, _} = act(ctx, workflow, :publish)
+
+    broken_id = broken.id
+    workflow_id = workflow.id
+
+    assert_received {[:mishka_cms, :automation_publish, :stop], ^ref, _,
+                     %{workflow_id: ^broken_id, outcome: :refused, source: :draft}}
+
+    assert_received {[:mishka_cms, :automation_publish, :stop], ^ref, _,
+                     %{workflow_id: ^workflow_id, outcome: :published}}
+  end
+
+  test "every change is broadcast in gervaz's realtime shape and for the workflow", ctx do
+    endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
+    site_topic = "automation:workflow:#{ctx.site.id}:created"
+    endpoint.subscribe(site_topic)
+    endpoint.subscribe("automation:workflow:created")
+    endpoint.subscribe("automation:workflow:#{ctx.site.id}:updated")
+
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      topic: ^site_topic,
+      payload: %Ash.Notifier.Notification{data: %{id: id}}
+    }
+
+    assert id == workflow.id
+    assert_receive %Phoenix.Socket.Broadcast{topic: "automation:workflow:created"}
+
+    endpoint.subscribe("automation:workflow:#{workflow.id}")
+    endpoint.subscribe("automation:version:#{workflow.id}:published")
+    {:ok, _} = act(ctx, workflow, :publish, %{})
+
+    one = "automation:workflow:#{workflow.id}"
+    updated = "automation:workflow:#{ctx.site.id}:updated"
+    assert_receive %Phoenix.Socket.Broadcast{topic: ^one, event: "publish"}
+    assert_receive %Phoenix.Socket.Broadcast{topic: ^updated, event: "publish"}
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      event: "create",
+      payload: %{data: %Version{number: 1}}
+    }
+  end
+
+  test "restoring publishes an old version again as a new one", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft("One")})
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+    [v1] = versions(ctx, workflow)
+    {:ok, workflow} = act(ctx, workflow, :save_draft, %{draft: good_draft("Two")})
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+
+    assert {:ok, restored} = act(ctx, workflow, :restore, %{version_id: v1.id})
+    assert [_, _, %Version{number: 3, note: note} = v3] = versions(ctx, workflow)
+    assert note =~ "1"
+    assert v3.definition == v1.definition
+    assert restored.live_version_id == v3.id
+    assert restored.name == "One"
+  end
+
+  test "publishing keeps the groups and pipes on the version, and the draft gets them back",
+       ctx do
+    draft =
+      good_draft()
+      |> Map.put("groups", [
+        %{"key" => "main", "name" => "Main"},
+        %{"key" => "share", "name" => "Share", "mode" => "together"}
+      ])
+      |> Map.update!("steps", &(&1 ++ [Map.merge(hd(&1), %{"id" => "post", "group" => "share"})]))
+      |> Map.put("pipes", [%{"from" => "main", "to" => "share", "on" => "approved"}])
+
+    {:ok, workflow} = create(ctx, %{draft: draft})
+    {:ok, published} = act(ctx, workflow, :publish, %{})
+
+    assert [%Version{definition: stored, step_count: 3}] = versions(ctx, workflow)
+    assert [%{"key" => "main"}, %{"key" => "share", "mode" => "together"}] = stored["groups"]
+    assert [%{"from" => "main", "to" => "share", "on" => "approved"}] = stored["pipes"]
+    assert Enum.any?(stored["steps"], &(&1["id"] == "share__join"))
+
+    assert Enum.map(published.draft["steps"], & &1["id"]) == ["fetch", "ask", "post"]
+    assert length(published.draft["groups"]) == 2
+    assert published.draft_problems == []
+  end
+
+  test "restoring refuses another workflow's version", ctx do
+    {:ok, first} = create(ctx, %{draft: good_draft()})
+    {:ok, first} = act(ctx, first, :publish, %{})
+    [version] = versions(ctx, first)
+    {:ok, second} = create(ctx, %{draft: good_draft()})
+
+    assert {:error, _} = act(ctx, second, :restore, %{version_id: version.id})
+  end
+
+  test "pause, resume, archive, unarchive and delete follow the states", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    assert {:error, _} = act(ctx, workflow, :pause, %{reason: "x"})
+
+    {:ok, workflow} = act(ctx, workflow, :publish, %{})
+    assert {:ok, paused} = act(ctx, workflow, :pause, %{reason: "  Too   noisy "})
+    assert paused.state == :paused
+    assert paused.paused_reason == "Too noisy"
+    assert paused.paused_by_id == ctx.publisher.id
+
+    {:ok, still_paused} = act(ctx, paused, :publish, %{})
+    assert still_paused.state == :paused
+
+    assert {:ok, active} = act(ctx, still_paused, :resume)
+    assert active.state == :active and is_nil(active.paused_reason)
+
+    assert {:error, _} = act(ctx, active, :archive, %{reason: String.duplicate("x", 501)})
+    assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
+    assert archived.state == :archived and archived.archived_at
+    assert {:error, _} = act(ctx, archived, :save_draft, %{draft: good_draft()})
+
+    assert {:ok, back} = act(ctx, archived, :unarchive)
+    assert back.state == :paused and is_nil(back.archived_at)
+
+    {:ok, archived} = act(ctx, back, :archive)
+
+    assert :ok =
+             MishkaAutomation.destroy_workflow(archived,
+               actor: ctx.publisher,
+               tenant: ctx.site.id
+             )
+
+    assert versions(ctx, workflow) == []
+  end
+
+  test "a draft that was never published comes back from the archive as a draft", ctx do
+    {:ok, workflow} = create(ctx, %{name: "Idea"})
+    {:ok, archived} = act(ctx, workflow, :archive)
+    assert {:ok, %Workflow{state: :draft}} = act(ctx, archived, :unarchive)
+  end
+
+  describe "who may do what" do
+    test "a user without the permission can neither make nor see one", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} = create(ctx, %{name: "No"}, ctx.nobody)
+      {:ok, _} = create(ctx, %{name: "Yes"})
+      assert {:ok, []} = MishkaAutomation.list_workflows(actor: ctx.nobody, tenant: ctx.site.id)
+    end
+
+    test "a user of another site sees nothing of this site, and cannot write into it", ctx do
+      {:ok, _} = create(ctx, %{name: "Ours"})
+
+      assert {:ok, []} =
+               MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.other.id)
+
+      assert {:ok, []} = MishkaAutomation.list_workflows(actor: ctx.stranger, tenant: ctx.site.id)
+      assert {:error, _refused} = create(ctx, %{name: "Theirs"}, ctx.stranger)
+    end
+
+    test "a master reads every site's workflows under that site", ctx do
+      {:ok, workflow} = create(ctx, %{name: "Ours"})
+
+      assert {:ok, [found]} =
+               MishkaAutomation.list_workflows(actor: ctx.master, tenant: ctx.site.id)
+
+      assert found.id == workflow.id
+    end
+
+    test "no one makes a version except by publishing", ctx do
+      {:ok, workflow} = create(ctx, %{draft: good_draft()})
+
+      {:ok, built} = MishkaAutomation.Workflow.Draft.definition(good_draft())
+      definition = MishkaAutomation.Workflow.Definition.dump(built)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Version
+               |> Ash.Changeset.for_create(
+                 :create,
+                 %{workflow_id: workflow.id, number: 9, definition: definition},
+                 actor: ctx.master,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+    end
+  end
+end
