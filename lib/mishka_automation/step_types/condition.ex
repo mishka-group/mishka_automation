@@ -58,6 +58,19 @@ defmodule MishkaAutomation.StepTypes.Condition do
   @impl MishkaAutomation.StepType
   def setup_form, do: MishkaAutomation.Builder.ConditionSetup
 
+  defmodule Output do
+    @moduledoc "What a condition hands on: whether its rules held."
+    use GuardedStruct
+
+    guardedstruct do
+      field :holds, boolean(), derives: "validate(boolean)", doc: "Whether its rules held."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "Whether its rules held."
+  def output, do: Output
+
   @impl MishkaAutomation.StepType
   def label, do: gettext("Choose a path")
 

@@ -66,6 +66,17 @@ may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Rou
 (`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
 own (`routes.ex` and `sidebar_menu.ex` hold every one).
 
+## One step type and the link to it
+
+A step's type name links to One step type (#63) wherever a page shows it (the builder's Step tab,
+One workflow's step drawer, One run's step record): `MishkaAutomationWeb.Routes.step_type_path(key)`,
+or the component `<MishkaAutomationWeb.StepType.Parts.type_link key={step.type} />` (its label in
+`inner_block`, the key when empty). Add `?tab=form|used|hooks` with
+`RecordPage.tab_path(Routes.step_type_path(key), %{}, "form")`. Any key opens: one no plugin brings
+is a missing step type, never an error. The page reads `MishkaAutomation.StepType.Record.of/2`; a
+step type off on a site is `MishkaAutomation.StepTypeSwitch` (`StepTypes.usable/1` for a library,
+`StepTypes.off_keys/1` for a check).
+
 ## The table of runs
 
 The Runs page (#29) and One workflow's Runs tab (#56) draw one table, `MishkaAutomationWeb.Runs.Table`:
@@ -82,6 +93,17 @@ One run (`Runs.Show`) is the model of a record page that follows a moving record
 page (`MishkaAutomationWeb.Run.Page.read/2`), its blocks worked out from it without another query,
 its step record's tabs as `automation.run` `:tab` parts, and every live burst read once with
 `LivePage.soon/2` plus the lines after the last `seq` it holds (`RunEvent :after_seq`).
+
+## A part of the Settings page
+
+A Settings part is a LiveComponent on `automation.settings`'s `:section` (Connections 20, Triggers
+30, Limits 50; `MishkaAutomationWeb.Settings.Parts`). The page hands it every message it does not
+answer itself as `send_update(component, id: "settings-section", heard: message)`: its gervaz
+forms' and tables' messages and the broadcasts its table follows. A part asks a question with
+`send(self(), {:settings_ask, confirm, fun})` and opens or closes a window it draws with
+`send(self(), {:settings_window, :open | :close, id})` (`MishkaCmsCoreWeb.Live.Admin.Windows`, so
+closing a window whose form holds changes asks first). A part whose form sits on the page, not in a
+window, adds its form id's prefix to the page's `Windows.attach(outside: [...])`, as Limits does.
 
 ## A shared resource grows by a fragment
 

@@ -98,9 +98,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       socket
       |> assign(:params, own)
       |> assign(:url_state, url_state)
+      |> open_new(params)
 
     {:noreply, new_socket}
   end
+
+  # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" asks,
+  # then leaves the address, so a reload does not open it again.
+  defp open_new(socket, %{"new" => "1"}) do
+    case connected?(socket) do
+      true -> socket |> Windows.open(@new_window) |> patch(%{}, false)
+      false -> socket
+    end
+  end
+
+  defp open_new(socket, _params), do: socket
 
   ## The address
 
