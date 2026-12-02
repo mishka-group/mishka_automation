@@ -61,3 +61,4 @@
 - The bell's "Your export is ready" downloads the file in place, so the page that was open stays live.
 - A decision card's time left (Decisions and One run's waiting panel) turns amber in the browser once less than an hour is left, as it ticks.
 - One workflow asks "Discard your changes?" before it changes tab while its Settings tab holds changes.
+- Triggers offer and read every IANA time zone (the core brings `tz`), and the Runs page's "Today" starts at midnight in the site's trigger time zone (`automation.triggers.timezone`).

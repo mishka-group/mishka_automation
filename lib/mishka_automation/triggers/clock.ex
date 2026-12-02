@@ -7,10 +7,10 @@ defmodule MishkaAutomation.Triggers.Clock do
   When a schedule fires next: its cron line (`crontab`) read in its time zone, answered in UTC,
   always strictly after the time given, at the start of a minute.
 
-  A time zone needs the host's time zone database (`config :elixir, :time_zone_database`); without
-  one only UTC is known, and a schedule in another zone is read in UTC
-  (`MishkaAutomationWeb.Templates.WorkflowParts.timezone_options/0` offers only the zones the
-  server knows).
+  Every IANA zone is known: the core makes `tz` Elixir's time zone database at boot
+  (`MishkaCmsCore.Application.put_time_zone_database/0`), and
+  `MishkaAutomationWeb.Templates.WorkflowParts.timezone_options/0` offers the zones it knows. A
+  zone it does not know is read as UTC.
   """
 
   alias Crontab.CronExpression.Parser

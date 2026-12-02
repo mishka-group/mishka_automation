@@ -94,14 +94,40 @@ defmodule MishkaAutomation.Run.List do
   def range(_word), do: "today"
 
   @doc """
-  When `range` starts: the start of today (UTC) for `today`, seven and thirty days before `now`
-  for `week` and `month`.
+  When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
+  site's, `zone/1`), seven and thirty days before `now` for `week` and `month`.
   """
-  @spec since(String.t(), DateTime.t()) :: DateTime.t()
-  def since(range, now \\ DateTime.utc_now())
-  def since("week", now), do: DateTime.add(now, -7, :day)
-  def since("month", now), do: DateTime.add(now, -30, :day)
-  def since(_today, now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+  @spec since(String.t(), DateTime.t(), String.t()) :: DateTime.t()
+  def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
+  def since("week", now, _zone), do: DateTime.add(now, -7, :day)
+  def since("month", now, _zone), do: DateTime.add(now, -30, :day)
+
+  def since(_today, now, zone) do
+    with {:ok, local} <- DateTime.shift_zone(now, zone),
+         {:ok, midnight} <- midnight(DateTime.to_date(local), zone),
+         {:ok, start} <- DateTime.shift_zone(midnight, "Etc/UTC") do
+      %{start | microsecond: {0, 6}}
+    else
+      _unknown_zone -> %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+    end
+  end
+
+  defp midnight(date, zone) do
+    case DateTime.new(date, ~T[00:00:00], zone) do
+      {:ok, at} -> {:ok, at}
+      {:ambiguous, first, _second} -> {:ok, first}
+      {:gap, _before, just_after} -> {:ok, just_after}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  The time zone a site's day is read in: its triggers' zone (`automation.triggers.timezone`,
+  `MishkaAutomation.Triggers.Defaults`), the global one for `nil` (every site, on All sites).
+  """
+  @spec zone(String.t() | map() | nil) :: String.t()
+  def zone(%{id: site_id}), do: zone(site_id)
+  def zone(site_id), do: MishkaAutomation.Triggers.Defaults.get("timezone", site_id)
 
   @doc "The mishka_installer event another extension filters the list on, see `extra/2`."
   @spec filters_event() :: String.t()
@@ -204,7 +230,7 @@ defmodule MishkaAutomation.Run.List do
   defp starter(query, _word), do: query
 
   defp in_range(query, range) when range in @ranges do
-    since = since(range)
+    since = since(range, DateTime.utc_now(), zone(query.tenant))
     Ash.Query.filter(query, inserted_at >= ^since)
   end
 
@@ -267,7 +293,7 @@ defmodule MishkaAutomation.Run.List do
   @spec tiles(map(), keyword()) :: tiles()
   def tiles(user, opts \\ []) do
     range = range(opts[:range])
-    since = since(range)
+    since = since(range, DateTime.utc_now(), zone(user.site_id))
     workflow_id = opts[:workflow_id]
 
     runs = runs(user, since, workflow_id)
