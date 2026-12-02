@@ -26,7 +26,9 @@ defmodule MishkaAutomation.StepRun do
     fragments: [
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track X
-      MishkaAutomation.Resources.Fragments.StepRunRecord
+      MishkaAutomation.Resources.Fragments.StepRunRecord,
+      # Track B
+      MishkaAutomation.Resources.Fragments.StepRunKept
     ]
 
   alias MishkaAutomation.Resources.Changes
@@ -279,7 +281,7 @@ defmodule MishkaAutomation.StepRun do
       allow_nil? false
       public? true
       default :running
-      constraints one_of: [:running, :succeeded, :failed, :waiting, :skipped, :cancelled]
+      constraints one_of: [:running, :succeeded, :failed, :waiting, :skipped, :cancelled, :kept]
     end
 
     attribute :outcome, :string, public?: true

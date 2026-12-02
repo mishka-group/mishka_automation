@@ -124,7 +124,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
             </span>
           </span>
           <a
-            href={"/admin/dashboard/automation/runs/#{row.run_id}"}
+            href={
+              MishkaAutomationWeb.Run.Page.path(row.run_id, %{"step" => row.step_id, "tab" => "log"})
+            }
+            data-testid="step-log-open"
             class="text-[11px] font-bold text-[#4f4bcc]"
           >
             {gettext("Open the log")}

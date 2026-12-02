@@ -62,6 +62,8 @@ defmodule MishkaAutomation do
       define :get_run, action: :read, get_by: :id
       define :list_runs, action: :read
       define :cancel_run, action: :cancel
+      # Track B
+      define :start_run_from, action: :start_from, args: [:run_id]
     end
 
     resource MishkaAutomation.StepRun do
