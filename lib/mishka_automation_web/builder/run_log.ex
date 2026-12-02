@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Builder.RunLog do
   @moduledoc """
   The run log (#33): the latest run of the workflow in one line, `run {id} · {what it is doing}`,
-  with "Open the run". Opened by the toolbar's live link (a `{:drawer, module}` of
+  with "Open the run"; before the first run, "Try it in the sandbox", to the workflow's page
+  where its Try it starts one. Opened by the toolbar's live link (a `{:drawer, module}` of
   `MishkaAutomationWeb.Builder.WorkflowKind`); it reads the builder's overlay
   (`MishkaAutomationWeb.Builder.Live`), so it follows the run as it moves.
   """
@@ -41,6 +42,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
           {gettext("no run yet · try it in the sandbox to see one here")}
         </span>
       </div>
+      <a
+        :if={is_nil(@run)}
+        data-testid="run-log-try"
+        href={MishkaAutomationWeb.Routes.workflow_path(@session.resource_id)}
+        class="text-[12.5px] font-bold text-[#4f4bcc]"
+      >
+        {gettext("Try it in the sandbox")}
+      </a>
       <a
         :if={@run}
         href={MishkaAutomationWeb.Routes.run_path(@run.id)}

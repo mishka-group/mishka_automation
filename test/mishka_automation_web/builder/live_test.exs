@@ -5,6 +5,8 @@
 defmodule MishkaAutomationWeb.Builder.LiveTest do
   use MishkaAutomation.DataCase, async: true
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Builder.Live
 
@@ -74,6 +76,20 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert opts[:ports][:anchor] == :header
     assert Enum.sort(opts[:ports][:sides]) == [:bottom, :left, :right, :top]
     assert opts[:edge][:corner] == 2
+  end
+
+  test "the run log of a workflow that never ran leads to the sandbox, on the workflow's page" do
+    html =
+      render_component(MishkaAutomationWeb.Builder.RunLog,
+        id: "run-log",
+        overlay: %{shown?: true, run: nil},
+        session: %{resource_id: "wf-1"}
+      )
+
+    link = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=run-log-try]")
+
+    assert LazyHTML.attribute(link, "href") == ["/admin/dashboard/automation/workflows/wf-1"]
+    assert LazyHTML.text(link) =~ "Try it"
   end
 
   test "a workflow that never ran opens with no run", %{ctx: ctx} do

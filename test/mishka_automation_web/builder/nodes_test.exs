@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.NodesTest do
+  @moduledoc """
+  The words a pipe's label draws are the words the canvas makes room for: a loop's name with its
+  cap, so the router and Tidy up size its pill for "Redo, max 3", not for "Redo".
+  """
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
+  alias MishkaAutomationWeb.Builder.{Nodes, WorkflowKind}
+  alias MishkaCmsBuilder.Graph.Edge
+  alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Scene
+
+  @loop %Edge{
+    id: "back",
+    from: "call",
+    to: "pause",
+    label: "Redo",
+    tone: :loop,
+    max_visits: 3,
+    data: %{"name" => "Redo"}
+  }
+
+  test "a loop's label text is its name and its cap, and a plain pipe's is its label" do
+    assert Nodes.label_text(@loop) == "Redo, max 3"
+    assert Nodes.label_text(%{@loop | data: %{}, label: nil}) == "Go back, max 3"
+    assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b", label: "if ok"}) == "if ok"
+    assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
+  end
+
+  test "the workflow canvas sizes a loop's label by the text it draws" do
+    opts = Scene.options(WorkflowKind)
+
+    assert Layout.label_text(@loop, opts) == "Redo, max 3"
+    assert Layout.label_width(Layout.label_text(@loop, opts)) > Layout.label_width(@loop.label)
+  end
+
+  test "the drawn label shows the same text" do
+    assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, max 3"
+  end
+end

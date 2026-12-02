@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
-    * `pipe_label/1`: the words on a pipe, after a diamond.
+    * `pipe_label/1`: the words on a pipe, after a diamond: `label_text/1`, which the builder's
+      router and layout also read to make room for the pill (`MishkaCmsBuilder.Graph.Scene.options/1`).
   """
   use Phoenix.Component
 
@@ -136,8 +137,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:edge, :map, required: true)
   attr(:selected?, :boolean, default: false)
 
-  @doc "The words on a pipe, after a diamond."
+  @doc "The words on a pipe (`label_text/1`), after a diamond."
   def pipe_label(assigns) do
+    assigns = assign(assigns, :text, label_text(assigns.edge))
+
     ~H"""
     <span class="inline-flex items-center gap-1.5">
       <svg
@@ -149,8 +152,26 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       >
         <path d="M12 3l9 9-9 9-9-9z" />
       </svg>
-      {@edge.label}
+      {@text}
     </span>
     """
   end
+
+  @doc """
+  The words `pipe_label/1` draws on `edge`: a loop's name and its cap ("Redo, max 3", or "Go back,
+  max 3" when it has no name), read from the edge each time so the cap always shows; any other
+  pipe's label.
+  """
+  @spec label_text(map()) :: String.t() | nil
+  def label_text(%{max_visits: cap} = edge) when is_integer(cap) do
+    case (Map.get(edge, :data) || %{})["name"] do
+      name when is_binary(name) and name != "" ->
+        Document.pipe_label(%{"label" => name, "max_visits" => cap})
+
+      _unnamed ->
+        Map.get(edge, :label) || Document.pipe_label(%{"max_visits" => cap})
+    end
+  end
+
+  def label_text(edge), do: Map.get(edge, :label)
 end
