@@ -54,6 +54,12 @@ defmodule MishkaAutomation.Wait do
         name: "mishka_automation_waits_open_until_index",
         where: "state = 'open' AND until IS NOT NULL",
         all_tenants?: true
+
+      # Track D
+      index [:remind_at],
+        name: "mishka_automation_waits_open_remind_at_index",
+        where: "state = 'open' AND remind_at IS NOT NULL",
+        all_tenants?: true
     end
   end
 
@@ -149,7 +155,7 @@ defmodule MishkaAutomation.Wait do
                     ]}
     end
 
-    bypass [action([:engine_read, :open, :expire]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:engine_read, :open, :expire, :remind]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
@@ -167,7 +173,7 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open, :expire, :close]) do
+    policy action([:engine_read, :open_of_gate, :open, :expire, :close, :remind]) do
       forbid_if always()
     end
 

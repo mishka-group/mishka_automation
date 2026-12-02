@@ -71,13 +71,15 @@ defmodule MishkaAutomation.Decisions.Settings do
       channels: @channel_choices
     }
 
+  @doc "The built-in defaults after the app config: what a site has before anyone sets one."
+  @spec defaults() :: t()
+  def defaults,
+    do: Map.merge(@built_in, Map.new(Application.get_env(:mishka_automation, :cards, [])))
+
   @doc "The card defaults of `site_id` (nil: every site's)."
   @spec get(String.t() | nil) :: t()
   def get(site_id \\ nil) do
-    configured =
-      Map.merge(@built_in, Map.new(Application.get_env(:mishka_automation, :cards, [])))
-
-    Map.new(configured, fn {name, default} ->
+    Map.new(defaults(), fn {name, default} ->
       {name, @keys |> Map.fetch!(name) |> Settings.get(nil, site_id) |> valid(name, default)}
     end)
   end

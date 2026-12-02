@@ -20,6 +20,12 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       it is taken back (`:take_back`);
     * `remind_at` and `reminders_sent`: the next reminder and how many went.
 
+  ## Reminders and the menu count
+
+  Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
+  (`MishkaAutomation.Resources.Changes.Remind`), and after any change the site's open cards are
+  counted for the menu (`MishkaAutomation.Resources.Changes.CountCards`).
+
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
   needs its reason in words).
@@ -33,11 +39,35 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   Decisions page counts each tab with the same read.
   """
 
-  use Spark.Dsl.Fragment, of: Ash.Resource
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshOban]
 
   changes do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
     change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
+    change MishkaAutomation.Resources.Changes.CountCards, on: [:create, :update]
+  end
+
+  oban do
+    triggers do
+      trigger :remind do
+        action :remind
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state == :open and kind == :decision and not is_nil(remind_at) and
+                  remind_at <= now()
+              )
+
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        actor_persister(MishkaAutomation.Engine.Actor)
+        worker_module_name(MishkaAutomation.Engine.Workers.Remind)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.Remind)
+      end
+    end
   end
 
   validations do
@@ -79,6 +109,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate MishkaAutomation.Resources.Validations.MayAnswer
       validate MishkaAutomation.Resources.Validations.GivenMayAnswer
       change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :remind do
+      description "Its reminder came: the people are told again, unless the quiet hours hold it."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      change MishkaAutomation.Resources.Changes.Remind
     end
 
     update :take_back do

@@ -21,6 +21,9 @@ defmodule MishkaAutomation.Application do
   # (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
 
+  # Track D: the site's defaults for decision cards (`settings:register`).
+  @card_settings [MishkaAutomation.Plugins.CardSettings]
+
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
@@ -31,7 +34,8 @@ defmodule MishkaAutomation.Application do
   left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @provision ++ @settings ++ @sidebar_menus ++ builder(builder?())
+  def plugins,
+    do: @provision ++ @settings ++ @card_settings ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()
