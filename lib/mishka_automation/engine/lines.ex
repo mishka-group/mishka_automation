@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
   | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
+  | `card_passed` | a card nobody answered in time went to the next person or the owner | "Nobody answered "{card}" in time: it went to {who}, until {time}" |
 
   `meta` keeps what a page may draw beside the sentence (the attempt, the outcome, how long it
   ran, whether the act was real or only written down); never a setting or a secret.
@@ -222,6 +223,37 @@ defmodule MishkaAutomation.Engine.Lines do
         %{},
         "run_ended"
       )
+
+  @doc """
+  A card nobody answered in time went to `person` (`rule`: `"next"` or `"owner"`) with a new end
+  time, instead of stopping the run.
+  """
+  @spec card_passed(map(), map(), String.t()) :: :ok
+  def card_passed(wait, person, rule) do
+    message =
+      gettext("Nobody answered \"%{card}\" in time: it went to %{who}, until %{time}",
+        card: wait.title || wait.step_id,
+        who: to_string(person.email),
+        time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
+      )
+
+    meta = %{
+      "wait_id" => wait.id,
+      "step_id" => wait.step_id,
+      "to_id" => person.id,
+      "rule" => rule,
+      "until" => wait.until
+    }
+
+    write(
+      %{id: wait.run_id, site_id: wait.site_id},
+      "card_passed",
+      message,
+      nil,
+      meta,
+      "card_passed:#{wait.id}:#{person.id}"
+    )
+  end
 
   @doc "A person refused a step and nothing follows that answer: the run was stopped, why."
   @spec run_stopped(map(), String.t()) :: :ok
