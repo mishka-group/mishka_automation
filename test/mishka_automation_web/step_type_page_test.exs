@@ -106,6 +106,12 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=fact-plugin]", "mishka_automation")
     assert has_element?(view, "[data-testid=step-type-output] pre", "status")
 
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=nope")
+    assert has_element?(view, "[data-testid=step-type-overview]")
+  end
+
+  test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     {:ok, http} = StepTypes.fetch("http")
     fields = Fields.rows(http)
 
@@ -115,6 +121,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert view |> render() |> count("data-testid=\"step-type-field\"") == length(fields)
     assert has_element?(view, "[data-testid=record-tabs-form-count]", "#{length(fields)}")
     assert has_element?(view, "[data-testid=step-type-field]", "From 100 to 60000")
+    assert has_element?(view, "[data-testid=step-type-field]", "At most 20 items")
+    refute render(view) =~ "By default %{}"
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
     render_async(view)
@@ -128,9 +136,6 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     |> render_click()
 
     assert has_element?(view, "[data-testid=step-type-hook-can]", "It is the step")
-
-    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=nope")
-    assert has_element?(view, "[data-testid=step-type-overview]")
   end
 
   test "Try its form checks the output name and the settings, and saves nothing", ctx do
@@ -182,11 +187,11 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-off]", "No outside calls")
     assert has_element?(view, "[data-testid=step-type-state]", "Turned off")
     assert has_element?(view, "[data-testid=step-type-header-turn_on]")
-    assert MapSet.member?(StepTypes.off_keys(ctx.site.id), "http")
+    assert "http" in StepTypes.off_keys(ctx.site.id)
 
     send(view.pid, {:toast_undo, {:turn_on, ["http"]}})
     assert has_element?(view, "[data-testid=step-type-state]", "Outside action")
-    refute MapSet.member?(StepTypes.off_keys(ctx.site.id), "http")
+    refute "http" in StepTypes.off_keys(ctx.site.id)
   end
 
   test "a missing step type opens as one, with no buttons and no form", ctx do

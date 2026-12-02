@@ -103,10 +103,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     {:noreply, new_socket}
   end
 
-  # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" asks.
+  # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" asks,
+  # then leaves the address, so a reload does not open it again.
   defp open_new(socket, %{"new" => "1"}) do
     case connected?(socket) do
-      true -> Windows.open(socket, @new_window)
+      true -> socket |> Windows.open(@new_window) |> patch(%{}, false)
       false -> socket
     end
   end

@@ -18,8 +18,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   no buttons, never an error; only a key that cannot be a step type's is "not here". Nothing on
   it is live: the numbers are read when it opens.
 
-  A master on All sites sees the step type without a site's numbers or switch; one site picked in
-  the top bar, it is that site's.
+  A master on All sites sees the step type without a site's numbers, workflows or switch, and a
+  line asking to pick a site; one site picked in the top bar, it is that site's.
 
   ## Parts
 
@@ -263,7 +263,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         )}
       </p>
 
-      <Panel.panel :let={numbers} async={@numbers} key={:numbers} rows={1}>
+      <Panel.panel
+        :let={numbers}
+        :if={@record.site_id}
+        async={@numbers}
+        key={:numbers}
+        rows={1}
+      >
         <Parts.numbers record={@record} numbers={numbers} />
       </Panel.panel>
 
@@ -368,7 +374,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       id={@id}
       title={(@hook && @hook.title) || gettext("A hook")}
       sub={@hook && @hook.where}
-      icon="plug"
+      icon="hero-puzzle-piece"
     >
       <div :if={@hook} class="flex flex-col gap-4" data-testid="step-type-hook-drawer">
         <div class="flex flex-wrap gap-1.5">

@@ -197,6 +197,9 @@ defmodule MishkaAutomation.StepType.TryForm do
       end
     end
 
+    defp error(%{action: :required_fields, field: field}),
+      do: [field: :settings, message: gettext("%{field} is needed.", field: label(field))]
+
     defp error(%{field: field, message: message}),
       do: [field: :settings, message: "#{field}: #{message}"]
 
@@ -206,5 +209,8 @@ defmodule MishkaAutomation.StepType.TryForm do
       Logger.info("automation step type try refused: #{inspect(other)}")
       [field: :settings, message: gettext("These settings are not complete.")]
     end
+
+    defp label(field),
+      do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
   end
 end

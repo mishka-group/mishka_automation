@@ -79,7 +79,12 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     ~H"""
     <Components.banner tone={:bad} icon="warn" testid="step-type-missing">
       <b>{gettext("Missing step type: its plugin is not installed")}</b>
-      <span class="block font-medium">
+      <span :if={(@record.used_by || 0) == 0} class="block font-medium">
+        {gettext(
+          "No workflow of this site uses it. Nothing crashes: a step of this type shows in rose in the builder and cannot be published."
+        )}
+      </span>
+      <span :if={(@record.used_by || 0) > 0} class="block font-medium">
         {ngettext(
           "1 workflow uses it and cannot publish a new version. Nothing crashes: its live version keeps running, and the step shows in rose in the builder.",
           "%{count} workflows use it and cannot publish a new version. Nothing crashes: their live versions keep running, and the step shows in rose in the builder.",

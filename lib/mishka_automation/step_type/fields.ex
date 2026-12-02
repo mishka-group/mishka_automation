@@ -74,9 +74,7 @@ defmodule MishkaAutomation.StepType.Fields do
   defp kind(_type, _options), do: gettext("Text")
 
   defp rule(%{ops: ops} = found, key) do
-    numeric? = Enum.any?(ops, &(&1 in [:integer, :float, :number]))
-
-    found[:doc] || range(ops, numeric?) || choice(Keyword.get(key, :options, [])) ||
+    found[:doc] || range(ops, measure(ops)) || choice(Keyword.get(key, :options, [])) ||
       default(Keyword.get(key, :placeholder)) || gettext("No rule")
   end
 
@@ -85,7 +83,15 @@ defmodule MishkaAutomation.StepType.Fields do
       choice(Keyword.get(key, :options, [])) || default(Keyword.get(key, :placeholder)) ||
         gettext("No rule")
 
-  defp range(ops, true) do
+  defp measure(ops) do
+    cond do
+      Enum.any?(ops, &(&1 in [:integer, :float, :number])) -> :number
+      :list in ops -> :items
+      true -> :text
+    end
+  end
+
+  defp range(ops, :number) do
     case {find(ops, :min_len), find(ops, :max_len)} do
       {nil, nil} -> nil
       {min, nil} -> gettext("At least %{min}", min: min)
@@ -94,7 +100,14 @@ defmodule MishkaAutomation.StepType.Fields do
     end
   end
 
-  defp range(ops, false) do
+  defp range(ops, :items) do
+    case find(ops, :max_len) do
+      nil -> nil
+      max -> gettext("At most %{max} items", max: max)
+    end
+  end
+
+  defp range(ops, :text) do
     case find(ops, :max_len) do
       nil -> nil
       max -> gettext("At most %{max} characters", max: max)
@@ -116,6 +129,6 @@ defmodule MishkaAutomation.StepType.Fields do
   defp option({label, _value}), do: to_string(label)
   defp option(value), do: to_string(value)
 
-  defp default(value) when value in [nil, ""], do: nil
+  defp default(value) when value in [nil, "", "%{}", "[]"], do: nil
   defp default(value), do: gettext("By default %{value}", value: value)
 end

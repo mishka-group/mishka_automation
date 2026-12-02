@@ -102,7 +102,7 @@ defmodule MishkaAutomation.StepType.Record do
   end
 
   defp missing_summary,
-    do: gettext("A workflow holds this step type, but no installed plugin brings it.")
+    do: gettext("No installed plugin brings this step type.")
 
   @doc """
   The risk class of #63 from the type's `effect`: `:none` is "No side effect", `:undoable` "Change
