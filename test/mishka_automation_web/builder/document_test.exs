@@ -433,4 +433,27 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert_received {[:mishka_cms, :automation_builder, :save, :stop], ^ref, _measure,
                      %{workflow_id: ^id, outcome: :saved}}
   end
+
+  test "a header named like an atom the app knows stays text in the draft, with no problem",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    _known = [:accept, :host]
+    settings = %{"url" => "https://example.com", "headers" => %{"accept" => "text/plain"}}
+
+    {:ok, op} =
+      MishkaCmsBuilder.Graph.Op.build(%{
+        "kind" => "set_data",
+        "id" => "fetch",
+        "path" => ["settings"],
+        "value" => settings
+      })
+
+    {:ok, changed} = MishkaCmsBuilder.Graph.Op.apply_to(op, graph)
+
+    for _twice <- 1..2 do
+      fetch = Enum.find(Document.to_draft(changed)["steps"], &(&1["id"] == "fetch"))
+      assert fetch["settings"]["headers"] == %{"accept" => "text/plain"}
+      refute Enum.any?(Document.problems(changed, %{}), &(&1[:node] == "fetch"))
+    end
+  end
 end

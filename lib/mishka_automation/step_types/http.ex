@@ -61,11 +61,24 @@ defmodule MishkaAutomation.StepTypes.Http do
 
     @doc false
     def check(attrs) do
+      headers = names(Map.get(attrs, :headers))
+
       with {:ok, attrs} <- address(attrs),
-           :ok <- MishkaAutomation.StepTypes.Http.check_headers(Map.get(attrs, :headers)) do
-        {:ok, attrs}
+           :ok <- MishkaAutomation.StepTypes.Http.check_headers(headers) do
+        {:ok, put_headers(attrs, headers)}
       end
     end
+
+    # A header's name is text. A draft built as a whole turns the keys of its nested maps into
+    # atoms the app already knows (`accept`, `host`), so the same header would pass or not by
+    # what else had run; each name goes back to text first.
+    defp names(%{} = headers),
+      do: Map.new(headers, fn {name, value} -> {to_string(name), value} end)
+
+    defp names(headers), do: headers
+
+    defp put_headers(attrs, nil), do: attrs
+    defp put_headers(attrs, headers), do: Map.put(attrs, :headers, headers)
 
     defp address(%{connection: name, url: "/" <> _path} = attrs)
          when is_binary(name) and name != "",

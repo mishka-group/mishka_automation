@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Defaults, Plugins, StepTypes, Workflow}
+  alias MishkaAutomation.{Defaults, Plugins, Shapes, StepTypes, Workflow}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
@@ -440,7 +440,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp trigger([], kept), do: TriggerPart.of_draft(kept)
 
   defp group(container) do
-    data = plain(field(container, :data))
+    data = stored(field(container, :data))
 
     %{
       "key" => field(container, :id),
@@ -457,7 +457,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp step(node) do
-    data = plain(field(node, :data))
+    data = stored(field(node, :data))
 
     %{
       "id" => field(node, :id),
@@ -473,7 +473,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp pipe(edge) do
-    data = plain(field(edge, :data))
+    data = stored(field(edge, :data))
 
     %{
       "from" => field(edge, :from),
@@ -843,6 +843,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp text(map, key), do: stringified(map)[key]
+
+  # An item's data as the draft keeps it: text keys all the way down. The graph keeps what an op
+  # put there with the keys it came with, and an op's value may carry atom keys (a header named
+  # `accept` once `:accept` exists), which the step type's check would refuse.
+  defp stored(data), do: data |> plain() |> Shapes.to_data()
 
   defp plain(nil), do: %{}
   defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
