@@ -30,7 +30,7 @@ building a page; the page's own issue (#27–#79) says what is on it.
 ## A workflow page plugs in its parts
 
 Every place of a workflow page another extension may add to is a slot of the core's
-`MishkaCmsCoreWeb.Live.Admin.PageParts`, on the mishka_installer event `"admin:page:parts"`. A page
+`MishkaCmsCoreWeb.Live.Admin.PageParts`, on the mishka_installer event `"dashboard:page_parts"`. A page
 draws its own tabs, columns and actions through the same call, so ours and a plugin's are one thing:
 
 ```elixir

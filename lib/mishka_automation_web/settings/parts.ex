@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Settings.Parts do
   @moduledoc """
-  Automation's own parts of its Settings page (#31), on the `"admin:page:parts"` mishka_installer
+  Automation's own parts of its Settings page (#31), on the `"dashboard:page_parts"` mishka_installer
   event, page `automation.settings`, slot `:section`: the Connections part
   (`MishkaAutomationWeb.Settings.Connections`) and the Limits part
   (`MishkaAutomationWeb.Settings.Limits`). Another extension adds its part the same way, and the
@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   called with the record.
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 40}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 40}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.SiteLimits

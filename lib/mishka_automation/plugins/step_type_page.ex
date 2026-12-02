@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Plugins.StepTypePage do
   @moduledoc """
-  The One step type page's (#63) own parts, registered on `"admin:page:parts"`
+  The One step type page's (#63) own parts, registered on `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.step_type` like any other
   extension's, so a step type's plugin adds a tab, a fact or a button the same way:
 
@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Plugins.StepTypePage do
   The context of every part is `%{actor:, site_id:, record:}`.
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 10}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.StepType.{Actions, Tabs}

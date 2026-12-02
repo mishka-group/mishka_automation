@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Plugins.WorkflowPage do
   @moduledoc """
-  One workflow's (#56) own parts, registered on `"admin:page:parts"`
+  One workflow's (#56) own parts, registered on `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.workflow` like any other
   extension's, so the page draws ours and theirs the same way:
 
@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Plugins.WorkflowPage do
   page's context (`record` is the workflow, read with its `actor_role`).
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 10}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Templates.WorkflowParts

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Triggers.Parts do
   @moduledoc """
-  The triggers' parts of two pages, on the `"admin:page:parts"` mishka_installer event:
+  The triggers' parts of two pages, on the `"dashboard:page_parts"` mishka_installer event:
 
   | Page | Slot | Key | Order | Component |
   |---|---|---|---|---|
@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Triggers.Parts do
   an Undo pressed in a toast, a trigger or a signal broadcast.
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 45}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 45}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
