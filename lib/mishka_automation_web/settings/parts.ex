@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 40}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Changes.CountConnections
   alias MishkaAutomation.SiteLimits
 
   @page "automation.settings"
@@ -62,10 +63,14 @@ defmodule MishkaAutomationWeb.Settings.Parts do
 
   def call(data), do: {:reply, data}
 
-  @doc "How many connections the site keeps; none on All sites, where a connection has no place."
+  @doc """
+  How many connections the site keeps, read from memory
+  (`MishkaAutomation.Resources.Changes.CountConnections`); none on All sites, where a connection
+  has no place.
+  """
   @spec connection_count(map()) :: non_neg_integer() | nil
   def connection_count(%{site_id: site_id}) when is_binary(site_id),
-    do: Ash.count!(MishkaAutomation.Connection, tenant: site_id, authorize?: false)
+    do: CountConnections.read(site_id)
 
   def connection_count(_record), do: nil
 

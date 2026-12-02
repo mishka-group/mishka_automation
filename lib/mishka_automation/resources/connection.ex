@@ -159,6 +159,10 @@ defmodule MishkaAutomation.Connection do
     publish_all :destroy, [[nil, :site_id], "destroyed"]
   end
 
+  changes do
+    change Changes.CountConnections, on: [:create, :destroy]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
