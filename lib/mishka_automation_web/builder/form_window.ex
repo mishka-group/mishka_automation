@@ -7,7 +7,10 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   One of the workflow builder's forms (#33) in a window: its head, the gervaz form
   (`MishkaAutomation.Builder.Edits`) and its footer. It is opened by a toolbar button (`AddPipe`,
   `AddLoop` below, a `{:window, module}` of `MishkaAutomationWeb.Builder.WorkflowKind`) or by the
-  Step and Group rail tabs (`:rename_step`, `:move_step`, `:rename_group`).
+  Step and Group rail tabs (`:rename_step`, `:move_step`, `:rename_group`). A line dragged back to
+  an earlier group on the canvas opens `AddLoop` (`MishkaAutomationWeb.Builder.Document.new_edge/4`);
+  the builder hands the line's ends as `params: %{from: from, to: to}`, and the form starts on
+  them.
 
   The form's choices and first values come from the open draft (`defaults/3`). When the form saves,
   its `after_save` hook hands the saved edit here (`update/2` with `saved`), and the window makes
@@ -47,6 +50,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       socket
       |> assign(assigns)
       |> assign_new(:subject, fn -> nil end)
+      |> assign_new(:params, fn -> nil end)
       |> assign_new(:close, fn -> nil end)
       |> assign_new(:module, fn -> __MODULE__ end)
 
@@ -147,6 +151,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
         defaults:
           assigns.form
           |> defaults(graph, assigns.subject)
+          |> Map.merge(ends(assigns.params))
           |> Map.put(:notify, {assigns.module, assigns.id}),
         alone?: assigns.form == :move_step and not match?([_, _ | _], graph.containers),
         pipe?: assigns.form in [:add_pipe, :add_loop]
@@ -227,6 +232,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     </div>
     """
   end
+
+  # A pipe form opened by a line dragged on the canvas starts on the line's two groups.
+  defp ends(%{from: from, to: to}), do: %{from: from, to: to}
+  defp ends(%{"from" => from, "to" => to}), do: %{from: from, to: to}
+  defp ends(_none), do: %{}
 
   # A toolbar's form starts on what is chosen on the canvas.
   defp chosen({:container, id}), do: id

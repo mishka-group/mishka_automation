@@ -202,7 +202,46 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     graph = %{graph | meta: put_in(graph.meta, ["draft", "metadata"], %{"owner" => "ops"})}
 
-    assert Document.to_draft(graph)["metadata"] == %{"owner" => "ops", "placed" => true}
+    assert Document.to_draft(graph)["metadata"] == %{
+             "owner" => "ops",
+             "placed" => true,
+             "pipe_ids" => ["p1", "p2"]
+           }
+  end
+
+  test "a pipe keeps its id for the whole session and across a save", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert Enum.map(graph.edges, & &1.id) == ["p1", "p2"]
+
+    graph = %{
+      graph
+      | edges:
+          tl(graph.edges) ++
+            [%Graph.Edge{id: "e7", from: "collect", to: "decide", tone: :ok, data: %{}}]
+    }
+
+    assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
+
+    {:ok, %{document: reloaded}} = Document.load(ctx(ctx))
+    assert [%{id: "p2", label: "Redo, max 2"}, %{id: "e7", tone: :ok}] = reloaded.edges
+  end
+
+  test "a pipe's problem is pinned on the edge at its place, whatever its id", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+    unanswered = %Graph.Edge{
+      id: "e9",
+      from: "collect",
+      to: "decide",
+      data: %{"condition" => %{"value" => "steps.fetch.output.ok", "is" => "eq"}}
+    }
+
+    plain = Graph.dump(%{graph | edges: tl(graph.edges) ++ [unanswered]})
+
+    assert Enum.any?(
+             Document.problems(plain, %{}),
+             &(&1[:edge] == "e9" and &1.message =~ "compared with")
+           )
   end
 
   test "a group stored past the stage's edge opens inside it", ctx do
@@ -213,6 +252,40 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     assert %{x: 8, y: 40} = Graph.get(graph, "collect")
+  end
+
+  test "a group whose key is a step's id opens under a free key, its steps and pipes with it",
+       ctx do
+    draft =
+      @draft
+      |> put_in(["groups", Access.at(0), "key"], "fetch")
+      |> put_in(["steps", Access.at(0), "group"], "fetch")
+      |> put_in(["pipes", Access.at(0), "from"], "fetch")
+      |> put_in(["pipes", Access.at(1), "to"], "fetch")
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert %{id: "fetch_group", label: "Collect"} = Graph.get(graph, "fetch_group")
+    assert %{container: "fetch_group"} = Graph.get(graph, "fetch")
+    assert %{container: "fetch_group"} = Graph.get(graph, "trigger")
+
+    assert [%{from: "fetch_group", to: "decide"}, %{from: "decide", to: "fetch_group"}] =
+             graph.edges
+
+    assert Document.to_draft(Graph.dump(graph))["groups"] |> hd() |> Map.get("key") ==
+             "fetch_group"
+  end
+
+  test "a draft whose ids clash another way opens nothing and says why", ctx do
+    draft = put_in(@draft, ["steps", Access.at(0), "id"], "trigger")
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert {:error, message} = Document.load(ctx(ctx))
+    assert message =~ "two parts with the same name"
   end
 
   test "save writes the draft as the actor and pins what is wrong", ctx do
@@ -276,6 +349,44 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       assert :ok = Document.check(%{kind: :rename, id: "fetch", label: long}, plain, %{})
       assert {:error, _} = Document.check(%{kind: :rename, id: "fetch", label: " "}, plain, %{})
+    end
+  end
+
+  describe "new_edge/4, a line dragged between groups" do
+    setup ctx do
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+      groups =
+        graph.containers ++
+          [
+            %Graph.Container{id: "publish", label: "Publish", x: 760, y: 40},
+            %Graph.Container{id: "inner", label: "Inner", parent: "publish", x: 0, y: 0}
+          ]
+
+      %{plain: Graph.dump(%{graph | containers: groups, edges: [hd(graph.edges)]})}
+    end
+
+    test "forwards it is a plain pipe", %{plain: plain} do
+      assert {:ok, %{"from" => "decide", "to" => "publish", "tone" => "plain"} = pipe} =
+               Document.new_edge("decide", "publish", plain, %{})
+
+      assert :ok = Document.check(%{kind: :add_edge, item: pipe}, plain, %{})
+    end
+
+    test "back to a group the run has passed it opens the loop form", %{plain: plain} do
+      assert {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop} =
+               Document.new_edge("decide", "collect", plain, %{})
+    end
+
+    test "to its own group, or to a group inside a group, it is refused", %{plain: plain} do
+      assert {:error, same} = Document.new_edge("decide", "decide", plain, %{})
+      assert same =~ "For the same group, add a loop."
+
+      assert {:error, inside} = Document.new_edge("decide", "inner", plain, %{})
+      assert inside =~ "A group inside a group has no pipes"
+
+      op = %{kind: :add_edge, item: %{"from" => "inner", "to" => "decide"}}
+      assert {:error, ^inside} = Document.check(op, plain, %{})
     end
   end
 
