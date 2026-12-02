@@ -57,6 +57,11 @@ defmodule MishkaAutomation do
       define :update_workflow_settings, action: :update_settings
       define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
       define :go_live, action: :go_live
+
+      # Track F
+      define :create_from_template, action: :create_from_template, args: [:template]
+      define :keep_template, action: :keep_template
+      define :drop_template_try, action: :drop_template_try
     end
 
     resource MishkaAutomation.DurableRecord
@@ -152,6 +157,15 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Settings.TriggerForm
     resource MishkaAutomation.Settings.TriggerDefaultsForm
+
+    # Track F
+    resource MishkaAutomation.SavedTemplate do
+      define :usable_templates, action: :usable
+      define :save_template, action: :save_from_workflow
+      define :destroy_saved_template, action: :destroy
+    end
+
+    resource MishkaAutomation.Templates.AnswersForm
   end
 
   # Track E

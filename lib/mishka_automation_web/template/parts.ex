@@ -1,0 +1,346 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Template.Parts do
+  @moduledoc """
+  How the Templates page (#34) draws, as the design draws it (`develop/.../pages/Templates.js`):
+  the group chips with their counts, a template's card (tint tile, source chip, name,
+  description, the bars of its steps and their shape line, what it needs, "Use"), the card
+  skeletons, and the setup panel's pieces: the four step marks, a step of "Its steps", a row of
+  "It needs these connections" and a row of the sandbox try.
+
+  Every control carries a `data-testid`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.{Components, Design}
+
+  @tints %{
+    blue: {"bg-[#eef1fb]", "text-[#3d55b8]"},
+    green: {"bg-[#e9f6ef]", "text-[#177a53]"},
+    lavender: {"bg-[#eeedfb]", "text-[#4f4bcc]"},
+    peach: {"bg-[#fbf0e3]", "text-[#8a5a00]"}
+  }
+
+  @bars %{
+    trigger: "bg-[#1f9d6b]",
+    ai: "bg-[#8b87ea]",
+    human: "bg-[#e0a23a]",
+    other: "bg-[#cfcdc6]"
+  }
+
+  @doc "The words of the four steps of the setup, in order."
+  @spec mark_names() :: [String.t()]
+  def mark_names, do: [gettext("Pick"), gettext("Connect"), gettext("Fill in"), gettext("Try it")]
+
+  @doc "A group chip of the gallery: black when on, its count in the mono type."
+  attr(:chip, :map, required: true)
+  attr(:on, :boolean, required: true)
+
+  def chip(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="group"
+      phx-value-cat={@chip.value}
+      aria-pressed={to_string(@on)}
+      data-testid={"templates-chip-#{@chip.value}"}
+      class={[
+        "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-[13px] py-1.5 text-xs font-bold transition-[background] duration-150",
+        @on && "border-[#17161a] bg-[#17161a] text-white",
+        !@on && "border-[#ecebe6] bg-white text-[#3a382f]"
+      ]}
+    >
+      {@chip.label}
+      <span class={["text-[10.5px]", Components.mono_font()]}>{@chip.count}</span>
+    </button>
+    """
+  end
+
+  @doc "A template's card; the chosen one has an indigo border and reads \"In setup →\"."
+  attr(:entry, :map, required: true)
+  attr(:on, :boolean, required: true)
+  attr(:needs, :string, required: true, doc: "what it needs, in words")
+
+  def card(assigns) do
+    {tile, ink} = Map.get(@tints, assigns.entry.tint, @tints.lavender)
+    assigns = assign(assigns, tile: tile, ink: ink)
+
+    ~H"""
+    <button
+      type="button"
+      phx-click="use"
+      phx-value-template={@entry.key}
+      aria-pressed={to_string(@on)}
+      data-testid={"template-card-#{@entry.key}"}
+      class={[
+        "mk-card mk-in flex cursor-pointer flex-col rounded-2xl border bg-white p-[18px] text-left text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+        @on && "border-[#8b87ea]",
+        !@on && "border-[#ecebe6]"
+      ]}
+    >
+      <span class="flex items-start justify-between gap-2">
+        <span class={["flex h-11 w-11 flex-none items-center justify-center rounded-xl", @tile, @ink]}>
+          <Components.glyph name={@entry.icon} size={20} />
+        </span>
+        <Components.chip testid={"template-source-#{@entry.key}"}>{@entry.source}</Components.chip>
+      </span>
+      <span class={[
+        "mt-3.5 block text-base font-semibold text-[#17161a]",
+        Components.space_font()
+      ]}>
+        {@entry.name}
+      </span>
+      <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
+        {@entry.description}
+      </span>
+      <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
+        <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
+      </span>
+      <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+        {@entry.shape}
+      </span>
+      <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
+        <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
+        <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
+          {if @on, do: gettext("In setup →"), else: gettext("Use")}
+        </span>
+      </span>
+    </button>
+    """
+  end
+
+  defp bar(kind), do: Map.get(@bars, kind, @bars.other)
+
+  @doc "Nine card skeletons while the gallery is read, shown only after 0.2 s."
+  def skeletons(assigns) do
+    ~H"""
+    <div
+      class="grid grid-cols-1 gap-3.5 opacity-0 [animation:mk-in_.2s_.2s_forwards] sm:grid-cols-2 xl:grid-cols-3"
+      aria-busy="true"
+      aria-label={gettext("Loading")}
+      data-testid="templates-loading"
+    >
+      <div :for={_ <- 1..9} class="mk-skel h-[236px] rounded-2xl"></div>
+    </div>
+    """
+  end
+
+  @doc """
+  The four step marks: a numbered circle (grey ahead, indigo now, green with a check when done),
+  joined by lines. A press sends `"mark"` with its number; once the workflow is made they are
+  done and cannot be pressed.
+  """
+  attr(:step, :integer, required: true)
+  attr(:done, :list, required: true, doc: "the numbers of the steps done")
+  attr(:created, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  def marks(assigns) do
+    assigns = assign(assigns, :names, Enum.with_index(mark_names(), 1))
+
+    ~H"""
+    <div class="mt-3.5 flex items-center" data-testid="template-marks">
+      <button
+        :for={{name, n} <- @names}
+        type="button"
+        phx-click="mark"
+        phx-value-step={n}
+        phx-target={@target}
+        disabled={@created}
+        aria-current={(n == @step && "step") || nil}
+        data-testid={"template-mark-#{n}"}
+        class="flex flex-1 cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-0 disabled:cursor-default"
+      >
+        <span class="flex w-full items-center">
+          <span class={["h-0.5 flex-1", line(n == 1, n <= @step or @created)]}></span>
+          <span class={[
+            "flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full border-2 text-[11px] font-extrabold transition-[background] duration-300",
+            mark_class(mark_state(n, @step, @done, @created))
+          ]}>
+            <Components.glyph
+              :if={mark_state(n, @step, @done, @created) == :done}
+              name="check"
+              size={12}
+              stroke="2.4"
+            />
+            <span :if={mark_state(n, @step, @done, @created) != :done}>{n}</span>
+          </span>
+          <span class={["h-0.5 flex-1", line(n == 4, n < @step or @created)]}></span>
+        </span>
+        <span class={[
+          "text-[11px] font-bold",
+          (mark_state(n, @step, @done, @created) == :ahead && "text-[#6f6d68]") || "text-[#17161a]"
+        ]}>
+          {name}
+        </span>
+      </button>
+    </div>
+    """
+  end
+
+  defp mark_state(_n, _step, _done, true), do: :done
+
+  defp mark_state(n, step, done, false) do
+    cond do
+      n == step -> :now
+      n in done -> :done
+      true -> :ahead
+    end
+  end
+
+  defp mark_class(:done), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
+  defp mark_class(:now), do: "border-[#5b57d6] bg-[#5b57d6] text-white"
+  defp mark_class(:ahead), do: "border-[#e4e2dc] bg-white text-[#6f6d68]"
+
+  defp line(true, _reached), do: "bg-transparent"
+  defp line(false, true), do: "bg-[#1f9d6b]"
+  defp line(false, false), do: "bg-[#e4e2dc]"
+
+  @doc "One step of \"Its steps\": its number, its name and its kind's chip."
+  attr(:step, :map, required: true)
+  attr(:n, :integer, required: true)
+
+  def step_row(assigns) do
+    assigns = assign(assigns, :kind, Design.step_kind(assigns.step.kind))
+
+    ~H"""
+    <div class="flex items-center gap-[9px] text-[12.5px] font-semibold text-[#3a382f]">
+      <span class={[
+        "flex h-5 w-5 flex-none items-center justify-center rounded-full text-[10px] font-extrabold",
+        @kind.bg,
+        @kind.fg
+      ]}>
+        {@n}
+      </span>
+      <span class="flex-auto">{@step.name}</span>
+      <Components.chip class="px-[7px] py-px text-[10.5px]">{@kind.label}</Components.chip>
+    </div>
+    """
+  end
+
+  @doc "A row of \"It needs these connections\": a dot, its name and help, then Connected or Connect."
+  attr(:need, :map, required: true)
+  attr(:may_connect, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  def need_row(assigns) do
+    ~H"""
+    <div
+      class="flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
+      data-testid={"template-need-#{@need.name}"}
+    >
+      <Components.dot tone={(@need.connected? && :ok) || :warn} />
+      <div class="min-w-0 flex-auto">
+        <div class="text-[12.5px] font-bold text-[#17161a]">{@need.name}</div>
+        <div class="text-[11.5px] font-medium text-[#6f6d68]">{@need.help}</div>
+      </div>
+      <span
+        :if={@need.connected?}
+        class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#edf7f1] px-[9px] py-[3px] text-[10.5px] font-bold text-[#177a53]"
+        data-testid="template-need-connected"
+      >
+        {gettext("Connected")}
+      </span>
+      <button
+        :if={!@need.connected? and @need.kind == :connection and @may_connect}
+        type="button"
+        phx-click="connect"
+        phx-value-name={@need.name}
+        phx-target={@target}
+        data-testid="template-need-connect"
+        class="mk-b2 inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-[#c3c1f0] bg-[#f2f1fc] px-[11px] py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
+      >
+        {gettext("Connect")}
+      </button>
+      <span
+        :if={!@need.connected? and (@need.kind != :connection or !@may_connect)}
+        class="whitespace-nowrap text-[10.5px] font-bold text-[#8a5a00]"
+      >
+        {gettext("Missing")}
+      </span>
+    </div>
+    """
+  end
+
+  @doc "A row of the sandbox try: a circle, the step's name and what it did."
+  attr(:step, :map, required: true)
+  attr(:target, :any, required: true)
+
+  def try_row(assigns) do
+    ~H"""
+    <div
+      class={[
+        "rounded-xl border px-[11px] py-2 text-[12.5px] font-semibold",
+        @step.status == :failed && "border-[#f0c9d2] bg-[#fbeef1] text-[#a23a52]",
+        @step.status != :failed && "border-[#ecebe6] bg-[#faf9f6] text-[#3a382f]"
+      ]}
+      data-testid={"template-try-#{@step.id}"}
+      data-status={@step.status}
+    >
+      <div class="flex items-center gap-[9px]">
+        <span class={[
+          "box-border flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full border-2 text-white",
+          circle(@step.status)
+        ]}>
+          <Components.glyph
+            :if={@step.status in [:done, :written, :answered]}
+            name="check"
+            size={10}
+            stroke="2.6"
+          />
+          <Components.glyph :if={@step.status == :failed} name="x" size={10} stroke="2.6" />
+        </span>
+        <span class="flex-auto">{@step.name}</span>
+        <span class={["text-[10.5px]", Components.mono_font(), word_class(@step.status)]}>
+          {word(@step.status)}
+        </span>
+      </div>
+      <div :if={@step.status == :failed} class="mt-1.5 flex items-start gap-2 pl-[27px]">
+        <p class="m-0 flex-auto text-[11.5px] font-semibold" data-testid="template-try-error">
+          {@step.error}
+        </p>
+        <button
+          type="button"
+          phx-click="try"
+          phx-target={@target}
+          data-testid="template-try-again"
+          class="mk-b2 whitespace-nowrap rounded-lg border border-[#f0c9d2] bg-white px-2.5 py-1 text-[11px] font-bold text-[#a23a52]"
+        >
+          {gettext("Try again")}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  defp circle(status) when status in [:done, :written, :answered],
+    do: "border-[#1f9d6b] bg-[#1f9d6b]"
+
+  defp circle(:running), do: "mk-pulse-i border-[#5b57d6] bg-white"
+  defp circle(:failed), do: "border-[#c8546d] bg-[#c8546d]"
+  defp circle(_waits), do: "border-[#dcdad3] bg-white"
+
+  defp word_class(status) when status in [:done, :written, :answered], do: "text-[#177a53]"
+  defp word_class(:running), do: "text-[#4f4bcc]"
+  defp word_class(:failed), do: "text-[#a23a52]"
+  defp word_class(_waits), do: "text-[#8a877f]"
+
+  @doc "What a step of the try did, in the panel's words."
+  @spec word(atom()) :: String.t()
+  def word(:running), do: gettext("running")
+  def word(:done), do: gettext("done")
+  def word(:written), do: gettext("written down, not done")
+  def word(:answered), do: gettext("answered by the sandbox")
+  def word(:failed), do: gettext("failed")
+  def word(:skipped), do: gettext("not needed this time")
+  def word(_waits), do: gettext("waits")
+
+  @doc "What a template needs, in a few words for its card: \"Nothing\" when it needs nothing."
+  @spec needs_words([map()]) :: String.t()
+  def needs_words([]), do: gettext("Nothing")
+  def needs_words(needs), do: Enum.map_join(needs, " · ", & &1.name)
+end

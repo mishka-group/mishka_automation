@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Plugins do
   | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
+  | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Templates.Core.templates/0` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.{ConnectionKind, ConnectionKinds}
   alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
   alias MishkaAutomation.{JoinRule, JoinRules, StepFamilies, StepFamily}
-  alias MishkaAutomation.{TriggerType, TriggerTypes}
+  alias MishkaAutomation.{Template, Templates, TriggerType, TriggerTypes}
 
   @kinds %{
     group_modes: %{
@@ -103,6 +104,12 @@ defmodule MishkaAutomation.Plugins do
         TriggerTypes.Event,
         TriggerTypes.Signal
       ]
+    },
+    # Track F
+    templates: %{
+      event: "automation:templates",
+      behaviour: Template,
+      core: Templates.Core.templates()
     }
   }
 
@@ -116,6 +123,7 @@ defmodule MishkaAutomation.Plugins do
           | :card_classes
           | :connection_kinds
           | :trigger_types
+          | :templates
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

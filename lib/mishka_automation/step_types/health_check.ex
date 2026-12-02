@@ -9,6 +9,10 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
   `max_latency_ms`, and the body holds `contains` when it is set; otherwise `unhealthy`. A server
   that cannot be reached is `unhealthy` too: an unhealthy answer is what this step is for, not a
   failure of the step.
+
+  `url_from` reads the address from the step's data instead, as a dotted path: `item` for the
+  item of a group that runs for each item, `input.site` for a run's input. An address the path
+  does not hold, or that is not a web address, is `unhealthy` with the reason.
   """
 
   use MishkaAutomation.StepType,
@@ -26,9 +30,12 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     use Gettext, backend: MishkaCmsCore.Gettext
 
     guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
-      field :url, String.t(),
-        enforce: true,
-        derives: "sanitize(trim) validate(string, not_empty, max_len=2048)"
+      field :url, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=2048])"
+
+      field :url_from, String.t(),
+        derives:
+          "sanitize(trim) validate(optional=[string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$])",
+        doc: "A path of the step's data that holds the address, such as `item`; wins over `url`."
 
       field :expect_status, list(),
         default: [],
@@ -46,7 +53,18 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     end
 
     @doc false
-    def check(attrs), do: Net.url_setting(attrs)
+    def check(%{url_from: from} = attrs) when is_binary(from) and from != "", do: {:ok, attrs}
+
+    def check(%{url: url} = attrs) when is_binary(url) and url != "", do: Net.url_setting(attrs)
+
+    def check(_attrs) do
+      {:error,
+       %{
+         field: :url,
+         action: :required_fields,
+         message: gettext("Give the address, or the path of the data that holds it.")
+       }}
+    end
   end
 
   defmodule Output do
@@ -78,14 +96,28 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     do: gettext("Asks a web address once, and goes on as healthy or unhealthy.")
 
   @impl Jido.Action
-  def run(%{settings: settings}, _context) do
+  def run(%{settings: settings} = params, _context) do
     started = System.monotonic_time(:millisecond)
-    result = Net.request(%{method: "GET", url: settings.url, timeout_ms: settings.timeout_ms})
+    result = settings |> address(Map.get(params, :input) || %{}) |> asked(settings)
     latency = System.monotonic_time(:millisecond) - started
     {outcome, output} = judge(result, latency, settings)
     answer = %{outcome: outcome, output: Map.put(output, "latency_ms", latency)}
     {:ok, answer}
   end
+
+  defp address(%{url_from: from}, input) when is_binary(from) and from != "" do
+    case get_in(input, String.split(from, ".")) do
+      url when is_binary(url) and url != "" -> {:ok, url}
+      _missing -> {:error, gettext("There is no address at %{path}.", path: from)}
+    end
+  end
+
+  defp address(%{url: url}, _input), do: {:ok, url}
+
+  defp asked({:ok, url}, settings),
+    do: Net.request(%{method: "GET", url: url, timeout_ms: settings.timeout_ms})
+
+  defp asked({:error, reason}, _settings), do: {:error, reason}
 
   defp judge({:error, reason}, _latency, _settings), do: {"unhealthy", %{"reason" => reason}}
 
