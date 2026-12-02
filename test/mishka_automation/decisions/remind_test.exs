@@ -104,8 +104,9 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     assert CardSettings.channels?(["admin", "email"])
     refute CardSettings.channels?([])
     refute CardSettings.channels?(["chat"])
-    assert Settings.card_hours(nil, nil, Settings.get()) == 24
-    assert Settings.card_hours(nil, 2, Settings.get()) == 2
-    assert Settings.card_hours(5, 2, Settings.get()) == 5
+    assert Settings.defaults().ends_after == 24
+    assert Settings.card_hours(nil, nil, Settings.defaults()) == 24
+    assert Settings.card_hours(nil, 2, Settings.defaults()) == 2
+    assert Settings.card_hours(5, 2, Settings.defaults()) == 5
   end
 end
