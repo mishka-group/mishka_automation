@@ -60,3 +60,4 @@
 - One workflow's Triggers tab: a card per trigger with its switch (at once), code box and Copy, Send a test (a sandbox run), Edit, and remove with Undo; Add a trigger opens its form; a webhook's secret is shown once. Settings has a Triggers part: the kinds with their counts, the site's trigger defaults, and the live signal log with Hold and Follow again.
 - The Connections count in the Settings side menu is kept in memory, put when a connection is made or removed, so drawing the page reads no count.
 - An empty Automation table draws its design icon through the UI adapter (Connections shows a key) once the table template hands the adapter to its empty state.
+- The Triggers part of Settings counts its kinds in one read, not one count per kind.

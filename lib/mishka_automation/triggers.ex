@@ -398,6 +398,40 @@ defmodule MishkaAutomation.Triggers do
   def signal(site_id, name, payload \\ %{}, opts \\ []),
     do: heard_on(site_id, "signal", name, opts[:event_id], payload)
 
+  @doc """
+  How many workflows of `site_id` start by each kind in `keys`, by their first trigger (the
+  builder's row, `from_draft`, not removed), as `%{key => count}`: one read with one filtered
+  count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
+  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
+  kind with no site, is 0.
+  """
+  @spec kind_counts(String.t() | nil, [String.t()]) :: %{String.t() => non_neg_integer()}
+  def kind_counts(nil, keys), do: Map.new(keys, &{&1, 0})
+  def kind_counts(_site_id, []), do: %{}
+
+  def kind_counts(site_id, keys) do
+    first = Ash.Query.filter(Trigger, from_draft == true and is_nil(removed_at))
+
+    named =
+      for key <- keys, {:ok, module} <- [type(key)], do: {key, module}
+
+    aggregates =
+      for {key, module} <- named,
+          do: {module, :count, query: Ash.Query.filter(first, type == ^key)}
+
+    counts = aggregated(first, aggregates, site_id)
+
+    by_key = Map.new(named, fn {key, module} -> {key, Map.get(counts, module) || 0} end)
+    Map.new(keys, &{&1, Map.get(by_key, &1, 0)})
+  end
+
+  defp aggregated(_query, [], _site_id), do: %{}
+
+  defp aggregated(query, aggregates, site_id) do
+    {:ok, counts} = Ash.aggregate(query, aggregates, tenant: site_id, authorize?: false)
+    counts
+  end
+
   @doc "The CMS events a trigger may start on (`MishkaAutomation.Triggers.Events.options/0`)."
   @spec event_options() :: [{String.t(), String.t()}]
   def event_options, do: Events.options()
