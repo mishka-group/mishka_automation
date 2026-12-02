@@ -78,10 +78,12 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
     assign(socket, :kept, defaults)
   end
 
+  @forms %{"rename_group" => :rename_group, "add_pipe" => :add_pipe, "add_loop" => :add_loop}
+
   @impl true
   def handle_event("open", %{"form" => form}, socket)
       when form in ~w(rename_group add_pipe add_loop),
-      do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
+      do: {:noreply, assign(socket, :form, Map.fetch!(@forms, form))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 

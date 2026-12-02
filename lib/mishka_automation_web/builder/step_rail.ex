@@ -153,8 +153,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, assign(socket, chip: chip, removing?: false)}
 
-  def handle_event("open", %{"form" => form}, socket) when form in ~w(rename_step move_step),
-    do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
+  def handle_event("open", %{"form" => "rename_step"}, socket),
+    do: {:noreply, assign(socket, :form, :rename_step)}
+
+  def handle_event("open", %{"form" => "move_step"}, socket),
+    do: {:noreply, assign(socket, :form, :move_step)}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
