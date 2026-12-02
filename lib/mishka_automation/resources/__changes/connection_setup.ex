@@ -1,0 +1,142 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
+  @moduledoc """
+  What `MishkaAutomation.Connection`'s `:create` and `:update` check and fill from what was typed:
+
+    * `kind` names a registered `MishkaAutomation.ConnectionKind`, and `options` are built with the
+      kind's own settings, keeping only what it declares;
+    * a kind that is sent needs a `base_url` (http or https, with a host, kept without its trailing
+      `/`); one that is never sent keeps none;
+    * the `secret` argument, at least 8 characters, is sealed into `sealed_secret`
+      (`MishkaAutomation.Connections.seal/1`); a create needs one, an update without one keeps the
+      saved secret;
+    * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
+    * `paused` switches it off or on.
+
+  Each refusal is one sentence under its field.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidArgument
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.{Connections, Plugins, Shapes}
+  alias MishkaAutomation.StepTypes.Net
+
+  @days %{"30" => 30, "90" => 90, "365" => 365}
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    changeset
+    |> kind()
+    |> secret()
+    |> ends()
+    |> paused()
+  end
+
+  defp kind(changeset) do
+    case Plugins.fetch(:connection_kinds, Changeset.get_attribute(changeset, :kind)) do
+      {:ok, module} ->
+        changeset |> options(module.settings()) |> base_url(module.sends?())
+
+      :error ->
+        refuse(changeset, :kind, gettext("Choose how it signs in."))
+    end
+  end
+
+  defp options(changeset, nil), do: Changeset.force_change_attribute(changeset, :options, %{})
+
+  defp options(changeset, settings) do
+    typed = Changeset.get_attribute(changeset, :options) || %{}
+
+    case settings.builder(typed) do
+      {:ok, built} ->
+        Changeset.force_change_attribute(changeset, :options, Shapes.to_data(built))
+
+      {:error, [%{message: message} | _rest]} ->
+        refuse(changeset, :options, message)
+
+      {:error, _errors} ->
+        refuse(changeset, :options, gettext("These answers are not right for this kind."))
+    end
+  end
+
+  defp base_url(changeset, false),
+    do: Changeset.force_change_attribute(changeset, :base_url, nil)
+
+  defp base_url(changeset, true) do
+    typed = changeset |> Changeset.get_attribute(:base_url) |> trimmed()
+
+    case Net.web_url?(typed) do
+      true ->
+        Changeset.force_change_attribute(changeset, :base_url, String.trim_trailing(typed, "/"))
+
+      false ->
+        refuse(
+          changeset,
+          :base_url,
+          gettext("An address like https://api.shipping.example, where it may be sent.")
+        )
+    end
+  end
+
+  defp secret(changeset) do
+    case {trimmed(Changeset.get_argument(changeset, :secret)), changeset.action_type} do
+      {nil, :create} ->
+        refuse(changeset, :secret, gettext("Paste the secret."), :argument)
+
+      {nil, :update} ->
+        changeset
+
+      {typed, _type} when byte_size(typed) < 8 ->
+        refuse(changeset, :secret, gettext("This looks too short for a secret."), :argument)
+
+      {typed, _type} ->
+        Changeset.force_change_attribute(changeset, :sealed_secret, Connections.seal(typed))
+    end
+  end
+
+  defp ends(changeset) do
+    case Changeset.get_argument(changeset, :ends_in) do
+      "never" ->
+        Changeset.force_change_attribute(changeset, :ends_at, nil)
+
+      days when is_map_key(@days, days) ->
+        ends_at = DateTime.add(DateTime.utc_now(), @days[days], :day)
+        Changeset.force_change_attribute(changeset, :ends_at, ends_at)
+
+      _keep ->
+        changeset
+    end
+  end
+
+  defp paused(changeset) do
+    case {Changeset.get_argument(changeset, :paused), changeset.data.paused_at} do
+      {true, nil} -> Changeset.force_change_attribute(changeset, :paused_at, DateTime.utc_now())
+      {false, _when} -> Changeset.force_change_attribute(changeset, :paused_at, nil)
+      _same -> changeset
+    end
+  end
+
+  defp trimmed(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      kept -> kept
+    end
+  end
+
+  defp trimmed(_value), do: nil
+
+  defp refuse(changeset, field, message, kind \\ :attribute)
+
+  defp refuse(changeset, field, message, :attribute),
+    do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
+
+  defp refuse(changeset, field, message, :argument),
+    do: Changeset.add_error(changeset, InvalidArgument.exception(field: field, message: message))
+end

@@ -98,5 +98,14 @@ defmodule MishkaAutomation do
       define :make_run_export, action: :make
       define :get_run_export, action: :read, get_by: :id
     end
+
+    # Track I
+    resource MishkaAutomation.Connection do
+      define :create_connection, action: :create
+      define :get_connection, action: :read, get_by: :id
+      define :list_connections, action: :read
+      define :update_connection, action: :update
+      define :destroy_connection, action: :destroy
+    end
   end
 end
