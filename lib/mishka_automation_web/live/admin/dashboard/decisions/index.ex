@@ -386,7 +386,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp refresh(socket) do
     %{current_user: user, tab: tab, card_id: card_id, older: older} = socket.assigns
     deck = deck(user, user.site_id, tab && tab.key, card_id, older)
-    new = Enum.reject(deck.cards, &(&1.state != :open or MapSet.member?(shown(socket), &1.id)))
+    shown = shown(socket)
+    new = Enum.reject(deck.cards, &(&1.state != :open or &1.id in shown))
 
     socket
     |> assign(:deck, Phoenix.LiveView.AsyncResult.ok(deck))
@@ -395,9 +396,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   defp shown(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}),
-    do: MapSet.new(cards, & &1.id)
+    do: Enum.map(cards, & &1.id)
 
-  defp shown(_socket), do: MapSet.new()
+  defp shown(_socket), do: []
 
   defp tell_new(socket, []), do: socket
 
