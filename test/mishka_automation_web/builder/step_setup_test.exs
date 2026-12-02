@@ -106,4 +106,33 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert line =~ type
     end
   end
+
+  test "a Join step is set up with the group rail's choices and numbers, never the engine's maps",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:join", "container" => "main"})
+
+    view |> element("#pb-graph-node-join") |> render_click()
+
+    form = "#step-setup-join-form"
+    assert has_element?(view, "#{form} select[name='form[settings][join]'] option[value=count]")
+
+    assert has_element?(
+             view,
+             "#{form} select[name='form[settings][on_failure]'] option[value=continue]"
+           )
+
+    for map <- ~w(retry join_options failure_options lane),
+        do: refute(has_element?(view, "#{form} [name='form[settings][#{map}]']"))
+
+    view
+    |> form(form, %{"form" => %{"settings" => %{"join" => "count", "count" => "2"}}})
+    |> render_change()
+
+    {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "join"))
+    assert %{"join" => "count", "count" => 2} = saved_step(workflow, "join")["settings"]
+  end
 end

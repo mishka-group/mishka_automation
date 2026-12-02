@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
+  alias MishkaGervaz.Form.Types.Field.KeyMap
 
   @doc """
   The forms' `on_validate` hook: the ops the typed values ask for, made in the session. Returns the
@@ -56,8 +57,11 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.StepSetup, id, values, %{settings_module: module} = defaults) do
     settings =
       case values["settings"] do
-        %{} = typed when is_atom(module) and not is_nil(module) -> GuardedKeys.cast(typed, module)
-        _none -> nil
+        %{} = typed when is_atom(module) and not is_nil(module) ->
+          KeyMap.parse_params(typed, %{keys: setup_keys(defaults)})
+
+        _none ->
+          nil
       end
 
     put(id, Map.get(defaults, :path, ["settings"]), settings)
@@ -107,6 +111,23 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def ops(_resource, _id, _values, _defaults), do: []
 
+  @doc """
+  The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/0` of
+  `MishkaAutomation.StepType`) when it has them, else every field of `settings_module`.
+  """
+  @spec setup_keys(map()) :: [keyword()]
+  def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
+    case function_exported?(type, :setup_keys, 0) do
+      true -> type.setup_keys()
+      false -> setup_keys(Map.delete(defaults, :step_type))
+    end
+  end
+
+  def setup_keys(%{settings_module: module}) when is_atom(module) and not is_nil(module),
+    do: GuardedKeys.keys(module)
+
+  def setup_keys(_defaults), do: []
+
   defp put(_id, _path, nil), do: []
 
   defp put(id, path, value),
@@ -140,9 +161,9 @@ end
 defmodule MishkaAutomation.Builder.StepSetup do
   @moduledoc """
   The Setup of a step (#33, "What it does"): its step type's own settings, one row per field of
-  the type's guarded_struct (`MishkaCmsCoreWeb.Forms.GuardedKeys`), saved as you type
-  (`MishkaAutomation.Builder.Typed`). The form is opened with `settings_module` and the step's
-  `settings` in its defaults, and `path` when the settings sit elsewhere in the node's data (the
+  the type's guarded_struct (`MishkaCmsCoreWeb.Forms.GuardedKeys`) or the keys the type names
+  itself (`setup_keys/0`), saved as you type (`MishkaAutomation.Builder.Typed`). The form is
+  opened with `settings_module`, `step_type` and the step's `settings` in its defaults, and `path` when the settings sit elsewhere in the node's data (the
   trigger's, `["trigger", "settings"]`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -169,7 +190,7 @@ defmodule MishkaAutomation.Builder.StepSetup do
       fields do
         field :settings, :key_map do
           live_errors true
-          options fn state -> GuardedKeys.keys(state.defaults[:settings_module]) end
+          options fn state -> Typed.setup_keys(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What it does") end

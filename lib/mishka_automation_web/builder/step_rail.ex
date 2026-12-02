@@ -130,13 +130,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     }
   end
 
-  defp setup(step, data),
-    do: %{settings_module: settings_module(step.type), settings: data["settings"] || %{}}
+  defp setup(step, data) do
+    case StepTypes.fetch(step.type) do
+      {:ok, module} ->
+        %{
+          step_type: module,
+          settings_module: module.__step_type__().settings,
+          settings: data["settings"] || %{}
+        }
 
-  defp settings_module(type) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().settings
-      :error -> nil
+      :error ->
+        %{settings_module: nil, settings: data["settings"] || %{}}
     end
   end
 

@@ -99,10 +99,17 @@ defmodule MishkaAutomation.StepType do
   """
   @callback check_settings(settings :: struct()) :: :ok | {:error, String.t()}
 
+  @doc """
+  The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives them
+  (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a choice
+  from installed plugins, or settings the compiler fills that a person does not set.
+  """
+  @callback setup_keys() :: [keyword()]
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1
+  @optional_callbacks check_settings: 1, setup_keys: 0
 
   defmacro __using__(opts) do
     %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =

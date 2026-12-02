@@ -296,4 +296,17 @@ defmodule MishkaAutomation.StepTypesTest do
                exec(Question, question, %{resume: %{"timeout" => true}})
     end
   end
+
+  describe "join" do
+    alias MishkaAutomation.StepTypes.Join
+
+    test "its rules are the installed join and failure rules, its numbers within their bounds" do
+      assert {:ok, _built} =
+               Join.Settings.builder(%{"join" => "count", "on_failure" => "continue"})
+
+      assert {:error, _banana} = Join.Settings.builder(%{"join" => "banana"})
+      assert {:error, _banana} = Join.Settings.builder(%{"on_failure" => "banana"})
+      assert {:error, _zero} = Join.Settings.builder(%{"max_parallel" => 0})
+    end
+  end
 end
