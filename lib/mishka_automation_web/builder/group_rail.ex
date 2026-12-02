@@ -21,8 +21,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   alias MishkaAutomation.{Defaults, Plugins}
   alias MishkaAutomation.Workflow.GroupRules
-  alias MishkaAutomationWeb.Builder.FormWindow
-  alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail}
+  alias MishkaCmsBuilder.Graph
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, form: nil, removing?: false, kept: nil)}
@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   def handle_event("remove", _params, %{assigns: %{group: group}} = socket) do
     new_socket =
       socket
-      |> apply_op(
+      |> Parts.apply_op(
         %{"kind" => "remove_container", "id" => group.id},
         gettext("The group was removed.")
       )
@@ -119,59 +119,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
     {:noreply, new_socket}
   end
 
-  def handle_event("remove_pipe", %{"id" => id}, socket),
-    do:
-      {:noreply,
-       apply_op(socket, %{"kind" => "remove_edge", "id" => id}, gettext("The pipe was removed."))}
-
-  def handle_event("cap", %{"id" => id, "by" => by}, socket) do
-    case Graph.get(socket.assigns.session.document, id) do
-      %Graph.Edge{max_visits: cap} = edge when is_integer(cap) ->
-        next = cap + String.to_integer(by)
-        {:noreply, recap(socket, edge, next)}
-
-      _other ->
-        {:noreply, socket}
-    end
-  end
-
-  defp recap(socket, edge, cap) do
-    case cap >= 1 and cap <= ceiling() do
-      true ->
-        name = (edge.data || %{})["name"]
-
-        label =
-          MishkaAutomationWeb.Builder.Document.pipe_label(%{"label" => name, "max_visits" => cap})
-
-        op = %{
-          "kind" => "set_edge",
-          "id" => edge.id,
-          "item" => %{"max_visits" => cap, "label" => label}
-        }
-
-        apply_op(socket, op, nil)
-
-      false ->
-        Parts.say(socket, :info, gettext("A loop goes round 1 to %{max} times.", max: ceiling()))
-    end
-  end
-
-  defp ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
-  end
-
-  defp apply_op(%{assigns: %{session: session}} = socket, op, said) do
-    case DocumentSession.apply_op(session.token, op,
-           actor: socket.assigns.current_user,
-           params: %{"id" => session.resource_id}
-         ) do
-      {:ok, _session} when is_binary(said) -> Parts.say(socket, :info, said)
-      {:ok, _session} -> socket
-      {:error, reason} when is_binary(reason) -> Parts.say(socket, :error, reason)
-      {:error, _reason} -> Parts.say(socket, :error, gettext("That change could not be made."))
-    end
-  end
+  def handle_event(event, params, socket) when event in ~w(remove_pipe cap),
+    do: {:noreply, PipeRail.edit(socket, event, params)}
 
   @impl true
   def render(%{group: nil} = assigns) do
@@ -275,60 +224,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("Nothing yet: the run ends after this group.")}
         </p>
-        <div
-          :for={pipe <- @pipes}
-          id={"group-pipe-#{pipe.id}"}
-          data-testid="group-pipe"
-          class="mb-2 rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2"
-        >
-          <div class="flex items-center gap-2">
-            <span class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(pipe.tone)]}>
-              {pipe.pill}
-            </span>
-            <span class="min-w-0 flex-1 truncate text-[12px] font-bold text-[#17161a]">
-              → {pipe.to}
-            </span>
-            <button
-              type="button"
-              phx-click="remove_pipe"
-              phx-value-id={pipe.id}
-              phx-target={@myself}
-              aria-label={gettext("Remove this pipe")}
-              class="text-[11px] font-bold text-[#a23a52]"
-            >
-              {gettext("Remove")}
-            </button>
-          </div>
-          <p class="m-0 mt-1 font-['JetBrains_Mono',monospace] text-[10.5px] text-[#5c5a54]">
-            {pipe.rule}
-          </p>
-          <div
-            :if={pipe.cap}
-            class="mt-1.5 flex items-center gap-2 text-[11px] font-semibold text-[#5c5a54]"
-          >
-            {gettext("At most")}
-            <button
-              type="button"
-              phx-click="cap"
-              phx-value-id={pipe.id}
-              phx-value-by="-1"
-              phx-target={@myself}
-              aria-label={gettext("Fewer rounds")}
-              class="size-6 rounded-md border border-[#ecebe6]"
-            >−</button>
-            <span data-testid="group-pipe-cap">{pipe.cap}</span>
-            <button
-              type="button"
-              phx-click="cap"
-              phx-value-id={pipe.id}
-              phx-value-by="1"
-              phx-target={@myself}
-              aria-label={gettext("More rounds")}
-              class="size-6 rounded-md border border-[#ecebe6]"
-            >+</button>
-            {gettext("rounds")}
-          </div>
-        </div>
+        <PipeRail.card :for={pipe <- @pipes} pipe={pipe} target={@myself} />
         <div class="mt-1 flex flex-wrap gap-1.5">
           <Parts.small id="group-add-pipe" click="open" value="add_pipe" target={@myself}>
             {gettext("+ Add a condition and a pipe")}
@@ -354,53 +250,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   end
 
   # The pipes that leave the group, as the cards draw them.
-  defp pipes(graph, id) do
-    names = Map.new(graph.containers, &{&1.id, &1.label})
-
-    for edge <- Graph.edges_from(graph, id) do
-      data = edge.data || %{}
-
-      %{
-        id: edge.id,
-        tone: edge.tone,
-        to: names[edge.to] || edge.to,
-        pill: pill_words(edge, data),
-        rule: rule(data["condition"], edge.max_visits),
-        cap: edge.max_visits
-      }
-    end
-  end
-
-  defp pill_words(%{tone: :loop}, %{"name" => name}) when is_binary(name),
-    do: gettext("%{name} (loop)", name: name)
-
-  defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
-  defp pill_words(_edge, _data), do: gettext("Always")
-
-  defp rule(%{"value" => value, "is" => "empty"}, cap), do: with_cap("#{value} is empty", cap)
-
-  defp rule(%{"value" => value, "is" => is} = condition, cap),
-    do: with_cap(~s(#{value} #{operator(is)} "#{condition["compared_with"]}"), cap)
-
-  defp rule(_none, cap), do: with_cap(gettext("no condition: every result goes on"), cap)
-
-  defp with_cap(text, nil), do: text
-
-  defp with_cap(text, cap),
-    do:
-      text <>
-        " · " <> gettext("goes back, at most %{cap} visits, then takes the other pipe", cap: cap)
-
-  defp operator("eq"), do: "=="
-  defp operator("neq"), do: "!="
-  defp operator("lt"), do: "<"
-  defp operator("gt"), do: ">"
-  defp operator(other), do: other
-
-  defp pill(:ok), do: "bg-[#edf7f1] text-[#177a53]"
-  defp pill(:no), do: "bg-[#fbeef1] text-[#a23a52]"
-  defp pill(:loop), do: "bg-[#fdf3dc] text-[#8a5a00]"
-  defp pill(_plain), do: "bg-[#f2f1ec] text-[#5c5a54]"
+  defp pipes(graph, id), do: Enum.map(Graph.edges_from(graph, id), &PipeRail.describe(graph, &1))
 
   # What the group's empty rules take, in words: the resolved value of each, named by its plugin.
   defp inherited(session) do

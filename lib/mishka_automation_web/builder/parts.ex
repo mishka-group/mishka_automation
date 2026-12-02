@@ -5,7 +5,9 @@
 defmodule MishkaAutomationWeb.Builder.Parts do
   @moduledoc "Small pieces the workflow builder's rail tabs share."
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
   @doc """
@@ -18,6 +20,25 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   def say(socket, kind, message) do
     KindHost.flash(kind, message)
     socket
+  end
+
+  @doc """
+  Applies `op` to the draft through the editor's session (its `check/3`, undo history and
+  autosave), as the rail tab's signed-in admin, and says `said` when it is made, or the refusal
+  when it is not. Hands `socket` back.
+  """
+  @spec apply_op(Phoenix.LiveView.Socket.t(), map(), String.t() | nil) ::
+          Phoenix.LiveView.Socket.t()
+  def apply_op(%{assigns: %{session: session}} = socket, op, said) do
+    case DocumentSession.apply_op(session.token, op,
+           actor: socket.assigns.current_user,
+           params: %{"id" => session.resource_id}
+         ) do
+      {:ok, _session} when is_binary(said) -> say(socket, :info, said)
+      {:ok, _session} -> socket
+      {:error, reason} when is_binary(reason) -> say(socket, :error, reason)
+      {:error, _reason} -> say(socket, :error, gettext("That change could not be made."))
+    end
   end
 
   attr(:id, :string, required: true)

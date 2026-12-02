@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     views([:canvas, :outline, :code])
     permissions(["admin:dashboard:automation:workflow"])
     document(MishkaAutomationWeb.Builder.Document)
-    selection_params(node: "step", container: "group")
+    selection_params(node: "step", container: "group", edge: "pipe")
   end
 
   graph do
@@ -66,6 +66,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       selection: :container,
       render: MishkaAutomationWeb.Builder.GroupRail
     )
+
+    tab(:pipe, label: "Pipe", selection: :edge, render: MishkaAutomationWeb.Builder.PipeRail)
 
     tab(:publish, label: "Publish", render: MishkaAutomationWeb.Builder.PublishRail)
   end
