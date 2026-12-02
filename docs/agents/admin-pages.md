@@ -78,6 +78,17 @@ on `automation:runs:filters`. A file a page hands the browser is a plain admin r
 controller) read by the signed-in user's own policy, opened in a hidden frame
 (`MishkaAutomationWeb.RunExportController`).
 
+## A part of the Settings page
+
+A Settings part is a LiveComponent on `automation.settings`'s `:section` (Connections 20, Triggers
+30, Limits 50; `MishkaAutomationWeb.Settings.Parts`). The page hands it every message it does not
+answer itself as `send_update(component, id: "settings-section", heard: message)`: its gervaz
+forms' and tables' messages and the broadcasts its table follows. A part asks a question with
+`send(self(), {:settings_ask, confirm, fun})` and opens or closes a window it draws with
+`send(self(), {:settings_window, :open | :close, id})` (`MishkaCmsCoreWeb.Live.Admin.Windows`, so
+closing a window whose form holds changes asks first). A part whose form sits on the page, not in a
+window, adds its form id's prefix to the page's `Windows.attach(outside: [...])`, as Limits does.
+
 ## A shared resource grows by a fragment
 
 A page's additions to `Workflow`, `Run`, `Wait`, `StepRun` or `Version` (attributes, actions,
