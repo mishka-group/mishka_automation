@@ -101,6 +101,30 @@ defmodule MishkaAutomation.RunListTest do
     assert list(ctx, %{range: "month"}) == [today.number, week.number, month.number]
   end
 
+  test "today starts at midnight in the site's time zone", ctx do
+    now = ~U[2026-12-02 22:30:00Z]
+    assert RunList.since("today", now) == ~U[2026-12-02 00:00:00.000000Z]
+    assert RunList.since("today", now, "Asia/Tehran") == ~U[2026-12-02 20:30:00.000000Z]
+    assert RunList.since("today", now, "America/New_York") == ~U[2026-12-02 05:00:00.000000Z]
+    assert RunList.since("week", now, "Asia/Tehran") == DateTime.add(now, -7, :day)
+
+    assert RunList.zone(ctx.site.id) == "Etc/UTC"
+
+    {:ok, _values} =
+      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+        "timezone" => "Asia/Tehran"
+      })
+
+    assert RunList.zone(ctx.site.id) == "Asia/Tehran"
+
+    start = RunList.since("today", DateTime.utc_now(), "Asia/Tehran")
+    today = run(ctx, ctx.digest, %{inserted_at: start})
+    run(ctx, ctx.digest, %{inserted_at: DateTime.add(start, -1, :minute)})
+
+    assert list(ctx, %{range: "today"}) == [today.number]
+    assert RunList.tiles(ctx.admin, range: "today").total == 1
+  end
+
   test "the list keeps #29's order: the reader's own just started, live ones, then the newest",
        ctx do
     old_live =

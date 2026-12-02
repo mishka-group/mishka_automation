@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Triggers.Secret do
   @moduledoc """
   A webhook trigger's secret: made once (32 random bytes, URL-safe), shown once to the person who
-  made it, and kept only sealed on the trigger's row, the way the core keeps a `:secret` setting
-  (`Phoenix.Token.encrypt/4` with the endpoint's `secret_key_base`). A page shows its first eight
+  made it, and kept only sealed on the trigger's row with the core's `MishkaCmsCore.Settings.seal/2`,
+  the way the core keeps a `:secret` setting. A page shows its first eight
   characters (`hint/1`) and never the rest.
 
   `signature/3` is the one a sender makes: the hex HMAC-SHA256 of `"<timestamp>.<raw body>"` with
@@ -24,26 +24,17 @@ defmodule MishkaAutomation.Triggers.Secret do
   @spec hint(String.t()) :: String.t()
   def hint(secret), do: String.slice(secret, 0, @hint)
 
-  @doc "`secret` sealed for its row."
+  @doc "`secret` sealed for its row (`MishkaCmsCore.Settings.seal/2`, under the triggers' purpose)."
   @spec seal(String.t()) :: String.t()
-  def seal(secret), do: Phoenix.Token.encrypt(endpoint(), @salt, secret)
+  def seal(secret), do: MishkaCmsCore.Settings.seal(secret, @salt)
 
   @doc "The secret a row keeps, opened; nil when none is kept or the server's key changed since."
   @spec open(String.t() | nil) :: String.t() | nil
-  def open(sealed) when is_binary(sealed) and sealed != "" do
-    case Phoenix.Token.decrypt(endpoint(), @salt, sealed, max_age: :infinity) do
-      {:ok, secret} when is_binary(secret) -> secret
-      _unreadable -> nil
-    end
-  end
-
-  def open(_none), do: nil
+  def open(sealed), do: MishkaCmsCore.Settings.open(sealed, @salt)
 
   @doc "The signature of `body` sent at `timestamp` (unix seconds, as text), in lowercase hex."
   @spec signature(String.t(), String.t(), binary()) :: String.t()
   def signature(secret, timestamp, body),
     do:
       :hmac |> :crypto.mac(:sha256, secret, "#{timestamp}.#{body}") |> Base.encode16(case: :lower)
-
-  defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
 end

@@ -125,12 +125,24 @@ defmodule MishkaAutomation.RunExportTest do
 
     assert %{state: :ready, count: 2} = Ash.get!(RunExport, export.id, ctx.opts)
 
-    assert [%{title: "Your export is ready", link: link}] =
+    assert [%{title: "Your export is ready", link: link} = notice] =
              Notification
              |> Ash.Query.filter(user_id == ^ctx.admin.id)
              |> Ash.read!(authorize?: false, tenant: ctx.site.id)
 
     assert link == MishkaAutomationWeb.Routes.export_path(export.id)
+    assert MishkaCmsCore.Notify.download?(notice), "the bell's link is not a file download"
+  end
+
+  test "only a made export gives its file, named for its range and day", ctx do
+    made = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    making = MishkaAutomation.make_run_export!(%{range: :month}, ctx.opts)
+
+    assert {:ok, %{body: body, filename: "runs-today-" <> _day, content_type: "text/csv"}} =
+             MishkaAutomation.Run.Export.file(made)
+
+    assert body == made.body
+    assert MishkaAutomation.Run.Export.file(making) == :error
   end
 
   test "a file is swept after 7 days", ctx do

@@ -38,9 +38,13 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
-      # Track A: the file of a runs export, for the person who asked for it
-      {:get, "/automation/runs/exports/:id", MishkaAutomationWeb.RunExportController, :show,
-       private: %{accepts: :any}}
+      # Track A: the file of a runs export, for the person who asked for it (the core's
+      # DownloadController, under RunExport's read policy)
+      MishkaCmsCoreWeb.DownloadController.route(
+        "/automation/runs/exports/:id",
+        MishkaAutomation.RunExport,
+        {MishkaAutomation.Run.Export, :file}
+      )
     ]
   end
 

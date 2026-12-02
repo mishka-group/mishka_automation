@@ -92,9 +92,10 @@ through `UrlNames` with `Runs.Table.names/0` and `Runs.Table.params/2` (`workflo
 workflow), and `<Runs.Table.table id= current_user= url_state= parts=>` with the page's filter row in
 `:filters` and the heading's line in `:head`. The page answers `"clear"` and `"runs_row_action"`
 (`Runs.Table.handle_row_action/3`). A plugin's filter is drawn in the filter row and filters the read
-on `automation:runs:filters`. A file a page hands the browser is a plain admin route (`:get`, a
-controller) read by the signed-in user's own policy, opened in a hidden frame
-(`MishkaAutomationWeb.RunExportController`).
+on `automation:runs:filters`. A file a page hands the browser is the core's
+`MishkaCmsCoreWeb.DownloadController.route/4` in `routes(:admin)`: the record read under its
+resource's own policy as the signed-in user, its file from a `{module, :file}` function
+(`MishkaAutomation.Run.Export.file/1`), opened in a hidden frame or a `download` link.
 
 One run (`Runs.Show`) is the model of a record page that follows a moving record: one read for the
 page (`MishkaAutomationWeb.Run.Page.read/2`), its blocks worked out from it without another query,

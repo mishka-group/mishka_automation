@@ -61,3 +61,7 @@
 - A new workflow can make its project: on a site with no project, New workflow names one, made with the draft, with its maker as the first publisher.
 - A site gets its first project, "General", from its first workflow when that workflow names none, with the workflow's maker as its first publisher; New workflow offers the name already filled in.
 - The Workflows page with no workflow yet shows its first step, "Create your first workflow", which opens New workflow and says when a General project is made with it.
+- The bell's "Your export is ready" downloads the file in place, so the page that was open stays live.
+- A decision card's time left (Decisions and One run's waiting panel) turns amber in the browser once less than an hour is left, as it ticks.
+- One workflow asks "Discard your changes?" before it changes tab while its Settings tab holds changes.
+- Triggers offer and read every IANA time zone (the core brings `tz`), and the Runs page's "Today" starts at midnight in the site's trigger time zone (`automation.triggers.timezone`).
