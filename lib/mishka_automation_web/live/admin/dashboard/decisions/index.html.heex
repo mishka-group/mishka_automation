@@ -311,7 +311,7 @@ SPDX-License-Identifier: Apache-2.0
           <option
             :for={person <- @people}
             value={person.id}
-            selected={person.id == @give["to_id"]}
+            selected={person.id == (@give["to_id"] || List.first(@people).id)}
           >
             {person.email}
           </option>

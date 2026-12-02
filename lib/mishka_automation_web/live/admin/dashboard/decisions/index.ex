@@ -254,7 +254,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "reason_kind" => params["reason_kind"] || "wrong"
       }
 
-      answered(socket, card, answer, fn ->
+      socket
+      |> assign(:reject, Map.take(params, ["reason_kind", "note"]))
+      |> answered(card, answer, fn ->
         gettext("Rejected. The run was stopped and the reason was kept.")
       end)
     end)

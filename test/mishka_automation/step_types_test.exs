@@ -299,6 +299,9 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{outcome: "timed_out"}} =
                exec(Question, question, %{resume: %{"timeout" => true}})
+
+      assert {:ok, %{outcome: "rejected", output: %{"note" => "Not now."}}} =
+               exec(Question, question, %{resume: %{"answer" => "rejected", "note" => "Not now."}})
     end
   end
 end
