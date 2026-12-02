@@ -64,3 +64,4 @@
 - A CMS event or a named signal that no trigger takes is told on telemetry (`[:mishka_cms, :automation_trigger, :unmatched]`) and in a debug log line, without filling the signals log.
 - Two events of one workflow arriving at the same instant start one run: a trigger's checks and start hold a Postgres advisory lock on the workflow.
 - The trigger form on One workflow's Triggers tab asks "Discard your changes?" before Escape, the backdrop, the close button or Cancel closes it with changes in it.
+- A question card whose form is not one choice is answered through a gervaz form, a control per field of its form, each refused field said under it.

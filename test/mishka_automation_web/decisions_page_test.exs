@@ -121,6 +121,28 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     }
   end
 
+  defp brief(id) do
+    form = %{
+      "fields" => [
+        %{"name" => "title", "type" => "string", "label" => "Title", "required" => true},
+        %{"name" => "count", "type" => "integer", "label" => "How many", "min" => 1},
+        %{"name" => "urgent", "type" => "boolean", "label" => "Urgent"}
+      ]
+    }
+
+    %{
+      "id" => id,
+      "type" => "question",
+      "name" => "Write the brief",
+      "settings" => %{
+        "prompt" => "What should the post say?",
+        "answered_by" => ["role:publisher"],
+        "form" => form,
+        "on_timeout" => "reject"
+      }
+    }
+  end
+
   defp reload_run(ctx, run), do: MishkaAutomation.get_run!(run.id, ctx.opts)
 
   test "the first waiting card is chosen; a tab change clears it; each tab says when it is empty",
@@ -213,6 +235,46 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     view |> element("[data-testid=chosen-option]", "Reference") |> render_click()
     view |> form("#answer-" <> card_id(view)) |> render_submit()
     assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
+  end
+
+  test "a question with its own fields is answered through its gervaz form", ctx do
+    run = run!(ctx, "Briefs", [brief("brief")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    id = card_id(view)
+    form = "#question-#{id}-form"
+    assert has_element?(view, form <> " [name='form[answer][title]']")
+    assert has_element?(view, form <> " [name='form[answer][count]']")
+    assert has_element?(view, "[data-testid=chosen-approve][form='question-#{id}-form']")
+
+    view
+    |> form(form)
+    |> render_submit(%{"form" => %{"answer" => %{"title" => " ", "count" => "0"}}})
+
+    html = render(view)
+    assert html =~ "Title is required."
+    assert reload_run(ctx, run).state == :waiting
+
+    view
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{"answer" => %{"title" => "Spring sale", "count" => "3", "urgent" => "true"}}
+    })
+
+    assert render(view) =~ "The run goes on."
+
+    answered =
+      MishkaAutomation.Wait
+      |> Ash.get!(id, tenant: ctx.site.id, authorize?: false)
+
+    assert answered.state != :open
+
+    assert answered.answer["answer"] == %{
+             "title" => "Spring sale",
+             "count" => 3,
+             "urgent" => true
+           }
   end
 
   test "a card made elsewhere slides in with a toast, and one answered elsewhere leaves", ctx do
