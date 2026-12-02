@@ -10,7 +10,9 @@ defmodule MishkaAutomation.StepTypes.Human do
   `MishkaAutomation.Schema`.
 
   `answered_by` names who may answer, each as `user:<id>`, `role:<name>` or
-  `permission:<area>`; the Decisions page (#11, #36) shows the card only to them.
+  `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that sets no
+  `timeout_hours` leaves `expires_at` empty, and the card takes the workflow's or the site's time
+  when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
   """
 
   use GuardedStruct
@@ -29,8 +31,9 @@ defmodule MishkaAutomation.StepTypes.Human do
         "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])"
 
     field :timeout_hours, integer(),
-      default: 72,
-      derives: "validate(integer, min_len=1, max_len=720)"
+      derives: "validate(optional=[integer, min_len=1, max_len=720])",
+      doc:
+        "How long this step's card waits for an answer. Empty takes the workflow's, then the site's (24 hours unless set; `MishkaAutomation.Decisions.Settings`)."
 
     field :on_timeout, String.t(),
       default: "reject",
@@ -53,9 +56,12 @@ defmodule MishkaAutomation.StepTypes.Human do
       prompt: settings.prompt,
       answered_by: settings.answered_by,
       form: settings.form,
-      expires_at: DateTime.add(now, settings.timeout_hours * 3600, :second)
+      expires_at: expires_at(now, settings.timeout_hours)
     }
   end
+
+  defp expires_at(_now, nil), do: nil
+  defp expires_at(now, hours), do: DateTime.add(now, hours * 3600, :second)
 
   @doc "The error of a step that waited too long and was set to fail."
   @spec timed_out() :: String.t()

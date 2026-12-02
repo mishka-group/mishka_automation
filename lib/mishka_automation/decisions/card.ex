@@ -1,0 +1,211 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Decisions.Card do
+  @moduledoc """
+  What a decision card shows (#30, ADR 0007), kept in its wait's `decision` map: the step's own
+  decision (`prompt`, `answered_by`, `form`, `expires_at`, `kind`) and what the Decisions page
+  draws besides, each read from the run and its workflow's definition when the wait opens
+  (`MishkaAutomation.Resources.Changes.PutCard`) unless the step type said it itself:
+
+    * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
+      prompt;
+    * `next`: what happens after an approval, each step with the word of its effect, up to the
+      next step that asks a person;
+    * `back_to`: the steps of the run before the card it may be sent back to;
+    * `why`: one sentence from the workflow's level and the card's class;
+    * `step_name`, `step_number`, `steps_total`: the from line.
+
+  The columns the deck filters, sorts and counts on (`card_class`, `title`, `asked`, …) are the
+  wait's own (`MishkaAutomation.Resources.Fragments.WaitCard`).
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{CardClasses, StepType, StepTypes}
+
+  @max_next 12
+
+  guardedstruct do
+    field :kind, String.t(), derives: "validate(optional=[string, max_len=40])"
+    field :prompt, String.t(), derives: "validate(optional=[string, max_len=2000])"
+    field :answered_by, list(), default: []
+    dynamic_field :form
+    field :expires_at, any()
+    field :title, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=160])"
+
+    field :subject, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
+
+    field :body, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=4000])"
+
+    field :chips, list(),
+      default: [],
+      derives: "validate(list, max_len=8, each=[string, max_len=60])"
+
+    sub_field :look, struct() do
+      field :label, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+      field :title, String.t(), derives: "validate(optional=[string, max_len=160])"
+      field :text, String.t(), derives: "validate(optional=[string, max_len=20000])"
+      field :code, String.t(), derives: "validate(optional=[string, max_len=20000])"
+    end
+
+    sub_field :next, list(struct()), structs: true do
+      field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
+
+      field :effect, String.t(),
+        derives: "validate(enum=String[public::outside::own::change::risky])"
+    end
+
+    sub_field :back_to, list(struct()), structs: true do
+      field :id, String.t(), enforce: true, derives: "validate(string, max_len=40)"
+      field :name, String.t(), enforce: true, derives: "validate(string, max_len=120)"
+    end
+
+    field :why, String.t(), derives: "validate(optional=[string, max_len=500])"
+    field :card_class, String.t(), derives: "validate(optional=[string, max_len=80])"
+    field :step_name, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :step_number, integer(), derives: "validate(optional=[integer])"
+    field :steps_total, integer(), derives: "validate(optional=[integer])"
+  end
+
+  @doc """
+  The card of the decision `decision` (as the step returned it) at step `step_id` of `definition`,
+  for a run at `level` whose done steps are `done` (their ids). Answers the card map and its class.
+  """
+  @spec build(map(), struct(), String.t(), pos_integer(), [String.t()]) ::
+          {:ok, map(), String.t()} | {:error, term()}
+  def build(decision, definition, step_id, level, done) do
+    step = Enum.find(definition.steps, &(&1.id == step_id))
+    after_steps = next_steps(definition, step_id)
+    given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
+
+    class =
+      CardClasses.classify(
+        %{
+          step: step && %{type: step.type},
+          type: info(step),
+          after: Enum.map(after_steps, &elem(&1, 1))
+        },
+        given["card_class"]
+      )
+
+    card =
+      Map.merge(
+        %{
+          "subject" => given["prompt"],
+          "next" => Enum.map(after_steps, &next_item/1),
+          "back_to" => back_to(definition, step_id, done),
+          "why" => why(class, level),
+          "step_name" => step && step.name,
+          "step_number" => step_number(definition, step_id),
+          "steps_total" => length(definition.steps)
+        },
+        Map.reject(given, fn {_key, value} -> is_nil(value) end)
+      )
+      |> Map.merge(%{"card_class" => class, "title" => title(given, step)})
+
+    case builder(card) do
+      {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built), class}
+      {:error, errors} -> {:error, errors}
+    end
+  end
+
+  defp title(%{"title" => title}, _step) when is_binary(title) and title != "", do: title
+  defp title(_given, %{name: name}) when is_binary(name), do: name
+
+  defp title(%{"prompt" => prompt}, _step) when is_binary(prompt),
+    do: String.slice(prompt, 0, 160)
+
+  defp title(_given, _step), do: gettext("A decision")
+
+  defp info(nil), do: nil
+
+  defp info(%{type: type}) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> StepType.info(module)
+      :error -> nil
+    end
+  end
+
+  # The steps after `step_id`, in the order a run reaches them, up to the next one that asks a
+  # person (not included), each with its type's info.
+  defp next_steps(definition, step_id) do
+    by_id = Map.new(definition.steps, &{&1.id, &1})
+    walk(definition.edges, by_id, [step_id], MapSet.new([step_id]), [])
+  end
+
+  defp walk(_edges, _by_id, [], _seen, found), do: Enum.reverse(found)
+
+  defp walk(_edges, _by_id, _queue, _seen, found) when length(found) >= @max_next,
+    do: Enum.reverse(found)
+
+  defp walk(edges, by_id, [id | queue], seen, found) do
+    targets =
+      for %{from: ^id, to: to} <- edges,
+          not MapSet.member?(seen, to),
+          Map.has_key?(by_id, to),
+          do: to
+
+    {kept, seen, found} =
+      Enum.reduce(Enum.uniq(targets), {[], seen, found}, fn to, {kept, seen, found} ->
+        step = Map.fetch!(by_id, to)
+        type = info(step)
+
+        case type do
+          %{kind: :human} -> {kept, MapSet.put(seen, to), found}
+          nil -> {kept, MapSet.put(seen, to), found}
+          type -> {kept ++ [to], MapSet.put(seen, to), [{step, type} | found]}
+        end
+      end)
+
+    walk(edges, by_id, queue ++ kept, seen, found)
+  end
+
+  defp next_item({step, type}), do: %{"text" => step.name, "effect" => effect_word(type)}
+
+  defp effect_word(%{publishes: true}), do: "public"
+  defp effect_word(%{effect: :permanent}), do: "risky"
+  defp effect_word(%{effect: :outside}), do: "outside"
+  defp effect_word(%{effect: :undoable}), do: "change"
+  defp effect_word(_type), do: "own"
+
+  # The steps the run already went through that lead to the card, nearest first, not a person's.
+  defp back_to(definition, step_id, done) do
+    done = MapSet.new(done)
+    by_id = Map.new(definition.steps, &{&1.id, &1})
+
+    definition.edges
+    |> ancestors([step_id], MapSet.new([step_id]), [])
+    |> Enum.filter(&MapSet.member?(done, &1))
+    |> Enum.map(&Map.get(by_id, &1))
+    |> Enum.reject(&(is_nil(&1) or match?(%{kind: :human}, info(&1))))
+    |> Enum.map(&%{"id" => &1.id, "name" => &1.name})
+  end
+
+  defp ancestors(_edges, [], _seen, found), do: found
+
+  defp ancestors(edges, [id | queue], seen, found) do
+    sources = for %{from: from, to: ^id} <- edges, not MapSet.member?(seen, from), do: from
+    sources = Enum.uniq(sources)
+    ancestors(edges, queue ++ sources, Enum.into(sources, seen), found ++ sources)
+  end
+
+  defp step_number(definition, step_id) do
+    case Enum.find_index(definition.steps, &(&1.id == step_id)) do
+      nil -> nil
+      index -> index + 1
+    end
+  end
+
+  defp why(class, level) do
+    gettext("This workflow is at level %{level}.", level: level) <> " " <> reason(class)
+  end
+
+  defp reason("pub"), do: gettext("Publishing is a public change, so a person decides.")
+  defp reason("risk"), do: gettext("What follows cannot be taken back. It asks at every level.")
+  defp reason("ask"), do: gettext("It needs an answer only a person can give.")
+  defp reason(_out), do: gettext("What follows reaches outside the site, so a person decides.")
+end

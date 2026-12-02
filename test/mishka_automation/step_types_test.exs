@@ -250,7 +250,12 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{wait: %{decision: decision}}} = exec(Approval, approval, %{now: now})
       assert decision.kind == "approval"
-      assert decision.expires_at == ~U[2026-12-03 10:00:00Z]
+      assert decision.expires_at == nil
+
+      own = settings(Approval, Map.put(@ask, "timeout_hours", 72))
+
+      assert {:ok, %{wait: %{decision: %{expires_at: ~U[2026-12-03 10:00:00Z]}}}} =
+               exec(Approval, own, %{now: now})
 
       assert {:ok, %{outcome: "approved"}} =
                exec(Approval, approval, %{resume: %{"answer" => "approved"}})
