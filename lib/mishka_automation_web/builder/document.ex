@@ -30,10 +30,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
   and a step that sits in no group goes into a group "Start".
 
-  Every part of the canvas has its own id. The draft refuses a step whose id is a group's key
-  (`MishkaAutomation.Workflow.Draft`); a draft written outside the builder that has one anyway
-  opens with that group under a free key (`<key>_group`), and the next save writes it. A draft
-  whose ids clash another way opens nothing and says so in a sentence.
+  Every part of the canvas has its own id, but a draft may give a group the key of one of its
+  steps (one group per step, `a` holding step `a`, as drafts written in code often do). Such a
+  group opens under a free key (`<key>_group`), its steps and pipes with it, and the next save
+  writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
+  and says so in a sentence.
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -189,12 +190,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp pipe_id(kept, n, taken) do
-    Stream.iterate(1, &(&1 + 1))
-    |> Stream.map(fn
-      1 -> "p#{n}"
-      k -> "p#{n}_#{k}"
-    end)
-    |> then(&Stream.concat([kept], &1))
+    [kept]
+    |> Stream.concat(numbered("p#{n}"))
     |> Enum.find(&free_id?(&1, taken))
   end
 
@@ -204,8 +201,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp free_id?(_id, _taken), do: false
 
   # On the canvas a group, a step and the trigger each need their own id. A group whose key is
-  # also a step's id (a draft written outside the builder) opens under a free key, `<key>_group`,
-  # and its steps and pipes follow it; the next save writes that key.
+  # also a step's id opens under a free key, `<key>_group`, and its steps and pipes follow it.
   defp rekeyed(groups, steps) do
     step_ids = MapSet.new([TriggerPart.id() | Enum.map(steps, & &1["id"])])
     taken = MapSet.union(step_ids, MapSet.new(groups, &text(&1, "key")))
@@ -228,14 +224,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp free_key(key, taken) do
-    base = String.slice(key, 0, 16) <> "_group"
+    free_name(String.slice(key, 0, 16) <> "_group", taken)
+  end
 
+  # `base`, then `base_2`, `base_3`, ...: the first that is not taken.
+  defp free_name(base, taken),
+    do: base |> numbered() |> Enum.find(&(not MapSet.member?(taken, &1)))
+
+  defp numbered(base) do
     Stream.iterate(1, &(&1 + 1))
     |> Stream.map(fn
       1 -> base
       n -> "#{base}_#{n}"
     end)
-    |> Enum.find(&(not MapSet.member?(taken, &1)))
   end
 
   defp rekey(item, renamed, fields) do
@@ -707,18 +708,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # Whether the pipes lead from the group `start` to the group `target`.
   defp reaches?(document, start, target) do
     next = Enum.group_by(document.edges, &field(&1, :from), &field(&1, :to))
-    reaches?(next, [start], target, MapSet.new())
+    reaches?(next, [start], target, %{})
   end
 
   defp reaches?(_next, [], _target, _seen), do: false
   defp reaches?(_next, [target | _rest], target, _seen), do: true
 
-  defp reaches?(next, [id | rest], target, seen) do
-    case MapSet.member?(seen, id) do
-      true -> reaches?(next, rest, target, seen)
-      false -> reaches?(next, Map.get(next, id, []) ++ rest, target, MapSet.put(seen, id))
-    end
-  end
+  defp reaches?(next, [id | rest], target, seen) when is_map_key(seen, id),
+    do: reaches?(next, rest, target, seen)
+
+  defp reaches?(next, [id | rest], target, seen),
+    do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   @impl true
   def new_node(%{type: type} = entry, document, _ctx) do
@@ -756,13 +756,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> String.slice(0, 30)
 
     taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
-
-    Stream.iterate(1, &(&1 + 1))
-    |> Stream.map(fn
-      1 -> base
-      n -> "#{base}_#{n}"
-    end)
-    |> Enum.find(&(not MapSet.member?(taken, &1)))
+    free_name(base, taken)
   end
 
   @impl true

@@ -261,10 +261,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       |> put_in(["pipes", Access.at(0), "from"], "fetch")
       |> put_in(["pipes", Access.at(1), "to"], "fetch")
 
-    {:ok, saved} =
+    {:ok, _saved} =
       MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
-
-    assert Enum.any?(saved.draft_problems, &(&1["message"] =~ "both called fetch"))
 
     assert {:ok, %{document: graph}} = Document.load(ctx(ctx))
     assert %{id: "fetch_group", label: "Collect"} = Graph.get(graph, "fetch_group")
@@ -274,7 +272,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert [%{from: "fetch_group", to: "decide"}, %{from: "decide", to: "fetch_group"}] =
              graph.edges
 
-    assert Document.problems(Graph.dump(graph), %{}) |> Enum.all?(&(&1[:node] != "fetch"))
+    assert Document.to_draft(Graph.dump(graph))["groups"] |> hd() |> Map.get("key") ==
+             "fetch_group"
   end
 
   test "a draft whose ids clash another way opens nothing and says why", ctx do

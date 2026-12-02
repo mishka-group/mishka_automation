@@ -216,13 +216,6 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:error, [%{step: "a__b"}]} =
                Draft.compile(draft([group("write")], [http("a__b", "write")]))
     end
-
-    test "a step does not share its id with a group's key" do
-      assert {:error, [%{step: "write", message: message}]} =
-               Draft.compile(draft([group("write")], [http("write", "write")]))
-
-      assert message =~ "A step and a group are both called write"
-    end
   end
 
   describe "definition/1 names the group, step or pipe of a Definition error" do
