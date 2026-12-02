@@ -175,6 +175,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:lane, :list, required: true)
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
+  attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
 
   def panel(assigns) do
     run = assigns.run
@@ -221,6 +222,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:title>{gettext("Waiting for a person: %{step}", step: lower_first(@at_name))}</:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
+          <div :if={why(@card)} class="mt-0.5 text-[12px] font-medium">{why(@card)}</div>
           <div :if={@card.until} class="mt-1 text-[12px] font-semibold">
             <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
               id={"run-card-left-" <> @card.id}
@@ -234,6 +236,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
             "The run is parked and costs nothing while it waits. It goes on when one of the people who may answer says yes."
           )}
         </p>
+        <p
+          :if={@card && @answer.who}
+          class="m-0 mt-2 text-[12px] font-semibold"
+          data-testid="run-card-who"
+        >
+          {@answer.who}
+        </p>
         <:actions :if={@card}>
           <Components.action_button
             icon="arrow"
@@ -241,6 +250,22 @@ defmodule MishkaAutomationWeb.Run.Parts do
             data-testid="run-open-card"
           >
             {gettext("Open the card")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@answer.may? and @answer.approval?}
+            phx-click="reject"
+            data-testid="run-reject"
+          >
+            {gettext("Reject")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@answer.may? and @answer.approval?}
+            variant={:primary}
+            icon="check"
+            phx-click="approve"
+            data-testid="run-approve"
+          >
+            {approve_label(@card)}
           </Components.action_button>
         </:actions>
       </.panel_box>
@@ -424,6 +449,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   def stopped_why(_run, _user), do: gettext("It was stopped")
 
+  defp approve_label(%{card_class: "pub"}), do: gettext("Approve and publish")
+  defp approve_label(_card), do: gettext("Approve")
+
+  defp why(%{decision: %{"why" => why}}) when is_binary(why) and why != "", do: why
+  defp why(_card), do: nil
+
+  defp card_title(%{title: title}) when is_binary(title) and title != "", do: title
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")

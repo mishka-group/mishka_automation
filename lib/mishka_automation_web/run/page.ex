@@ -27,6 +27,8 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.People
+  alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomationWeb.Builder.Library
 
@@ -332,6 +334,51 @@ defmodule MishkaAutomationWeb.Run.Page do
       seconds < 3600 -> gettext("%{n} min ago", n: div(seconds, 60))
       seconds < 86_400 -> gettext("%{n} h ago", n: div(seconds, 3600))
       true -> gettext("%{n} days ago", n: div(seconds, 86_400))
+    end
+  end
+
+  @doc """
+  What the waiting panel says about the run's open card for `person` (#57): whether they may answer
+  it (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`, as the answer itself is checked),
+  whether it is an approval (Approve and Reject are offered on this page; a question is answered
+  on Decisions), and, for someone who may not answer, who can: the first two people, then "and n
+  more" (`MishkaAutomation.Decisions.People.may_answer/2`).
+  """
+  @spec answer(Run.t(), map()) :: %{may?: boolean(), approval?: boolean(), who: String.t() | nil}
+  def answer(run, person) do
+    case card(run) do
+      nil -> %{may?: false, approval?: false, who: nil}
+      card -> answer_of(card, person)
+    end
+  end
+
+  defp answer_of(card, person) do
+    changeset = card |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(card.site_id)
+    may? = MayAnswer.may?(changeset, person)
+    approval? = (card.decision || %{})["kind"] == "approval"
+
+    %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card))}
+  end
+
+  defp who(card) do
+    names = card |> People.may_answer() |> Enum.map(&to_string(&1.email))
+
+    case names do
+      [] ->
+        nil
+
+      [one] ->
+        gettext("%{name} can answer this", name: one)
+
+      [one, two] ->
+        gettext("%{one} or %{two} can answer this", one: one, two: two)
+
+      [one, two | more] ->
+        gettext("%{one}, %{two} and %{n} more can answer this",
+          one: one,
+          two: two,
+          n: length(more)
+        )
     end
   end
 end

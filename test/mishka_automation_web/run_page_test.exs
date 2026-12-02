@@ -214,6 +214,90 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-change-step]")
   end
 
+  describe "a run that waits for a person" do
+    setup ctx do
+      draft = %{
+        "meta" => %{"name" => "Ask first"},
+        "trigger" => %{"type" => "manual"},
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "ask",
+            "group" => "main",
+            "type" => "approval",
+            "name" => "Approve it",
+            "settings" => %{"prompt" => "Go on?", "answered_by" => ["role:publisher"]}
+          },
+          %{
+            "id" => "after",
+            "group" => "main",
+            "type" => "test.work",
+            "name" => "After",
+            "retry" => %{"max_attempts" => 1}
+          }
+        ]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> MishkaAutomation.create_workflow!(ctx.opts)
+        |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      drain()
+      %{run: MishkaAutomation.get_run!(run.id, ctx.opts)}
+    end
+
+    test "Approve moves the run on, also in a second window", ctx do
+      assert ctx.run.state == :waiting
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
+      {:ok, other, _html} = live(ctx.conn, @root <> ctx.run.id)
+
+      assert has_element?(
+               view,
+               "[data-testid=run-panel][data-panel=waiting] [data-testid=run-card]"
+             )
+
+      view |> element("[data-testid=run-approve]") |> render_click()
+      drain()
+
+      assert MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :succeeded
+      render(other)
+      assert has_element?(other, "[data-testid=run-panel][data-panel=finished]")
+    end
+
+    test "Reject needs a reason, then stops the run", ctx do
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
+
+      view |> element("[data-testid=run-reject]") |> render_click()
+      html = render_submit(view, "question_confirm", %{"reason" => ""})
+      assert html =~ "Please say why"
+      assert MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
+
+      render_submit(view, "question_confirm", %{"reason" => "Not now"})
+      drain()
+      refute MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
+    end
+
+    test "a person who may not answer sees who can, and no answer buttons", ctx do
+      viewer =
+        create_admin("v#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+          "admin:dashboard:automation:workflow"
+        ])
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+        ctx.opts
+      )
+
+      {:ok, view, _html} = live(log_in(build_conn_for_host(), viewer), @root <> ctx.run.id)
+
+      assert has_element?(view, "[data-testid=run-card-who]", "can answer this")
+      refute has_element?(view, "[data-testid=run-approve]")
+      refute has_element?(view, "[data-testid=run-reject]")
+    end
+  end
+
   test "an unknown run is not here, with the way back to Runs", ctx do
     {:ok, view, _html} = live(ctx.conn, @root <> Ash.UUID.generate())
     assert has_element?(view, "[data-testid=not-here]")

@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Run, RunEvent, Topics}
+  alias MishkaAutomation.{CardClasses, Run, RunEvent, Topics}
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
@@ -83,6 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         panels: [],
         header_parts: [],
         may: %{stop: false, run: false, edit: false},
+        answer: %{may?: false, approval?: false, who: nil},
         last_seq: 0,
         log_of: nil,
         journal_of: nil,
@@ -139,7 +140,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       facts: PageParts.all(@page, :fact, context),
       panels: PageParts.all(@page, :panel, context),
       header_parts: PageParts.all(@page, :header_action, context),
-      may: may(run, user)
+      may: may(run, user),
+      answer: Page.answer(run, user)
     )
     |> read_log(step)
     |> read_journal(run)
@@ -436,10 +438,81 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("approve", _params, %{assigns: %{run: run}} = socket) do
+    case Page.card(run) do
+      nil -> {:noreply, socket}
+      card -> {:noreply, ask_approve(socket, card, CardClasses.fetch(card.card_class).confirm())}
+    end
+  end
+
+  def handle_event("do_approve", _params, socket) do
+    answered =
+      answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
+
+    {:noreply, answered}
+  end
+
+  def handle_event("reject", _params, %{assigns: %{run: run}} = socket) do
+    confirm = [
+      title: gettext("Reject and stop this run?"),
+      body: gettext("The run stops here. Nothing after this step happens."),
+      tone: :danger,
+      confirm_label: gettext("Reject"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The title promises too much"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, run, "do_reject")}
+  end
+
+  def handle_event("do_reject", params, socket) do
+    answer = %{
+      "answer" => "rejected",
+      "note" => String.trim(params["reason"] || ""),
+      "reason_kind" => "other"
+    }
+
+    {:noreply, answer(socket, answer, gettext("Rejected. The run was stopped."))}
+  end
+
   def handle_event("part", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp ask_approve(socket, _card, nil),
+    do: answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
+
+  defp ask_approve(socket, card, %{title: title, ok: ok}) do
+    confirm = [
+      title: title,
+      body:
+        gettext("%{risk} This cannot be undone from here.",
+          risk: (card.decision || %{})["why"] || ""
+        ),
+      tone: :danger,
+      confirm_label: ok
+    ]
+
+    Ask.ask(socket, confirm, card, "do_approve")
+  end
+
+  # A card is answered as the person, and checked as on Decisions (`Wait :answer`); the run then
+  # moves on, or stops, by itself.
+  defp answer(%{assigns: %{run: run}} = socket, answer, words) do
+    with %{} = card <- Page.card(run),
+         {:ok, _answered} <- MishkaAutomation.answer_wait(card, answer, opts(socket)) do
+      socket
+      |> Toast.push(:ok, words)
+      |> refresh()
+    else
+      nil -> Toast.push(socket, :warn, gettext("This card was answered already."))
+      {:error, error} -> refused(socket, error)
+    end
+  end
 
   defp ask_restart(socket, run, step, kept) do
     confirm = [
