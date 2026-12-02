@@ -51,6 +51,13 @@ defmodule MishkaAutomation.Workflow.Lanes do
   end
 
   @doc """
+  What one row of one site's list loads: `loads/0` and the owner's name, which names a master too
+  (`MishkaAutomation.People`). A read across every site finds a master's account by itself.
+  """
+  @spec site_loads() :: list()
+  def site_loads, do: [:owner_text | loads()]
+
+  @doc """
   Keeps the workflows each word of `text` finds in the name or the project's name, or that start
   in one of `kinds.(word)`, the trigger kinds whose words hold that word.
   """

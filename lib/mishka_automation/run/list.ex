@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Run.List do
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
     * `loads/1`, what one row loads: its shown state, the person who started it (for
-      `MishkaAutomation.Resources.Calculations.StartedByText.text/2`), the step it is at, its
-      workflow with its project, and its site.
+      `MishkaAutomation.Resources.Calculations.StartedByText.text/3`; in one site its
+      `started_by_text`, which names a master too), the step it is at, its workflow with its
+      project, and its site.
     * `tiles/2`, the five tiles above the list and the line under its heading, from one grouped
       read of runs, one of open decision cards and one count of workflows.
 
@@ -123,8 +124,12 @@ defmodule MishkaAutomation.Run.List do
       |> Ash.Query.for_read(:read_any, %{}, actor: actor)
       |> Ash.Query.load(:project)
 
-    [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
+    named(actor) ++
+      [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
   end
+
+  defp named(%{site_id: site_id}) when is_binary(site_id), do: [:started_by_text]
+  defp named(_master), do: []
 
   @doc "Keeps the runs every filter in `args` names (see the moduledoc). A filter left out keeps all."
   @spec filter(Ash.Query.t(), map()) :: Ash.Query.t()

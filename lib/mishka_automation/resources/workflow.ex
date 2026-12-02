@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
+      prepare build(load: MishkaAutomation.Workflow.Lanes.site_loads())
     end
 
     read :master_read do

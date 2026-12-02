@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.{Project, ProjectMember, Run, Workflow}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
@@ -582,7 +583,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       ProjectMember
       |> Ash.Query.for_read(:read_any, %{}, actor: user)
       |> Ash.Query.filter(role in [:editor, :publisher])
-      |> Ash.Query.load(user: [:email])
+      |> Ash.Query.load(member_loads(user))
       |> Ash.read()
       |> rows()
 
@@ -606,12 +607,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp project_label(project, _user), do: project.name
 
+  defp member_loads(%{site_id: nil}), do: [user: [:email]]
+  defp member_loads(_user), do: [:user_text, user: [:email]]
+
+  defp member_name(%{user_text: text}) when is_binary(text), do: text
+  defp member_name(member), do: WorkflowParts.email(member.user)
+
   defp people(members, user) do
     others =
       members
       |> Enum.uniq_by(& &1.user_id)
       |> Enum.reject(&(&1.user_id == user.id))
-      |> Enum.map(&{MishkaAutomationWeb.Templates.WorkflowParts.email(&1.user), &1.user_id})
+      |> Enum.map(&{member_name(&1), &1.user_id})
 
     [{to_string(user.email), user.id} | others]
   end

@@ -283,7 +283,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         </span>
       </span>
       <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-started-by">
-        {StartedByText.text(@record, @state.current_user.id)}
+        {started_by(@record, @state.current_user.id)}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">{ago(@record.inserted_at)}</span>
       <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
@@ -423,6 +423,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       seconds -> gettext("%{count} days ago", count: div(seconds, 86_400))
     end
   end
+
+  @doc false
+  def started_by(%{started_by_text: text}, _me) when is_binary(text), do: text
+  def started_by(record, me), do: StartedByText.text(record, me)
 
   @doc false
   def time(%{shown_state: :run}), do: gettext("running")
