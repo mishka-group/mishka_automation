@@ -306,6 +306,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
            )
 
     assert has_element?(view, "[id^=new-workflow-form] [phx-value-filter=owner_id]")
+
+    view
+    |> element("[id^=search-select-new-workflow-form][id$=-project_id]")
+    |> render_hook("relation_search", %{"filter" => "project_id", "value" => "Cont"})
+
+    assert has_element?(view, "[id^=search-select-new-workflow-form][id$=-project_id]", "Content")
     refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
   end
 
@@ -435,6 +441,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       view |> element("[data-testid=workflows-bulk-move]") |> render_click()
       assert has_element?(view, "[data-testid=bulk-form] [role=combobox]")
       refute has_element?(view, "select[name=project_id]")
+
+      view
+      |> element("[id^=search-select-bulk-form][id$=-project_id]")
+      |> render_hook("relation_search", %{"filter" => "project_id", "value" => "Op"})
+
+      assert has_element?(view, "[id^=search-select-bulk-form][id$=-project_id]", "Ops")
 
       view
       |> element("[id^=search-select-bulk-form][id$=-project_id]")

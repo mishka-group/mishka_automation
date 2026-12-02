@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Workflow.MoveForm do
           display_field :name
           search_field :name
           mode :search
+          load_action :pick
           load &MishkaAutomationWeb.Pickers.projects/2
 
           ui do

@@ -576,6 +576,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           display_field :name
           search_field :name
           mode :search
+          load_action :pick
           depends_on :site_id
           load &Pickers.projects/2
           visible &WorkflowParts.picks_project?/1
