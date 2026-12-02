@@ -21,19 +21,24 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @impl true
-  def validate(changeset, _opts, %{actor: %{site_id: nil}}), do: allowed(changeset, true)
+  def validate(changeset, _opts, %{actor: actor}), do: allowed(changeset, may?(changeset, actor))
+  def validate(changeset, _opts, _context), do: allowed(changeset, false)
 
-  def validate(changeset, _opts, %{actor: actor}) do
+  @doc """
+  Whether `person` may answer the decision `changeset` is about, as the validation decides: the
+  Decisions page asks it of the person a card is given to (`Validations.GivenMayAnswer`).
+  """
+  @spec may?(Ash.Changeset.t(), map() | nil) :: boolean()
+  def may?(_changeset, %{site_id: nil}), do: true
+
+  def may?(changeset, %{id: _id} = person) do
     named = get_in(changeset.data.decision || %{}, ["answered_by"]) || []
 
-    allowed(
-      changeset,
-      AccessPermissions.match?(actor, %{}, permissions: @all) or
-        Enum.any?(named, &names?(&1, actor, changeset))
-    )
+    AccessPermissions.match?(person, %{}, permissions: @all) or
+      Enum.any?(named, &names?(&1, person, changeset))
   end
 
-  def validate(changeset, _opts, _context), do: allowed(changeset, false)
+  def may?(_changeset, _person), do: false
 
   defp names?("user:" <> id, %{id: id}, _changeset), do: true
 

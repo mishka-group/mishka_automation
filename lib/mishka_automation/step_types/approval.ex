@@ -6,7 +6,10 @@ defmodule MishkaAutomation.StepTypes.Approval do
   @moduledoc """
   Stops until a person approves or rejects, then follows `approved` or `rejected`. The engine
   resumes it with `%{"answer" => "approved" | "rejected"}`, or `%{"timeout" => true}` when nobody
-  answered in time, which ends as `on_timeout` says.
+  answered in time, which ends as `on_timeout` says. A person who asks for changes answers
+  `%{"answer" => "changes", "back_to" => step_id, "note" => …}`: the step follows `changes`, and
+  with no pipe on it the engine sends the run back to that step with the note in the card's output
+  (`MishkaAutomation.Engine.Walk`), at most `loops.default` rounds.
   """
 
   use MishkaAutomation.StepType,
@@ -14,7 +17,7 @@ defmodule MishkaAutomation.StepTypes.Approval do
     kind: :human,
     waits: true,
     effect: :none,
-    outcomes: ["approved", "rejected"],
+    outcomes: ["approved", "rejected", "changes"],
     settings: MishkaAutomation.StepTypes.Human
 
   alias MishkaAutomation.StepTypes.Human
@@ -39,6 +42,9 @@ defmodule MishkaAutomation.StepTypes.Approval do
 
   defp answer(%{"answer" => answer} = resume, _settings) when answer in ["approved", "rejected"],
     do: {:ok, %{outcome: answer, output: Map.take(resume, ["answer", "note", "by"])}}
+
+  defp answer(%{"answer" => "changes", "back_to" => to} = resume, _settings) when is_binary(to),
+    do: {:ok, %{outcome: "changes", output: Map.take(resume, ["back_to", "note", "by"])}}
 
   defp answer(%{"timeout" => true}, %{on_timeout: "approve"}),
     do: {:ok, %{outcome: "approved", output: %{"timeout" => true}}}

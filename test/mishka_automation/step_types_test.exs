@@ -251,7 +251,12 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{wait: %{decision: decision}}} = exec(Approval, approval, %{now: now})
       assert decision.kind == "approval"
-      assert decision.expires_at == ~U[2026-12-03 10:00:00Z]
+      assert decision.expires_at == nil
+
+      own = settings(Approval, Map.put(@ask, "timeout_hours", 72))
+
+      assert {:ok, %{wait: %{decision: %{expires_at: ~U[2026-12-03 10:00:00Z]}}}} =
+               exec(Approval, own, %{now: now})
 
       assert {:ok, %{outcome: "approved"}} =
                exec(Approval, approval, %{resume: %{"answer" => "approved"}})
@@ -260,6 +265,11 @@ defmodule MishkaAutomation.StepTypesTest do
                exec(Approval, approval, %{resume: %{"timeout" => true}})
 
       assert {:error, _} = exec(Approval, approval, %{resume: %{"answer" => "maybe"}})
+
+      assert {:ok, %{outcome: "changes", output: %{"back_to" => "draft", "note" => "Plainer."}}} =
+               exec(Approval, approval, %{
+                 resume: %{"answer" => "changes", "back_to" => "draft", "note" => "Plainer."}
+               })
     end
 
     test "an approval fails on timeout when set to" do
@@ -295,6 +305,9 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{outcome: "timed_out"}} =
                exec(Question, question, %{resume: %{"timeout" => true}})
+
+      assert {:ok, %{outcome: "rejected", output: %{"note" => "Not now."}}} =
+               exec(Question, question, %{resume: %{"answer" => "rejected", "note" => "Not now."}})
     end
   end
 
