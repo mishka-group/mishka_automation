@@ -28,8 +28,10 @@ defmodule MishkaAutomation.Engine.Walk do
       `attempt_max_seconds`. Calls are not steps: they do not count toward `max_steps`.
     * Before each step the cursor's nearest time limit (`deadline/1`) is compared with the clock,
       with no query; past it, the owner says what happens (`timed_out/1`). One attempt ends by
-      that limit, and a wait (a person, a timer, a retry's pause) ends by it too, so the expire
-      scheduler wakes the cursor when the time passes.
+      that limit, and a wait (a person, a timer, a retry's pause) ends by it too.
+    * A wait with a time queues its own `:expire` job (`MishkaAutomation.Wait`) for that time, so
+      the cursor wakes when its time comes, not at the next minute; the trigger's scheduler stays
+      as the net under a lost job.
     * One job never outlives Oban's Lifeline: before a step, a job that ran past
       `slice_seconds`, or that has no room left for one more attempt, writes where it is and
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
@@ -566,6 +568,8 @@ defmodule MishkaAutomation.Engine.Walk do
       )
       |> Ash.create!()
 
+    :ok = wake_at(wait)
+
     :telemetry.execute(
       [:mishka_cms, :automation_wait, :opened],
       %{wait_ms: wait_ms(wait.until)},
@@ -580,6 +584,15 @@ defmodule MishkaAutomation.Engine.Walk do
     )
 
     wait
+  end
+
+  # A wait with a time queues its own `:expire` job for that time, so a delay of ten seconds ends
+  # after ten seconds; the trigger's scheduler (every minute) stays as the net under a lost job.
+  defp wake_at(%{until: nil}), do: :ok
+
+  defp wake_at(wait) do
+    AshOban.run_trigger(wait, :expire, scheduled_at: wait.until)
+    :ok
   end
 
   # A person's card keeps its own expiry when the run does not count time waiting for a person
