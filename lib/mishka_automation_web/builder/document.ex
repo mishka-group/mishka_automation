@@ -792,6 +792,96 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   defdelegate overlay(message, overlay, ctx), to: MishkaAutomationWeb.Builder.Live
 
+  @doc """
+  A step put on a pipe A→B, from the library or out of a group, becomes its own group between
+  the two: the pipe goes into the new group and keeps its id, its condition and its words, and a
+  plain pipe goes on from the new group to B. The new group sits halfway between A and B and is
+  named after the step. A loop's pipe is refused: a step for a loop goes into one of the loop's
+  groups. A trigger tile is refused: the workflow has one trigger, in its first group.
+  """
+  @impl true
+  def splice(entry_or_node, edge, document, ctx) do
+    edge = plain(edge)
+
+    cond do
+      is_integer(edge["max_visits"]) or to_string(edge["tone"]) == "loop" ->
+        {:error, gettext("Put the step in a group of the loop instead.")}
+
+      match?(%{trigger: _}, entry_or_node) or entry_or_node == TriggerPart.id() ->
+        {:error,
+         gettext("The trigger stays at the start of the first group. Choose a step to put here.")}
+
+      true ->
+        spliced(entry_or_node, edge, document, ctx)
+    end
+  end
+
+  defp spliced(entry_or_node, edge, document, ctx) do
+    with {:ok, step_ops, step} <- splice_step(entry_or_node, document, ctx) do
+      key = splice_key(step, document)
+      {x, y} = between(document, edge["from"], edge["to"])
+
+      group = %{
+        "kind" => "add_container",
+        "item" => %{
+          "id" => key,
+          "label" => String.slice(step["label"] || key, 0, @group_name),
+          "badge" => mode_label("in_order"),
+          "x" => x,
+          "y" => y,
+          "data" => %{"mode" => "in_order", "rules" => %{}}
+        }
+      }
+
+      ops =
+        [group | Enum.map(step_ops, &Map.put(&1, "container", key))] ++
+          [
+            %{"kind" => "set_edge", "id" => edge["id"], "item" => %{"to" => key}},
+            %{
+              "kind" => "add_edge",
+              "item" => %{"from" => key, "to" => edge["to"], "tone" => "plain"}
+            }
+          ]
+
+      {:ops, ops, gettext(~s(Put "%{step}" on the pipe), step: step["label"] || key)}
+    end
+  end
+
+  defp splice_step(id, document, _ctx) when is_binary(id) do
+    case Enum.find(document.nodes, &(field(&1, :id) == id)) do
+      nil ->
+        {:error, gettext("That is no longer on the canvas.")}
+
+      node ->
+        {:ok, [%{"kind" => "move_node", "id" => id}],
+         %{"id" => id, "label" => field(node, :label)}}
+    end
+  end
+
+  defp splice_step(entry, document, ctx) do
+    with {:ok, node} <- new_node(entry, document, ctx) do
+      {:ok, [%{"kind" => "add_node", "item" => node}], node}
+    end
+  end
+
+  # A new group's key is its step's id with `_group`, or the first free one after it.
+  defp splice_key(step, document) do
+    taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+
+    step["id"]
+    |> to_string()
+    |> String.slice(0, 16)
+    |> Kernel.<>("_group")
+    |> free_name(MapSet.put(taken, step["id"]))
+  end
+
+  defp between(document, from, to) do
+    places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
+    {ax, ay} = Map.get(places, from, {0, 0})
+    {bx, by} = Map.get(places, to, {ax + 660, ay})
+    Layout.clamp(div(ax + bx, 2), div(ay + by, 2))
+  end
+
   defp item_id(item) do
     case plain(item) do
       %{"id" => id} when is_binary(id) and id != "" -> id
