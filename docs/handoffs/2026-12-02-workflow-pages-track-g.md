@@ -33,7 +33,7 @@ Where it opens from today:
 | Form rows | `MishkaAutomation.StepType.Fields.rows(module)`: the builder's Setup keys with kind, needed, rule (range, choice, longest text, default) |
 | Output | optional `output/0` on `MishkaAutomation.StepType` (a guarded_struct); `MishkaAutomation.StepType.Output.code/1`; Http, HealthCheck, Condition, Approval fill it |
 | Contract test | `MishkaAutomation.Test.StepTypeCase` (`use …, module:, output:`) |
-| Try its form | `MishkaAutomation.StepType.TryForm` (gervaz, no table): name, the type's `:key_map`, output name (`^[a-z][a-z0-9_]*$`), when it fails; `:check` builds the settings with the type's module and saves nothing |
+| Try its form | `MishkaAutomation.StepType.TryForm` (gervaz, no table): name, the type's `:key_map` (its `setup_keys/1` given the page's `site_id` and `actor`, so the HTTP step offers the site's connections), output name (`^[a-z][a-z0-9_]*$`), when it fails; `:check` builds the settings with the type's module and saves nothing |
 | Off on a site | `MishkaAutomation.StepTypeSwitch` (site, key, off, reason, off_by; `turn_step_type_off/3`, `turn_step_type_on/2`, one row per key, the reason kept after "on"); telemetry `[:mishka_cms, :automation_step_type, :switched]` |
 | Library and publish | `StepTypes.usable/1` (the builder's library), `StepTypes.off_keys/1`; `Changes.StepTypesOn` refuses any action that makes a version holding an off type |
 | Used by | `Workflow.step_types` (draft and live) and `live_step_types`, kept by `Changes.PutStepTypes`, GIN index; read `:holding_step_type` (archived left out) — fragment `Fragments.WorkflowStepTypes` |
@@ -54,16 +54,26 @@ Where it opens from today:
 - `MIX_TEST_PARTITION=_wfg mix ci`; Track G's suites: `step_type_switch_test`,
   `step_type_numbers_test`, `step_type_output_test`, `step_type_page_test`, and the touched
   `workflow_pages_test`, `step_setup_test`, `workflows_page_test`.
-- Chrome on port 4023 (`mishka_cms_automation_wfg`): see the report and
-  `scratchpad/screens/wfg-*.jpg`.
+- Chrome on port 4023 (`mishka_cms_automation_wfg`), as `admin@site-a.test` and the master:
+  `http` (Overview, Its form, Used by, Hooks and the drawer), Try its form with a bad then a good
+  output name (the toast, nothing saved), Turn it off (a reason is needed) → the builder's library
+  drops the Actions shelf and Publish v2 is refused with the sentence → Turn it on; the builder's
+  type name opens the page; `seo.titles` (missing, held by a draft), `nope.missing`, `NOPE` (not
+  here), `approval`, Use it in a new workflow (the form opens), 390 px; the master on All sites sees
+  no numbers. Console clean. Screenshots `scratchpad/screens/wfg-*.jpg`.
 
 ## Not done, or open
 
 - [ ] The design has no "examples" or "recent runs" block on this page; the four numbers carry
       the runs. Another extension adds such a tab through `admin:page:parts` (the page test adds
       one).
-- [ ] "Needs a connection" is not a row: step types do not say which connection they need yet
-      (Track I may add it as a `:fact` part).
+- [ ] "Needs a connection" is not a row: a step type does not say it needs one (the HTTP step's
+      connection is optional). Track I's connections may add it as a `:fact` part.
+- [ ] "Its form" lists the HTTP step's Connection field without the site's names (the table reads
+      no connections); "Try its form" offers them.
+- [ ] As master on `127.0.0.1:4023` the socket fell back to long polling and presses did not reach
+      the page on that host (the site picker did not apply either); the walk's presses were done as
+      `admin@site-a.test` on `site-a.localhost:4023`. A host setting, not this page.
 - [ ] "Comes from the plugin" and "Open its plugin" are plain text: One plugin (#74) is not built.
 - [ ] "Use it in a new workflow" opens the shared form; the new draft does not hold a step of the
       type yet (the form has no field for it).
