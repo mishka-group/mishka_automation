@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
+  | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
 
   `meta` keeps what a page may draw beside the sentence (the attempt, the outcome, how long it
   ran, whether the act was real or only written down); never a setting or a secret.
@@ -219,6 +220,19 @@ defmodule MishkaAutomation.Engine.Lines do
         gettext("%{reason}. The run stopped.", reason: trim(error)),
         nil,
         %{},
+        "run_ended"
+      )
+
+  @doc "A person refused a step and nothing follows that answer: the run was stopped, why."
+  @spec run_stopped(map(), String.t()) :: :ok
+  def run_stopped(run, reason),
+    do:
+      write(
+        run,
+        "run_cancelled",
+        gettext("%{reason}. The run was stopped.", reason: trim(reason)),
+        nil,
+        %{"by" => "answer"},
         "run_ended"
       )
 

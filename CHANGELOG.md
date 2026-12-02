@@ -60,3 +60,4 @@
 - One workflow's Triggers tab: a card per trigger with its switch (at once), code box and Copy, Send a test (a sandbox run), Edit, and remove with Undo; Add a trigger opens its form; a webhook's secret is shown once. Settings has a Triggers part: the kinds with their counts, the site's trigger defaults, and the live signal log with Hold and Follow again.
 - A run has one engine job at a time, whoever queues it, and a job that runs again after a crash writes each journal line once and opens no second card.
 - A wait whose time comes after its run or branch has ended closes quietly, with no failed job; one whose job has not parked it yet waits for the next minute.
+- A rejected approval or question, or a card nobody answered in time, with no pipe for that answer stops the run: it ends as stopped, says why, and its journal says "The run was stopped" (#30).

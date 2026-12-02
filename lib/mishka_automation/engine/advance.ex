@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Engine.Advance do
   @moduledoc """
   Moves a run as far as it can go in one job (ADR 0004): it walks the run's cursor with
   `MishkaAutomation.Engine.Walk` until the run finishes, fails, or waits, and answers the
-  attributes the `:advance` action writes last: the run's state, and its end.
+  attributes the `:advance` action writes last: the run's state, and its end. A person's step
+  refused with no pipe for that answer stops the run (`cancelled`, #30).
 
   As the cursor's owner it writes the run's progress (`:progress`: its data, current step, steps
   done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
@@ -212,6 +213,16 @@ defmodule MishkaAutomation.Engine.Advance do
   @impl Walk
   def ended(state, nil), do: finished(:succeeded, nil, state)
   def ended(state, message), do: finished(:failed, message, state)
+
+  @doc """
+  A person refused the run's step and nothing follows that answer: the run is stopped
+  (`cancelled`), with the reason as its error, which the One run page shows under "Why".
+  """
+  @impl Walk
+  def stopped(state, reason) do
+    :ok = Lines.run_stopped(state.run, reason)
+    attributes(state, %{state: :cancelled, error: reason, finished_at: DateTime.utc_now()})
+  end
 
   defp finished(final, error, state) do
     :ok = Lines.run_ended(state.run, error)
