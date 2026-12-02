@@ -24,10 +24,13 @@ defmodule MishkaAutomation.Plugins.TemplatesPage do
   @page "automation.templates"
 
   @impl true
-  def call(%{page: @page, kind: :header_action, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ header_actions()}}
+  def call(%{page: @page, kind: kind, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ own_parts(kind)}}
 
   def call(data), do: {:reply, data}
+
+  defp own_parts(:header_action), do: header_actions()
+  defp own_parts(_kind), do: []
 
   @doc "The page's own buttons in its head."
   @spec header_actions() :: [map()]
