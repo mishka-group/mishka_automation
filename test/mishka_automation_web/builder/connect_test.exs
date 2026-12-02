@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.ConnectTest do
+  @moduledoc """
+  A line dragged on the workflow canvas from one group's port to another (the builder's
+  `graph_connect`): forwards it is a plain pipe, back to a group the run has passed it opens the
+  "Add a loop" form on those two groups, and to its own group it is refused in the rule's words.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
+      %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40},
+      %{"key" => "publish", "name" => "Publish", "x" => 760, "y" => 40}
+    ],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{"id" => "wait", "group" => "decide", "type" => "delay", "name" => "Wait"}
+    ],
+    "pipes" => [%{"from" => "collect", "to" => "decide"}],
+    "metadata" => %{"placed" => true}
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("connect@example.com")
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{name: "Lines", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow}
+  end
+
+  defp session do
+    [token] =
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session
+  end
+
+  defp line(view, from, to) do
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_connect", %{"from" => from, "to" => to})
+  end
+
+  test "the canvas offers a line every other group, back ones included", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view |> element("#pb-graph") |> render_hook("graph_connect_start", %{"from" => "decide"})
+
+    assert_reply(view, %{targets: targets})
+    assert Enum.sort(targets) == ["collect", "publish"]
+  end
+
+  test "a line forwards is a plain pipe, one undo step", %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    before = length(session().past)
+
+    line(view, "decide", "publish")
+
+    assert_reply(view, %{ok: true})
+
+    assert [%{tone: :plain, max_visits: nil}] =
+             Enum.filter(session().document.edges, &(&1.from == "decide" and &1.to == "publish"))
+
+    assert length(session().past) == before + 1
+  end
+
+  test "a line back to a group the run passed opens the loop form on the two groups", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    edges = session().document.edges
+
+    line(view, "decide", "collect")
+
+    assert has_element?(view, "[data-testid=builder-form-add_loop]")
+    assert has_element?(view, "select[name='form[from]'] option[selected][value=decide]")
+    assert has_element?(view, "select[name='form[to]'] option[selected][value=collect]")
+    assert session().document.edges == edges
+  end
+
+  test "a line to its own group is refused in the rule's words", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    edges = session().document.edges
+
+    line(view, "decide", "decide")
+
+    assert_reply(view, %{ok: false})
+    assert render(view) =~ "For the same group, add a loop."
+    assert session().document.edges == edges
+  end
+end
