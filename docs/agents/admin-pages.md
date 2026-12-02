@@ -89,6 +89,11 @@ on `automation:runs:filters`. A file a page hands the browser is a plain admin r
 controller) read by the signed-in user's own policy, opened in a hidden frame
 (`MishkaAutomationWeb.RunExportController`).
 
+One run (`Runs.Show`) is the model of a record page that follows a moving record: one read for the
+page (`MishkaAutomationWeb.Run.Page.read/2`), its blocks worked out from it without another query,
+its step record's tabs as `automation.run` `:tab` parts, and every live burst read once with
+`LivePage.soon/2` plus the lines after the last `seq` it holds (`RunEvent :after_seq`).
+
 ## A part of the Settings page
 
 A Settings part is a LiveComponent on `automation.settings`'s `:section` (Connections 20, Triggers

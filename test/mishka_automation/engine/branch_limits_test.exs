@@ -9,6 +9,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
   import Ecto.Query
 
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.SiteLimits
   alias MishkaAutomation.Test.Work
 
   import MishkaAutomation.Test.Engine, only: [drain: 0]
@@ -99,6 +100,45 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
     drain()
     assert states(ctx, run) == %{succeeded: 25}
     assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+  end
+
+  test "a site's lowered items limit holds a workflow published under the old one", ctx do
+    rows = SiteLimits.rows(ctx.site.id)
+    {:ok, _saved} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"loop_items" => 10})
+
+    draft = %{
+      "meta" => %{"name" => "Lowered"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [
+        %{
+          "key" => "each",
+          "name" => "Each",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.items", "lane" => "item"}
+        }
+      ],
+      "steps" => [work("get")]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts(ctx))
+      |> MishkaAutomation.publish_workflow!(opts(ctx))
+
+    {:ok, _saved} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"loop_items" => 3})
+
+    run =
+      MishkaAutomation.start_run!(
+        %{workflow_id: workflow.id, input: %{"items" => [1, 2, 3, 4]}},
+        opts(ctx)
+      )
+
+    Oban.drain_queue(queue: :automation)
+    run = MishkaAutomation.get_run!(run.id, opts(ctx))
+
+    assert run.state == :failed
+    assert run.error =~ "4 items, more than the limit of 3"
+    assert states(ctx, run) == %{}
   end
 
   for {name, rules, limits, items, sentence} <- [

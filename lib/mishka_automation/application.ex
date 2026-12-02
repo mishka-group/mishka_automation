@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Application do
   # Track H: the parts of Automation's Settings page (`admin:page:parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
+  # Track B: the tabs of One run's step record (`admin:page:parts`).
+  @run_page [MishkaAutomation.Plugins.RunPage]
+
   # Track G: One step type's own tabs and buttons (`admin:page:parts`).
   @step_type_page [MishkaAutomation.Plugins.StepTypePage]
 
@@ -49,7 +52,7 @@ defmodule MishkaAutomation.Application do
         @seed ++
         @settings ++
         @card_settings ++
-        @settings_page ++ @sidebar_menus ++ @step_type_page ++ builder(builder?())
+        @settings_page ++ @run_page ++ @sidebar_menus ++ @step_type_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

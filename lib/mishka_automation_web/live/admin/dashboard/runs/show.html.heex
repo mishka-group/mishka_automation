@@ -1,0 +1,220 @@
+<div data-testid="run-page">
+  <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+  <RecordPage.not_here
+    :if={is_nil(@run)}
+    title={gettext("This run is not here")}
+    text={gettext("It may have been deleted, or it belongs to a project you cannot see.")}
+    back={gettext("Back to Runs")}
+    navigate="/admin/dashboard/automation/runs"
+  />
+
+  <RecordPage.frame
+    :if={@run}
+    title={gettext("Run %{number}", number: Words.number(@run))}
+    title_class={Components.serif_font()}
+    trail={[
+      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
+      %{
+        label: @run.workflow.name,
+        navigate: MishkaAutomationWeb.Routes.workflow_path(@run.workflow_id)
+      },
+      %{label: gettext("Run")}
+    ]}
+  >
+    <:pill>
+      <Components.run_pill state={Page.shown_state(@run)} />
+      <Components.pill
+        :if={@run.sandbox and @run.shown_state != :sandbox}
+        entry={Design.run_state(:sandbox)}
+        testid="run-sandbox"
+      />
+      <Components.chip :if={@params["follow"] == "newest"} testid="run-follows-newest">
+        {gettext("follows the newest run")}
+      </Components.chip>
+    </:pill>
+    <:sub><span data-testid="run-sub">{sub(@run)}</span></:sub>
+    <:actions>
+      <LivePage.live_toggle held={@live_held} />
+      <Components.action_button
+        :if={@may.stop and @run.state in [:queued, :running, :waiting]}
+        variant={:danger}
+        icon="pause"
+        phx-click="stop"
+        data-testid="run-stop"
+      >
+        {gettext("Stop the run")}
+      </Components.action_button>
+      <Components.action_button
+        :if={@may.run and @run.state in [:succeeded, :failed, :cancelled]}
+        icon="play"
+        phx-click="run_again"
+        data-testid="run-again"
+      >
+        {gettext("Run again")}
+      </Components.action_button>
+      <Components.action_button
+        :if={@params["follow"] == "newest"}
+        phx-click="stay"
+        data-testid="run-stay"
+      >
+        {gettext("Stay on this run")}
+      </Components.action_button>
+      <Components.action_button
+        :if={@params["follow"] != "newest" and @run.newer_count > 0}
+        phx-click="follow_newest"
+        data-testid="run-follow-newest"
+      >
+        {gettext("Follow the newest run")}
+      </Components.action_button>
+      <Components.action_button
+        :for={part <- @header_parts}
+        icon={part.icon}
+        phx-click="part"
+        phx-value-key={part.key}
+        data-testid={"run-action-" <> part.key}
+      >
+        {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+      </Components.action_button>
+      <Components.action_button
+        icon="arrow"
+        navigate={MishkaAutomationWeb.Routes.workflow_path(@run.workflow_id)}
+        data-testid="run-open-workflow"
+      >
+        {gettext("Open the workflow")}
+      </Components.action_button>
+    </:actions>
+
+    <LivePage.live_band held={@live_held} />
+
+    <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div class="flex min-w-0 flex-col gap-4">
+        <Components.card testid="run-lane-card">
+          <Parts.lane steps={@lane} selected={@step && @step.id} />
+          <div class="mt-5">
+            <Parts.panel run={@run} lane={@lane} user={@current_user} may={@may} answer={@answer} />
+          </div>
+        </Components.card>
+
+        <Components.card :if={@step} testid="run-record">
+          <Parts.record_head
+            step={@step}
+            total={length(@lane)}
+            picked={@picked}
+            builder={@may.edit && builder(@run, @step)}
+          />
+          <div class="mt-4">
+            <RecordPage.tabs
+              tabs={
+                RecordPage.tab_links(
+                  @tabs,
+                  @run,
+                  MishkaAutomationWeb.Routes.run_path(@run.id),
+                  @params
+                )
+              }
+              tab={@tab && @tab.key}
+              testid="run-tabs"
+            />
+          </div>
+          <div :if={@tab} class="pt-4">
+            <PageParts.part
+              part={@tab}
+              id={"run-tab-" <> @tab.key}
+              record={record(assigns)}
+              context={@context}
+            />
+          </div>
+        </Components.card>
+
+        <Parts.steps_table lane={@lane} selected={@step && @step.id} />
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-4">
+        <Parts.facts facts={facts_of(@run, @current_user)}>
+          <div :for={part <- @facts} data-testid={"run-fact-part-" <> part.key}>
+            <PageParts.part
+              part={part}
+              id={"run-fact-" <> part.key}
+              record={@run}
+              context={@context}
+            />
+          </div>
+        </Parts.facts>
+
+        <div :for={part <- @panels} data-testid={"run-panel-part-" <> part.key}>
+          <PageParts.part
+            part={part}
+            id={"run-panel-" <> part.key}
+            record={@run}
+            context={@context}
+          />
+        </div>
+
+        <Panel.panel :let={lines} async={@journal} key={:journal} rows={4}>
+          <Parts.journal
+            lines={lines}
+            moving={@run.state in [:queued, :running]}
+            copy={LivePage.copy(Parts.journal_text(lines))}
+          />
+        </Panel.panel>
+      </div>
+    </div>
+  </RecordPage.frame>
+
+  <UIAdapter.window
+    id={run_window()}
+    icon="play"
+    title={@run && gettext("Run \"%{name}\" now", name: @run.workflow.name)}
+    sub={gettext("It starts by hand, as you, with the input below.")}
+    request_close={Windows.ask_close(run_window())}
+    class="sm:w-[min(640px,calc(100vw-48px))]"
+  >
+    <div :if={@run && @run_open}>
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={run_form_id(assigns)}
+        resource={MishkaAutomation.Run}
+        current_user={acting(@current_user, @run.site_id)}
+        submit={:external}
+        notify_dirty
+        defaults={run_defaults(@run)}
+      />
+    </div>
+    <:footer>
+      <p
+        :if={@run}
+        class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
+        data-testid="run-note"
+      >
+        {run_note(@run.workflow.level)}
+      </p>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(run_window())}
+        data-testid="run-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={@run && @run_open}
+        type="submit"
+        form={run_form_id(assigns) <> "-form"}
+        data-testid="run-start"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Starting…")}>
+          {gettext("Start the run")}
+        </Tailwind.working>
+      </button>
+    </:footer>
+  </UIAdapter.window>
+
+  <Ask.window question={@question} />
+</div>

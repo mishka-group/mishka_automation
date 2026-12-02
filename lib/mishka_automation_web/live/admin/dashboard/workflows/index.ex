@@ -256,7 +256,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> Windows.close(@run_window)
       |> assign(:run_workflow, nil)
       |> Toast.push(:ok, text,
-        href: "/admin/dashboard/automation/runs/#{run.id}",
+        href: MishkaAutomationWeb.Routes.run_path(run.id),
         link_label: gettext("Follow it")
       )
 
