@@ -61,3 +61,4 @@
 - A run waiting for its own time (a delay, a retry's pause) reads "Waits for its time" on Runs, One run and One workflow, apart from one waiting for a person; the Runs page's State filter has "Waiting for its time", and "Running now" counts the runs shown as running.
 - A master on All sites reads the count of every active site under the Workflows title, right before the page connects and with sites that have no project yet.
 - A master's name on a site's pages (One workflow's Owner and its settings, the Workflows rows and Owner filter, Started by on Runs, One run and One workflow): another master holding the user area reads the address, a site's admin reads "a master", never "someone".
+- The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.

@@ -26,9 +26,14 @@ defmodule MishkaAutomation.Run.List do
   ## Search
 
   Every word must match the workflow's name, its project's name, the name of what started the run
-  (`started_by_label`) or, when it is a number with or without its thousands comma or a leading
-  `#` (`48214`, `48,214`, `#48,214`), the run's number. The address of the person who started a
-  run is not searched: a site's admin without the users area may not read it.
+  (`started_by_label`), the address of the person who started it or, when it is a number with or
+  without its thousands comma or a leading `#` (`48214`, `48,214`, `#48,214`), the run's number.
+
+  The address is matched through the `started_by` relationship, so with the reader's own rights on
+  accounts: in one site (`:list`) only the site's own people are joined, the same addresses its
+  Started by column shows; a master's address is never matched there, so a site's admin cannot
+  find out a master's address by searching. A master on All sites (`:master_list`) matches every
+  address.
 
   ## Telemetry
 
@@ -37,6 +42,7 @@ defmodule MishkaAutomation.Run.List do
       site).
   """
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.{Features, Run, Wait, Workflow}
@@ -158,20 +164,15 @@ defmodule MishkaAutomation.Run.List do
   defp word(word, query) do
     like = "%" <> escape(word) <> "%"
 
-    case number(word) do
-      nil ->
-        Ash.Query.filter(
-          query,
-          ilike(workflow.name, ^like) or ilike(workflow.project.name, ^like) or
-            ilike(started_by_label, ^like)
-        )
+    text =
+      Ash.Expr.expr(
+        ilike(workflow.name, ^like) or ilike(workflow.project.name, ^like) or
+          ilike(started_by_label, ^like) or ilike(started_by.email, ^like)
+      )
 
-      number ->
-        Ash.Query.filter(
-          query,
-          number == ^number or ilike(workflow.name, ^like) or
-            ilike(workflow.project.name, ^like) or ilike(started_by_label, ^like)
-        )
+    case number(word) do
+      nil -> Ash.Query.filter(query, ^text)
+      number -> Ash.Query.filter(query, number == ^number or ^text)
     end
   end
 
