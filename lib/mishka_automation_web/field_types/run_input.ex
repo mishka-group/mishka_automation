@@ -9,17 +9,23 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   value on the right, both in the mono type.
 
   It is gervaz's `:key_map` in another look: the names come from the field's `options` (one key
-  per name, read with the form state), and what is typed is read as `MishkaGervaz.Form.Types.Field.KeyMap`
-  reads it, so a blank value is left out of the run's input. The names are the workflow's, so a
-  row is not added or removed here. An error on one name, as `MishkaAutomation.Resources.Changes.StartRun`
-  adds it, is drawn under that name's row (`key_errors?/0`).
+  per name, read with the form state), and a blank value is left out of the run's input. "Add a
+  value" (#56) shows one more row where the person types a name and its value, up to
+  five more; it is `Phoenix.LiveView.JS` only (each press shows the next hidden row and the next
+  button), so nothing goes to the server until the form is sent. An error on one name, as
+  `MishkaAutomation.Resources.Changes.StartRun` adds it, is drawn under that name's row
+  (`key_errors?/0`).
   """
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaGervaz.Form.Types.Field.KeyMap
+  alias Phoenix.LiveView.JS
+
+  @extra 5
 
   @impl true
   def render(assigns, config) do
@@ -42,7 +48,7 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
         }
       end)
 
-    assigns = assign(assigns, :rows, rows)
+    assigns = assign(assigns, rows: rows, extra: 0..(@extra - 1))
 
     ~H"""
     <div
@@ -77,12 +83,73 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
           errors={row.errors}
         />
       </div>
+      <div :for={i <- @extra} id={"#{@id}-extra-#{i}"} class="hidden gap-[7px]" data-role="extra-row">
+        <input
+          type="text"
+          name={"#{@name}[__extra][#{i}][name]"}
+          placeholder={gettext("name")}
+          aria-label={gettext("Name")}
+          disabled={@disabled}
+          class="h-[38px] min-w-0 flex-1 rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] font-mono text-xs text-[#17161a] outline-none"
+        />
+        <input
+          type="text"
+          name={"#{@name}[__extra][#{i}][value]"}
+          placeholder={gettext("value")}
+          aria-label={gettext("Value")}
+          disabled={@disabled}
+          class="h-[38px] min-w-0 flex-[2] rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] font-mono text-xs text-[#17161a] outline-none"
+        />
+      </div>
+      <button
+        :for={i <- @extra}
+        type="button"
+        id={"#{@id}-add-#{i}"}
+        class={[
+          "w-fit rounded-[9px] border border-dashed border-[#d6d3cb] bg-white px-3 py-1.5 text-xs font-bold text-[#4f4bcc]",
+          i > 0 && "hidden"
+        ]}
+        phx-click={add(@id, i)}
+        data-testid="run-input-add"
+      >
+        {gettext("Add a value")}
+      </button>
     </div>
     """
   end
 
+  # Show row `i` and the next button, hide this one.
+  defp add(id, i) do
+    JS.show(to: "##{id}-extra-#{i}", display: "flex")
+    |> JS.hide(to: "##{id}-add-#{i}")
+    |> JS.show(to: "##{id}-add-#{i + 1}")
+  end
+
+  @doc """
+  The input as the run takes it: every named value that is not blank, and each added row whose
+  name and value are given (`%{"__extra" => %{"0" => %{"name" => n, "value" => v}}}`).
+  """
   @impl true
+  def parse_params(%{} = value, _config) when not is_struct(value) do
+    {extra, named} = Map.pop(value, "__extra", %{})
+
+    added =
+      for {_row, %{"name" => name, "value" => given}} <- extra,
+          name = String.trim(to_string(name)),
+          name != "",
+          not blank?(given),
+          into: %{},
+          do: {name, given}
+
+    named
+    |> Enum.reject(fn {_name, given} -> blank?(given) end)
+    |> Map.new()
+    |> Map.merge(added)
+  end
+
   def parse_params(value, config), do: KeyMap.parse_params(value, config)
+
+  defp blank?(value), do: value in [nil, ""] or (is_binary(value) and String.trim(value) == "")
 
   @impl true
   def key_errors?, do: true
