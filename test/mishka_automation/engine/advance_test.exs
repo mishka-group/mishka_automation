@@ -371,7 +371,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
                :run_cancelled,
                %{run_id: ^run_id},
                fn ->
-                 MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.runner))
+                 MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.publisher))
                end
              )
 

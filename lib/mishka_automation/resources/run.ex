@@ -29,8 +29,9 @@ defmodule MishkaAutomation.Run do
 
   ## Who may do what
 
-  Starting and cancelling a run needs the `runner` role in its workflow's project; reading needs
-  `viewer` (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all of
+  Starting a run needs the `runner` role in its workflow's project; stopping one needs its
+  workflow's owner or the `publisher` role (#57: the owner, who manages the project, a master), and
+  keeps who stopped it (`stopped_by`); reading needs `viewer` (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all of
   Automation hold every role. The person who starts a run is kept as its actor; the engine's
   steps act as them.
 
@@ -51,7 +52,13 @@ defmodule MishkaAutomation.Run do
       # Track 0
       MishkaAutomation.Resources.Fragments.RunNumber,
       # Track H
-      MishkaAutomation.Resources.Fragments.SiteSwitch
+      MishkaAutomation.Resources.Fragments.SiteSwitch,
+      # Track X
+      MishkaAutomation.Resources.Fragments.RunJournal,
+      # Track A
+      MishkaAutomation.Resources.Fragments.RunsAdmin,
+      # Track B
+      MishkaAutomation.Resources.Fragments.RunPage
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -62,6 +69,7 @@ defmodule MishkaAutomation.Run do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @run_areas ["admin:dashboard:automation:run", "admin:api:automation:run"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
@@ -73,6 +81,9 @@ defmodule MishkaAutomation.Run do
       reference :workflow, on_delete: :delete
       reference :version, on_delete: :nilify
       reference :started_by, on_delete: :nilify
+      # Track B
+      reference :stopped_by, on_delete: :nilify
+      reference :restarted_from, on_delete: :nilify
     end
 
     custom_indexes do
@@ -262,11 +273,15 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy always() do
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @areas ++ @run_areas}
+    end
+
+    policy action_type([:create, :update, :destroy, :action]) do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:read, :cancel]) do
+    policy action([:read, :list, :cancel, :start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -277,10 +292,17 @@ defmodule MishkaAutomation.Run do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
-    policy action([:start, :cancel]) do
+    policy action([:start, :start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+
+    policy action(:cancel) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if expr(workflow.owner_id == ^actor(:id))
+      authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
     end
   end
 

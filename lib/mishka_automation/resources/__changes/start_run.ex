@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   else the site's, `MishkaAutomation.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
-  nothing; a draft starts only in the sandbox.
+  nothing; a draft starts only in the sandbox. Before anything is written, the checks before a
+  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, "already running", plugins) may
+  refuse it with their sentence.
   """
 
   use Ash.Resource.Change
@@ -32,6 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox),
+         :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
          defaults = Defaults.get(workflow.site_id),
          {:ok, input} <-
@@ -48,6 +51,21 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
       {:error, errors} -> Changeset.add_error(changeset, errors)
+    end
+  end
+
+  # The checks before a run starts (`MishkaAutomation.Engine.BeforeStart`).
+  defp before_start(workflow, changeset, context, sandbox) do
+    start = %{
+      actor: context.actor,
+      sandbox: sandbox,
+      started_by_kind: Changeset.get_attribute(changeset, :started_by_kind),
+      input: Changeset.get_attribute(changeset, :input) || %{}
+    }
+
+    case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      :ok -> :ok
+      {:error, sentence} -> {:error, :workflow_id, sentence}
     end
   end
 

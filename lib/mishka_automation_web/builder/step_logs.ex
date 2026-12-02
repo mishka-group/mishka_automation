@@ -124,7 +124,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
             </span>
           </span>
           <a
-            href={"/admin/dashboard/automation/runs/#{row.run_id}"}
+            href={
+              MishkaAutomationWeb.Run.Page.path(row.run_id, %{"step" => row.step_id, "tab" => "log"})
+            }
+            data-testid="step-log-open"
             class="text-[11px] font-bold text-[#4f4bcc]"
           >
             {gettext("Open the log")}
@@ -168,6 +171,16 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     do: gettext("Stopped: %{error}", error: error)
 
   defp what(%{state: :running}), do: gettext("Running")
-  defp what(%{state: :waiting}), do: gettext("Waits for a person")
+
+  defp what(%{state: :waiting, type: type}) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> waits(module.__step_type__().kind)
+      :error -> waits(nil)
+    end
+  end
+
   defp what(%{state: state}), do: to_string(state)
+
+  defp waits(:human), do: gettext("Waits for a person")
+  defp waits(_kind), do: gettext("Waits for its time")
 end

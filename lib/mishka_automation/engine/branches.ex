@@ -12,7 +12,10 @@ defmodule MishkaAutomation.Engine.Branches do
 
   The run's cursor reaches the fan-out. It checks the limits (`max_items` for a list,
   `limits.max_steps` as a budget: the steps done so far plus every branch's steps, and
-  `max_branches` for every gate of the run together), opens the gate
+  `max_branches` for every gate of the run together), with the defaults and ceilings of the
+  run's site as they are now (`MishkaAutomation.Defaults.get/1`): a site's lowered "Items in one
+  loop" holds a run already going, even one whose group took the old value at publish. It opens
+  the gate
   (the fan-out's own `MishkaAutomation.StepRun`, with its counters and the join's rule), and makes
   one `MishkaAutomation.Branch` row per branch in one bulk write: the first `max_parallel` (the
   gate's window) `ready`, the rest `pending`; each end starts the next pending one, under the
@@ -62,7 +65,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Defaults
-  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
@@ -82,7 +85,7 @@ defmodule MishkaAutomation.Engine.Branches do
     visit = get_in(state.data, ["visits", id]) || 1
 
     with {:ok, join} <- join_of(state, step),
-         rules = rules(join, state.limits),
+         rules = rules(join, state),
          {:ok, starts} <- starts(state, step),
          :ok <- within_items(step, starts, rules),
          :ok <- within_steps(state, step, starts),
@@ -108,6 +111,7 @@ defmodule MishkaAutomation.Engine.Branches do
     gate = open_gate!(state, step, join, rules, visit, count(starts), map_size(kept))
     branches = open_branches!(state, gate, starts, kept)
     report_opened(gate)
+    :ok = Lines.gate_opened(state.run, step, gate)
 
     state
     |> Walk.put_in_data(["visits", step["id"]], visit)
@@ -229,7 +233,7 @@ defmodule MishkaAutomation.Engine.Branches do
   defp within_branches(_state, _step, []), do: :ok
 
   defp within_branches(state, step, starts) do
-    defaults = Defaults.get()
+    defaults = Defaults.get(state.run.site_id)
 
     max =
       Defaults.clamp(
@@ -267,10 +271,12 @@ defmodule MishkaAutomation.Engine.Branches do
     )
   end
 
-  # The join's settings hold its group's rules, frozen at publish; a ceiling is clamped here.
-  defp rules(join, limits) do
+  # The join's settings hold its group's rules, frozen at publish; a ceiling, and the items limit
+  # the run's site keeps now, are clamped here.
+  defp rules(join, %{limits: limits, run: run}) do
     settings = join["settings"] || %{}
-    defaults = Defaults.get()
+    defaults = Defaults.get(run.site_id)
+    max_items = settings |> bounded(limits, :max_items, defaults) |> site_items(run.site_id)
 
     %{
       join: settings["join"] || "all",
@@ -282,7 +288,7 @@ defmodule MishkaAutomation.Engine.Branches do
       },
       retry_only: get_in(settings, ["retry", "only"]) || "failed",
       max_parallel: bounded(settings, limits, :max_parallel, defaults),
-      max_items: bounded(settings, limits, :max_items, defaults),
+      max_items: max_items,
       time_limit: settings["time_limit_seconds"]
     }
   end
@@ -290,6 +296,15 @@ defmodule MishkaAutomation.Engine.Branches do
   defp bounded(settings, limits, key, defaults) do
     value = settings[Atom.to_string(key)] || Map.get(limits, key) || defaults.groups[key]
     Defaults.clamp(value, key, defaults)
+  end
+
+  # A site's "Items in one loop" (`MishkaAutomation.SiteLimits`) is filled into a group at publish
+  # and holds as a limit afterwards: lowered, it holds the runs already going too.
+  defp site_items(value, site_id) do
+    case MishkaCmsCore.Settings.get(Defaults.setting_keys().max_items, nil, site_id) do
+      site when is_integer(site) and site > 0 -> min(value, site)
+      _unset -> value
+    end
   end
 
   # A group retried with `retry.only: failed` keeps what succeeded the round before: those
@@ -453,8 +468,9 @@ defmodule MishkaAutomation.Engine.Branches do
     joined(gate.closed_as, gate, output, state)
   end
 
-  defp joined(:succeeded, _gate, output, %{current: id} = state) do
-    Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
+  defp joined(:succeeded, gate, output, %{current: id} = state) do
+    joined = Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
+    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
 
     state
     |> Walk.put_step(id, "ok", output)
@@ -463,7 +479,11 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp joined(_failed, gate, output, %{current: id} = state) do
     message = failure(gate, state)
-    Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+
+    joined =
+      Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+
+    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
     state = Walk.put_step(state, id, "error", output)
 
     case {Walk.edge(state, id, "error"), gate.closed_reason} do

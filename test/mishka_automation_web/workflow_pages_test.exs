@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
           {"/workflows/#{Ash.UUID.generate()}", "workflow-page", "/workflows"},
           {"/workflows/not-an-id", "workflow-page", "/workflows"},
           {"/runs/#{Ash.UUID.generate()}", "run-page", "/runs"},
-          {"/library/steps/nope", "step-type-page", "/workflows"}
+          {"/library/steps/NOPE", "step-type-page", "/workflows"}
         ] do
       {:ok, view, _html} = live(ctx.conn, @root <> path)
 

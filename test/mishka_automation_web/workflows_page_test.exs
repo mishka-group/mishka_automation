@@ -270,6 +270,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute render(view) =~ "Discard your changes?"
     end
 
+    test "the address ?new=1 opens the form, as One step type's Use it in a new workflow asks",
+         ctx do
+      {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/workflows?new=1")
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+    end
+
     test "Cancel asks first when the form holds changes", ctx do
       view = open_new(ctx.conn)
 

@@ -40,7 +40,7 @@ defmodule MishkaAutomation.RunTest do
     project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     people =
-      for role <- [:viewer, :runner], into: %{} do
+      for role <- [:viewer, :runner, :publisher], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
 
         MishkaAutomation.add_member!(%{project_id: project.id, user_id: user.id, role: role},
@@ -120,19 +120,23 @@ defmodule MishkaAutomation.RunTest do
     assert {:error, %Ash.Error.Forbidden{}} = MishkaAutomation.cancel_run(run, opts(ctx, viewer))
   end
 
-  test "a runner cancels a run once", ctx do
+  test "a publisher cancels a run once; a runner may not (#57)", ctx do
     {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.cancel_run(run, opts(ctx, ctx.people.runner))
 
     assert {:ok, cancelled} =
              MishkaAutomation.cancel_run(
                run,
                %{reason: "Wrong input"},
-               opts(ctx, ctx.people.runner)
+               opts(ctx, ctx.people.publisher)
              )
 
     assert cancelled.state == :cancelled
     assert cancelled.finished_at
-    assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.runner))
+    assert cancelled.stopped_by_id == ctx.people.publisher.id
+    assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.publisher))
   end
 
   test "someone outside the project sees no run", ctx do

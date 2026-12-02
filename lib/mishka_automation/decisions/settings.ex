@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Decisions.Settings do
+  @moduledoc """
+  A site's defaults for its decision cards (#30, "Reminders and end times"), each a
+  `MishkaCmsCore.Settings` key a site may set for itself, read from the least to the most specific:
+  the built-in value, the app config, every site's value, then the site's own.
+
+      config :mishka_automation,
+        cards: [remind_after: 30, ends_after: 24, on_end: "stop", channels: ["admin"],
+                quiet_hours: true]
+
+  | Key | Means | Built in |
+  |---|---|---|
+  | `automation.cards.remind_after` | minutes before the people are reminded, again each time; `0` never | `30` |
+  | `automation.cards.ends_after` | hours a card waits before it ends | `24` (owner, 2026-12-02) |
+  | `automation.cards.on_end` | `stop` the run, ask the `next` person, or ask the `owner` | `stop` |
+  | `automation.cards.channels` | where cards and reminders go: `admin`, `email` | `["admin"]` |
+  | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 (UTC); the end keeps counting | `true` |
+
+  A step's own `timeout_hours` wins over the workflow's `limits.card_hours`, which wins over
+  `ends_after` (`card_hours/3`). `MishkaAutomation.Plugins.CardSettings` registers the keys with
+  the Settings page; the Decisions page writes them with the person as the actor.
+  """
+
+  alias MishkaCmsCore.Settings
+
+  @built_in %{
+    remind_after: 30,
+    ends_after: 24,
+    on_end: "stop",
+    channels: ["admin"],
+    quiet_hours: true
+  }
+
+  @keys %{
+    remind_after: "automation.cards.remind_after",
+    ends_after: "automation.cards.ends_after",
+    on_end: "automation.cards.on_end",
+    channels: "automation.cards.channels",
+    quiet_hours: "automation.cards.quiet_hours"
+  }
+
+  @remind_choices [15, 30, 120, 0]
+  @end_choices [1, 4, 24, 72]
+  @on_end_choices ["stop", "next", "owner"]
+  @channel_choices ["admin", "email"]
+
+  @typedoc "A site's card defaults."
+  @type t :: %{
+          remind_after: non_neg_integer(),
+          ends_after: pos_integer(),
+          on_end: String.t(),
+          channels: [String.t()],
+          quiet_hours: boolean()
+        }
+
+  @doc "The settings key of each default."
+  @spec keys() :: %{atom() => String.t()}
+  def keys, do: @keys
+
+  @doc "The choices the form offers: minutes, hours, what happens at the end, channels."
+  @spec choices() :: %{atom() => list()}
+  def choices,
+    do: %{
+      remind_after: @remind_choices,
+      ends_after: @end_choices,
+      on_end: @on_end_choices,
+      channels: @channel_choices
+    }
+
+  @doc "The built-in defaults after the app config: what a site has before anyone sets one."
+  @spec defaults() :: t()
+  def defaults,
+    do: Map.merge(@built_in, Map.new(Application.get_env(:mishka_automation, :cards, [])))
+
+  @doc "The card defaults of `site_id` (nil: every site's)."
+  @spec get(String.t() | nil) :: t()
+  def get(site_id \\ nil) do
+    Map.new(defaults(), fn {name, default} ->
+      {name, @keys |> Map.fetch!(name) |> Settings.get(nil, site_id) |> valid(name, default)}
+    end)
+  end
+
+  defp valid(value, :remind_after, _default) when is_integer(value) and value >= 0, do: value
+  defp valid(value, :ends_after, _default) when is_integer(value) and value > 0, do: value
+  defp valid(value, :on_end, _default) when value in @on_end_choices, do: value
+  defp valid(value, :quiet_hours, _default) when is_boolean(value), do: value
+
+  defp valid([_ | _] = value, :channels, default) do
+    case Enum.filter(value, &(&1 in @channel_choices)) do
+      [] -> default
+      kept -> kept
+    end
+  end
+
+  defp valid(_unset, _name, default), do: default
+
+  @doc """
+  How long a card waits, in hours: the step's own, else the workflow's `card_hours`, else the
+  site's `ends_after`.
+  """
+  @spec card_hours(pos_integer() | nil, pos_integer() | nil, t()) :: pos_integer()
+  def card_hours(step, workflow, defaults), do: step || workflow || defaults.ends_after
+
+  @doc "Whether `at` falls in the quiet hours (22:00 to 07:00, UTC) of `defaults`."
+  @spec quiet?(DateTime.t(), t()) :: boolean()
+  def quiet?(_at, %{quiet_hours: false}), do: false
+  def quiet?(%DateTime{hour: hour}, _defaults), do: hour >= 22 or hour < 7
+
+  @doc "The end of the quiet hours that hold `at`: the next 07:00 (UTC)."
+  @spec quiet_end(DateTime.t()) :: DateTime.t()
+  def quiet_end(%DateTime{hour: hour} = at) do
+    day = if hour >= 22, do: Date.add(DateTime.to_date(at), 1), else: DateTime.to_date(at)
+    DateTime.new!(day, ~T[07:00:00], "Etc/UTC")
+  end
+end

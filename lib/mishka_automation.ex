@@ -66,6 +66,8 @@ defmodule MishkaAutomation do
       define :get_run, action: :read, get_by: :id
       define :list_runs, action: :read
       define :cancel_run, action: :cancel
+      # Track B
+      define :start_run_from, action: :start_from, args: [:run_id]
     end
 
     resource MishkaAutomation.StepRun do
@@ -80,6 +82,12 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Wait do
       define :list_waits, action: :read
       define :answer_wait, action: :answer, args: [:answer]
+      # Track D
+      define :deck_waiting, action: :deck_waiting
+      define :deck_answered, action: :deck_answered
+      define :deck_expired, action: :deck_expired
+      define :give_card, action: :give, args: [:to_id]
+      define :take_back_card, action: :take_back
     end
 
     resource MishkaAutomation.Version do
@@ -96,6 +104,29 @@ defmodule MishkaAutomation do
 
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
+
+    # Track A
+    resource MishkaAutomation.RunExport do
+      define :make_run_export, action: :make
+      define :get_run_export, action: :read, get_by: :id
+    end
+
+    # Track I
+    resource MishkaAutomation.Connection do
+      define :create_connection, action: :create
+      define :get_connection, action: :read, get_by: :id
+      define :list_connections, action: :read
+      define :update_connection, action: :update
+      define :destroy_connection, action: :destroy
+    end
+
+    # Track G
+    resource MishkaAutomation.StepTypeSwitch do
+      define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
+      define :turn_step_type_on, action: :turn_on, args: [:key]
+    end
+
+    resource MishkaAutomation.StepType.TryForm
 
     # Track C
     resource MishkaAutomation.Workflow.SettingsForm
