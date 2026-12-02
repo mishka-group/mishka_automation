@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Engine.Piece do
 
   ## What it answers
 
-    * `{:done, %{outcome:, output:}}`: the step finished.
+    * `{:done, %{outcome:, output:, recorded:}}`: the step finished; `recorded` when the sandbox
+      only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`).
     * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
     * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
@@ -65,7 +66,8 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:slice) => non_neg_integer(),
           optional(:checkpoint) => map() | nil,
           optional(:ran_ms) => integer(),
-          optional(:timeout_ms) => pos_integer()
+          optional(:timeout_ms) => pos_integer(),
+          optional(:sandbox) => boolean()
         }
 
   @typedoc "What a piece answers."
@@ -145,13 +147,17 @@ defmodule MishkaAutomation.Engine.Piece do
           visit: visit,
           key: key(scope(piece), step_id, visit),
           resume: Map.get(piece, :resume),
-          checkpoint: Map.get(piece, :checkpoint)
+          checkpoint: Map.get(piece, :checkpoint),
+          sandbox: sandbox(piece)
         }
       },
       source: "/mishka/automation",
       id: id
     )
   end
+
+  defp sandbox(%{sandbox: true}), do: true
+  defp sandbox(_piece), do: nil
 
   defp exec_opts(piece), do: [max_attempts: 1, timeout: Map.get(piece, :timeout_ms, 300_000)]
 
@@ -169,8 +175,8 @@ defmodule MishkaAutomation.Engine.Piece do
     Durable.result(Engine.instance(), ref)
   end
 
-  defp step_answer({:ok, %{outcome: outcome, output: output}}),
-    do: {:done, %{outcome: outcome, output: output}}
+  defp step_answer({:ok, %{outcome: outcome, output: output} = done}),
+    do: {:done, %{outcome: outcome, output: output, recorded: Map.get(done, :recorded, false)}}
 
   defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
   defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}

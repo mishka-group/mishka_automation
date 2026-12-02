@@ -175,7 +175,13 @@ defmodule MishkaAutomation.Engine.Chunks do
             "item" => cursor.value,
             "index" => cursor.index
           },
-          context: %{run_id: state.run.id, step_id: id, visit: 1, key: key}
+          context: %{
+            run_id: state.run.id,
+            step_id: id,
+            visit: 1,
+            key: key,
+            sandbox: state.run.sandbox || nil
+          }
         }
       end)
 

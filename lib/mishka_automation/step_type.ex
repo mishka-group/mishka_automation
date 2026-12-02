@@ -113,10 +113,17 @@ defmodule MishkaAutomation.StepType do
   """
   @callback setup_form() :: module()
 
+  @doc """
+  What a step would send, as a sandbox run writes it down instead of running the step
+  (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
+  sandbox writes the step's settings, every value under a secret's name hidden.
+  """
+  @callback preview(settings :: struct() | nil, context :: map()) :: map()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0
+  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2
 
   defmacro __using__(opts) do
     %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =

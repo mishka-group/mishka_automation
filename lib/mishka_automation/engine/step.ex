@@ -10,6 +10,9 @@ defmodule MishkaAutomation.Engine.Step do
   `:key`, and `:resume` after a wait; a key with no value is left out, so a step that never
   waited sees no `:resume`).
 
+  In a sandbox run (`:sandbox` in the context) `MishkaAutomation.Engine.Sandbox` answers first:
+  a step with an outside effect, or one that asks a person, is written down instead of run.
+
   Every piece runs this same Action, and the step type is called by name, so the piece's Flow and
   its fingerprint do not change when a step type's code does: a deploy strands nothing but a step
   in flight, which the host tries again.
@@ -18,13 +21,19 @@ defmodule MishkaAutomation.Engine.Step do
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.StepTypes
 
   @impl true
   def run(%{type: type} = params, _context) do
     with {:ok, module} <- step_type(StepTypes.fetch(type), type),
          {:ok, settings} <- settings(module.__step_type__().settings, Map.get(params, :settings)) do
-      module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context(params))
+      context = context(params)
+
+      case Sandbox.instead(module, settings, context) do
+        :run -> module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context)
+        recorded -> recorded
+      end
     end
   end
 
@@ -48,8 +57,11 @@ defmodule MishkaAutomation.Engine.Step do
     end
   end
 
-  defp context_key(key) when key in [:run_id, :step_id, :visit, :key, :resume, :checkpoint, :now],
-    do: key
+  defp context_key(key)
+       when key in [:run_id, :step_id, :visit, :key, :resume, :checkpoint, :now, :sandbox],
+       do: key
+
+  defp context_key("sandbox"), do: :sandbox
 
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("run_id"), do: :run_id

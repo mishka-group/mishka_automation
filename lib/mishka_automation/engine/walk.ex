@@ -185,6 +185,7 @@ defmodule MishkaAutomation.Engine.Walk do
       attempt: attempt,
       data: owner.given(state),
       resume: resume(data["resume"], id, visit),
+      sandbox: state.run.sandbox,
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
