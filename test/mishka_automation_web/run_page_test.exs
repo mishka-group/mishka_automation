@@ -119,6 +119,12 @@ defmodule MishkaAutomationWeb.RunPageTest do
     view |> element("[data-testid=run-lane-pick-a]") |> render_click()
     assert_patch(view, @root <> run.id <> "?step=a&tab=io")
     assert has_element?(view, "[data-testid=run-record-head]", "Step a")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=run-record-type][href="/admin/dashboard/automation/library/steps/test.work"])
+           )
+
     assert has_element?(view, "[data-testid=run-io-input]")
 
     view |> element("[data-testid=run-follow-step]") |> render_click()

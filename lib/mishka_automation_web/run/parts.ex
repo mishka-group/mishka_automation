@@ -486,7 +486,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <div class={["text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
           {@step.name}
         </div>
-        <div class={["text-[11.5px] text-[#6f6d68]", Components.mono_font()]}>{@step.type}</div>
+        <div class={["text-[11.5px]", Components.mono_font()]}>
+          <MishkaAutomationWeb.StepType.Parts.type_link key={@step.type} testid="run-record-type" />
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <.step_pill state={@step.state} testid="run-record-state" />
