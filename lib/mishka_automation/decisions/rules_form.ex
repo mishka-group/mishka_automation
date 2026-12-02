@@ -1,0 +1,212 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Decisions.RulesForm do
+  @moduledoc """
+  "Reminders and end times" on the Decisions page (#30): one gervaz form over a resource with no
+  table, the site's defaults for every card (`MishkaAutomation.Decisions.Settings`).
+
+  The page opens it with the site's values (`MishkaAutomation.Decisions.Settings.get/1`) in its
+  `defaults`. Saving writes each one as the person (`MishkaCmsCore.Settings.put_as/4`), for their
+  own site, or for every site when a master saves; a form that names no place to send cards to is
+  refused under that field and nothing is saved.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :card_rules
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :rules do
+          fields [:remind_after, :ends_after, :on_end, :channels, :quiet_hours]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :remind_after, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "15 minutes"), "15"},
+              {dgettext("mishka_gervaz", "30 minutes"), "30"},
+              {dgettext("mishka_gervaz", "2 hours"), "120"},
+              {dgettext("mishka_gervaz", "Never"), "0"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Remind the people after") end
+          end
+        end
+
+        field :ends_after, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "1 hour"), "1"},
+              {dgettext("mishka_gervaz", "4 hours"), "4"},
+              {dgettext("mishka_gervaz", "24 hours"), "24"},
+              {dgettext("mishka_gervaz", "3 days"), "72"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A card ends after") end
+          end
+        end
+
+        field :on_end, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "Stop the run. An ended card is never approved"),
+               "stop"},
+              {dgettext("mishka_gervaz", "Ask the next person in the list"), "next"},
+              {dgettext("mishka_gervaz", "Ask the owner of the workflow"), "owner"}
+            ]
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "When it ends") end
+          end
+        end
+
+        field :channels, :multi_select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "The admin"), "admin"},
+              {dgettext("mishka_gervaz", "Email"), "email"}
+            ]
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Send cards to") end
+          end
+        end
+
+        field :quiet_hours, :toggle do
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Between 22:00 and 07:00 no reminder is sent. The end time keeps counting."
+              )
+            end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:remind_after, :ends_after, :on_end, :channels, :quiet_hours]
+      manual MishkaAutomation.Decisions.RulesForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :remind_after, :integer, public?: true
+    attribute :ends_after, :integer, public?: true
+    attribute :on_end, :string, public?: true
+    attribute :channels, {:array, :string}, public?: true
+    attribute :quiet_hours, :boolean, public?: true
+  end
+
+  @doc "What the form opens with: `rules` (`MishkaAutomation.Decisions.Settings.get/1`) as it draws them."
+  @spec defaults(MishkaAutomation.Decisions.Settings.t()) :: map()
+  def defaults(rules) do
+    %{
+      remind_after: to_string(rules.remind_after),
+      ends_after: to_string(rules.ends_after),
+      on_end: rules.on_end,
+      channels: rules.channels,
+      quiet_hours: rules.quiet_hours
+    }
+  end
+end
+
+defmodule MishkaAutomation.Decisions.RulesForm.Save do
+  @moduledoc """
+  Writes the values of `MishkaAutomation.Decisions.RulesForm`, each as the person, for their own
+  site (every site for a master); with no channel it writes nothing and says so under Send cards
+  to. A switch left off is not posted, so Quiet hours is saved as off when the form does not name
+  it.
+  """
+  use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Decisions.{RulesForm, Settings}
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    values = %{
+      remind_after: Ash.Changeset.get_attribute(changeset, :remind_after),
+      ends_after: Ash.Changeset.get_attribute(changeset, :ends_after),
+      on_end: Ash.Changeset.get_attribute(changeset, :on_end),
+      channels: Ash.Changeset.get_attribute(changeset, :channels) || [],
+      quiet_hours: Ash.Changeset.get_attribute(changeset, :quiet_hours) == true
+    }
+
+    with :ok <- some_channel(values.channels),
+         :ok <- save(actor, values) do
+      {:ok, struct(RulesForm, Map.put(values, :id, Ash.UUID.generate()))}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp some_channel([_ | _]), do: :ok
+
+  defp some_channel(_none),
+    do:
+      {:error,
+       Ash.Error.Changes.InvalidAttribute.exception(
+         field: :channels,
+         message: gettext("Choose at least one place to send cards to.")
+       )}
+
+  defp save(actor, values) do
+    keys = Settings.keys()
+
+    Enum.reduce_while(values, :ok, fn {name, value}, :ok ->
+      case MishkaCmsCore.Settings.put_as(actor, keys[name], value, site_id: actor.site_id) do
+        {:ok, _saved} -> {:cont, :ok}
+        {:error, _error} -> {:halt, {:error, not_saved()}}
+      end
+    end)
+  end
+
+  defp not_saved,
+    do:
+      Ash.Error.Changes.InvalidChanges.exception(
+        message: gettext("The reminders and end times could not be saved.")
+      )
+end

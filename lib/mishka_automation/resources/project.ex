@@ -63,6 +63,12 @@ defmodule MishkaAutomation.Project do
       multitenancy :bypass
     end
 
+    read :pick do
+      description "Reads projects a page at a time for a search combobox (`MishkaAutomationWeb.Pickers.projects/2` scopes it to one site)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
+    end
+
     create :create do
       description "Makes a project; the person who makes it is its first publisher."
       primary? true

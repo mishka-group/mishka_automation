@@ -12,7 +12,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   with the same reads, in one block that reads by itself (`MishkaCmsCoreWeb.Live.Admin.Panel`).
   The tab and the card are in the address; with no card the first one of the tab is chosen, and a
   tab change clears it. Every answer is an action of the wait (`:answer`, `:give`, `:take_back`),
-  whose refusals are shown as they are written.
+  whose refusals are shown as they are written. Its windows are gervaz forms, each over a resource
+  with no table: Reject (`MishkaAutomation.Decisions.RejectForm`), Ask for changes (`ChangesForm`),
+  Give it (`GiveForm`, a search combobox of the people who may answer the card) and Reminders and
+  end times (`RulesForm`); a refusal is drawn in the form.
 
   Its tabs are the parts of `automation.decisions`'s `:tab` slot
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`), Automation's own (`MishkaAutomationWeb.Decisions.Parts`)
@@ -43,7 +46,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   require Ash.Query
 
   alias MishkaAutomation.CardClasses
-  alias MishkaAutomation.Decisions.{AnswerForm, People, Settings}
+  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, GiveForm, People}
+  alias MishkaAutomation.Decisions.{RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Topics
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Components
@@ -61,7 +65,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @give "give-window"
   @rules "rules-window"
   @lately 6
-  @reject_start %{"reason_kind" => "wrong", "note" => ""}
   @answered_event [:mishka_cms, :automation_card, :answered]
 
   @impl true
@@ -76,15 +79,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
-      |> assign(
-        errors: %{},
-        people: [],
-        rules: nil,
-        reject: @reject_start,
-        give: %{},
-        changes: %{}
-      )
-      |> Windows.attach()
+      |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
+      |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
 
@@ -245,85 +241,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("answer", %{"card" => id}, socket),
     do: with_card(socket, id, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
-  def handle_event("open_reject", %{"id" => id}, socket) do
-    with_card(socket, id, fn _card ->
-      socket |> assign(errors: %{}, reject: @reject_start) |> Windows.open(@reject)
-    end)
-  end
+  def handle_event("open_reject", %{"id" => id}, socket),
+    do: with_card(socket, id, &open_window(socket, &1, @reject))
 
-  def handle_event("open_changes", %{"id" => id}, socket) do
-    with_card(socket, id, fn _card ->
-      socket |> assign(errors: %{}, changes: %{}) |> Windows.open(@changes)
-    end)
-  end
-
-  def handle_event("changes", %{"card" => id} = params, socket) do
-    with_card(socket, id, fn card ->
-      answer = %{
-        "answer" => "changes",
-        "back_to" => params["back_to"],
-        "note" => params["note"] || ""
-      }
-
-      socket
-      |> assign(:changes, Map.take(params, ["back_to", "note"]))
-      |> answered(card, answer, fn ->
-        gettext("Sent back for changes. You are asked again when it is ready.")
-      end)
-    end)
-  end
-
-  def handle_event("reject_change", params, socket),
-    do: {:noreply, assign(socket, :reject, Map.take(params, ["reason_kind", "note"]))}
-
-  def handle_event("reject", %{"card" => id} = params, socket) do
-    with_card(socket, id, fn card ->
-      answer = %{
-        "answer" => "rejected",
-        "note" => params["note"] || "",
-        "reason_kind" => params["reason_kind"] || "wrong"
-      }
-
-      socket
-      |> assign(:reject, Map.take(params, ["reason_kind", "note"]))
-      |> answered(card, answer, fn ->
-        gettext("Rejected. The run was stopped and the reason was kept.")
-      end)
-    end)
-  end
+  def handle_event("open_changes", %{"id" => id}, socket),
+    do: with_card(socket, id, &open_window(socket, &1, @changes))
 
   def handle_event("open_give", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
       people = People.may_answer(card, socket.assigns.current_user.id)
-      socket |> assign(errors: %{}, people: people, give: %{}) |> Windows.open(@give)
-    end)
-  end
 
-  def handle_event("give", %{"card" => id} = params, socket) do
-    with_card(socket, id, fn card ->
-      case MishkaAutomation.give_card(
-             card,
-             params["to_id"],
-             %{note: params["note"]},
-             acting(socket, card)
-           ) do
-        {:ok, given} ->
-          [given] = with_people([given])
-
-          socket
-          |> Windows.close(@give)
-          |> Toast.push(
-            :info,
-            gettext("Given to %{name}. It stays in your deck until someone answers.",
-              name: Parts.person(given.given_to)
-            ),
-            undo: {:take_back, given.id}
-          )
-          |> refresh()
-
-        {:error, error} ->
-          assign(socket, errors: errors(error), give: Map.take(params, ["to_id", "note"]))
-      end
+      socket
+      |> assign(:answerers, Enum.map(people, & &1.id))
+      |> open_window(card, @give)
     end)
   end
 
@@ -352,20 +282,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("open_rules", _params, socket) do
     rules = Settings.get(socket.assigns.current_user.site_id)
-    {:noreply, socket |> assign(rules: rules, errors: %{}) |> Windows.open(@rules)}
-  end
 
-  def handle_event("rules", params, socket) do
-    channels = Map.get(params, "channels", [])
+    new_socket =
+      socket
+      |> assign(:rules, RulesForm.defaults(rules))
+      |> update(:round, &(&1 + 1))
+      |> Windows.open(@rules)
 
-    case channels do
-      [] ->
-        errors = %{channels: gettext("Choose at least one place to send cards to.")}
-        {:noreply, assign(socket, errors: errors, rules: as_typed(socket.assigns.rules, params))}
-
-      _some ->
-        {:noreply, save_rules(socket, params, channels)}
-    end
+    {:noreply, new_socket}
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
@@ -378,6 +302,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
     do: with_card(socket, id, &answer(socket, &1, form))
+
+  def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
+    words = gettext("Rejected. The run was stopped and the reason was kept.")
+    {:noreply, after_answer(socket, done, "rejected", words)}
+  end
+
+  def handle_info({:form_saved, :create, %ChangesForm{} = done}, socket) do
+    words = gettext("Sent back for changes. You are asked again when it is ready.")
+    {:noreply, after_answer(socket, done, "changes", words)}
+  end
+
+  def handle_info({:form_saved, :create, %GiveForm{card_id: id}}, socket),
+    do: {:noreply, given(socket, id)}
+
+  def handle_info({:form_saved, :create, %RulesForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@rules)
+      |> Toast.push(:ok, gettext("The reminders and end times are saved."))
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:toast_undo, {:take_back, id}}, socket),
     do: {:noreply, take_back(socket, id)}
@@ -423,39 +369,66 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answered(socket, card, answer, words) do
     case MishkaAutomation.answer_wait(card, answer, acting(socket, card)) do
       {:ok, done} ->
-        :telemetry.execute(@answered_event, %{count: 1}, %{
-          wait_id: done.id,
-          kind: answer_kind(answer),
-          user_id: socket.assigns.current_user.id
-        })
-
-        next = next_card(socket, done.id)
-
-        socket
-        |> Windows.close(@reject)
-        |> Windows.close(@changes)
-        |> assign(choice: nil, errors: %{})
-        |> Toast.push(:ok, words.(),
-          navigate: Routes.run_path(done.run_id),
-          link_label: gettext("Follow the run")
+        after_answer(
+          socket,
+          %{card_id: done.id, run_id: done.run_id},
+          answer_kind(answer),
+          words.()
         )
-        |> push_patch(to: address(%{"tab" => "waiting", "card" => next}))
 
       {:error, error} ->
-        socket
-        |> assign(:errors, errors(error))
-        |> refused(error)
+        toast_refusal(socket, error)
     end
+  end
+
+  # What follows an answer, given on the card or in one of its windows' forms: it is counted, the
+  # windows close, a toast offers to follow the run and the next waiting card is chosen.
+  defp after_answer(socket, %{card_id: id, run_id: run_id}, kind, words) do
+    :telemetry.execute(@answered_event, %{count: 1}, %{
+      wait_id: id,
+      kind: kind,
+      user_id: socket.assigns.current_user.id
+    })
+
+    next = next_card(socket, id)
+
+    socket
+    |> Windows.close(@reject)
+    |> Windows.close(@changes)
+    |> assign(:choice, nil)
+    |> Toast.push(:ok, words,
+      navigate: Routes.run_path(run_id),
+      link_label: gettext("Follow the run")
+    )
+    |> push_patch(to: address(%{"tab" => "waiting", "card" => next}))
   end
 
   defp answer_kind(%{"answer" => kind}) when is_binary(kind), do: kind
   defp answer_kind(_form), do: "answered"
 
-  # A refusal of the Reject window is drawn under its words; any other in a toast.
-  defp refused(socket, error) do
-    case Windows.open?(socket.assigns, @reject) or Windows.open?(socket.assigns, @changes) do
-      true -> socket
-      false -> toast_refusal(socket, error)
+  defp open_window(socket, card, window) do
+    socket
+    |> assign(:window_card, {window, card})
+    |> update(:round, &(&1 + 1))
+    |> Windows.open(window)
+  end
+
+  defp given(socket, id) do
+    case socket.assigns.current_user |> find_card(id) |> List.wrap() |> with_people() do
+      [given] ->
+        socket
+        |> Windows.close(@give)
+        |> Toast.push(
+          :info,
+          gettext("Given to %{name}. It stays in your deck until someone answers.",
+            name: Parts.person(given.given_to)
+          ),
+          undo: {:take_back, given.id}
+        )
+        |> refresh()
+
+      [] ->
+        socket |> Windows.close(@give) |> refresh()
     end
   end
 
@@ -518,60 +491,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     gettext("Answered: \"%{option}\". The run goes on.", option: label)
   end
 
-  # What the person chose, kept on screen when the form is refused.
-  defp as_typed(rules, params) do
-    %{
-      rules
-      | remind_after: cast(nil, params["remind_after"] || "") || rules.remind_after,
-        ends_after: cast(nil, params["ends_after"] || "") || rules.ends_after,
-        on_end: params["on_end"] || rules.on_end,
-        channels: Map.get(params, "channels", []),
-        quiet_hours: params["quiet_hours"] == "true"
-    }
-  end
-
-  defp save_rules(socket, params, channels) do
-    user = socket.assigns.current_user
-    keys = Settings.keys()
-
-    values = %{
-      keys.remind_after => params["remind_after"],
-      keys.ends_after => params["ends_after"],
-      keys.on_end => params["on_end"],
-      keys.channels => channels,
-      keys.quiet_hours => params["quiet_hours"] == "true"
-    }
-
-    saved =
-      Enum.reduce_while(values, :ok, fn {key, value}, :ok ->
-        case MishkaCmsCore.Settings.put_as(user, key, cast(key, value), site_id: user.site_id) do
-          {:ok, _value} -> {:cont, :ok}
-          {:error, error} -> {:halt, {:error, error}}
-        end
-      end)
-
-    case saved do
-      :ok ->
-        socket
-        |> Windows.close(@rules)
-        |> Toast.push(:ok, gettext("The reminders and end times are saved."))
-
-      {:error, _error} ->
-        Toast.push(socket, :error, gettext("The reminders and end times could not be saved."))
-    end
-  end
-
-  defp cast(_key, value) when is_list(value) or is_boolean(value), do: value
-
-  defp cast(_key, value) when is_binary(value) do
-    case Integer.parse(value) do
-      {number, ""} -> number
-      _text -> value
-    end
-  end
-
-  defp cast(_key, value), do: value
-
   ## Helpers
 
   defp with_card(socket, id, fun) do
@@ -602,29 +521,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The person, acting in the card's site (a master on All sites too).
   defp acting(socket, card), do: [actor: socket.assigns.current_user, tenant: card.site_id]
 
-  defp errors(%{errors: errors}) when is_list(errors) do
-    Map.new(errors, fn error ->
-      {Map.get(error, :field) || :base, error_text(error)}
-    end)
-  end
-
-  defp errors(_error), do: %{base: gettext("This card could not be answered.")}
-
   ## What the template draws
 
   defp deck_counts(%{ok?: true, result: %{counts: counts}}), do: counts
   defp deck_counts(_deck), do: nil
 
-  defp chosen_card_id(%{ok?: true, result: deck}) do
+  defp chosen_id(deck) do
     case deck.chosen || first_open(deck) do
       nil -> nil
       card -> card.id
     end
   end
-
-  defp chosen_card_id(_deck), do: nil
-
-  defp chosen_id(deck), do: chosen_card_id(%{ok?: true, result: deck})
 
   defp first_open(%{cards: cards}), do: Enum.find(cards, &(&1.state == :open))
 
@@ -830,32 +737,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp drawer_body(assigns), do: ~H""
 
-  attr(:name, :string, required: true)
-  attr(:label, :string, required: true)
-  attr(:value, :any, required: true)
-  attr(:options, :list, required: true)
-
-  defp rules_select(assigns) do
-    ~H"""
-    <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-      {@label}
-      <select
-        name={@name}
-        class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
-        data-testid={"rules-" <> @name}
-      >
-        <option
-          :for={{word, value} <- @options}
-          value={value}
-          selected={to_string(value) == to_string(@value)}
-        >
-          {word}
-        </option>
-      </select>
-    </label>
-    """
-  end
-
   attr(:card, :map, required: true)
   attr(:me, :string, required: true)
   attr(:choice, :string, default: nil)
@@ -1016,17 +897,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             defaults={%{card_id: @card.id, fields: @fields}}
           />
 
-          <form
-            :if={@open}
-            id={"answer-" <> @card.id}
-            phx-submit={if @question, do: "answer", else: "approve"}
-            class="flex flex-col gap-3"
-          >
-            <input type="hidden" name="card" value={@card.id} />
+          <div :if={@open} id={"answer-" <> @card.id} class="flex flex-col gap-3">
             <div class="flex flex-wrap gap-2">
               <button
+                :if={@question && @fields != []}
                 type="submit"
-                form={@question && @fields != [] && "question-#{@card.id}-form"}
+                form={"question-#{@card.id}-form"}
+                data-testid="chosen-approve"
+                class="inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white"
+              >
+                {@ok_text}
+              </button>
+              <button
+                :if={!(@question && @fields != [])}
+                type="button"
+                phx-click={if @question, do: "answer", else: "approve"}
+                phx-value-card={@card.id}
                 data-testid="chosen-approve"
                 class={[
                   "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white",
@@ -1072,7 +958,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             <p class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
               {gettext("This answer covers this one call. An answer cannot be changed afterwards.")}
             </p>
-          </form>
+          </div>
 
           <div
             :if={@open && @card.given_to_id}
@@ -1131,14 +1017,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp may_send_back?(_card), do: false
 
-  defp chosen_back_to(%{ok?: true, result: deck}) do
-    case deck.chosen || first_open(deck) do
-      %{decision: %{"back_to" => steps}} when is_list(steps) -> steps
-      _none -> []
-    end
-  end
+  # The card the window `window` was opened for, as a list of one to draw its form with.
+  defp window_card({window, card}, window), do: [card]
+  defp window_card(_other, _window), do: []
 
-  defp chosen_back_to(_deck), do: []
+  # What "Ask for changes" opens with: the card, its steps it may go back to, the first chosen.
+  defp changes_defaults(card) do
+    steps = (card.decision || %{})["back_to"] || []
+    first = List.first(steps) || %{}
+    %{card_id: card.id, steps: steps, back_to: first["id"]}
+  end
 
   defp ok_text(_class, "question"), do: gettext("Answer")
   defp ok_text("pub", _kind), do: gettext("Approve and publish")
