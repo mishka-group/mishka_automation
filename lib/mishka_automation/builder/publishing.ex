@@ -6,8 +6,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   @moduledoc """
   The manual creates of the builder's Publish form and Roll back form
   (`MishkaAutomation.Builder.Publish`, `MishkaAutomation.Builder.RollBack`): each reads the
-  workflow as the actor and runs its own action (`:publish`, `:restore`), so every policy and
-  rule stays the workflow's. The record it gives back names the version that is now live.
+  workflow as the actor and runs its own action, so every policy and rule stays the workflow's:
+  Publish is `:go_live`, refused while the draft's to-do list has an open item
+  (`MishkaAutomation.Workflow.ToDo`), as on its page; Roll back is `:restore`. The record it gives
+  back names the version that is now live.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,7 +38,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   defp run(:publish, workflow, args, opts),
-    do: MishkaAutomation.publish_workflow(workflow, %{note: args[:note]}, opts)
+    do: MishkaAutomation.go_live(workflow, %{note: args[:note]}, opts)
 
   defp run(:restore, workflow, args, opts),
     do: MishkaAutomation.restore_workflow(workflow, args.version_id, %{note: args[:reason]}, opts)
@@ -50,7 +52,8 @@ end
 defmodule MishkaAutomation.Builder.Publish do
   @moduledoc """
   "Publish v{n}" (#33): what changed, at most 160 characters, then the draft becomes the next
-  version, which new runs use at once (`MishkaAutomation.Workflow`'s `:publish`).
+  version, which new runs use at once (`MishkaAutomation.Workflow`'s `:go_live`, once its to-do
+  list is done).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
