@@ -91,10 +91,23 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     |> String.trim()
   end
 
+  defp card!(ctx, run) do
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open,
+      %{run_id: run.id, step_id: "tell", visit: 1, kind: :decision},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
   test "the rows say each run's number, workflow, state, progress and starter", ctx do
     first = run(ctx)
     run(ctx, %{state: :failed, steps_done: 1, current_step_id: "tell"})
-    run(ctx, %{state: :waiting, steps_done: 1, current_step_id: "tell"})
+    waiting = run(ctx, %{state: :waiting, steps_done: 1, current_step_id: "tell"})
+    card!(ctx, waiting)
 
     view = open(ctx.conn)
 
@@ -293,6 +306,27 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     |> render_submit(%{"form" => %{"range" => "month", "format" => "csv"}})
 
     assert render(view) =~ "The export was started. You get a link when it is ready."
+  end
+
+  test "the head draws its Export and All workflows as the page's own header parts", ctx do
+    keys =
+      "automation.runs"
+      |> MishkaCmsCoreWeb.Live.Admin.PageParts.all(:header_action, %{
+        actor: ctx.admin,
+        site_id: ctx.site.id
+      })
+      |> Enum.map(& &1.key)
+
+    assert keys == ["export", "all_workflows"]
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+    refute has_element?(view, "[data-testid=runs-export]")
+
+    view |> element("[data-testid=runs-header-export]") |> render_click()
+    assert_push_event(view, "gervaz:exec-js", %{target: "export-window"})
+
+    assert {:error, {:live_redirect, %{to: "/admin/dashboard/automation/workflows"}}} =
+             view |> element("[data-testid=runs-header-all_workflows]") |> render_click()
   end
 
   test "only its maker downloads the file", ctx do

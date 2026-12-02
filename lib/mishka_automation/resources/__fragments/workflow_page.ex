@@ -122,6 +122,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   end
 
   calculations do
+    calculate :owner_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :owner} do
+      public? true
+      description "Its owner's name as the reader may see it, a master's included."
+    end
+
     calculate :to_do,
               {:array, :struct},
               MishkaAutomation.Resources.Calculations.ToDo do

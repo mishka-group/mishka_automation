@@ -82,6 +82,38 @@ defmodule MishkaAutomation.RunListTest do
     assert list(ctx, %{by: "schedule"}) == [four.number]
   end
 
+  test "a word of the starter's address finds the run, a master's only for a master", ctx do
+    lena =
+      create_user_with_permissions!(["admin:dashboard:automation:*"],
+        site_id: ctx.site.id,
+        email: "lena.k@site.test"
+      )
+
+    hers =
+      MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, actor: lena, tenant: ctx.site.id)
+
+    run(ctx, ctx.digest)
+
+    master = create_user_with_permissions!(["*"], email: "boss.m@example.com")
+
+    masters =
+      MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id},
+        actor: master,
+        tenant: ctx.site.id
+      )
+
+    assert list(ctx, %{q: "lena.k"}) == [hers.number]
+    assert list(ctx, %{q: "site.test lena"}) == [hers.number]
+    assert list(ctx, %{q: "boss.m"}) == []
+
+    across =
+      Run
+      |> Ash.Query.for_read(:master_list, %{q: "boss.m"}, actor: master)
+      |> Ash.read!()
+
+    assert Enum.map(across, & &1.number) == [masters.number]
+  end
+
   test "a run number is found with or without its comma", ctx do
     run(ctx, ctx.digest)
     big = run(ctx, ctx.restock, %{number: 48_214})
@@ -159,6 +191,69 @@ defmodule MishkaAutomation.RunListTest do
 
     master = create_user_with_permissions!(["*"])
     assert [_one] = Run |> Ash.Query.for_read(:master_list, %{}, actor: master) |> Ash.read!()
+  end
+
+  defp wait!(ctx, run, kind) do
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open,
+      %{
+        run_id: run.id,
+        step_id: "wait",
+        visit: 1,
+        kind: kind,
+        until: DateTime.add(DateTime.utc_now(), 600, :second)
+      },
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
+  test "a run waiting on its timer is kept apart from one waiting for a person", ctx do
+    timer = run(ctx, ctx.digest, %{state: :waiting})
+    wait!(ctx, timer, :timer)
+    person = run(ctx, ctx.restock, %{state: :waiting})
+    wait!(ctx, person, :decision)
+    going = run(ctx, ctx.restock, %{state: :running})
+
+    assert list(ctx, %{state: "timer"}) == [timer.number]
+    assert list(ctx, %{state: "waiting"}) == [person.number]
+    assert list(ctx, %{state: "running"}) == [going.number]
+    assert "timer" in RunList.states()
+
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
+
+    for project <- [ctx.digest.project_id, ctx.restock.project_id] do
+      MishkaAutomation.add_member!(%{project_id: project, user_id: viewer.id, role: :viewer},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+
+    refute Ash.read!(MishkaAutomation.Wait, actor: viewer, tenant: ctx.site.id) |> Enum.any?()
+
+    shown =
+      Run
+      |> Ash.Query.for_read(:list, %{}, actor: viewer, tenant: ctx.site.id)
+      |> Ash.Query.load(:shown_state)
+      |> Ash.read!()
+      |> Map.new(&{&1.number, &1.shown_state})
+
+    assert shown[timer.number] == :timer
+    assert shown[person.number] == :wait
+
+    master = create_user_with_permissions!(["*"])
+
+    across =
+      Run
+      |> Ash.Query.for_read(:master_list, %{state: "timer"}, actor: master)
+      |> Ash.read!()
+
+    assert Enum.map(across, & &1.number) == [timer.number]
+    assert %{running: 1} = RunList.tiles(ctx.admin, range: "today")
   end
 
   test "the tiles count each state, the cards that wait and the workflows in view", ctx do

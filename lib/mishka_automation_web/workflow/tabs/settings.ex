@@ -20,7 +20,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.{Defaults, Project, ProjectMember}
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -66,9 +65,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     people =
       ProjectMember
       |> Ash.Query.filter(project_id == ^project_id)
-      |> Ash.Query.load(user: [:email])
+      |> Ash.Query.load(:user_text)
       |> Ash.read!(opts)
-      |> Enum.map(&{WorkflowParts.email(&1.user), &1.user_id})
+      |> Enum.map(&{&1.user_text, &1.user_id})
 
     %{projects: projects, people: people, site_limit: Defaults.get(site_id).runs.max_seconds}
   end

@@ -72,3 +72,10 @@
 - A run whose engine job failed for good says so in its journal ("{error}. The run stopped.").
 - The step plugins (`automation:step:before_run`, `after_run`, `on_error`) are called for every item of a for-each's chunk lane too, with the item; a plugin stops one item, not the chunk.
 - "Run again from this step" writes "Started again from {step}" and is no round of the loop cap; only a person's "ask for changes" counts as one.
+- A run waiting for its own time (a delay, a retry's pause) reads "Waits for its time" on Runs, One run and One workflow, apart from one waiting for a person; the Runs page's State filter has "Waiting for its time", and "Running now" counts the runs shown as running.
+- A master on All sites reads the count of every active site under the Workflows title, right before the page connects and with sites that have no project yet.
+- A master's name on a site's pages (One workflow's Owner and its settings, the Workflows rows and Owner filter, Started by on Runs, One run and One workflow): another master holding the user area reads the address, a site's admin reads "a master", never "someone".
+- The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.
+- The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.
+- One step type counts "Runs today" live: it follows the site's runs and reads its numbers again once for a burst; its "Its form" tab lists the site's connections in the HTTP step's Connection field, as "Try its form" does.
+- One run's Config tab draws the step type's own Setup form as the step ran, every field disabled, with its tries and time limit beneath; a missing type still shows names and values.

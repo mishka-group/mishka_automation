@@ -15,8 +15,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   one query for the site's switch) with the count of the workflows that hold it; the other
   numbers read in their own block (`MishkaAutomation.StepType.Numbers`, one query), and each tab
   reads its own. A key no plugin registers is a missing step type, drawn with its rose banner and
-  no buttons, never an error; only a key that cannot be a step type's is "not here". Nothing on
-  it is live: the numbers are read when it opens.
+  no buttons, never an error; only a key that cannot be a step type's is "not here".
+
+  ## Live
+
+  The numbers follow the site's runs (`MishkaAutomation.Topics.runs/1`): a run that starts or
+  moves to its next step is heard, and the numbers are read again once for a burst of changes
+  (`MishkaCmsCoreWeb.Live.Admin.LivePage.heard_row/4`), so "Runs today" counts up while the page
+  is open.
 
   A master on All sites sees the step type without a site's numbers, workflows or switch, and a
   line asking to pick a site; one site picked in the top bar, it is that site's.
@@ -46,10 +52,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   alias MishkaAutomation.Plugins.StepTypePage
   alias MishkaAutomation.StepType.{Numbers, Record, TryForm}
+  alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.StepType.{Actions, Parts}
   alias MishkaAutomationWeb.StepType.Tabs.Hooks
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -75,6 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> LivePage.follow(&Topics.runs/1)
 
     {:ok, new_socket}
   end
@@ -91,14 +99,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   defp load(socket, key) do
     case Regex.match?(@key, key) do
-      true -> put_record(socket, read(key, socket.assigns.current_user.site_id))
+      true -> put_record(socket, read(key, socket.assigns.current_user))
       false -> assign(socket, record: nil, tabs: [], tab: nil)
     end
   end
 
-  defp read(key, site_id) do
-    {:ok, used_by} = Numbers.used_by(key, site_id)
-    key |> Record.of(site_id) |> Map.put(:used_by, used_by)
+  defp read(key, user) do
+    {:ok, used_by} = Numbers.used_by(key, user.site_id)
+    key |> Record.of(user.site_id, user) |> Map.put(:used_by, used_by)
   end
 
   defp put_record(socket, record) do
@@ -124,11 +132,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   # The numbers are read once for a step type; a tab change or a switch keeps them.
   defp numbers(socket, true), do: socket
 
-  defp numbers(%{assigns: %{record: record}} = socket, false),
+  defp numbers(socket, false), do: read_numbers(socket)
+
+  defp read_numbers(%{assigns: %{record: %Record{} = record}} = socket),
     do: Panel.read(socket, :numbers, fn -> Numbers.read(record.key, record.site_id) end)
 
+  defp read_numbers(socket), do: socket
+
   defp reload(%{assigns: %{record: %Record{key: key}}} = socket),
-    do: put_record(socket, read(key, socket.assigns.current_user.site_id))
+    do: put_record(socket, read(key, socket.assigns.current_user))
 
   defp reload(socket), do: socket
 
@@ -178,6 +190,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   defp hook(_record, _place, _index), do: nil
 
   @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_numbers/1)}
+
   def handle_info({:form_saved, :create, %TryForm{}}, socket) do
     new_socket =
       Toast.push(

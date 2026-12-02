@@ -283,7 +283,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         </span>
       </span>
       <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-started-by">
-        {StartedByText.text(@record, @state.current_user.id)}
+        {started_by(@record, @state.current_user.id)}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">{ago(@record.inserted_at)}</span>
       <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
@@ -411,7 +411,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   defp line_class(:fail), do: "text-[#a23a52]"
   defp line_class(:wait), do: "text-[#a5691a]"
-  defp line_class(:run), do: "text-[#4f4bcc]"
+  defp line_class(state) when state in [:run, :timer], do: "text-[#4f4bcc]"
   defp line_class(_ended), do: "text-[#6f6d68]"
 
   @doc false
@@ -425,9 +425,13 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   end
 
   @doc false
+  def started_by(%{started_by_text: text}, _me) when is_binary(text), do: text
+  def started_by(record, me), do: StartedByText.text(record, me)
+
+  @doc false
   def time(%{shown_state: :run}), do: gettext("running")
 
-  def time(%{shown_state: :wait, updated_at: %DateTime{} = since}),
+  def time(%{shown_state: state, updated_at: %DateTime{} = since}) when state in [:wait, :timer],
     do: gettext("waits %{time}", time: Words.duration(%{inserted_at: since}))
 
   def time(run), do: Words.duration(run)

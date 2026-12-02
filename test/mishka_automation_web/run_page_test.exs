@@ -111,6 +111,42 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-row]")
   end
 
+  test "Config draws the step type's own form as it ran, every field disabled", ctx do
+    draft = %{
+      "meta" => %{"name" => "Wait a minute"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "pause",
+          "group" => "main",
+          "type" => "delay",
+          "name" => "Pause",
+          "settings" => %{"seconds" => 60}
+        }
+      ]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> MishkaAutomation.create_workflow!(ctx.opts)
+      |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pause&tab=config")
+
+    assert has_element?(view, "[data-testid=run-config] fieldset[disabled]")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=run-config] fieldset[disabled] input[name$="[seconds]"][value="60"])
+           )
+
+    refute has_element?(view, "[data-testid=run-config] dl dt", "seconds")
+  end
+
   test "a step is pinned by its node and by its row, the tab stays, and Follow unpins", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=io")

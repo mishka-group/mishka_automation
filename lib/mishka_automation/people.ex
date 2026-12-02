@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.People do
+  @moduledoc """
+  The name a page shows for a person a record points at (a workflow's owner, who started a run, a
+  member of a project), including a master's.
+
+  A master's account has no site, and the core's `MishkaCmsCore.Accounts.User` is read in the
+  site's tenant, so a relationship from a site's record finds no master: the page drew "someone".
+  `names/3` reads the accounts the relationship did not find, every one of them in one query with
+  no tenant, and says each the way the core's own field policy on an account's address would let
+  the reader see it:
+
+    * the reader's own account: its address;
+    * for a master holding the user area (`admin:dashboard:user` or `admin:api:user`), whether on
+      All sites or looking at one site (`MishkaCmsCore.Accounts.AdminSite.master?/1`): the
+      master's address;
+    * for anybody else, a site's admin included: "a master", so a site never reads a master's
+      address but still knows the person was not one of its own.
+
+  The core's field policy asks `site_id == nil` of the reader, which a master looking at one site
+  (`AdminSite.acting/2`) no longer is; that is why this module asks `AdminSite.master?/1` itself
+  instead of reading through the policy. `# core:` a relationship read of an account that finds a
+  master in a site's tenant would let this module go.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
+
+  @user_area ["admin:dashboard:user", "admin:api:user"]
+
+  @doc """
+  The name of the person each of `records` points at through `relationship` (loaded with its
+  `email`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their address,
+  "a master" (see the moduledoc) or "someone" when nobody can be named; nil for a record that points
+  at nobody. At most one query, only when a record points at an account the load did not find.
+  """
+  @spec names([map()], atom(), map() | nil) :: [String.t() | nil]
+  def names(records, relationship, actor) do
+    key = String.to_existing_atom("#{relationship}_id")
+    missing = for record <- records, id = missing(record, relationship, key), uniq: true, do: id
+    masters = masters(missing)
+
+    Enum.map(records, fn record ->
+      name(Map.get(record, relationship), Map.get(record, key), actor, masters)
+    end)
+  end
+
+  @doc """
+  The name of the person `id` for `actor`, given the account the relationship loaded (`person`,
+  nil when it found none) and the masters' addresses `masters/1` read.
+  """
+  @spec name(map() | nil, String.t() | nil, map() | nil, %{String.t() => String.t()}) ::
+          String.t() | nil
+  def name(_person, nil, _actor, _masters), do: nil
+  def name(%{email: email}, _id, _actor, _masters) when is_binary(email), do: email
+  def name(%{email: %Ash.CiString{} = email}, _id, _actor, _masters), do: to_string(email)
+
+  def name(_person, id, %{id: id, email: email}, _masters) when not is_nil(email),
+    do: to_string(email)
+
+  def name(_person, id, actor, masters) do
+    case Map.fetch(masters, id) do
+      {:ok, email} -> if may_read_masters?(actor), do: email, else: gettext("a master")
+      :error -> gettext("someone")
+    end
+  end
+
+  @doc "The addresses of the masters among `ids`, by id: one query with no tenant, none for no ids."
+  @spec masters([String.t()]) :: %{String.t() => String.t()}
+  def masters([]), do: %{}
+
+  def masters(ids) do
+    User
+    |> Ash.Query.filter(id in ^ids and is_nil(site_id))
+    |> Ash.Query.select([:id, :email])
+    |> Ash.read!(authorize?: false)
+    |> Map.new(&{&1.id, to_string(&1.email)})
+  end
+
+  @doc "Whether `actor` may read a master's address: a master holding the user area."
+  @spec may_read_masters?(map() | nil) :: boolean()
+  def may_read_masters?(actor),
+    do: AdminSite.master?(actor) and AccessPermissions.match?(actor, %{}, permissions: @user_area)
+
+  defp missing(record, relationship, key) do
+    case {Map.get(record, relationship), Map.get(record, key)} do
+      {_person, nil} -> nil
+      {%{email: email}, _id} when is_binary(email) -> nil
+      {%{email: %Ash.CiString{}}, _id} -> nil
+      {_none, id} -> id
+    end
+  end
+end

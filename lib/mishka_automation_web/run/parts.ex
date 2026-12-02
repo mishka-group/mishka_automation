@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Page
@@ -545,18 +546,44 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   The Config tab: the settings the step ran with, read from the version the run is pinned to (or
-  the draft a sandbox run kept), never from a later edit.
+  the draft a sandbox run kept), never from a later edit. A step whose type is installed shows them
+  in the type's own Setup form, the builder's (`MishkaAutomation.Builder.Typed.setup_defaults/2`),
+  inside a disabled `fieldset`, so every field reads as the builder draws it and none can change;
+  its tries and time limit follow as rows. A step whose type is missing, or has no settings, shows
+  its settings as names and values.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
   attr(:context, :map, default: %{})
 
   def config(assigns) do
-    assigns = assign(assigns, :rows, config_rows(assigns.record.definition))
+    step = assigns.record.definition
+    setup = config_setup(step, assigns.context)
+
+    assigns =
+      assigns
+      |> assign(:setup, setup)
+      |> assign(:form_id, "run-config-form-" <> ((step && step["id"]) || "none"))
+      |> assign(:rows, config_rows(step, setup))
 
     ~H"""
     <div data-testid="run-config">
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">{@record.config_note}</p>
+      <fieldset
+        :if={@setup}
+        disabled
+        class="m-0 mb-3 min-w-0 border-0 p-0"
+        data-testid="run-config-form"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={@setup.form}
+          current_user={@context[:actor]}
+          submit={:external}
+          defaults={@setup}
+        />
+      </fieldset>
       <dl class="m-0 grid gap-x-6 gap-y-2 sm:grid-cols-2">
         <div
           :for={{name, value} <- @rows}
@@ -572,11 +599,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp config_rows(nil), do: []
+  defp config_setup(%{"type" => type} = step, context) when is_binary(type) do
+    case Typed.setup_defaults(type, step["settings"] || %{}) do
+      {:ok, %{settings_module: module} = defaults} when not is_nil(module) ->
+        Map.merge(defaults, %{site_id: context[:site_id], actor: context[:actor]})
 
-  defp config_rows(step) do
+      _missing_or_none ->
+        nil
+    end
+  end
+
+  defp config_setup(_step, _context), do: nil
+
+  defp config_rows(nil, _setup), do: []
+
+  defp config_rows(step, setup) do
     settings =
-      for {name, value} <- step["settings"] || %{}, value not in [nil, "", [], %{}] do
+      for {name, value} <- step["settings"] || %{},
+          is_nil(setup),
+          value not in [nil, "", [], %{}] do
         {name, plain(value)}
       end
 

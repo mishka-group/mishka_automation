@@ -110,6 +110,46 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-overview]")
   end
 
+  test "Runs today counts up while the page is open, one read for a burst of changes", ctx do
+    workflow =
+      %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
+      |> MishkaAutomation.create_workflow!(ctx.opts)
+      |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay")
+    render_async(view)
+    assert has_element?(view, "[data-testid=step-type-runs-today]", "0")
+
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [MishkaAutomation.StepType.Numbers.event()])
+
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    Oban.drain_queue(queue: :automation)
+
+    assert_receive {[:mishka_cms, :automation_step_type, :numbers], ^ref, %{runs_today: 1},
+                    %{key: "delay"}}
+
+    render_async(view)
+    assert has_element?(view, "[data-testid=step-type-runs-today]", "1")
+  end
+
+  test "its form's Connection field lists the site's connections, as Try its form does", ctx do
+    {:ok, _api} =
+      MishkaAutomation.create_connection(
+        %{
+          name: "Warehouse API",
+          kind: "api_key",
+          base_url: "https://api.shipping.example",
+          secret: "a-long-secret-1"
+        },
+        ctx.opts
+      )
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=form")
+
+    assert has_element?(view, "[data-testid=step-type-field]", "Warehouse API")
+  end
+
   test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     {:ok, http} = StepTypes.fetch("http")

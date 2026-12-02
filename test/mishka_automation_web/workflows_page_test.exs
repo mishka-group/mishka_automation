@@ -231,6 +231,17 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a master on All sites reads the count of every active site before the page connects",
+       ctx do
+    shop = create_site!(name: "shop")
+    cache_site(shop)
+
+    html = ctx.conn |> get(@path) |> html_response(200)
+
+    assert html =~ "Every workflow of the 2 sites in one list"
+    refute html =~ "the 0 sites"
+  end
+
   test "three ticked rows pause together, and Undo turns them on again", ctx do
     workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
     workflow(ctx, "Untouched")

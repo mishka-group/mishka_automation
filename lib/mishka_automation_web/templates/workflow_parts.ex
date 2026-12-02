@@ -204,8 +204,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## People
 
-  @doc "The owner's whole name as the row can read it: their address, or \"someone\"."
+  @doc """
+  The owner's whole name as the row can read it: its `owner_text` when loaded (a master's
+  included, `MishkaAutomation.People`), else their address, or "someone".
+  """
   @spec owner_name(map()) :: String.t()
+  def owner_name(%{owner_text: text}) when is_binary(text), do: text
   def owner_name(workflow), do: email(Map.get(workflow, :owner))
 
   @doc "The owner's short name, the part of the address before the `@`."

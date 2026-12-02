@@ -336,7 +336,7 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
-  @doc "The pill of a run state (`:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
+  @doc "The pill of a run state (`:run`, `:wait`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
   attr(:state, :atom, required: true)
   attr(:testid, :string, default: "run-state")
 
@@ -794,7 +794,7 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   The segments of `step_bar/1` for a run, from what the run keeps: `steps_done` done, then the step
-  it is at in its state (`shown_state` `:run`, `:wait` or `:fail`), then the rest not reached. A run
+  it is at in its state (`shown_state` `:run`, `:wait` or `:fail`; `:timer` moves as `:run`), then the rest not reached. A run
   that ended well is all done; a stopped run leaves the rest grey.
   """
   @spec run_segments(map()) :: [:done | :run | :wait | :fail | :todo]
@@ -812,6 +812,7 @@ defmodule MishkaAutomationWeb.Components do
   def run_segments(_run), do: []
 
   defp at_step(state) when state in [:ok, :asked, :sandbox], do: :ended
+  defp at_step(:timer), do: :run
   defp at_step(state) when state in [:run, :wait, :fail], do: state
   defp at_step(_state), do: nil
 
