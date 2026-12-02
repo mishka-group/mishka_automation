@@ -170,6 +170,15 @@ defmodule MishkaAutomation.RunListTest do
     viewer =
       create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
 
+    for project <- [ctx.digest.project_id, ctx.restock.project_id] do
+      MishkaAutomation.add_member!(%{project_id: project, user_id: viewer.id, role: :viewer},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+
+    refute Ash.read!(MishkaAutomation.Wait, actor: viewer, tenant: ctx.site.id) |> Enum.any?()
+
     shown =
       Run
       |> Ash.Query.for_read(:list, %{}, actor: viewer, tenant: ctx.site.id)
