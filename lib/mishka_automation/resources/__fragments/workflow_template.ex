@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
+  @moduledoc """
+  A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Templates`):
+
+    * `:create_from_template` makes the draft at level 1 from a template's key and the answers to
+      its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), in the project given, else
+      the project named like the template's group, else the person's first project they may edit.
+      `template_key` keeps which template it came from.
+    * The Templates page tries the draft once in the sandbox before the person creates it, and a
+      sandbox run needs its workflow: the page makes the draft with `try: true` (`template_try`),
+      its try is a sandbox run of it (so "Try it once in the sandbox" is already done), and
+      "Create the workflow" keeps it (`:keep_template`). A try the person leaves for another
+      template is dropped with its runs (`:drop_template_try`); only the person who made it may.
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+
+  attributes do
+    attribute :template_key, :string do
+      public? true
+      constraints max_length: 200
+      description "The key of the template it was made from (`MishkaAutomation.Templates`)."
+    end
+
+    attribute :template_try, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "A draft the Templates page made to try a template; false once it is kept."
+    end
+  end
+
+  actions do
+    create :create_from_template do
+      description "Makes a draft at level 1 from a template and the answers to its questions."
+      accept [:project_id]
+
+      argument :template, :string do
+        allow_nil? false
+        constraints max_length: 200
+      end
+
+      argument :answers, :map, default: %{}
+
+      argument :draft, :map do
+        public? false
+        description "The template's draft with the answers, put by `FromTemplate`."
+      end
+
+      argument :try, :boolean do
+        default false
+        description "A draft made to try the template, kept later by `:keep_template`."
+      end
+
+      change Changes.FromTemplate
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      change Changes.StartDraft
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+    end
+
+    update :keep_template do
+      description "Keeps a draft made to try a template: \"Create the workflow\"."
+      require_atomic? false
+      validate attribute_equals(:template_try, true)
+      change set_attribute(:template_try, false)
+    end
+
+    destroy :drop_template_try do
+      description "Drops a draft made to try a template that was not kept, with its runs."
+      require_atomic? false
+      validate attribute_equals(:template_try, true)
+      validate attribute_equals(:state, :draft)
+    end
+  end
+
+  policies do
+    policy action([:create_from_template, :keep_template]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+
+      authorize_if {AccessPermissions,
+                    permissions: ["admin:dashboard:automation:*", "admin:api:automation:*"]}
+
+      authorize_if {ProjectRole, role: :editor}
+    end
+
+    policy action(:drop_template_try) do
+      authorize_if expr(created_by_id == ^actor(:id))
+    end
+  end
+end

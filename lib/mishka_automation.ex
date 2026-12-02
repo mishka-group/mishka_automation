@@ -53,6 +53,10 @@ defmodule MishkaAutomation do
       define :move_workflow, action: :move, args: [:project_id]
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
       define :destroy_workflow, action: :destroy
+      # Track F
+      define :create_from_template, action: :create_from_template, args: [:template]
+      define :keep_template, action: :keep_template
+      define :drop_template_try, action: :drop_template_try
     end
 
     resource MishkaAutomation.DurableRecord
