@@ -16,6 +16,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   Another extension adds a rail tab, a ⌘K command, a toolbar button or a check to this editor
   through the builder's registries (`MishkaCmsCore.Builder.Events`), naming this kind's key,
   `"automation.workflow"`, in the descriptor's `editors`.
+
+  Its pipes are drawn as the design draws them: a pipe leaves a group's side on the line of its
+  header, so it stays put when a step is added, and leaves its foot or enters its head in the
+  middle; corners are nearly square (2 px), as the design's 3 px lines meet.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -37,6 +41,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})
     edge_label_component({MishkaAutomationWeb.Builder.Nodes, :pipe_label})
     edge_colours(plain: "#8a877f", ok: "#1f9d6b", no: "#c8546d", loop: "#e0a23a")
+    ports(sides: [:left, :right, :top, :bottom], anchor: :header)
+    edge(corner: 2, stub: 16, air: 12, lane: 8)
   end
 
   chrome do
