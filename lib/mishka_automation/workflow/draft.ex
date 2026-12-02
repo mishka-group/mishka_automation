@@ -485,22 +485,27 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   The attrs `MishkaAutomation.Workflow.Definition.builder/1` takes for a draft (a map, as stored,
-  or built), or the draft's own errors. See the moduledoc for how groups and pipes compile.
+  or built), or the draft's own errors. See the moduledoc for how groups and pipes compile. A
+  group's rules it sets none of come from the defaults of `site_id`, the workflow's site
+  (`MishkaAutomation.Defaults.get/1`; nil is every site's).
   """
-  @spec compile(map() | t()) :: {:ok, map()} | {:error, [map()]}
-  def compile(%__MODULE__{} = draft), do: {:ok, compiled(draft)}
+  @spec compile(map() | t(), String.t() | nil) :: {:ok, map()} | {:error, [map()]}
+  def compile(draft, site_id \\ nil)
 
-  def compile(draft) when is_map(draft) do
-    with {:ok, built} <- builder(draft), do: compile(built)
+  def compile(%__MODULE__{} = draft, site_id), do: {:ok, compiled(draft, site_id)}
+
+  def compile(draft, site_id) when is_map(draft) do
+    with {:ok, built} <- builder(draft), do: compile(built, site_id)
   end
 
   @doc """
   Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
-  Definition finds on a step or an edge `compile/1` made names its group or pipe instead.
+  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. `site_id`
+  is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
   """
-  @spec definition(map() | t()) :: {:ok, Definition.t()} | {:error, [map()]}
-  def definition(draft) do
-    with {:ok, attrs} <- compile(draft) do
+  @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
+  def definition(draft, site_id \\ nil) do
+    with {:ok, attrs} <- compile(draft, site_id) do
       case Definition.builder(attrs) do
         {:ok, definition} -> {:ok, definition}
         {:error, errors} -> {:error, Enum.map(errors, &locate(&1, attrs))}
@@ -555,7 +560,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   The draft a built definition was compiled from, as stored data: its groups, its pipes and the
-  steps a person made. Publishing and restoring put it back on the workflow.
+  steps a person made. Publishing and restoring put it back on the workflow. A limit the person
+  left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
+  empty keeps taking the site's (`MishkaAutomation.Defaults.run_limit/2`).
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do
@@ -563,9 +570,13 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     data
     |> Map.take(["meta", "trigger", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.update("limits", nil, &set_limits/1)
     |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  defp set_limits(%{} = limits), do: Map.reject(limits, fn {_key, value} -> is_nil(value) end)
+  defp set_limits(limits), do: limits
 
   @doc "Whether a step of a definition was made by `compile/1`, not by a person."
   @spec made?(map()) :: boolean()
@@ -573,9 +584,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   def made?(%{id: id}) when is_binary(id), do: String.contains?(id, @made)
   def made?(_step), do: false
 
-  defp compiled(draft) do
+  defp compiled(draft, site_id) do
     {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
-    defaults = Defaults.get()
+    defaults = Defaults.get(site_id)
 
     rules = Map.new(draft.groups, &{&1.key, GroupRules.resolve(&1, limits, defaults)})
 
