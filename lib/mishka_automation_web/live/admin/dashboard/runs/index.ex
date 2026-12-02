@@ -31,7 +31,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   The page asks once, when it mounts, for the parts of `"automation.runs"`
   (`MishkaAutomationWeb.Runs.Table.parts/2`): `:header_action` buttons in its head (pressed, the
-  part's `handle` runs with the socket), `:filter` controls in its filter row, and the table's
+  part's `handle` runs with the socket; its own Export and All workflows are parts too,
+  `MishkaAutomation.Plugins.RunsPage`), `:filter` controls in its filter row, and the table's
   `:column` and `:row_action` parts.
   """
 
@@ -59,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @page "automation.runs"
   @path "/admin/dashboard/automation/runs"
   @table "runs-table"
-  @export_window "export-window"
+  @export_window MishkaAutomation.Plugins.RunsPage.export_window()
   @filters ~w(q state project by)
 
   @impl true
@@ -376,6 +377,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       %{value: "week", label: gettext("7 days")},
       %{value: "month", label: gettext("30 days")}
     ]
+
+  @doc false
+  def part_variant(%{tone: tone}) when tone in [:primary, :danger], do: tone
+  def part_variant(_part), do: :secondary
 
   @doc false
   def part_label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)

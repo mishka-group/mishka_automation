@@ -62,3 +62,4 @@
 - A master on All sites reads the count of every active site under the Workflows title, right before the page connects and with sites that have no project yet.
 - A master's name on a site's pages (One workflow's Owner and its settings, the Workflows rows and Owner filter, Started by on Runs, One run and One workflow): another master holding the user area reads the address, a site's admin reads "a master", never "someone".
 - The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.
+- The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.

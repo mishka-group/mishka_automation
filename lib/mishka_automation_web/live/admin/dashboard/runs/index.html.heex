@@ -24,27 +24,13 @@ SPDX-License-Identifier: Apache-2.0
       <LivePage.live_toggle held={@live_held} testid="runs-live" />
       <Components.action_button
         :for={part <- @parts.header_action}
+        variant={part_variant(part)}
         icon={part.icon}
         phx-click="runs_header_action"
         phx-value-key={part.key}
         data-testid={"runs-header-#{part.key}"}
       >
         {part_label(part)}
-      </Components.action_button>
-      <Components.action_button
-        icon="download"
-        phx-click={Windows.show(export_window(), export_form_id(assigns))}
-        data-testid="runs-export"
-      >
-        {gettext("Export")}
-      </Components.action_button>
-      <Components.action_button
-        variant={:primary}
-        icon="flow"
-        navigate="/admin/dashboard/automation/workflows"
-        data-testid="runs-all-workflows"
-      >
-        {gettext("All workflows")}
       </Components.action_button>
     </:actions>
   </Components.page_head>

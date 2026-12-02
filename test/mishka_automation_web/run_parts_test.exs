@@ -10,3 +10,12 @@ defmodule MishkaAutomationWeb.RunPartsTest do
     kind: :tab,
     own: true
 end
+
+defmodule MishkaAutomationWeb.RunsHeaderPartsTest do
+  @moduledoc "The Runs page's own head buttons keep the contract another extension's parts keep."
+  use MishkaCmsCore.Test.PagePartsCase,
+    plugin: MishkaAutomation.Plugins.RunsPage,
+    page: "automation.runs",
+    kind: :header_action,
+    own: true
+end
