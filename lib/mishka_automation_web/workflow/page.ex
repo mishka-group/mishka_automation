@@ -97,39 +97,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     |> Ash.read(actor: actor, tenant: site_id)
   end
 
-  @doc """
-  Its newest `limit` runs of one result of the Runs tab (`"all"`, `"run"`, `"ok"`, `"asked"`,
-  `"fail"`, `"sandbox"`), as the rows draw them, and the count of each result from one grouped read.
-  """
-  @spec runs(String.t(), String.t(), map(), String.t(), pos_integer()) ::
-          {:ok, %{runs: [Run.t()], counts: map()}} | {:error, term()}
-  def runs(id, site_id, actor, result, limit) do
-    opts = [actor: actor, tenant: site_id]
-
-    with {:ok, workflow} <- Ash.get(Workflow, id, Keyword.put(opts, :load, [:run_counts])),
-         {:ok, runs} <-
-           Run
-           |> Ash.Query.filter(workflow_id == ^id)
-           |> of_result(result)
-           |> Ash.Query.sort(inserted_at: :desc)
-           |> Ash.Query.limit(limit)
-           |> Ash.Query.load([:number, :shown_state, :started_by_text, :current_step_name])
-           |> Ash.read(opts) do
-      {:ok, %{runs: runs, counts: workflow.run_counts || %{}}}
+  @doc "Its runs by result, from one grouped read (`run_counts`), for the Runs tab's choices."
+  @spec run_counts(String.t(), String.t(), map()) :: {:ok, map()} | {:error, term()}
+  def run_counts(id, site_id, actor) do
+    with {:ok, workflow} <-
+           Ash.get(Workflow, id, actor: actor, tenant: site_id, load: [:run_counts]) do
+      {:ok, workflow.run_counts || %{}}
     end
   end
-
-  defp of_result(query, "run"), do: Ash.Query.filter(query, state in [:queued, :running])
-
-  defp of_result(query, "ok"),
-    do: Ash.Query.filter(query, state == :succeeded and not sandbox and not asked)
-
-  defp of_result(query, "asked"),
-    do: Ash.Query.filter(query, state == :succeeded and not sandbox and asked)
-
-  defp of_result(query, "fail"), do: Ash.Query.filter(query, state == :failed)
-  defp of_result(query, "sandbox"), do: Ash.Query.filter(query, sandbox == true)
-  defp of_result(query, _all), do: query
 
   @doc ~s(The share of the last 20 runs that finished well, "95%", or "n/a" before one finished.)
   @spec share(map() | nil) :: String.t()

@@ -46,7 +46,10 @@ defmodule MishkaAutomation.Run.List do
     "failed" => [:fail],
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
-    "sandbox" => [:sandbox]
+    "sandbox" => [:sandbox],
+    # Track C: One workflow's Runs tab keeps the two ways of finishing apart (#56).
+    "well" => [:ok],
+    "asked" => [:asked]
   }
 
   @state_order ~w(running waiting failed finished stopped sandbox)
