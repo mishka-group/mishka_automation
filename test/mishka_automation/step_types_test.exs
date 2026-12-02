@@ -16,6 +16,7 @@ defmodule MishkaAutomation.StepTypesTest do
     HealthCheck,
     Http,
     Human,
+    Join,
     Net,
     Question
   }
@@ -307,6 +308,29 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{outcome: "rejected", output: %{"note" => "Not now."}}} =
                exec(Question, question, %{resume: %{"answer" => "rejected", "note" => "Not now."}})
+    end
+  end
+
+  describe "join" do
+    test "its rules are the installed join and failure rules, its numbers within their bounds" do
+      assert {:ok, _built} =
+               Join.Settings.builder(%{"join" => "count", "on_failure" => "continue"})
+
+      assert {:error, _banana} = Join.Settings.builder(%{"join" => "banana"})
+      assert {:error, _banana} = Join.Settings.builder(%{"on_failure" => "banana"})
+      assert {:error, _zero} = Join.Settings.builder(%{"max_parallel" => 0})
+    end
+  end
+
+  describe "choose a path" do
+    test "is set up once it has a rule" do
+      assert {:error, _none} = Condition.Settings.builder(%{"match" => "all", "rules" => []})
+
+      assert {:ok, _one} =
+               Condition.Settings.builder(%{
+                 "match" => "all",
+                 "rules" => [%{"path" => "input.count", "op" => "gte", "value" => "3"}]
+               })
     end
   end
 end

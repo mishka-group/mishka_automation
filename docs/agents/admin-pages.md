@@ -66,6 +66,18 @@ may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Rou
 (`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
 own (`routes.ex` and `sidebar_menu.ex` hold every one).
 
+## The table of runs
+
+The Runs page (#29) and One workflow's Runs tab (#56) draw one table, `MishkaAutomationWeb.Runs.Table`:
+`parts(page, context)` once on mount (`"automation.runs"` or `"automation.workflow.runs"`), the address
+through `UrlNames` with `Runs.Table.names/0` and `Runs.Table.params/2` (`workflow` keeps it to one
+workflow), and `<Runs.Table.table id= current_user= url_state= parts=>` with the page's filter row in
+`:filters` and the heading's line in `:head`. The page answers `"clear"` and `"runs_row_action"`
+(`Runs.Table.handle_row_action/3`). A plugin's filter is drawn in the filter row and filters the read
+on `automation:runs:filters`. A file a page hands the browser is a plain admin route (`:get`, a
+controller) read by the signed-in user's own policy, opened in a hidden frame
+(`MishkaAutomationWeb.RunExportController`).
+
 ## A shared resource grows by a fragment
 
 A page's additions to `Workflow`, `Run`, `Wait`, `StepRun` or `Version` (attributes, actions,

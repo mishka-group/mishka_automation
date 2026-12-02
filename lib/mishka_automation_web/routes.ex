@@ -37,7 +37,10 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/library/steps/:key",
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
-       :index}
+       :index},
+      # Track A: the file of a runs export, for the person who asked for it
+      {:get, "/automation/runs/exports/:id", MishkaAutomationWeb.RunExportController, :show,
+       private: %{accepts: :any}}
     ]
   end
 
@@ -62,6 +65,10 @@ defmodule MishkaAutomationWeb.Routes do
   @doc "The address of one run's page."
   @spec run_path(String.t()) :: String.t()
   def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"
+
+  @doc "The address of the file of a runs export (`MishkaAutomation.RunExport`)."
+  @spec export_path(String.t()) :: String.t()
+  def export_path(export_id), do: "/admin/dashboard/automation/runs/exports/#{export_id}"
 
   @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."
   @spec step_type_path(String.t()) :: String.t()

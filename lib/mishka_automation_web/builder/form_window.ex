@@ -175,7 +175,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">{@head.sub}</p>
           </div>
         </div>
-        <div class="px-6 pb-2">
+        <div
+          class="px-6 pb-2"
+          data-testid="builder-form-body"
+          phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}
+        >
           <p
             :if={@alone?}
             data-testid="builder-form-alone"

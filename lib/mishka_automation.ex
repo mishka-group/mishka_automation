@@ -18,6 +18,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.MoveStep
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
+    resource MishkaAutomation.Builder.ConditionSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.GroupSetup
@@ -93,6 +94,15 @@ defmodule MishkaAutomation do
       define :run_journal, action: :journal, args: [:run_id]
       define :step_log, action: :of_step, args: [:step_run_id]
       define :run_events_after, action: :after_seq, args: [:run_id, :seq]
+    end
+
+    # Track H
+    resource MishkaAutomation.Settings.LimitsForm
+
+    # Track A
+    resource MishkaAutomation.RunExport do
+      define :make_run_export, action: :make
+      define :get_run_export, action: :read, get_by: :id
     end
   end
 end

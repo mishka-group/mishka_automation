@@ -20,6 +20,10 @@ defmodule MishkaAutomation.RunEvent do
 
   Every line is broadcast on `automation:run_event:<run_id>` (`MishkaAutomation.Topics`), so the
   One run page grows its log and its journal without a reload.
+
+  A step's line that the journal also tells (`journal_kinds/0`: started, done, failed, tried
+  again, a card sent, a group opened or joined) is written once, with its step run: the step's
+  log and the run's journal both read it.
   """
 
   use Ash.Resource,
@@ -28,7 +32,26 @@ defmodule MishkaAutomation.RunEvent do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track H
+      MishkaAutomation.Resources.Fragments.JournalTrim
+    ]
+
+  @journal_kinds [
+    "step_started",
+    "step_done",
+    "step_retried",
+    "step_failed",
+    "step_kept",
+    "wait_opened",
+    "gate_opened",
+    "gate_closed"
+  ]
+
+  @doc "The kinds of a step's line that the run's journal lists too."
+  @spec journal_kinds() :: [String.t()]
+  def journal_kinds, do: @journal_kinds
 
   postgres do
     table "mishka_automation_run_events"
@@ -56,9 +79,10 @@ defmodule MishkaAutomation.RunEvent do
     end
 
     read :journal do
-      description "A run's journal: its lines that belong to no step, oldest first."
+      description "A run's journal: its lines that belong to no step and the step lines it tells (`journal_kinds/0`), oldest first."
       argument :run_id, :uuid, allow_nil?: false
-      filter expr(run_id == ^arg(:run_id) and is_nil(step_run_id))
+
+      filter expr(run_id == ^arg(:run_id) and (is_nil(step_run_id) or kind in ^@journal_kinds))
       prepare build(sort: [seq: :asc])
       pagination keyset?: true, required?: false
     end

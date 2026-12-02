@@ -73,6 +73,18 @@ defmodule MishkaAutomation.Engine.ChunksTest do
   defp merged(ctx, run),
     do: Data.merged(run.data["steps"]["each__join"]["output"]["$branches"], opts(ctx))
 
+  test "the journal gets one line per step of a chunk, never one per item", ctx do
+    run = run!(ctx, %{}, [work("get", 1), work("save", 1)], Enum.to_list(1..120))
+
+    lines =
+      run.id
+      |> MishkaAutomation.run_journal!(opts(ctx))
+      |> Enum.filter(&(&1.kind == "chunk_step"))
+
+    assert length(lines) == 6
+    assert Enum.sum_by(lines, & &1.meta["items"]) == 240
+  end
+
   test "a body that cannot wait runs in chunks of 50: one branch and one Durable map per step each",
        ctx do
     ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_chunk, :step]])

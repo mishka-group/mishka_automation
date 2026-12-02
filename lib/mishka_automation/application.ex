@@ -17,13 +17,18 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
-  # Its settings on the Settings page: a run's time limit and whether waiting counts
-  # (`settings:register`).
+  # The role accounts of a development site's seed (`installer:seed`).
+  @seed [MishkaAutomation.Plugins.Seed]
+
+  # The gate of every Automation setting (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
   # page's own tabs (`admin:page:parts`).
   @card_settings [MishkaAutomation.Plugins.CardSettings, MishkaAutomationWeb.Decisions.Parts]
+
+  # Track H: the parts of Automation's Settings page (`admin:page:parts`).
+  @settings_page [MishkaAutomationWeb.Settings.Parts]
 
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
@@ -36,7 +41,10 @@ defmodule MishkaAutomation.Application do
   """
   @spec plugins() :: [module()]
   def plugins,
-    do: @provision ++ @settings ++ @card_settings ++ @sidebar_menus ++ builder(builder?())
+    do:
+      @provision ++
+        @seed ++
+        @settings ++ @card_settings ++ @settings_page ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

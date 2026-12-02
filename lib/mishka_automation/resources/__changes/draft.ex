@@ -10,6 +10,10 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   list shows what the Builder shows.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
   alias Ash.Changeset
   alias MishkaAutomation.Workflow
 
@@ -59,12 +63,29 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     found =
       Enum.reduce(
         @where,
-        %{"field" => path(parent, error), "message" => Map.get(error, :message, "")},
+        %{"field" => path(parent, error), "message" => sentence(error)},
         &maybe(&2, to_string(&1), Map.get(error, &1))
       )
 
     [found]
   end
+
+  # guarded_struct's own words for a key it does not know and a required key left out name no
+  # key; an admin reads which one instead, and the raw text goes to the log.
+  defp sentence(%{action: :authorized_fields, field: field} = error) do
+    Logger.info("automation draft refused: #{inspect(error)}")
+    gettext(~s("%{field}" is not part of a workflow. Remove it from the draft.), field: field)
+  end
+
+  defp sentence(%{action: :required_fields, field: field} = error) do
+    Logger.info("automation draft refused: #{inspect(error)}")
+    gettext("%{field} is required.", field: label(field))
+  end
+
+  defp sentence(error), do: Map.get(error, :message, "")
+
+  defp label(field),
+    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
 
   defp path(nil, %{field: field}), do: to_string(field)
   defp path(parent, %{field: field}), do: parent <> "." <> to_string(field)

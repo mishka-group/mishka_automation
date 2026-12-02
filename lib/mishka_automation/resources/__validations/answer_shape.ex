@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   @moduledoc """
   What an answer to a decision card must say (#30): an approval is `"approved"`, `"rejected"` or
-  `"changes"` (words, one of the card's `back_to` steps, and a round left of `rounds_cap`),
+  `"changes"` (words, one of the card's `back_to` steps, and `may_send_back`),
   and a refusal carries the person's words (`"note"`) and, when given, the kind of its reason
   (`"reason_kind"`: `wrong`, `not_now`, `should_not` or `other`); a question's answer is its
   filled-in form, a map, or a refusal as an approval's. The step checks the form itself when the run wakes.
@@ -27,29 +27,31 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
     end
   end
 
-  # Asking for changes: words that say what, a step of the card's `back_to`, and a round left.
+  # Asking for changes: a card that may be sent back, words that say what, one of its steps.
   defp changes(decision, answer) do
     steps = Enum.map(decision["back_to"] || [], & &1["id"])
     note = answer |> Map.get("note") |> to_string() |> String.trim()
+    sendable = decision["kind"] == "approval" and steps != []
 
     cond do
-      decision["kind"] != "approval" or steps == [] ->
-        {:error, field: :answer, message: gettext("This card cannot be sent back.")}
+      not sendable ->
+        refuse(:answer, gettext("This card cannot be sent back."))
 
-      (decision["round"] || 0) >= (decision["rounds_cap"] || 2) ->
-        {:error,
-         field: :answer, message: gettext("It was sent back as often as it may be. Decide now.")}
+      decision["may_send_back"] != true ->
+        refuse(:answer, gettext("It was sent back as often as it may be. Decide now."))
 
       note == "" ->
-        {:error, field: :note, message: gettext("Say what should change.")}
+        refuse(:note, gettext("Say what should change."))
 
       answer["back_to"] not in steps ->
-        {:error, field: :back_to, message: gettext("Pick a step to send it back to.")}
+        refuse(:back_to, gettext("Pick a step to send it back to."))
 
       true ->
         :ok
     end
   end
+
+  defp refuse(field, message), do: {:error, field: field, message: message}
 
   # Only `:answer` is checked, and it is never atomic.
   @impl true

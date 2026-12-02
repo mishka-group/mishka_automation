@@ -41,15 +41,16 @@ workflow area read the deck and answer; `:remind` joins the engine's AshOban byp
   drawer, 390 px, and an empty deck for another site's admin. Screenshots
   `scratchpad/screens/wfd-*.jpg`. Bugs found there are fixed in `def6274` and `5d8bb2f`.
 
+## Ask for changes
+
+The card is answered `%{"answer" => "changes", "back_to" => step, "note" => …}`; the approval
+follows `changes` with `back_to` in its output and Track X's walk sends the run back
+(`Engine.Walk.send_back/2`). The card keeps `may_send_back` from `Engine.Walk.sent_back/2` when it
+opens, so the button shows only while a round is left and `AnswerShape` refuses one past it
+("Decide now"). `answer_test.exs` sends a run back twice and then only approves.
+
 ## Not done, or open
 
-- [ ] **Ask for changes is proven end to end only after Track X merges.** D answers the card
-      `%{"answer" => "changes", "back_to" => step, "note" => …}`; the approval follows `changes`
-      with `back_to` in its output, and X's walk (`0815068`, `Walk.send_back/2`, counted against
-      `loops.default`) sends the run back. Until X is on the shared branch the run only ends on
-      the `changes` outcome. At the merge, add the engine test: a card sent back twice, then only
-      Approve and Reject (the card's `round`/`rounds_cap` hide the button; `AnswerShape` refuses a
-      third round with "Decide now").
 - [ ] "When it ends: ask the next person / the owner" is saved but the `:expire` trigger still
       stops the run (default "stop the run"); the expire path is engine-adjacent and was left.
 - [ ] Email for cards: the channel is saved; delivery is the core `Notify`'s per-type channels.

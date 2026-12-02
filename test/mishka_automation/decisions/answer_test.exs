@@ -169,12 +169,80 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
     assert {:error, error} = MishkaAutomation.answer_wait(card, empty, opts(ctx, publisher))
     assert Exception.message(error) =~ "Say what should change"
 
-    spent = %{card | decision: Map.merge(card.decision, %{"round" => 2, "rounds_cap" => 2})}
+    spent = %{card | decision: Map.put(card.decision, "may_send_back", false)}
     words = %{"answer" => "changes", "back_to" => "draft", "note" => "Plainer."}
     assert {:error, error} = MishkaAutomation.answer_wait(spent, words, opts(ctx, publisher))
     assert Exception.message(error) =~ "Decide now"
 
     assert {:ok, sent} = MishkaAutomation.answer_wait(card, words, opts(ctx, publisher))
     assert sent.answer_kind == :changes
+  end
+
+  test "asking for changes sends the run back twice, then only approving or rejecting is left",
+       ctx do
+    publisher = ctx.people.publisher
+
+    draft = %{
+      "meta" => %{"name" => "Rounds"},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "first", "name" => "First"}, %{"key" => "ask", "name" => "Ask"}],
+      "steps" => [
+        %{
+          "id" => "first",
+          "group" => "first",
+          "type" => "condition",
+          "name" => "Write the draft",
+          "settings" => %{"rules" => [%{"path" => "input.topic", "op" => "eq", "value" => "x"}]}
+        },
+        %{
+          "id" => "ask",
+          "group" => "ask",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+        }
+      ],
+      "pipes" => [%{"from" => "first", "to" => "ask", "on" => "false"}]
+    }
+
+    project_id =
+      MishkaAutomation.get_run!(ctx.run.id, opts(ctx, ctx.admin))
+      |> Ash.load!(:workflow, opts(ctx, ctx.admin))
+      |> Map.get(:workflow)
+      |> Map.get(:project_id)
+
+    workflow =
+      %{project_id: project_id, draft: draft}
+      |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
+      |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+    Engine.drain()
+
+    card = fn ->
+      MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
+      |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
+    end
+
+    words = %{"answer" => "changes", "back_to" => "first", "note" => "Plainer."}
+
+    for _round <- 1..2 do
+      open = card.()
+      assert open.decision["may_send_back"]
+      assert [%{"id" => "first"}] = open.decision["back_to"]
+
+      assert {:ok, %{answer_kind: :changes}} =
+               MishkaAutomation.answer_wait(open, words, opts(ctx, publisher))
+
+      Engine.drain()
+    end
+
+    last = card.()
+    refute last.decision["may_send_back"]
+    assert {:error, error} = MishkaAutomation.answer_wait(last, words, opts(ctx, publisher))
+    assert Exception.message(error) =~ "Decide now"
+
+    assert {:ok, _} =
+             MishkaAutomation.answer_wait(last, %{"answer" => "approved"}, opts(ctx, publisher))
   end
 end

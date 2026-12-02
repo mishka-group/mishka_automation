@@ -74,18 +74,13 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
 
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
 
-  test "the Settings page offers both, under Automation, for every site and each one's own" do
+  test "both are Automation's settings, gated by its settings area and not on the CMS's page" do
     assert MishkaAutomation.Plugins.AutomationSettings in MishkaAutomation.Application.plugins()
 
-    assert [
-             %{key: "automation.runs.max_seconds", type: :integer, scope: :both},
-             %{key: "automation.runs.count_waiting", type: :boolean, scope: :both}
-           ] = MishkaAutomation.Plugins.AutomationSettings.definitions()
-
-    assert Enum.all?(
-             MishkaAutomation.Plugins.AutomationSettings.definitions(),
-             &(&1.category == "automation")
-           )
+    for key <- [@keys.max_seconds, @keys.count_waiting] do
+      assert Settings.definition(key) == nil
+      assert "admin:dashboard:automation:settings" in Settings.write_permission(key)
+    end
   end
 
   describe "which limit wins" do

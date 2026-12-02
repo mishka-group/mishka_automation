@@ -106,10 +106,31 @@ defmodule MishkaAutomation.StepType do
   """
   @callback check_settings(settings :: struct()) :: :ok | {:error, String.t()}
 
+  @doc """
+  The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives them
+  (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a choice
+  from installed plugins, or settings the compiler fills that a person does not set.
+  """
+  @callback setup_keys() :: [keyword()]
+
+  @doc """
+  The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
+  it (rows to add and remove). Its form is saved as it is typed
+  (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
+  """
+  @callback setup_form() :: module()
+
+  @doc """
+  What a step would send, as a sandbox run writes it down instead of running the step
+  (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
+  sandbox writes the step's settings, every value under a secret's name hidden.
+  """
+  @callback preview(settings :: struct() | nil, context :: map()) :: map()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1
+  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2
 
   defmacro __using__(opts) do
     %{

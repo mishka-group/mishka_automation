@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   No waiting inside a chunk; the join's count is checked between chunks, not between items; a
   failed item is failed at once. The chunk's branch keeps its items' outcomes in
-  `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list.
+  `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list. The journal
+  gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`).
 
   ## Telemetry
 
@@ -33,7 +34,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, Piece, Walk}
+  alias MishkaAutomation.Engine.{Data, Lines, Piece, Walk}
   alias MishkaAutomation.StepTypes
 
   @size 50
@@ -175,12 +176,19 @@ defmodule MishkaAutomation.Engine.Chunks do
             "item" => cursor.value,
             "index" => cursor.index
           },
-          context: %{run_id: state.run.id, step_id: id, visit: 1, key: key}
+          context: %{
+            run_id: state.run.id,
+            step_id: id,
+            visit: 1,
+            key: key,
+            sandbox: state.run.sandbox || nil
+          }
         }
       end)
 
     results = durable!(state, id, items)
     failed = Enum.count(results, &match?(%{status: :error}, &1))
+    :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
     :telemetry.execute(
       [:mishka_cms, :automation_chunk, :step],

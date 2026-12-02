@@ -1134,7 +1134,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # "Ask for changes" is offered on an approval with a step to go back to and a round left.
   defp may_send_back?(%{decision: %{"kind" => "approval", "back_to" => [_ | _]} = d}),
-    do: (d["round"] || 0) < (d["rounds_cap"] || 2)
+    do: d["may_send_back"] == true
 
   defp may_send_back?(_card), do: false
 

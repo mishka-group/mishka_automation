@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Defaults
-  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.StepRun
@@ -108,6 +108,7 @@ defmodule MishkaAutomation.Engine.Branches do
     gate = open_gate!(state, step, join, rules, visit, count(starts), map_size(kept))
     branches = open_branches!(state, gate, starts, kept)
     report_opened(gate)
+    :ok = Lines.gate_opened(state.run, step, gate)
 
     state
     |> Walk.put_in_data(["visits", step["id"]], visit)
@@ -453,8 +454,9 @@ defmodule MishkaAutomation.Engine.Branches do
     joined(gate.closed_as, gate, output, state)
   end
 
-  defp joined(:succeeded, _gate, output, %{current: id} = state) do
-    Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
+  defp joined(:succeeded, gate, output, %{current: id} = state) do
+    joined = Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
+    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
 
     state
     |> Walk.put_step(id, "ok", output)
@@ -463,7 +465,11 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp joined(_failed, gate, output, %{current: id} = state) do
     message = failure(gate, state)
-    Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+
+    joined =
+      Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+
+    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
     state = Walk.put_step(state, id, "error", output)
 
     case {Walk.edge(state, id, "error"), gate.closed_reason} do

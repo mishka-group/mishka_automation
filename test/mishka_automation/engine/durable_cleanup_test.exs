@@ -119,7 +119,11 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     piece = %{
       run_id: run.id,
       scope: branch.scope,
-      step: %{"id" => "late", "type" => "condition", "settings" => %{"rules" => []}},
+      step: %{
+        "id" => "late",
+        "type" => "condition",
+        "settings" => %{"rules" => [%{"path" => "input.x", "op" => "empty"}]}
+      },
       visit: 1,
       attempt: 1,
       data: %{}

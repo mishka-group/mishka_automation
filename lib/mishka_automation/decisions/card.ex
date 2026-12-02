@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Decisions.Card do
       next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
-    * `round` and `rounds_cap`: how often the run was sent back already, and how often it may be
-      (`loops.default`), so "Ask for changes" is offered only while a round is left;
+    * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
+      against `loops.default`), so "Ask for changes" is offered only while it may;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from.
@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Decisions.Card do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{CardClasses, StepType, StepTypes}
+  alias MishkaAutomation.Engine.Walk
 
   @max_next 12
 
@@ -77,8 +78,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :workflow_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
-    field :round, integer(), default: 0, derives: "validate(integer)"
-    field :rounds_cap, integer(), default: 2, derives: "validate(integer)"
+    field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
   end
 
   @doc """
@@ -87,47 +87,52 @@ defmodule MishkaAutomation.Decisions.Card do
   """
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
-    level = run.level_at_start || 2
-    done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
     step = Enum.find(definition.steps, &(&1.id == step_id))
     after_steps = next_steps(definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
-
-    class =
-      CardClasses.classify(
-        %{
-          step: step && %{type: step.type},
-          type: info(step),
-          after: Enum.map(after_steps, &elem(&1, 1))
-        },
-        given["card_class"]
-      )
+    class = class_of(step, after_steps, given["card_class"])
 
     card =
-      Map.merge(
-        %{
-          "subject" => given["prompt"],
-          "next" => Enum.map(after_steps, &next_item/1),
-          "back_to" => back_to(definition, step_id, done),
-          "why" => why(class, level),
-          "step_name" => step && step.name,
-          "step_number" => step_number(definition, step_id),
-          "steps_total" => length(definition.steps),
-          "workflow_id" => run.workflow_id,
-          "workflow_name" => run.workflow.name,
-          "project_name" => run.workflow.project && run.workflow.project.name,
-          "run_number" => run.number,
-          "round" => get_in(run.data || %{}, ["sent_back"]) || 0,
-          "rounds_cap" => MishkaAutomation.Defaults.get(run.site_id).loops.default
-        },
-        Map.reject(given, fn {_key, value} -> is_nil(value) end)
-      )
+      definition
+      |> read(step, step_id, after_steps, run)
+      |> Map.put("subject", given["prompt"])
+      |> Map.put("why", why(class, run.level_at_start || 2))
+      |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{"card_class" => class, "title" => title(given, step)})
 
     case builder(card) do
       {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built), class}
       {:error, errors} -> {:error, errors}
     end
+  end
+
+  defp class_of(step, after_steps, named) do
+    facts = %{
+      step: step && %{type: step.type},
+      type: info(step),
+      after: Enum.map(after_steps, &elem(&1, 1))
+    }
+
+    CardClasses.classify(facts, named)
+  end
+
+  # What the card reads from the definition and the run, before the step's own words.
+  defp read(definition, step, step_id, after_steps, run) do
+    done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
+    project = run.workflow.project
+
+    %{
+      "next" => Enum.map(after_steps, &next_item/1),
+      "back_to" => back_to(definition, step_id, done),
+      "may_send_back" => match?({:ok, _round}, Walk.sent_back(run, run.data || %{})),
+      "step_name" => step && step.name,
+      "step_number" => step_number(definition, step_id),
+      "steps_total" => length(definition.steps),
+      "workflow_id" => run.workflow_id,
+      "workflow_name" => run.workflow.name,
+      "project_name" => project && project.name,
+      "run_number" => run.number
+    }
   end
 
   defp title(%{"title" => title}, _step) when is_binary(title) and title != "", do: title
