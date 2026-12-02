@@ -264,6 +264,25 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec project_options(map()) :: [{String.t(), String.t()}]
   def project_options(state), do: state.defaults[:projects] || []
 
+  @doc """
+  Whether the form picks one of the projects it was handed: false on a site with no project the
+  person may use, where it names a new one (`new_project?/1`) or says why it cannot.
+  """
+  @spec picks_project?(map()) :: boolean()
+  def picks_project?(state), do: project_options(state) != []
+
+  @doc """
+  Whether the form names a new project for the workflow: no project to pick, and the person may
+  make one (the page's `defaults`, `may_make_project`).
+  """
+  @spec new_project?(map()) :: boolean()
+  def new_project?(state),
+    do: !picks_project?(state) and state.defaults[:may_make_project] == true
+
+  @doc "Whether the form has neither a project to pick nor the right to make one."
+  @spec no_project?(map()) :: boolean()
+  def no_project?(state), do: !picks_project?(state) and !new_project?(state)
+
   @doc "The people the form offers as owner and as who answers, from the page's `defaults`."
   @spec people_options(map()) :: [{String.t(), String.t()}]
   def people_options(state), do: state.defaults[:people] || []

@@ -397,6 +397,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           show_when fn state -> FormState.value(state, :start_with, "empty") == "empty" end
         end
 
+        notice :no_project do
+          position {:after_group, :basics}
+          type :warning
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "You hold no role in a project of this site, and may not make one. Ask a person who manages its projects to add you to one."
+            )
+          end
+
+          show_when &WorkflowParts.no_project?/1
+        end
+
         notice :by_hand do
           position {:after_group, :trigger}
           type :neutral
@@ -415,7 +429,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         group :basics do
-          fields [:name, :description, :project_id]
+          fields [:name, :description, :project_id, :new_project]
 
           ui do
             columns 2
@@ -496,12 +510,32 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :project_id, :select do
           required true
           options &WorkflowParts.project_options/1
+          visible &WorkflowParts.picks_project?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
 
             description fn ->
               dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
+            end
+          end
+        end
+
+        field :new_project, :text do
+          virtual true
+          required true
+          max_length 60
+          visible &WorkflowParts.new_project?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Create a project") end
+            placeholder fn -> dgettext("mishka_gervaz", "General") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "This site has no project yet. It is made with the workflow, and you are its first publisher."
+              )
             end
           end
         end

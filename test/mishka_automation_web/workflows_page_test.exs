@@ -179,6 +179,42 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert "shop" in sites
   end
 
+  describe "New workflow on a site with no project" do
+    setup ctx do
+      MishkaAutomation.destroy_project!(ctx.project, opts(ctx))
+      :ok
+    end
+
+    test "it names a new project, which is made with the draft", ctx do
+      view = open(ctx.conn)
+
+      refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
+      assert has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "First one", "new_project" => "Shop"}})
+
+      assert [%{name: "Shop"} = shop] = Ash.read!(MishkaAutomation.Project, opts(ctx))
+
+      assert [%{project_id: project_id}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "First one"})
+               |> Ash.read!(opts(ctx))
+
+      assert project_id == shop.id
+      assert render(view) =~ "was created as a draft."
+    end
+
+    test "a person who may not make a project is told whom to ask, and offered no field", ctx do
+      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), editor))
+
+      refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+      assert render(view) =~ "Ask a person who manages its projects to add you to one."
+    end
+  end
+
   test "three ticked rows pause together, and Undo turns them on again", ctx do
     workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
     workflow(ctx, "Untouched")

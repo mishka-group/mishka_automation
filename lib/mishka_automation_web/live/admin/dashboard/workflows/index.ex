@@ -80,7 +80,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
-      |> assign(:choices, %{projects: [], sites: [], counts: %{}, people: []})
+      |> assign(:choices, %{
+        projects: [],
+        sites: [],
+        counts: %{},
+        people: [],
+        may_make_project: false
+      })
       |> assign(:new_site, nil)
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
       |> Toast.attach()
@@ -236,6 +242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       socket
       |> Windows.close(@new_window)
       |> update(:form_round, &(&1 + 1))
+      |> load_choices()
       |> Toast.push(:ok, gettext("\"%{name}\" was created as a draft.", name: workflow.name),
         href: "#{@path}/#{workflow.id}",
         link_label: gettext("Open it")
@@ -554,6 +561,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     new_socket =
       socket
+      |> start_over_on_new_projects(choices)
       |> assign(:choices, choices)
       |> assign_new(:new_site, fn -> first && first.id end)
       |> then(
@@ -564,6 +572,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   def handle_async(:choices, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  # The New workflow form reads its projects when it is drawn, so a change in them (the first read,
+  # or a project the last draft made) draws it again.
+  defp start_over_on_new_projects(socket, %{projects: projects}) do
+    case Enum.map(socket.assigns.choices.projects, & &1.id) == Enum.map(projects, & &1.id) do
+      true -> socket
+      false -> update(socket, :form_round, &(&1 + 1))
+    end
+  end
 
   defp choices(user) do
     projects =
@@ -589,6 +606,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
         ),
       sites: sites(user),
+      may_make_project: may_make_project?(user),
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
       people: people(members, user)
     }
@@ -609,6 +627,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       _gone -> []
     end
   end
+
+  defp may_make_project?(%{site_id: nil}), do: true
+
+  defp may_make_project?(user),
+    do: Ash.can?({Project, :create, %{name: "-"}}, user, tenant: user.site_id)
 
   defp rows({:ok, rows}), do: rows
   defp rows({:error, _error}), do: []
