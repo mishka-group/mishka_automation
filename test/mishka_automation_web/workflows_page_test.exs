@@ -72,10 +72,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   test "the page lists the workflows with their state, newest first", ctx do
+    view = open(ctx.conn)
+    assert has_element?(view, "[data-testid=workflows-first]", "It starts as a draft.")
+
     workflow(ctx, "Older")
     workflow(ctx, "Newer", false)
 
     view = open(ctx.conn)
+    refute has_element?(view, "[data-testid=workflows-first]")
 
     assert has_element?(view, "h1", "Workflows")
     assert names(view) == ["Newer", "Older"]
@@ -160,6 +164,71 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert sites >= 2
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"
+  end
+
+  test "a master's New workflow offers every active site, also one with no project yet", ctx do
+    shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+    cache_site(shop)
+
+    view = open(ctx.conn)
+
+    sites =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#new-workflow-site-pick option")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+    assert "localhost" in sites
+    assert "shop" in sites
+  end
+
+  describe "New workflow on a site with no project" do
+    setup ctx do
+      MishkaAutomation.destroy_project!(ctx.project, opts(ctx))
+      :ok
+    end
+
+    test "it names a new project, which is made with the draft", ctx do
+      view = open(ctx.conn)
+
+      refute has_element?(view, "[id^=new-workflow-form] select[name='form[project_id]']")
+
+      assert has_element?(
+               view,
+               "[id^=new-workflow-form] input[name='form[new_project]'][value='General']"
+             )
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "First one", "new_project" => "Shop"}})
+
+      assert [%{name: "Shop"} = shop] = Ash.read!(MishkaAutomation.Project, opts(ctx))
+
+      assert [%{project_id: project_id}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "First one"})
+               |> Ash.read!(opts(ctx))
+
+      assert project_id == shop.id
+      assert render(view) =~ "was created as a draft."
+    end
+
+    test "the empty page gives the first step, and says a project is made with it", ctx do
+      view = open(ctx.conn)
+
+      assert has_element?(view, "[data-testid=workflows-first]", "Create your first workflow")
+      assert has_element?(view, "[data-testid=workflows-first]", "One named General is made")
+      assert has_element?(view, "[data-testid=workflows-first-new]")
+    end
+
+    test "a person who may not make a project is told whom to ask, and offered no field", ctx do
+      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), editor))
+
+      refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+      assert render(view) =~ "Ask a person who manages its projects to add you to one."
+    end
   end
 
   test "three ticked rows pause together, and Undo turns them on again", ctx do

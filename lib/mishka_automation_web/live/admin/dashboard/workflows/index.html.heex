@@ -39,6 +39,33 @@ SPDX-License-Identifier: Apache-2.0
     </:actions>
   </Components.page_head>
 
+  <Components.banner
+    :if={first_workflow?(assigns)}
+    tone={:info}
+    icon="flow"
+    testid="workflows-first"
+  >
+    <strong>{gettext("Create your first workflow")}</strong>
+    <span :if={site_projects(assigns) == []} class="block font-medium">
+      {gettext(
+        "This site has no project yet. One named General is made with your first workflow, and you are its first publisher."
+      )}
+    </span>
+    <span :if={site_projects(assigns) != []} class="block font-medium">
+      {gettext("It starts as a draft. Nothing runs until you publish it.")}
+    </span>
+    <:actions>
+      <Components.action_button
+        variant={:primary}
+        icon="plus"
+        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        data-testid="workflows-first-new"
+      >
+        {gettext("Create your first workflow")}
+      </Components.action_button>
+    </:actions>
+  </Components.banner>
+
   <.live_component
     :if={@url_state}
     module={MishkaGervaz.Table.Web.Live}
@@ -164,6 +191,8 @@ SPDX-License-Identifier: Apache-2.0
       defaults={
         %{
           projects: site_projects(assigns),
+          may_make_project: @choices.may_make_project,
+          new_project: MishkaAutomation.Project.default_name(),
           people: @choices.people,
           owner_id: @current_user.id,
           answered_by: [@current_user.id]

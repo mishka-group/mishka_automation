@@ -13,6 +13,10 @@ defmodule MishkaAutomation.Project do
   (`admin:dashboard:automation:project`); changing one also needs to be its publisher. A project
   with workflows cannot be deleted: move them first.
 
+  A site has no project until Automation is first used there: its first workflow makes one, the
+  one it names or `default_name/0` (`MishkaAutomation.Resources.Changes.NewProject`), with that
+  workflow's maker as its first publisher.
+
   Every change is broadcast on `automation:project:<site_id>:changed`.
   """
 
@@ -176,4 +180,16 @@ defmodule MishkaAutomation.Project do
   @doc false
   @spec roles() :: [atom()]
   def roles, do: ProjectRole.roles()
+
+  @doc """
+  The name of the project a site's first workflow makes when it names none
+  (`MishkaAutomation.Resources.Changes.NewProject`).
+  """
+  @spec default_name() :: String.t()
+  def default_name, do: "General"
+
+  @doc "Whether the site `site_id` has a project yet, whoever asks; true with no site."
+  @spec any?(String.t() | nil) :: boolean()
+  def any?(nil), do: true
+  def any?(site_id), do: Ash.exists?(__MODULE__, tenant: site_id, authorize?: false)
 end

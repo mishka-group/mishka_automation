@@ -195,6 +195,13 @@ defmodule MishkaAutomation.Workflow do
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
 
+      argument :new_project, :string do
+        description "A project to make for it, by name, when none is picked: its maker is the project's first publisher."
+        constraints max_length: 60
+      end
+
+      change Changes.NewProject
+
       validate {TenantIsolation,
                 field: :project_id,
                 resource: MishkaAutomation.Project,

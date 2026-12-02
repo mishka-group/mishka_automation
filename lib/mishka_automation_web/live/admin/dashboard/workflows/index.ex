@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
@@ -79,7 +80,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
-      |> assign(:choices, %{projects: [], sites: [], counts: %{}, people: []})
+      |> assign(:choices, %{
+        projects: [],
+        sites: [],
+        counts: %{},
+        people: [],
+        may_make_project: false,
+        loaded?: false
+      })
       |> assign(:new_site, nil)
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
       |> Toast.attach()
@@ -235,6 +243,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       socket
       |> Windows.close(@new_window)
       |> update(:form_round, &(&1 + 1))
+      |> load_choices()
       |> Toast.push(:ok, gettext("\"%{name}\" was created as a draft.", name: workflow.name),
         href: "#{@path}/#{workflow.id}",
         link_label: gettext("Open it")
@@ -553,6 +562,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     new_socket =
       socket
+      |> start_over_on_new_projects(choices)
       |> assign(:choices, choices)
       |> assign_new(:new_site, fn -> first && first.id end)
       |> then(
@@ -563,6 +573,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   def handle_async(:choices, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  # The New workflow form reads its projects when it is drawn, so a change in them (the first read,
+  # or a project the last draft made) draws it again.
+  defp start_over_on_new_projects(socket, %{projects: projects}) do
+    case Enum.map(socket.assigns.choices.projects, & &1.id) == Enum.map(projects, & &1.id) do
+      true -> socket
+      false -> update(socket, :form_round, &(&1 + 1))
+    end
+  end
 
   defp choices(user) do
     projects =
@@ -587,11 +606,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           projects,
           &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
         ),
-      sites: projects |> Enum.map(& &1.site) |> Enum.reject(&is_nil/1) |> Enum.uniq_by(& &1.id),
+      sites: sites(user),
+      may_make_project: may_make_project?(user),
+      loaded?: true,
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
       people: people(members, user)
     }
   end
+
+  # The sites the person may make a workflow on: every active site for a master, from the core's
+  # site cache (`SiteState`, as the top bar's switcher reads it), whether or not it has a project
+  # yet; their own site for anyone else.
+  defp sites(%{site_id: nil}) do
+    SiteState.get_active_sites()
+    |> Enum.sort_by(&String.downcase(to_string(&1.name)))
+    |> Enum.map(&%{id: &1.id, name: &1.name})
+  end
+
+  defp sites(%{site_id: site_id}) do
+    case SiteState.get(site_id) do
+      {:ok, site} -> [%{id: site.id, name: site.name}]
+      _gone -> []
+    end
+  end
+
+  defp may_make_project?(%{site_id: nil}), do: true
+
+  defp may_make_project?(user),
+    do: Ash.can?({Project, :create, %{name: "-"}}, user, tenant: user.site_id)
 
   defp rows({:ok, rows}), do: rows
   defp rows({:error, _error}), do: []
@@ -668,6 +710,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: for(%{site_id: ^site_id} = project <- choices.projects, do: {project.name, project.id})
 
   def site_projects(%{choices: choices}), do: Enum.map(choices.projects, &{&1.name, &1.id})
+
+  @doc """
+  Whether the page shows its first step, "Create your first workflow": what it offers is read, no
+  filter is on, and none of the projects the person sees holds a workflow yet.
+  """
+  def first_workflow?(%{choices: %{loaded?: true, counts: counts}, params: params}),
+    do: Enum.sum(Map.values(counts)) == 0 and Map.take(params, @filters) |> Enum.all?(&blank?/1)
+
+  def first_workflow?(_assigns), do: false
+
+  defp blank?({_name, value}), do: value in [nil, ""]
 
   @doc false
   def window_ids, do: %{new: @new_window, run: @run_window, bulk: @bulk_window}
