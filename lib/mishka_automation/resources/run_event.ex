@@ -28,7 +28,11 @@ defmodule MishkaAutomation.RunEvent do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track H
+      MishkaAutomation.Resources.Fragments.JournalTrim
+    ]
 
   postgres do
     table "mishka_automation_run_events"
