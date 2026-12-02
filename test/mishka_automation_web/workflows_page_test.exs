@@ -188,6 +188,23 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
+  test "a question that asks why has a Cancel button that says so", ctx do
+    workflow = workflow(ctx, "Lane 1")
+    view = open(ctx.conn)
+
+    for action <- ~w(pause archive) do
+      send(view.pid, {:row_action, action, %{"id" => workflow.id}})
+
+      assert view
+             |> element("[data-role=admin-question] button[phx-click=question_cancel]")
+             |> render() =~ "Cancel"
+
+      view
+      |> element("[data-role=admin-question] button[phx-click=question_cancel]")
+      |> render_click()
+    end
+  end
+
   test "Select all that match reaches every match, and the bulk question names them", ctx do
     for n <- 1..21, do: workflow(ctx, "Lane #{n}")
     view = open(ctx.conn)

@@ -64,6 +64,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         workflow_id: session.resource_id,
         subject: group.id,
         mode: data["mode"] || "in_order",
+        parent: group.parent,
+        parents: parents(session.document, group),
         items: rules["items"],
         on_failure: rules["on_failure"],
         join: rules["join"],
@@ -78,10 +80,25 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
     assign(socket, :kept, defaults)
   end
 
+  # The groups this one may go inside: any but itself and the groups inside it.
+  defp parents(graph, group) do
+    for other <- graph.containers,
+        other.id != group.id,
+        not inside?(graph, other, group.id),
+        do: {other.label, other.id}
+  end
+
+  defp inside?(_graph, %{parent: nil}, _id), do: false
+  defp inside?(_graph, %{parent: id}, id), do: true
+  defp inside?(graph, %{parent: parent}, id), do: inside?(graph, Graph.get(graph, parent), id)
+  defp inside?(_graph, _gone, _id), do: false
+
+  @forms %{"rename_group" => :rename_group, "add_pipe" => :add_pipe, "add_loop" => :add_loop}
+
   @impl true
   def handle_event("open", %{"form" => form}, socket)
       when form in ~w(rename_group add_pipe add_loop),
-      do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
+      do: {:noreply, assign(socket, :form, Map.fetch!(@forms, form))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 

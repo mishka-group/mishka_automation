@@ -145,6 +145,33 @@ defmodule MishkaAutomation.WorkflowTest do
     assert versions(ctx, workflow) == []
   end
 
+  test "a draft with keys a workflow does not have is refused in plain words", ctx do
+    old_shape =
+      good_draft()
+      |> Map.put("edges", [])
+      |> put_in(["steps", Access.at(0), "position"], %{"x" => 0, "y" => 0})
+
+    {:ok, workflow} = create(ctx, %{draft: old_shape})
+    messages = Enum.map(workflow.draft_problems, & &1["message"])
+
+    assert messages != []
+    refute Enum.any?(messages, &(&1 =~ "Unauthorized"))
+    assert Enum.any?(messages, &(&1 =~ "edges"))
+
+    assert {:error, error} = act(ctx, workflow, :publish, %{note: "first"})
+    refute Exception.message(error) =~ "Unauthorized"
+    assert Exception.message(error) =~ "edges"
+  end
+
+  test "a required field left empty is named in plain words", ctx do
+    draft = Map.put(good_draft(), "trigger", %{"type" => "schedule", "settings" => %{}})
+    {:ok, workflow} = create(ctx, %{draft: draft})
+
+    assert [%{"message" => message}] = workflow.draft_problems
+    refute message =~ "Please submit required fields"
+    assert message =~ "Cron"
+  end
+
   test "publishing makes numbered versions with counts, and a draft becomes active", ctx do
     {:ok, workflow} = create(ctx, %{draft: good_draft()})
 

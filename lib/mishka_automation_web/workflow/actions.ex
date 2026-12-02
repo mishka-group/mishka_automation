@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
+      cancel_label: gettext("Cancel"),
       reason: [
         label: gettext("Why (shown to the others)"),
         placeholder: gettext("The site is being redesigned"),
@@ -120,6 +121,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         ),
       tone: :danger,
       confirm_label: gettext("Archive it"),
+      cancel_label: gettext("Cancel"),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("Replaced by a newer workflow"),

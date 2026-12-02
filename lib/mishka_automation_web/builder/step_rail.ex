@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomationWeb.Builder.Parts
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{StepType, StepTypes}
   alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
@@ -130,13 +131,21 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     }
   end
 
-  defp setup(step, data),
-    do: %{settings_module: settings_module(step.type), settings: data["settings"] || %{}}
+  defp setup(step, data) do
+    case StepTypes.fetch(step.type) do
+      {:ok, module} ->
+        settings = data["settings"] || %{}
+        form = Typed.setup_form(module)
 
-  defp settings_module(type) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().settings
-      :error -> nil
+        Map.merge(Typed.setup_values(form, settings), %{
+          step_type: module,
+          form: form,
+          settings_module: module.__step_type__().settings,
+          settings: settings
+        })
+
+      :error ->
+        %{form: Typed.setup_form(nil), settings_module: nil, settings: data["settings"] || %{}}
     end
   end
 
@@ -144,8 +153,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, assign(socket, chip: chip, removing?: false)}
 
-  def handle_event("open", %{"form" => form}, socket) when form in ~w(rename_step move_step),
-    do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
+  def handle_event("open", %{"form" => "rename_step"}, socket),
+    do: {:noreply, assign(socket, :form, :rename_step)}
+
+  def handle_event("open", %{"form" => "move_step"}, socket),
+    do: {:noreply, assign(socket, :form, :move_step)}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
@@ -360,7 +372,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
           id={"step-setup-#{@step.id}"}
-          resource={MishkaAutomation.Builder.StepSetup}
+          resource={@kept.setup.form}
           current_user={@current_user}
           submit={:external}
           defaults={@kept.setup}

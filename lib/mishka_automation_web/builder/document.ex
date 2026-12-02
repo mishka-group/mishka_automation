@@ -57,13 +57,30 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   def load(%{id: id, actor: actor}) when is_binary(id) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
-      {:ok, workflow} -> {:ok, loaded(workflow)}
+      {:ok, workflow} -> editable(workflow, actor)
       {:error, %Ash.Error.Forbidden{}} -> {:error, :forbidden}
       {:error, _not_found} -> {:error, :not_found}
     end
   end
 
   def load(_ctx), do: {:error, :not_found}
+
+  # The editor opens for whoever may change the draft; a project's viewer or runner reads the
+  # workflow on its pages instead.
+  defp editable(workflow, actor) do
+    case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
+           tenant: workflow.site_id
+         ) do
+      true ->
+        {:ok, loaded(workflow)}
+
+      false ->
+        {:error,
+         gettext(
+           "You can see this workflow but not change it. A project editor can open it here."
+         )}
+    end
+  end
 
   defp loaded(workflow) do
     {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()
@@ -117,7 +134,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> TriggerPart.node(first_key(groups), get_in(plain_draft, ["limits", "max_run_seconds"]))
 
     %{
-      containers: Enum.map(groups, &container/1),
+      containers: Enum.map(groups, &container(&1, keys)),
       nodes: [trigger | Enum.map(steps, &step_node/1)],
       edges: draft |> list("pipes") |> Enum.with_index(1) |> Enum.map(&edge/1),
       meta: %{"draft" => Map.take(stringified(draft), ~w(meta inputs limits metadata))}
@@ -137,12 +154,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp container(group) do
+  # A parent that is not a group of the draft is left out; the draft's problems name it.
+  defp container(group, keys) do
     group = stringified(group)
     mode = group["mode"] || "in_order"
+    parent = if MapSet.member?(keys, group["parent"]), do: group["parent"]
 
     %{
       id: group["key"],
+      parent: parent,
       label: group["name"] || group["key"],
       badge: mode_label(mode),
       note: group["note"],
@@ -151,7 +171,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
       data: %{
         "mode" => mode,
         "rules" => group["rules"] || %{},
-        "parent" => group["parent"],
         "place" => group["place"]
       }
     }
@@ -299,7 +318,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "x" => field(container, :x),
       "y" => field(container, :y),
       "note" => field(container, :note),
-      "parent" => data["parent"],
+      "parent" => field(container, :parent),
       "place" => data["place"],
       "rules" => data["rules"] || %{}
     }
@@ -415,6 +434,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  defp rule(%{kind: :nest, id: id, container: parent}, document) when parent not in [nil, ""],
+    do: nest_rule(id, parent, document)
+
   defp rule(%{kind: :add_container, item: item}, _document) do
     case item_id(item) do
       nil -> :ok
@@ -426,6 +448,49 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: pipe_rule(plain(item))
 
   defp rule(_op, _document), do: :ok
+
+  # The draft's nesting rules (`MishkaAutomation.Workflow.Draft`): a group inside a group has no
+  # pipes and holds no trigger, and groups sit at most `max_depth` deep.
+  defp nest_rule(id, parent, document) do
+    parents =
+      Map.new(document.containers, &{field(&1, :id), field(&1, :parent)}) |> Map.put(id, parent)
+
+    deepest = document.containers |> Enum.map(&depth(field(&1, :id), parents)) |> Enum.max()
+    max = Defaults.get() |> then(&min(&1.groups.max_depth, &1.ceilings.max_depth))
+
+    cond do
+      Enum.any?(document.edges, &(field(&1, :from) == id or field(&1, :to) == id)) ->
+        {:error,
+         gettext(
+           "A group with pipes stays on the canvas: a group inside a group has no pipes; its result goes back to its parent."
+         )}
+
+      Enum.any?(
+        document.nodes,
+        &(TriggerPart.trigger?(plain(&1)) and field(&1, :container) == id)
+      ) ->
+        {:error,
+         gettext("The group the workflow starts in stays on the canvas. Its trigger is there.")}
+
+      deepest > max ->
+        {:error, gettext("Groups may sit at most %{max} deep.", max: max)}
+
+      true ->
+        :ok
+    end
+  end
+
+  # How deep a group sits; a circle stops where it comes back (the builder refuses it).
+  defp depth(id, parents), do: depth(parents[id], parents, MapSet.new([id]))
+
+  defp depth(nil, _parents, seen), do: MapSet.size(seen)
+
+  defp depth(id, parents, seen) do
+    case MapSet.member?(seen, id) do
+      true -> MapSet.size(seen)
+      false -> depth(parents[id], parents, MapSet.put(seen, id))
+    end
+  end
 
   defp group_key(id) do
     case Regex.match?(@group_key, id) and String.length(id) <= 24 do
