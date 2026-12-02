@@ -66,6 +66,8 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowAdmin,
       # Track G
       MishkaAutomation.Resources.Fragments.WorkflowStepTypes,
+      # Track C
+      MishkaAutomation.Resources.Fragments.WorkflowPage,
       # Track F
       MishkaAutomation.Resources.Fragments.WorkflowTemplate
     ]
@@ -202,6 +204,10 @@ defmodule MishkaAutomation.Workflow do
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
+
+      emit MishkaAutomation.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [by_id: actor(:id)]
     end
 
     update :save_draft do
@@ -281,6 +287,11 @@ defmodule MishkaAutomation.Workflow do
       argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
       change Changes.LowerLevel
+
+      emit MishkaAutomation.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
+        where: [changing(:level)]
     end
 
     update :unarchive do
@@ -291,10 +302,10 @@ defmodule MishkaAutomation.Workflow do
     end
 
     destroy :destroy do
-      description "Deletes an archived workflow and its versions."
+      description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived."
       primary? true
       require_atomic? false
-      validate attribute_equals(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.MayDelete
     end
   end
 

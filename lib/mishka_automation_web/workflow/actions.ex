@@ -200,6 +200,52 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def refused(socket, error),
     do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Workflow))
 
+  @doc """
+  What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
+  `workflow`: its id, the names of its input (its input shape's fields, or `input`), and the
+  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox").
+  """
+  @spec run_defaults(Workflow.t(), boolean()) :: map()
+  def run_defaults(workflow, sandbox? \\ false) do
+    names =
+      case workflow.live_version || %{definition: workflow.draft} do
+        %{definition: %{"inputs" => %{"fields" => [_ | _] = fields}}} ->
+          Enum.map(fields, & &1["name"])
+
+        _none ->
+          ["input"]
+      end
+
+    %{
+      workflow_id: workflow.id,
+      sandbox: sandbox? or workflow.state == :draft,
+      input_names: names
+    }
+  end
+
+  @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
+  @spec run_note(1..4) :: String.t()
+  def run_note(1), do: gettext("Level 1: it asks before every action.")
+  def run_note(4), do: gettext("Level 4: it runs alone and reports after.")
+
+  def run_note(level),
+    do:
+      gettext("Level %{level}: it asks before outside actions it is unsure about.", level: level)
+
+  @doc "The toast after a run of `name` started, with the way to follow it."
+  @spec started(Phoenix.LiveView.Socket.t(), map(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def started(socket, run, name) do
+    text =
+      if run.sandbox,
+        do: gettext("A sandbox run of \"%{name}\" started.", name: name),
+        else: gettext("A run of \"%{name}\" started.", name: name)
+
+    Toast.push(socket, :ok, text,
+      href: MishkaAutomationWeb.Routes.run_path(run.id),
+      link_label: gettext("Follow it")
+    )
+  end
+
   defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
 
   defp blank(""), do: nil

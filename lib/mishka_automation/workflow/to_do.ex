@@ -1,0 +1,176 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.ToDo do
+  @moduledoc """
+  What a workflow still needs before it is published (#56, the draft's box and the publish
+  drawer): one item per thing, done or open, with the action that does it.
+
+  Automation's own items, from the draft and its facts:
+
+    * `steps`: "Add at least one step", done once the draft has a step (action `builder`);
+    * `set_up`: "Its steps are set up", done when the draft builds (action `builder`);
+    * `answers`: "Someone answers its cards", done when no step asks a person, or someone is
+      named for each one that does;
+    * `sandbox`: "Try it once in the sandbox", done once a sandbox run of it started (action
+      `try`).
+
+  AI items (a budget, eval cases, a check on every AI step) come with the AI stage.
+
+  ## Another extension's items
+
+  A plugin adds its own on the mishka_installer event `"automation:workflow:to_do"`, handed
+  `%{workflow: workflow, items: items}` (the workflow with what `loads/0` reads):
+
+      defmodule MyExtension.AutomationToDo do
+        use MishkaInstaller.Event.Hook, event: "automation:workflow:to_do", initial: %{priority: 50}
+
+        @impl true
+        def call(%{workflow: workflow, items: items} = data) do
+          item = %{key: "my_extension.seo", label: "Give it a page title", done: seo?(workflow)}
+          {:reply, %{data | items: items ++ [item]}}
+        end
+      end
+
+  An item a plugin hands that is not one (no key or label) is dropped and logged; a key that is
+  already listed keeps the first one. `label` is marked with `gettext_noop/1` and translated where
+  it is drawn.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_to_do, :listed]` each time a workflow's list is made, with the
+      measurements `:total` and `:open`, and the metadata `:workflow_id`.
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.Resources.Changes.Draft
+
+  @event "automation:workflow:to_do"
+  @listed [:mishka_cms, :automation_to_do, :listed]
+
+  guardedstruct do
+    field(:key, String.t(), enforce: true, derives: "sanitize(trim) validate(string, not_empty)")
+
+    field(:label, String.t(),
+      enforce: true,
+      derives: "sanitize(trim) validate(string, not_empty)"
+    )
+
+    field(:done, boolean(), default: false, derives: "validate(boolean)")
+    field(:action, String.t(), derives: "validate(optional=[string, max_len=40])")
+  end
+
+  @doc "The mishka_installer event a plugin adds its items on."
+  @spec event() :: String.t()
+  def event, do: @event
+
+  @doc "The telemetry event of a list made, see the moduledoc."
+  @spec listed_event() :: [atom()]
+  def listed_event, do: @listed
+
+  @doc "What a workflow is read with before `items/1`."
+  @spec loads() :: [atom()]
+  def loads, do: [:draft, :draft_problems, :tried_in_sandbox]
+
+  @doc "The items of `workflow`, Automation's first, then every plugin's (see the moduledoc)."
+  @spec items(map()) :: [t()]
+  def items(workflow) do
+    own = own(workflow)
+
+    handed =
+      case MishkaInstaller.Event.Hook.call(@event, %{workflow: workflow, items: own}) do
+        %{items: items} when is_list(items) -> items
+        _nothing -> own
+      end
+
+    items =
+      handed
+      |> Enum.flat_map(&built/1)
+      |> Enum.uniq_by(& &1.key)
+
+    :telemetry.execute(
+      @listed,
+      %{total: length(items), open: Enum.count(items, &(not &1.done))},
+      %{workflow_id: Map.get(workflow, :id)}
+    )
+
+    items
+  end
+
+  @doc "Whether every item of `items` is done."
+  @spec done?([t()]) :: boolean()
+  def done?(items), do: Enum.all?(items, & &1.done)
+
+  defp built(%{__struct__: __MODULE__} = item), do: [item]
+
+  defp built(%{} = item) do
+    case builder(item) do
+      {:ok, built} ->
+        [built]
+
+      {:error, _errors} ->
+        Logger.warning("dropped a malformed to-do item of a workflow: #{inspect(item)}")
+        []
+    end
+  end
+
+  defp built(item) do
+    Logger.warning("dropped a malformed to-do item of a workflow: #{inspect(item)}")
+    []
+  end
+
+  defp own(workflow) do
+    draft = workflow.draft || %{}
+    steps = Draft.get(draft, ["steps"]) || []
+
+    [
+      %{
+        key: "steps",
+        label: gettext_noop("Add at least one step"),
+        done: steps != [],
+        action: "builder"
+      },
+      %{
+        key: "set_up",
+        label: gettext_noop("Its steps are set up"),
+        done: steps != [] and not Enum.any?(workflow.draft_problems || [], &problem?/1),
+        action: "builder"
+      },
+      %{
+        key: "answers",
+        label: gettext_noop("Someone answers its cards"),
+        done: answered?(draft, steps)
+      },
+      %{
+        key: "sandbox",
+        label: gettext_noop("Try it once in the sandbox"),
+        done: workflow.tried_in_sandbox == true,
+        action: "try"
+      }
+    ]
+  end
+
+  defp problem?(%{"warning" => true}), do: false
+  defp problem?(_problem), do: true
+
+  defp answered?(draft, steps) do
+    named = Draft.get(draft, ["metadata", "cards", "answered_by"]) not in [nil, []]
+    asking = Enum.filter(steps, &asks?/1)
+
+    named or Enum.all?(asking, &(get_in(&1, ["settings", "answered_by"]) not in [nil, []]))
+  end
+
+  defp asks?(%{"type" => type}) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> module.__step_type__().kind == :human
+      :error -> false
+    end
+  end
+
+  defp asks?(_step), do: false
+end

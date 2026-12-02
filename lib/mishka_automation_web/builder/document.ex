@@ -14,7 +14,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
-  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (`id` `p<n>`, the same) | `condition`, `at_cap` |
+  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (its kept `id`, the same) | `condition`, `at_cap` |
+
+  A pipe keeps its edge's id for the whole session and across a save: the draft's `metadata` holds
+  the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A
+  problem the draft names by a pipe's place is pinned on the edge at that place.
 
   The draft's `trigger` is its own part on the canvas (`MishkaAutomationWeb.Builder.TriggerPart`):
   the node `"trigger"`, first in the first group, which goes back to the draft's `trigger` and is
@@ -25,6 +29,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
   group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
   and a step that sits in no group goes into a group "Start".
+
+  Every part of the canvas has its own id, but a draft may give a group the key of one of its
+  steps (one group per step, `a` holding step `a`, as drafts written in code often do). Such a
+  group opens under a free key (`<key>_group`), its steps and pipes with it, and the next save
+  writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
+  and says so in a sentence.
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -75,7 +85,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
            tenant: workflow.site_id
          ) do
       true ->
-        {:ok, loaded(workflow)}
+        loaded(workflow)
 
       false ->
         {:error,
@@ -86,8 +96,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp loaded(workflow) do
-    {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()
+    case workflow |> with_run_limit() |> to_graph() |> Graph.builder() do
+      {:ok, graph} ->
+        {:ok, opened(workflow, graph)}
 
+      {:error, _errors} ->
+        {:error,
+         gettext(
+           "This draft has two parts with the same name, so the builder cannot open it. Give every step, group and pipe its own name."
+         )}
+    end
+  end
+
+  defp opened(workflow, graph) do
     %{
       document: placed(graph, stringified(workflow.draft)),
       title: workflow.name,
@@ -120,9 +141,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec to_graph(map()) :: map()
   def to_graph(draft) when is_map(draft) do
-    groups = list(draft, "groups")
+    stored_steps = Enum.map(list(draft, "steps"), &stringified/1)
+    rekeyed = rekeyed(list(draft, "groups"), stored_steps)
+    groups = Enum.map(list(draft, "groups"), &rekey(&1, rekeyed, ["key", "parent"]))
     keys = MapSet.new(groups, &text(&1, "key"))
-    steps = Enum.map(list(draft, "steps"), &homed(&1, keys))
+    steps = Enum.map(stored_steps, &(&1 |> rekey(rekeyed, ["group"]) |> homed(keys)))
 
     groups =
       case (groups == [] or Enum.any?(steps, &(&1["group"] == start_key()))) and
@@ -138,15 +161,110 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> TriggerPart.of_draft()
       |> TriggerPart.node(first_key(groups), get_in(plain_draft, ["limits", "max_run_seconds"]))
 
+    taken = MapSet.new([TriggerPart.id() | Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))])
+    pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
+
     %{
       containers: Enum.map(groups, &container(&1, keys)),
       nodes: [trigger | Enum.map(steps, &step_node/1)],
-      edges: draft |> list("pipes") |> Enum.with_index(1) |> Enum.map(&edge/1),
-      meta: %{"draft" => Map.take(stringified(draft), ~w(meta inputs limits metadata))}
+      edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken),
+      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
     }
   end
 
+  # A pipe keeps the id it had on the canvas: a save writes the ids, in the pipes' order, into the
+  # draft's `metadata` (`"pipe_ids"`). A pipe with no kept id, or one already taken, is `p<n>` by
+  # its place.
+  defp edges(pipes, kept, taken) do
+    kept = if is_list(kept), do: kept, else: []
+
+    {edges, _taken} =
+      pipes
+      |> Enum.with_index(1)
+      |> Enum.map_reduce(taken, fn {pipe, n}, taken ->
+        id = pipe_id(Enum.at(kept, n - 1), n, taken)
+        {edge(pipe, id), MapSet.put(taken, id)}
+      end)
+
+    edges
+  end
+
+  defp pipe_id(kept, n, taken) do
+    [kept]
+    |> Stream.concat(numbered("p#{n}"))
+    |> Enum.find(&free_id?(&1, taken))
+  end
+
+  defp free_id?(id, taken) when is_binary(id) and id != "",
+    do: String.length(id) <= 80 and not MapSet.member?(taken, id)
+
+  defp free_id?(_id, _taken), do: false
+
+  # On the canvas a group, a step and the trigger each need their own id. A group whose key is
+  # also a step's id opens under a free key, `<key>_group`, and its steps and pipes follow it.
+  defp rekeyed(groups, steps) do
+    step_ids = MapSet.new([TriggerPart.id() | Enum.map(steps, & &1["id"])])
+    taken = MapSet.union(step_ids, MapSet.new(groups, &text(&1, "key")))
+
+    {renamed, _taken} =
+      Enum.reduce(groups, {%{}, taken}, fn group, {renamed, taken} ->
+        key = text(group, "key")
+
+        case is_binary(key) and MapSet.member?(step_ids, key) do
+          true ->
+            free = free_key(key, taken)
+            {Map.put(renamed, key, free), MapSet.put(taken, free)}
+
+          false ->
+            {renamed, taken}
+        end
+      end)
+
+    renamed
+  end
+
+  defp free_key(key, taken) do
+    free_name(String.slice(key, 0, 16) <> "_group", taken)
+  end
+
+  # `base`, then `base_2`, `base_3`, ...: the first that is not taken.
+  defp free_name(base, taken),
+    do: base |> numbered() |> Enum.find(&(not MapSet.member?(taken, &1)))
+
+  defp numbered(base) do
+    Stream.iterate(1, &(&1 + 1))
+    |> Stream.map(fn
+      1 -> base
+      n -> "#{base}_#{n}"
+    end)
+  end
+
+  defp rekey(item, renamed, fields) do
+    Enum.reduce(fields, stringified(item), fn field, item ->
+      case Map.fetch(renamed, item[field]) do
+        {:ok, key} -> Map.put(item, field, key)
+        :error -> item
+      end
+    end)
+  end
+
   defp start_key, do: "start"
+
+  @doc """
+  The draft of `workflow` with its own run limit in `limits.max_run_seconds`, where the trigger's
+  part reads it: the limit is kept on the workflow (`MishkaAutomation.Workflow`'s
+  `max_run_seconds`), and the draft the builder saves carries it back.
+  """
+  @spec with_run_limit(map()) :: map()
+  def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
+    limits = draft |> stringified() |> Map.get("limits") || %{}
+
+    Map.put(
+      stringified(draft),
+      "limits",
+      Map.put(stringified(limits), "max_run_seconds", seconds)
+    )
+  end
 
   defp first_key([group | _rest]), do: text(group, "key")
 
@@ -200,11 +318,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  defp edge({pipe, n}) do
+  defp edge(pipe, id) do
     pipe = stringified(pipe)
 
     %{
-      id: "p#{n}",
+      id: id,
       from: pipe["from"],
       to: pipe["to"],
       on: pipe["on"],
@@ -273,13 +391,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
-  groups' order, pipes in the edges' order, and `"placed" => true` in its `metadata`, so the next
-  load keeps the groups where they are.
+  groups' order, pipes in the edges' order, and in its `metadata` `"placed" => true` and the
+  edges' ids (`"pipe_ids"`), so the next load keeps the groups where they are and every pipe its id.
   """
   @spec to_draft(map()) :: map()
   def to_draft(document) do
     kept = get_in(plain(document.meta), ["draft"]) || %{}
-    metadata = Map.put(kept["metadata"] || %{}, "placed", true)
+
+    metadata =
+      Map.merge(kept["metadata"] || %{}, %{
+        "placed" => true,
+        "pipe_ids" => Enum.map(document.edges, &field(&1, :id))
+      })
 
     groups = Enum.map(document.containers, &group/1)
 
@@ -301,16 +424,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     })
   end
 
-  # The workflow's own run limit is set where its trigger is (`TriggerPart`), the rest of its
+  # The workflow's own run limit is set where its trigger is (`TriggerPart`), and always rides in
+  # the saved draft, empty included, so `:save_draft` keeps it on the workflow; the rest of its
   # limits ride in the graph's meta.
-  defp limits([node | _rest], kept) do
-    rest = Map.delete(kept["limits"] || %{}, "max_run_seconds")
-
-    case TriggerPart.run_limit(plain(node)) do
-      nil -> rest
-      seconds -> Map.put(rest, "max_run_seconds", seconds)
-    end
-  end
+  defp limits([node | _rest], kept),
+    do: Map.put(kept["limits"] || %{}, "max_run_seconds", TriggerPart.run_limit(plain(node)))
 
   defp limits([], kept), do: kept["limits"] || %{}
 
@@ -376,24 +494,30 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   # A stored problem names its step by id and its pipe by place; the builder pins it on the node
-  # or the edge, and a group's problem names the group in its sentence.
+  # or on the edge at that place, and a group's problem names the group in its sentence.
   defp pinned(problems, document) do
     names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+
+    pipes =
+      document.edges
+      |> Enum.map(&field(&1, :id))
+      |> Enum.with_index(1)
+      |> Map.new(fn {id, n} -> {n, id} end)
 
     Enum.map(problems, fn problem ->
       problem = stringified(problem)
 
       %{message: problem["message"], level: :error}
-      |> pin(problem, names)
+      |> pin(problem, %{names: names, pipes: pipes})
     end)
   end
 
-  defp pin(found, %{"step" => step}, _names) when is_binary(step), do: Map.put(found, :node, step)
+  defp pin(found, %{"step" => step}, _at) when is_binary(step), do: Map.put(found, :node, step)
 
-  defp pin(found, %{"pipe" => n}, _names) when is_integer(n),
-    do: Map.put(found, :edge, "p#{n}")
+  defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
+    do: Map.put(found, :edge, pipes[n])
 
-  defp pin(found, %{"group" => group}, names) when is_binary(group) do
+  defp pin(found, %{"group" => group}, %{names: names}) when is_binary(group) do
     name = Map.get(names, group, group)
 
     found
@@ -401,7 +525,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> Map.put(:message, gettext("%{group}: %{message}", group: name, message: found.message))
   end
 
-  defp pin(found, _problem, _names), do: found
+  defp pin(found, _problem, _at), do: found
 
   @impl true
   def check(op, document, _ctx), do: rule(op, document)
@@ -453,8 +577,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp rule(%{kind: kind, item: item}, _document) when kind in [:add_edge, :set_edge],
-    do: pipe_rule(plain(item))
+  defp rule(%{kind: kind, item: item}, document) when kind in [:add_edge, :set_edge] do
+    pipe = plain(item)
+
+    with :ok <- ends_rule(pipe, document), do: pipe_rule(pipe)
+  end
 
   defp rule(_op, _document), do: :ok
 
@@ -508,6 +635,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  # A pipe joins two groups that sit on the canvas: a group inside a group has no pipes.
+  defp ends_rule(pipe, document) do
+    case Enum.all?([pipe["from"], pipe["to"]], &(is_nil(&1) or top_group?(document, &1))) do
+      true -> :ok
+      false -> {:error, ends_refusal()}
+    end
+  end
+
+  defp ends_refusal,
+    do:
+      gettext(
+        "A pipe joins two groups on the canvas. A group inside a group has no pipes; its result goes back to its parent."
+      )
+
+  defp top_group?(document, id),
+    do: Enum.any?(document.containers, &(field(&1, :id) == id and is_nil(field(&1, :parent))))
+
   defp pipe_rule(%{"from" => same, "to" => same} = item) when is_binary(same) do
     case item["max_visits"] do
       nil -> {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
@@ -548,6 +692,45 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp container?(document, id), do: Enum.any?(document.containers, &(field(&1, :id) == id))
 
+  @doc """
+  The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
+  is a plain pipe. Back to a group the run has already passed (one `from` is reached from), it
+  would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
+  with the two groups filled in. A line to its own group, or to or from a group inside a group,
+  is refused with the rule's sentence.
+  """
+  @impl true
+  def new_edge(from, to, document, _ctx) do
+    cond do
+      from == to ->
+        {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
+
+      not (top_group?(document, from) and top_group?(document, to)) ->
+        {:error, ends_refusal()}
+
+      reaches?(document, to, from) ->
+        {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
+
+      true ->
+        {:ok, %{"from" => from, "to" => to, "tone" => "plain"}}
+    end
+  end
+
+  # Whether the pipes lead from the group `start` to the group `target`.
+  defp reaches?(document, start, target) do
+    next = Enum.group_by(document.edges, &field(&1, :from), &field(&1, :to))
+    reaches?(next, [start], target, %{})
+  end
+
+  defp reaches?(_next, [], _target, _seen), do: false
+  defp reaches?(_next, [target | _rest], target, _seen), do: true
+
+  defp reaches?(next, [id | rest], target, seen) when is_map_key(seen, id),
+    do: reaches?(next, rest, target, seen)
+
+  defp reaches?(next, [id | rest], target, seen),
+    do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
+
   @impl true
   def new_node(%{type: type} = entry, document, _ctx) do
     case StepTypes.fetch(type) do
@@ -572,7 +755,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
-  # A step id is the type's last word, then the first free number: `http`, `http_2`.
+  # A step id is the type's last word, then the first free number: `http`, `http_2`. A group's
+  # key or a pipe's id is taken too, since every part of the canvas has its own id.
   defp step_id(type, document) do
     base =
       type
@@ -582,14 +766,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> String.trim("_")
       |> String.slice(0, 30)
 
-    taken = MapSet.new(document.nodes, &field(&1, :id))
-
-    Stream.iterate(1, &(&1 + 1))
-    |> Stream.map(fn
-      1 -> base
-      n -> "#{base}_#{n}"
-    end)
-    |> Enum.find(&(not MapSet.member?(taken, &1)))
+    taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+    free_name(base, taken)
   end
 
   @impl true

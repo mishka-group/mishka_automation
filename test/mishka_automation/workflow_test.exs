@@ -307,9 +307,6 @@ defmodule MishkaAutomation.WorkflowTest do
     assert {:ok, active} = act(ctx, still_paused, :resume)
     assert active.state == :active and is_nil(active.paused_reason)
 
-    assert {:error, _} =
-             MishkaAutomation.destroy_workflow(active, actor: ctx.publisher, tenant: ctx.site.id)
-
     assert {:error, _} = act(ctx, active, :archive, %{reason: String.duplicate("x", 501)})
     assert {:ok, archived} = act(ctx, active, :archive, %{reason: "Done"})
     assert archived.state == :archived and archived.archived_at

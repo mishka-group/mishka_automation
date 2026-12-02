@@ -30,8 +30,9 @@ defmodule MishkaAutomation.Defaults do
   were set. They are `automation.runs.max_seconds` (how long a run may take),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
-  published). A workflow's own
-  `limits.max_run_seconds` wins over them all (`run_limit/2`); `0` is no limit.
+  published). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
+  Settings tab or beside its trigger in the builder) wins over them all (`run_limit/2`); `0` is no
+  limit.
 
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
@@ -129,8 +130,8 @@ defmodule MishkaAutomation.Defaults do
   defp put_set(part, _key, _unset), do: part
 
   @doc """
-  How long a run may take, in seconds, `nil` for no limit: the workflow's own
-  `limits.max_run_seconds` when it set one, else `runs.max_seconds` of `defaults`; `0` is no limit.
+  How long a run may take, in seconds, `nil` for no limit: the workflow's own `max_run_seconds`
+  when it set one, else `runs.max_seconds` of `defaults`; `0` is no limit.
   """
   @spec run_limit(integer() | nil, t()) :: pos_integer() | nil
   def run_limit(own, %{runs: %{max_seconds: site}}) do

@@ -43,6 +43,9 @@ defmodule MishkaAutomation.Application do
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
 
+  # Track C: One workflow's own tabs and "More actions" entries (`admin:page:parts`).
+  @workflow_page [MishkaAutomation.Plugins.WorkflowPage]
+
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
   left out of it never registers, so the event it listens on never reaches it. The builder's are
@@ -59,6 +62,7 @@ defmodule MishkaAutomation.Application do
         @run_page ++
         @sidebar_menus ++
         @step_type_page ++
+        @workflow_page ++
         @templates_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
