@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Plugins.SaveTemplate do
   @moduledoc """
-  "Save as a template" on One workflow (#56, #34), registered on `"admin:page:parts"` for the page
+  "Save as a template" on One workflow (#56, #34), registered on `"dashboard:page_parts"` for the page
   `automation.workflow` like any other extension's parts:
 
     * `:menu_item` `save_template` (50, in "More actions"), which opens the window;
@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Plugins.SaveTemplate do
   under "Saved here".
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 20}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 20}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Template.SaveWindow

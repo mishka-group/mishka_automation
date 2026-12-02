@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Plugins.TemplatesPage do
   @moduledoc """
-  The Templates page's (#34) own parts, registered on `"admin:page:parts"`
+  The Templates page's (#34) own parts, registered on `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.templates` like any other
   extension's:
 
@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Plugins.TemplatesPage do
   The context of every part is `%{actor:, site_id:}`.
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 10}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @page "automation.templates"
