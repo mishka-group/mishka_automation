@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     assert has_element?(
              view,
-             ~s([data-testid=workflow-follow-run][href="/admin/dashboard/automation/runs/#{run.id}"])
+             ~s([data-testid=workflow-follow-run][href="/admin/dashboard/automation/runs/#{run.id}?follow=newest"])
            )
   end
 
@@ -206,7 +206,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     assert has_element?(
              view,
-             ~s([data-testid=workflow-open-failed-run][href="/admin/dashboard/automation/runs/#{run.id}"])
+             ~s([data-testid=workflow-open-failed-run][href="/admin/dashboard/automation/runs/#{run.id}?step=fetch"])
            )
   end
 
@@ -330,26 +330,39 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   end
 
   describe "the Runs tab" do
-    test "its runs with a count on each result, a result chosen, and the way to all of them",
-         ctx do
-      workflow = live!(ctx)
-      run!(ctx, workflow, %{state: "succeeded"})
-      run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
-      view = open(ctx.conn, workflow, "?tab=runs")
+    defp rows(view) do
+      render_async(view)
       render_async(view)
 
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=run-row]")
+      |> Enum.count()
+    end
+
+    test "the Runs page's table kept to this workflow, a count on each result, one result chosen",
+         ctx do
+      workflow = live!(ctx)
+      other = MishkaAutomation.publish_workflow!(draft!(ctx), ctx.opts)
+      run!(ctx, workflow, %{state: "succeeded"})
+      run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
+      run!(ctx, other, %{state: "succeeded"})
+      view = open(ctx.conn, workflow, "?tab=runs")
+
+      assert rows(view) == 2
       assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
       assert has_element?(view, "[data-testid=runs-result-all]", "2")
       assert has_element?(view, "[data-testid=runs-result-fail]", "1")
+      assert has_element?(view, "[data-testid=runs-result-ok]", "1")
       assert has_element?(view, "[data-testid=runs-result-sandbox]", "0")
 
       view |> element("[data-testid=runs-result-fail]") |> render_click()
-      render_async(view)
-      assert has_element?(view, "[data-testid=runs-row]", "failed at \"Fetch\"")
+      assert rows(view) == 1
+      assert has_element?(view, "[data-testid=run-row]", "Fetch")
 
       view |> element("[data-testid=runs-result-sandbox]") |> render_click()
-      render_async(view)
-      assert has_element?(view, "[data-testid=runs-empty]", "No run of this kind")
+      assert rows(view) == 0
 
       assert has_element?(
                view,
@@ -357,10 +370,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
     end
 
-    test "a workflow that never ran says so", ctx do
+    test "a workflow that never ran has no row and no way to all its runs", ctx do
       view = open(ctx.conn, draft!(ctx), "?tab=runs")
-      render_async(view)
-      assert has_element?(view, "[data-testid=runs-empty]", "No run yet")
+      assert rows(view) == 0
+      assert has_element?(view, "[data-testid=workflow-runs-sub]", "It has not run yet.")
       refute has_element?(view, "[data-testid=runs-all]")
     end
   end

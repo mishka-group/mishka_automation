@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @impl true
+  def update(%{heard: _message}, socket), do: {:ok, socket}
   def update(%{changed: true}, socket), do: {:ok, socket}
   def update(%{dirty: dirty?}, socket), do: {:ok, assign(socket, :dirty, dirty?)}
   def update(%{retry: "choices"}, socket), do: {:ok, read(socket)}

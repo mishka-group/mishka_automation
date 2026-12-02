@@ -26,7 +26,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     * `:header_action`: buttons after the page's own, pressed through their `handle`;
     * `:banner`: drawn under the state's banner.
 
-  Every part is given the context `%{actor:, site_id:, record: workflow}`.
+  Every part is given the context `%{actor:, site_id:, record: workflow}`. A message the page
+  does not handle itself (a tab's gervaz form saved, its Undo, a broadcast it follows) is handed to
+  the shown tab as `heard: message`, so a tab LiveComponent answers its own.
 
   ## Live
 
@@ -82,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       |> Windows.attach(start_over: :form_round, outside: ["workflow-settings"])
       |> Toast.attach()
+      |> MishkaGervaz.Table.Realtime.attach()
 
     {:ok, new_socket}
   end
@@ -501,9 +504,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       when workflow != nil do
     case ours?(message, workflow) do
-      true -> {:noreply, LivePage.soon(socket, &__MODULE__.refresh/1)}
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &__MODULE__.refresh/1)}
       false -> {:noreply, socket}
     end
+  end
+
+  def handle_info(message, %{assigns: %{tab: %{component: tab, key: key}}} = socket)
+      when tab != nil do
+    send_update(tab, id: "workflow-tab-" <> key, heard: message)
+    {:noreply, socket}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}

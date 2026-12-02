@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page}
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
@@ -144,7 +146,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         </div>
         <div class="flex flex-wrap gap-2">
           <.link
-            navigate={Routes.run_path(@banner.run.id)}
+            navigate={RunPage.path(@banner.run.id, %{"step" => @banner.run.current_step_id})}
             class={[@b2, @rose]}
             data-testid="workflow-open-failed-run"
           >
@@ -235,7 +237,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         </div>
       </div>
       <.link
-        navigate={Routes.run_path(@banner.run.id)}
+        navigate={RunPage.path(@banner.run.id, %{"follow" => "newest"})}
         class={[@b2, "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"]}
         data-testid="workflow-follow-run"
       >
@@ -582,17 +584,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-does">
             {Page.step_summary(@it.type)}
           </p>
-          <.link
+          <StepTypeParts.type_link
             :if={@it.type}
-            navigate={Routes.step_type_path(@it.type)}
-            class={[
-              "mt-1.5 inline-block text-[12px] font-bold text-[#4f4bcc] no-underline",
-              Components.mono_font()
-            ]}
-            data-testid="step-drawer-type"
-          >
-            {@it.type}
-          </.link>
+            key={@it.type}
+            class={["mt-1.5 inline-block text-[12px]", Components.mono_font()]}
+            testid="step-drawer-type"
+          />
         </section>
         <section data-testid="step-drawer-numbers">
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">

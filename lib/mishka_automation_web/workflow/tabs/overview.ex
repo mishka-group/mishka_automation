@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
+  def update(%{heard: _message}, socket), do: {:ok, socket}
   def update(%{changed: true}, socket), do: {:ok, socket |> read(:activity) |> read(:latest)}
   def update(%{retry: key}, socket), do: {:ok, read(socket, Map.get(@blocks, key))}
 

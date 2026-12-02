@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
+  def update(%{heard: _message}, socket), do: {:ok, socket}
   def update(%{changed: true}, socket), do: {:ok, read(socket)}
   def update(%{retry: "history"}, socket), do: {:ok, read(socket)}
 
