@@ -90,6 +90,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
               id={"run-card-left-" <> @card.id}
               at={@card.until}
               done={gettext("its time is up")}
+              warn={MishkaAutomationWeb.Decisions.Parts.warn()}
+              class="data-warning:font-extrabold data-warning:text-[#8a5a00]"
             /> {gettext("left")}
           </div>
         </div>

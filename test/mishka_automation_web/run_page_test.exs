@@ -272,6 +272,13 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert has_element?(other, "[data-testid=run-panel][data-panel=finished]")
     end
 
+    test "the card's time left turns amber in the browser under an hour", ctx do
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
+
+      assert has_element?(view, ~s([data-testid=run-card] time[data-warn="3600"]))
+      refute has_element?(view, "[data-testid=run-card] time[data-warning]")
+    end
+
     test "Reject needs a reason, then stops the run", ctx do
       {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
 

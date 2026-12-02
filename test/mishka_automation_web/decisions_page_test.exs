@@ -33,6 +33,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
@@ -122,6 +124,38 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   end
 
   defp reload_run(ctx, run), do: MishkaAutomation.get_run!(run.id, ctx.opts)
+
+  test "a card's time left turns amber in the browser under an hour", ctx do
+    soon = run!(ctx, "Soon", [ask("ask", "Approve the soon post")])
+    run!(ctx, "Later", [ask("ask", "Approve the later post")])
+
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(run_id == ^soon.id)
+    |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+    |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), 600)})
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    soon_card = element(view, "[data-testid=deck-card]", "soon post")
+    later_card = element(view, "[data-testid=deck-card]", "later post")
+
+    assert render(soon_card) =~ ~s(data-warn="3600")
+
+    assert soon_card
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("time[data-warning]")
+           |> Enum.count() == 1
+
+    assert render(later_card) =~ ~s(data-warn="3600")
+
+    assert later_card
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("time[data-warning]")
+           |> Enum.empty?()
+  end
 
   test "the first waiting card is chosen; a tab change clears it; each tab says when it is empty",
        ctx do
