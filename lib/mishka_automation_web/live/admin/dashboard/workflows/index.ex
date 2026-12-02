@@ -18,7 +18,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   realtime (`MishkaGervaz.Table.Realtime`).
 
   What the filter row offers (the projects with their counts, and the people who may make
-  workflows) is read once, after the page connects.
+  workflows) is read once, after the page connects. The count of sites a master on All sites
+  reads in the line under the title is every active site's, from the site cache
+  (`MishkaCmsCore.Runtime.States.SiteState`), so it is right before the page connects and counts a
+  site that has no project yet.
 
   ## Telemetry
 
@@ -45,6 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
@@ -80,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:picked, nil)
       |> assign(:bulk_error, nil)
       |> assign(:choices, %{projects: [], sites: [], counts: %{}, people: []})
+      |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_site, nil)
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
       |> Toast.attach()
