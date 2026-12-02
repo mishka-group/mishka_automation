@@ -73,9 +73,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, "[data-testid=template-card-check_addresses]")
     refute has_element?(view, "[data-testid=template-card-watch_site]")
 
-    view
-    |> element("[data-testid=templates-search]")
-    |> render_blur(%{"value" => "nothing like it"})
+    view |> element("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
 
     assert has_element?(view, "[data-testid=templates-empty]", "No template matches")
 

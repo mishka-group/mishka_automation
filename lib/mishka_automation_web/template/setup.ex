@@ -99,7 +99,12 @@ defmodule MishkaAutomationWeb.Template.Setup do
     |> assign(:try_steps, Try.steps(entry, nil, []))
   end
 
-  defp stepped(socket, step) when step in 1..4, do: assign(socket, :step, step)
+  # A step opened from the address counts the steps before it as done.
+  defp stepped(socket, step) when step in 1..4 do
+    done = Enum.uniq(socket.assigns.done ++ Enum.to_list(1..(step - 1)//1))
+    assign(socket, step: step, done: done)
+  end
+
   defp stepped(socket, _step), do: assign(socket, :step, 1)
 
   ## What the page hands on
@@ -232,6 +237,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp create(socket), do: socket
 
+  # The sentences of a refused action, without the error's own heading; the whole error otherwise.
+  defp sentence(%{errors: [_ | _] = errors} = error, resource) do
+    case errors |> Enum.map(&Map.get(&1, :message)) |> Enum.filter(&is_binary/1) do
+      [] -> MishkaGervaz.Errors.format_flash_message(error, resource)
+      messages -> messages |> Enum.uniq() |> Enum.join(" ")
+    end
+  end
+
   defp sentence(error, resource), do: MishkaGervaz.Errors.format_flash_message(error, resource)
 
   defp site_id(socket), do: socket.assigns.context[:site_id]
@@ -320,8 +333,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
       </div>
 
       <div :if={@step == 3} class="mk-in" data-testid="template-step-fill">
-        <div class="mt-4 text-[10.5px] font-bold text-[#6f6d68]">{gettext("A few questions")}</div>
-        <div :if={@entry.questions} class="mt-2" data-testid="template-questions">
+        <div
+          :if={is_nil(@entry.questions)}
+          class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
+        >
+          {gettext("A few questions")}
+        </div>
+        <div :if={@entry.questions} class="mt-4" data-testid="template-questions">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={answers_form_id(assigns)}

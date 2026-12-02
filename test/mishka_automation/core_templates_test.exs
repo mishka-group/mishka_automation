@@ -55,7 +55,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   test "every core template builds, publishes and lists its steps", ctx do
     for module <- MishkaAutomation.Templates.Core.templates() do
       workflow = make(ctx, module.key(), %{})
-      assert workflow.draft_problems == [], "#{module.key()} builds"
+      assert workflow.draft_problems == [], "#{module.key()}: #{inspect(workflow.draft_problems)}"
 
       assert {:ok, %{state: :active}} =
                MishkaAutomation.publish_workflow(workflow, %{}, ctx.opts)

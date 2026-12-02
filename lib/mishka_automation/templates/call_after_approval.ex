@@ -129,7 +129,6 @@ defmodule MishkaAutomation.Templates.CallAfterApproval do
             "method" => "POST",
             "connection" => @connection,
             "url" => answers.path,
-            "headers" => %{"content-type" => "application/json"},
             "body" => ~s({"source": "mishka-automation"})
           }
         }

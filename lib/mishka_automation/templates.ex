@@ -217,12 +217,12 @@ defmodule MishkaAutomation.Templates do
     wanted = for %{kind: :connection, name: name} <- needs, do: String.downcase(name)
 
     case wanted do
-      [] -> MapSet.new()
+      [] -> []
       names -> site_connections(site_id, actor, names)
     end
   end
 
-  defp connection_names(_needs, _site_id, _actor), do: MapSet.new()
+  defp connection_names(_needs, _site_id, _actor), do: []
 
   defp site_connections(site_id, actor, names) do
     MishkaAutomation.Connection
@@ -230,13 +230,13 @@ defmodule MishkaAutomation.Templates do
     |> Ash.Query.select([:name])
     |> Ash.read(tenant: site_id, actor: actor)
     |> case do
-      {:ok, rows} -> MapSet.new(rows, &String.downcase(to_string(&1.name)))
-      {:error, _error} -> MapSet.new()
+      {:ok, rows} -> Enum.map(rows, &String.downcase(to_string(&1.name)))
+      {:error, _error} -> []
     end
   end
 
   defp connected?(%{kind: :connection, name: name}, names),
-    do: MapSet.member?(names, String.downcase(name))
+    do: String.downcase(name) in names
 
   defp connected?(%{kind: :extension, app: app}, _names),
     do: Application.spec(app, :vsn) != nil

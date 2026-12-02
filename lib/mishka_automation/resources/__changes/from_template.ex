@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Templates
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -109,10 +110,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     end
   end
 
-  defp editable(query, %{site_id: nil}), do: query
-
   defp editable(query, actor) do
-    case AccessPermissions.match?(actor, %{}, permissions: @all) do
+    case AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all) do
       true ->
         query
 
