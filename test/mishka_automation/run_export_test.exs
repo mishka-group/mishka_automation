@@ -125,12 +125,13 @@ defmodule MishkaAutomation.RunExportTest do
 
     assert %{state: :ready, count: 2} = Ash.get!(RunExport, export.id, ctx.opts)
 
-    assert [%{title: "Your export is ready", link: link}] =
+    assert [%{title: "Your export is ready", link: link} = notice] =
              Notification
              |> Ash.Query.filter(user_id == ^ctx.admin.id)
              |> Ash.read!(authorize?: false, tenant: ctx.site.id)
 
     assert link == MishkaAutomationWeb.Routes.export_path(export.id)
+    assert MishkaCmsCore.Notify.download?(notice), "the bell's link is not a file download"
   end
 
   test "a file is swept after 7 days", ctx do
