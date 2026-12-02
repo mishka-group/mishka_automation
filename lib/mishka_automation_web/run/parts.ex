@@ -6,11 +6,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   @moduledoc """
   How One run's page (#57) draws, as function components the page and its tabs share:
 
-    * `lane/1`, the step lane: a round stop per step, its state pill and meta line under it, eight
-      states (#57's table: Done, Kept from before, Running, Waiting, Failed, Stopped here,
-      Skipped, Not reached). `MishkaAutomationWeb.Components.lane/1` draws five; this one is
-      the page's until the core has a stepper (`# core:` in the handoff);
-    * `step_pill/1`, a step's state pill;
+    * the step lane and a step's state pill are the core's `MishkaCmsCoreWeb.Live.Admin.Stepper`
+      (#57's eight states), drawn from `MishkaAutomationWeb.Run.Page.lane/1`;
     * `record_head/1`, the head of the step record;
     * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Plugins.RunPage`
       registers them as `automation.run` `:tab` parts);
@@ -26,144 +23,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Page
+  alias MishkaCmsCoreWeb.Live.Admin.Stepper
 
   @cut 1200
-
-  ## The lane
-
-  @doc "The words and tone of a step's state."
-  @spec step_state(atom()) :: %{label: String.t(), tone: atom()}
-  def step_state(:done), do: %{label: gettext("Done"), tone: :ok}
-  def step_state(:kept), do: %{label: gettext("Kept from before"), tone: :mute}
-  def step_state(:run), do: %{label: gettext("Running"), tone: :info}
-  def step_state(:wait), do: %{label: gettext("Waiting"), tone: :warn}
-  def step_state(:fail), do: %{label: gettext("Failed"), tone: :bad}
-  def step_state(:stopped), do: %{label: gettext("Stopped here"), tone: :mute}
-  def step_state(:skipped), do: %{label: gettext("Skipped"), tone: :mute}
-  def step_state(_todo), do: %{label: gettext("Not reached"), tone: :mute}
-
-  @doc "The pill of a step's state."
-  attr(:state, :atom, required: true)
-  attr(:testid, :string, default: nil)
-
-  def step_pill(assigns) do
-    assigns = assign(assigns, :entry, step_state(assigns.state))
-    assigns = assign(assigns, :t, Design.tone(assigns.entry.tone))
-
-    ~H"""
-    <span
-      class={[
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
-        @t.bg,
-        @t.fg
-      ]}
-      data-testid={@testid}
-      data-state={@state}
-    >
-      <span class={[
-        "h-1.5 w-1.5 flex-none rounded-full",
-        @t.dot,
-        @state == :run && "mk-pulse-i",
-        @state == :wait && "mk-pulse-a"
-      ]}></span>
-      {@entry.label}
-    </span>
-    """
-  end
-
-  @doc """
-  The step lane: one round stop per step, left to right (top to bottom on a phone), its name, its
-  state pill and its meta line under it. The step whose record is open has a ring; a press on a
-  stop sends `event` with `phx-value-step`.
-  """
-  attr(:steps, :list, required: true)
-  attr(:selected, :string, default: nil)
-  attr(:event, :string, default: "pick_step")
-
-  def lane(assigns) do
-    ~H"""
-    <ol
-      class="m-0 flex list-none flex-col gap-3 p-0 sm:flex-row sm:items-start sm:gap-0 sm:overflow-x-auto"
-      data-testid="run-lane"
-    >
-      <li
-        :for={{step, index} <- Enum.with_index(@steps)}
-        class="flex min-w-0 items-center gap-3 sm:min-w-[110px] sm:flex-[1_1_0] sm:flex-col sm:gap-0 sm:text-center"
-        data-testid={"run-lane-step-#{step.id}"}
-        data-state={step.state}
-      >
-        <div class="flex items-center sm:w-full">
-          <span class={[
-            "hidden h-[3px] flex-1 sm:block",
-            index == 0 && "bg-transparent",
-            index > 0 && line(step.state)
-          ]} />
-          <button
-            type="button"
-            phx-click={@event}
-            phx-value-step={step.id}
-            aria-pressed={to_string(step.id == @selected)}
-            aria-label={gettext("Show the record of this step")}
-            title={step.name}
-            data-testid={"run-lane-pick-#{step.id}"}
-            class={[
-              "relative flex size-11 flex-none cursor-pointer items-center justify-center rounded-full border-2 p-0",
-              stop(step.state),
-              step.id == @selected && "ring-2 ring-[#6d69e6] ring-offset-2",
-              step.state == :wait && "mk-pulse-a"
-            ]}
-          >
-            <Components.glyph name={icon(step.state)} size={18} />
-            <span
-              :if={step.state == :run}
-              class="absolute -inset-[5px] animate-spin rounded-full border-2 border-transparent border-t-[#6d69e6]"
-            />
-          </button>
-          <span class={[
-            "hidden h-[3px] flex-1 sm:block",
-            index == length(@steps) - 1 && "bg-transparent",
-            index < length(@steps) - 1 && line(Enum.at(@steps, index + 1).state),
-            index < length(@steps) - 1 && Enum.at(@steps, index + 1).state == :run && "mk-stripes"
-          ]} />
-        </div>
-        <div class="min-w-0 sm:mt-2 sm:px-1">
-          <div class="truncate text-[12px] font-bold text-[#17161a]">{step.name}</div>
-          <div class="mt-1"><.step_pill state={step.state} /></div>
-          <div
-            :if={step.meta}
-            class="mt-1 text-[11px] font-semibold text-[#6f6d68]"
-            data-testid={"run-lane-meta-#{step.id}"}
-          >
-            {step.meta}
-          </div>
-        </div>
-      </li>
-    </ol>
-    """
-  end
-
-  defp line(state) when state in [:done, :kept, :run, :wait, :fail, :stopped],
-    do: "bg-[#1f9d6b]"
-
-  defp line(_state), do: "bg-[#e4e2dc]"
-
-  defp stop(:done), do: "border-[#1f9d6b] bg-[#e9f6ef] text-[#1f7a55]"
-  defp stop(:kept), do: "border-[#bfe3cf] bg-[#f3faf6] text-[#5c8f75]"
-  defp stop(:run), do: "border-[#6d69e6] bg-[#f2f1fc] text-[#4f4bcc]"
-  defp stop(:wait), do: "border-[#e0a23a] bg-[#fdf3dc] text-[#8a5a00]"
-  defp stop(:fail), do: "border-[#c8546d] bg-[#fbeef1] text-[#a23a52]"
-  defp stop(:stopped), do: "border-[#a8a5a0] bg-[#f2f1ec] text-[#5c5a54]"
-  defp stop(:skipped), do: "border-dashed border-[#d6d3cb] bg-[#faf9f6] text-[#b2afa8]"
-  defp stop(_todo), do: "border-[#e4e2dc] bg-white text-[#9a978e]"
-
-  defp icon(:done), do: "check"
-  defp icon(:kept), do: "check"
-  defp icon(:run), do: "play"
-  defp icon(:wait), do: "user"
-  defp icon(:fail), do: "warn"
-  defp icon(:stopped), do: "pause"
-  defp icon(:skipped), do: "x"
-  defp icon(_todo), do: "clock"
 
   ## The panel under the lane
 
@@ -491,7 +353,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <.step_pill state={@step.state} testid="run-record-state" />
+        <Stepper.pill state={@step.state} testid="run-record-state" />
         <Components.chip testid="run-record-time">{time_chip(@step)}</Components.chip>
         <Components.chip :if={@step.step_run && @step.step_run.recorded} testid="run-record-recorded">
           {gettext("recorded, not done")}
