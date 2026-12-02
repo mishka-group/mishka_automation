@@ -120,10 +120,17 @@ defmodule MishkaAutomation.StepType do
   """
   @callback preview(settings :: struct() | nil, context :: map()) :: map()
 
+  @doc """
+  The guarded_struct module of what a step of this type hands to the next step, its `output`, which
+  a later step reads by the step's output name. The One step type page shows it as code
+  (`MishkaAutomation.StepType.Output`); without it the page says the type does not tell.
+  """
+  @callback output() :: module()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2
+  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2, output: 0
 
   defmacro __using__(opts) do
     %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =

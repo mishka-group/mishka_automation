@@ -19,6 +19,28 @@ defmodule MishkaAutomation.StepTypes.Approval do
 
   alias MishkaAutomation.StepTypes.Human
 
+  defmodule Output do
+    @moduledoc "What an approval hands on: the person's answer."
+    use GuardedStruct
+
+    guardedstruct do
+      field :answer, String.t(),
+        derives: "validate(optional=[enum=String[approved::rejected]])",
+        doc: "approved or rejected."
+
+      field :note, String.t(), derives: "validate(optional=[string])", doc: "What they wrote."
+      field :by, String.t(), derives: "validate(optional=[string])", doc: "Who answered."
+
+      field :timeout, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "True when nobody answered in time."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "The person's answer."
+  def output, do: Output
+
   @impl MishkaAutomation.StepType
   def label, do: gettext("Ask for approval")
 
