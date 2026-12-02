@@ -72,10 +72,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   test "the page lists the workflows with their state, newest first", ctx do
+    view = open(ctx.conn)
+    assert has_element?(view, "[data-testid=workflows-first]", "It starts as a draft.")
+
     workflow(ctx, "Older")
     workflow(ctx, "Newer", false)
 
     view = open(ctx.conn)
+    refute has_element?(view, "[data-testid=workflows-first]")
 
     assert has_element?(view, "h1", "Workflows")
     assert names(view) == ["Newer", "Older"]
@@ -208,6 +212,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert project_id == shop.id
       assert render(view) =~ "was created as a draft."
+    end
+
+    test "the empty page gives the first step, and says a project is made with it", ctx do
+      view = open(ctx.conn)
+
+      assert has_element?(view, "[data-testid=workflows-first]", "Create your first workflow")
+      assert has_element?(view, "[data-testid=workflows-first]", "One named General is made")
+      assert has_element?(view, "[data-testid=workflows-first-new]")
     end
 
     test "a person who may not make a project is told whom to ask, and offered no field", ctx do

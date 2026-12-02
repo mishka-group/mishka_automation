@@ -60,3 +60,4 @@
 - One workflow's Triggers tab: a card per trigger with its switch (at once), code box and Copy, Send a test (a sandbox run), Edit, and remove with Undo; Add a trigger opens its form; a webhook's secret is shown once. Settings has a Triggers part: the kinds with their counts, the site's trigger defaults, and the live signal log with Hold and Follow again.
 - A new workflow can make its project: on a site with no project, New workflow names one, made with the draft, with its maker as the first publisher.
 - A site gets its first project, "General", from its first workflow when that workflow names none, with the workflow's maker as its first publisher; New workflow offers the name already filled in.
+- The Workflows page with no workflow yet shows its first step, "Create your first workflow", which opens New workflow and says when a General project is made with it.

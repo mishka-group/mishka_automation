@@ -85,7 +85,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         sites: [],
         counts: %{},
         people: [],
-        may_make_project: false
+        may_make_project: false,
+        loaded?: false
       })
       |> assign(:new_site, nil)
       |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
@@ -607,6 +608,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         ),
       sites: sites(user),
       may_make_project: may_make_project?(user),
+      loaded?: true,
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
       people: people(members, user)
     }
@@ -708,6 +710,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: for(%{site_id: ^site_id} = project <- choices.projects, do: {project.name, project.id})
 
   def site_projects(%{choices: choices}), do: Enum.map(choices.projects, &{&1.name, &1.id})
+
+  @doc """
+  Whether the page shows its first step, "Create your first workflow": what it offers is read, no
+  filter is on, and none of the projects the person sees holds a workflow yet.
+  """
+  def first_workflow?(%{choices: %{loaded?: true, counts: counts}, params: params}),
+    do: Enum.sum(Map.values(counts)) == 0 and Map.take(params, @filters) |> Enum.all?(&blank?/1)
+
+  def first_workflow?(_assigns), do: false
+
+  defp blank?({_name, value}), do: value in [nil, ""]
 
   @doc false
   def window_ids, do: %{new: @new_window, run: @run_window, bulk: @bulk_window}
