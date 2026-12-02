@@ -60,3 +60,4 @@
 - One workflow's Triggers tab: a card per trigger with its switch (at once), code box and Copy, Send a test (a sandbox run), Edit, and remove with Undo; Add a trigger opens its form; a webhook's secret is shown once. Settings has a Triggers part: the kinds with their counts, the site's trigger defaults, and the live signal log with Hold and Follow again.
 - The bell's "Your export is ready" downloads the file in place, so the page that was open stays live.
 - A decision card's time left (Decisions and One run's waiting panel) turns amber in the browser once less than an hour is left, as it ticks.
+- One workflow asks "Discard your changes?" before it changes tab while its Settings tab holds changes.
