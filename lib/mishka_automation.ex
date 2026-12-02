@@ -92,5 +92,11 @@ defmodule MishkaAutomation do
 
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
+
+    # Track A
+    resource MishkaAutomation.RunExport do
+      define :make_run_export, action: :make
+      define :get_run_export, action: :read, get_by: :id
+    end
   end
 end

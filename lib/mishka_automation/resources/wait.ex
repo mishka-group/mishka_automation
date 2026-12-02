@@ -28,7 +28,11 @@ defmodule MishkaAutomation.Wait do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban],
-    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track A
+      MishkaAutomation.Resources.Fragments.WaitCards
+    ]
 
   postgres do
     table "mishka_automation_waits"

@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.MakeExport do
+  @moduledoc """
+  Makes the file of a `MishkaAutomation.RunExport` (`MishkaAutomation.Run.Export.make/2`).
+
+  In `:make` a site user may ask only in their own site. Today and the last 7 days are made there
+  and then, as the person who asks. The last 30 days are left `making`, and once the request is
+  written its `:build` job is queued (`AshOban.run_trigger/3`).
+
+  In `:build` the job makes the file as the person who asked (read again with their permissions,
+  `MishkaAutomation.Engine.Actor`) and tells them in the bell, "Your export is ready", with its
+  link (`MishkaCmsCore.Notify`).
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Run.Export
+
+  @made [:mishka_cms, :automation_export, :made]
+
+  @doc "The telemetry event of a file made, see `MishkaAutomation.RunExport`."
+  @spec made_event() :: [atom()]
+  def made_event, do: @made
+
+  @impl true
+  def change(%{action: %{name: :make}} = changeset, _opts, context) do
+    actor = context.actor
+
+    cond do
+      not own_site?(actor, changeset.tenant) ->
+        Ash.Changeset.add_error(changeset,
+          field: :range,
+          message: gettext("You can export only the runs of your own site.")
+        )
+
+      Ash.Changeset.get_attribute(changeset, :range) == :month ->
+        Ash.Changeset.after_action(changeset, fn _changeset, export ->
+          AshOban.run_trigger(export, :build, tenant: export.site_id)
+          {:ok, export}
+        end)
+
+      true ->
+        Ash.Changeset.before_action(changeset, &made(&1, actor))
+    end
+  end
+
+  def change(changeset, _opts, _context) do
+    changeset
+    |> Ash.Changeset.before_action(fn changeset ->
+      case MishkaAutomation.Engine.Actor.lookup(%{"id" => changeset.data.user_id}) do
+        {:ok, maker} when not is_nil(maker) -> made(changeset, maker)
+        _gone -> Ash.Changeset.change_attribute(changeset, :state, :failed)
+      end
+    end)
+    |> Ash.Changeset.after_action(fn _changeset, export ->
+      tell(export)
+      {:ok, export}
+    end)
+  end
+
+  defp own_site?(nil, _tenant), do: false
+  defp own_site?(%{site_id: nil}, _tenant), do: true
+  defp own_site?(%{site_id: site_id}, tenant), do: site_id == tenant
+
+  defp made(changeset, maker) do
+    {:ok, export} = Ash.Changeset.apply_attributes(changeset)
+    {body, count} = Export.make(export, maker)
+
+    :telemetry.execute(@made, %{runs: count, bytes: byte_size(body)}, %{
+      range: export.range,
+      format: export.format,
+      site_id: export.site_id
+    })
+
+    Ash.Changeset.force_change_attributes(changeset, body: body, count: count, state: :ready)
+  end
+
+  defp tell(%{state: :ready} = export) do
+    MishkaCmsCore.Notify.deliver(
+      %{
+        type: "automation:runs:export_ready",
+        title: gettext("Your export is ready"),
+        body:
+          ngettext(
+            "A file with %{count} run. The link works for 7 days.",
+            "A file with %{count} runs. The link works for 7 days.",
+            export.count
+          ),
+        icon: "download",
+        link: MishkaAutomationWeb.Routes.export_path(export.id),
+        source: "mishka_automation"
+      },
+      user: export.user_id,
+      site_id: export.site_id
+    )
+  end
+
+  defp tell(_export), do: :ok
+end

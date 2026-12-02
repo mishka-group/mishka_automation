@@ -1,0 +1,354 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Run.List do
+  @moduledoc """
+  What the Runs page (#29) and the Runs tab of One workflow (#56) read of `MishkaAutomation.Run`
+  beyond a run's own fields, for the `:list` and `:master_list` reads
+  (`MishkaAutomation.Resources.Fragments.RunsAdmin`):
+
+    * `filter/2`, the filters of the list, each from an argument of the read: the words of the
+      search (`q`), the state (`state`, the words of #29's State select), the project
+      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`)
+      and the workflow (`workflow_id`). They add up. What another extension filters on is
+      `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
+    * `loads/1`, what one row loads: its shown state, the person who started it (for
+      `MishkaAutomation.Resources.Calculations.StartedByText.text/2`), the step it is at, its
+      workflow with its project, and its site.
+    * `tiles/2`, the five tiles above the list and the line under its heading, from one grouped
+      read of runs, one of open decision cards and one count of workflows.
+
+  The words of the address are fixed here, so the page, the export and a plugin say the same:
+  `states/0`, `starters/0` and `ranges/0`.
+
+  ## Search
+
+  Every word must match the workflow's name, its project's name, the name of what started the run
+  (`started_by_label`) or, when it is a number with or without its thousands comma or a leading
+  `#` (`48214`, `48,214`, `#48,214`), the run's number. The address of the person who started a
+  run is not searched: a site's admin without the users area may not read it.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_runs, :tiles]` once the tiles are read, with the measurements
+      `:running`, `:waiting` and `:total`, and the metadata `:range` and `:site_id` (nil for every
+      site).
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Features, Run, Wait, Workflow}
+
+  @states %{
+    "running" => [:run],
+    "waiting" => [:wait],
+    "failed" => [:fail],
+    "finished" => [:ok, :asked],
+    "stopped" => [:stopped],
+    "sandbox" => [:sandbox]
+  }
+
+  @state_order ~w(running waiting failed finished stopped sandbox)
+
+  @starters [
+    {"hand", :person},
+    {"schedule", :schedule},
+    {"event", :event},
+    {"chat", :chat},
+    {"webhook", :webhook},
+    {"signal", :signal}
+  ]
+
+  @ranges ~w(today week month)
+  @tiles_event [:mishka_cms, :automation_runs, :tiles]
+  @filters_event "automation:runs:filters"
+
+  @doc "The words of the State filter, in the order the select lists them."
+  @spec states() :: [String.t()]
+  def states, do: @state_order
+
+  @doc "The shown states (`Run.shown_state`) a word of the State filter keeps."
+  @spec shown_states(String.t()) :: [atom()]
+  def shown_states(word), do: Map.get(@states, word, [])
+
+  @doc """
+  The words of the Started by filter with the kind each keeps, in the select's order. "A chat
+  message" is left out while chat is off (`MishkaAutomation.Features`).
+  """
+  @spec starters() :: [{String.t(), atom()}]
+  def starters do
+    Enum.reject(@starters, fn {word, _kind} -> word == "chat" and not Features.on?(:chat) end)
+  end
+
+  @doc "The time ranges: today, the last 7 days and the last 30 days."
+  @spec ranges() :: [String.t()]
+  def ranges, do: @ranges
+
+  @doc "The range a word names, `today` for any other."
+  @spec range(term()) :: String.t()
+  def range(word) when word in @ranges, do: word
+  def range(_word), do: "today"
+
+  @doc """
+  When `range` starts: the start of today (UTC) for `today`, seven and thirty days before `now`
+  for `week` and `month`.
+  """
+  @spec since(String.t(), DateTime.t()) :: DateTime.t()
+  def since(range, now \\ DateTime.utc_now())
+  def since("week", now), do: DateTime.add(now, -7, :day)
+  def since("month", now), do: DateTime.add(now, -30, :day)
+  def since(_today, now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+
+  @doc "The mishka_installer event another extension filters the list on, see `extra/2`."
+  @spec filters_event() :: String.t()
+  def filters_event, do: @filters_event
+
+  @doc "The telemetry event of the tiles read, see the moduledoc."
+  @spec tiles_event() :: [atom()]
+  def tiles_event, do: @tiles_event
+
+  @doc """
+  What one row of the list loads for `actor` (see the moduledoc). The workflow is read with its
+  `:read_any`, so a master's read of every site finds each run's workflow in its own site.
+  """
+  @spec loads(map() | nil) :: list()
+  def loads(actor) do
+    workflow =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, actor: actor)
+      |> Ash.Query.load(:project)
+
+    [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
+  end
+
+  @doc "Keeps the runs every filter in `args` names (see the moduledoc). A filter left out keeps all."
+  @spec filter(Ash.Query.t(), map()) :: Ash.Query.t()
+  def filter(query, args) do
+    query
+    |> search(args[:q])
+    |> state(args[:state])
+    |> project(args[:project_id])
+    |> starter(args[:by])
+    |> in_range(args[:range])
+    |> workflow(args[:workflow_id])
+    |> extra(args[:extra])
+  end
+
+  @doc "Keeps the runs every word of `text` finds (see the moduledoc)."
+  @spec search(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def search(query, text) when is_binary(text) do
+    text
+    |> String.split()
+    |> Enum.take(8)
+    |> Enum.reduce(query, &word/2)
+  end
+
+  def search(query, _text), do: query
+
+  defp word(word, query) do
+    like = "%" <> escape(word) <> "%"
+
+    case number(word) do
+      nil ->
+        Ash.Query.filter(
+          query,
+          ilike(workflow.name, ^like) or ilike(workflow.project.name, ^like) or
+            ilike(started_by_label, ^like)
+        )
+
+      number ->
+        Ash.Query.filter(
+          query,
+          number == ^number or ilike(workflow.name, ^like) or
+            ilike(workflow.project.name, ^like) or ilike(started_by_label, ^like)
+        )
+    end
+  end
+
+  defp number(word) do
+    digits = word |> String.trim_leading("#") |> String.replace(",", "")
+
+    case Integer.parse(digits) do
+      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
+      _other -> nil
+    end
+  end
+
+  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
+
+  defp state(query, word) when is_binary(word) do
+    case shown_states(word) do
+      [] -> query
+      shown -> Ash.Query.filter(query, shown_state in ^shown)
+    end
+  end
+
+  defp state(query, _word), do: query
+
+  defp project(query, id) when is_binary(id) and id != "",
+    do: Ash.Query.filter(query, workflow.project_id == ^id)
+
+  defp project(query, _id), do: query
+
+  defp starter(query, word) when is_binary(word) do
+    case List.keyfind(starters(), word, 0) do
+      {_word, kind} -> Ash.Query.filter(query, started_by_kind == ^kind)
+      nil -> query
+    end
+  end
+
+  defp starter(query, _word), do: query
+
+  defp in_range(query, range) when range in @ranges do
+    since = since(range)
+    Ash.Query.filter(query, inserted_at >= ^since)
+  end
+
+  defp in_range(query, _range), do: query
+
+  defp workflow(query, id) when is_binary(id) and id != "",
+    do: Ash.Query.filter(query, workflow_id == ^id)
+
+  defp workflow(query, _id), do: query
+
+  @doc """
+  Hands the query and the values another extension's filters have in the address (`values`, a
+  map of the filter's key to its value) to the `"automation:runs:filters"` event; each plugin
+  keeps the runs its own key asks for and hands the query on:
+
+      defmodule MyExtension.RunsFilter do
+        use MishkaInstaller.Event.Hook, event: "automation:runs:filters", initial: %{priority: 50}
+
+        @impl true
+        def call(%{query: query, values: %{"my_extension.channel" => channel}} = data),
+          do: {:reply, %{data | query: Ash.Query.filter(query, started_by_label == ^channel)}}
+
+        def call(data), do: {:reply, data}
+      end
+
+  The control a person sets it with is a `:filter` part of the page
+  (`MishkaCmsCoreWeb.Live.Admin.PageParts`).
+  """
+  @spec extra(Ash.Query.t(), map() | nil) :: Ash.Query.t()
+  def extra(query, values) when is_map(values) and map_size(values) > 0 do
+    case MishkaInstaller.Event.Hook.call(@filters_event, %{query: query, values: values}) do
+      %{query: %Ash.Query{} = filtered} -> filtered
+      _nothing -> query
+    end
+  end
+
+  def extra(query, _values), do: query
+
+  @typedoc "What the tiles and the heading say, see `tiles/2`."
+  @type tiles :: %{
+          running: non_neg_integer(),
+          waiting: non_neg_integer(),
+          oldest_until: DateTime.t() | nil,
+          failed: non_neg_integer(),
+          failed_workflows: non_neg_integer(),
+          well: non_neg_integer(),
+          well_share: float() | nil,
+          sandbox: non_neg_integer(),
+          total: non_neg_integer(),
+          workflows: non_neg_integer()
+        }
+
+  @doc """
+  The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
+  runs going now, open decision cards and the end of the oldest one, and in `opts[:range]` the
+  failed runs and the workflows they failed in, the runs that finished well and their share of
+  all, the sandbox runs and all runs; and the workflows in view. `opts[:workflow_id]` keeps them to
+  one workflow. Three reads, whatever the number of runs.
+  """
+  @spec tiles(map(), keyword()) :: tiles()
+  def tiles(user, opts \\ []) do
+    range = range(opts[:range])
+    since = since(range)
+    workflow_id = opts[:workflow_id]
+
+    runs = runs(user, since, workflow_id)
+    cards = cards(user, workflow_id)
+    total = runs.total
+
+    tiles =
+      runs
+      |> Map.merge(cards)
+      |> Map.put(:workflows, workflows(user, workflow_id))
+      |> Map.put(:well_share, if(total > 0, do: runs.well / total))
+
+    :telemetry.execute(
+      @tiles_event,
+      %{running: tiles.running, waiting: tiles.waiting, total: total},
+      %{range: range, site_id: user.site_id}
+    )
+
+    tiles
+  end
+
+  defp runs(user, since, workflow_id) do
+    in_range = Run |> Ash.Query.filter(inserted_at >= ^since) |> workflow(workflow_id)
+    failed = Ash.Query.filter(in_range, state == :failed)
+
+    aggregates = [
+      {:running, :count,
+       query: Run |> Ash.Query.filter(state in [:queued, :running]) |> workflow(workflow_id)},
+      {:total, :count, query: in_range},
+      {:failed, :count, query: failed},
+      {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
+      {:well, :count, query: Ash.Query.filter(in_range, state == :succeeded and not sandbox)},
+      {:sandbox, :count, query: Ash.Query.filter(in_range, state == :succeeded and sandbox)}
+    ]
+
+    counts =
+      Run
+      |> Ash.Query.for_read(read(user, :list), %{}, reader(user))
+      |> Ash.Query.unset([:sort, :load])
+      |> Ash.aggregate(aggregates, reader(user))
+      |> counted()
+
+    Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
+  end
+
+  defp cards(user, workflow_id) do
+    query =
+      Wait
+      |> Ash.Query.for_read(:cards, %{}, reader(user))
+      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> then(
+        &if(workflow_id, do: Ash.Query.filter(&1, run.workflow_id == ^workflow_id), else: &1)
+      )
+
+    counts =
+      query
+      |> Ash.aggregate([{:waiting, :count}, {:oldest_until, :min, field: :until}], reader(user))
+      |> counted()
+
+    %{waiting: Map.get(counts, :waiting) || 0, oldest_until: Map.get(counts, :oldest_until)}
+  end
+
+  defp workflows(_user, workflow_id) when is_binary(workflow_id), do: 1
+
+  defp workflows(user, _workflow_id) do
+    Workflow
+    |> Ash.Query.for_read(read(user, :lanes), %{}, reader(user))
+    |> Ash.Query.unset([:load])
+    |> Ash.Query.filter(state != :archived)
+    |> Ash.count(reader(user))
+    |> case do
+      {:ok, count} -> count
+      {:error, _error} -> 0
+    end
+  end
+
+  defp counted({:ok, counts}), do: counts
+  defp counted({:error, _error}), do: %{}
+
+  @doc "The read of `resource`'s list for `user`: `own` on one site, its master read on every site."
+  @spec read(map(), atom()) :: atom()
+  def read(%{site_id: nil}, :list), do: :master_list
+  def read(%{site_id: nil}, :lanes), do: :master_read
+  def read(_user, own), do: own
+
+  defp reader(user), do: [actor: user, tenant: user.site_id]
+end
