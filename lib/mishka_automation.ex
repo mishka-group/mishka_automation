@@ -78,6 +78,12 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Wait do
       define :list_waits, action: :read
       define :answer_wait, action: :answer, args: [:answer]
+      # Track D
+      define :deck_waiting, action: :deck_waiting
+      define :deck_answered, action: :deck_answered
+      define :deck_expired, action: :deck_expired
+      define :give_card, action: :give, args: [:to_id]
+      define :take_back_card, action: :take_back
     end
 
     resource MishkaAutomation.Version do
@@ -94,5 +100,11 @@ defmodule MishkaAutomation do
 
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
+
+    # Track A
+    resource MishkaAutomation.RunExport do
+      define :make_run_export, action: :make
+      define :get_run_export, action: :read, get_by: :id
+    end
   end
 end

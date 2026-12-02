@@ -174,6 +174,45 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert [%{id: "trigger", container: "start"}, %{id: "a", container: "start"}] = graph.nodes
   end
 
+  test "a draft the builder saved keeps its places on load, even groups stacked at the corner",
+       ctx do
+    stacked = %{
+      "groups" => [
+        %{"key" => "a", "name" => "A", "x" => 8, "y" => 8},
+        %{"key" => "b", "name" => "B", "x" => 8, "y" => 8}
+      ],
+      "pipes" => [%{"from" => "a", "to" => "b"}]
+    }
+
+    save = &MishkaAutomation.save_draft(ctx.workflow, &1, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, _saved} = save.(stacked)
+    {:ok, %{document: tidied}} = Document.load(ctx(ctx))
+    assert Graph.get(tidied, "b").x > 8
+
+    {:ok, _saved} = save.(Map.put(stacked, "metadata", %{"placed" => true}))
+    {:ok, %{document: kept}} = Document.load(ctx(ctx))
+    assert Enum.map(kept.containers, &{&1.x, &1.y}) == [{8, 8}, {8, 8}]
+  end
+
+  test "a draft read back from the graph says the builder placed it, and keeps its metadata",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    graph = %{graph | meta: put_in(graph.meta, ["draft", "metadata"], %{"owner" => "ops"})}
+
+    assert Document.to_draft(graph)["metadata"] == %{"owner" => "ops", "placed" => true}
+  end
+
+  test "a group stored past the stage's edge opens inside it", ctx do
+    draft = put_in(@draft, ["groups", Access.at(0), "x"], -120)
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert %{x: 8, y: 40} = Graph.get(graph, "collect")
+  end
+
   test "save writes the draft as the actor and pins what is wrong", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     [trigger, fetch | rest] = graph.nodes

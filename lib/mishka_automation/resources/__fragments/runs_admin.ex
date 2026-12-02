@@ -1,0 +1,201 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
+  @moduledoc """
+  The Runs page (#29) of `MishkaAutomation.Run`: the list read, its order and its gervaz table.
+
+  ## The reads
+
+  `:list` reads one site's runs and `:master_list` every site's (a master on All sites). Both take
+  the filters of #29 as arguments, `q`, `state`, `project_id`, `by`, `range`, `workflow_id` and
+  `extra` (another extension's filters), which add up (`MishkaAutomation.Run.List.filter/2`), and
+  load what a row draws (`MishkaAutomation.Run.List.loads/0`). Unless the query is already sorted,
+  they sort as #29 orders the list: a run the reader started by hand in the last minute first,
+  then the runs that are going or waiting, then the rest, newest first (`list_rank`). The page
+  reads 14 rows, then 8 more at each "Load older runs" (`MishkaAutomationWeb.Runs.Pages`).
+
+  ## The table
+
+  The design's rows are `MishkaAutomationWeb.Templates.RunRows`; the page owns its address
+  (`MishkaCmsCoreWeb.Live.Admin.UrlNames`) and `url_sync` only reads it. The rows follow their runs
+  live (`realtime`, prefix `automation:run`): a run that starts slides in at the top, one on screen
+  changes in place. One workflow's Runs tab (#56) draws the same table with the `workflow` filter.
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  actions do
+    read :list do
+      description "Reads one site's runs for the Runs page (#29), filtered by its arguments."
+      pagination offset?: true, countable: true, default_limit: 14, required?: false
+      argument :q, :string
+      argument :state, :string
+      argument :project_id, :uuid
+      argument :by, :string
+      argument :range, :string
+      argument :workflow_id, :uuid
+      argument :extra, :map
+      prepare MishkaAutomation.Resources.Preparations.RunsList
+    end
+
+    read :master_list do
+      description "Reads every site's runs for the Runs page (#29): a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 14, required?: false
+      argument :q, :string
+      argument :state, :string
+      argument :project_id, :uuid
+      argument :by, :string
+      argument :range, :string
+      argument :workflow_id, :uuid
+      argument :extra, :map
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.RunsList
+    end
+  end
+
+  calculations do
+    calculate :list_rank,
+              :integer,
+              expr(
+                cond do
+                  started_by_id == ^actor(:id) and started_by_kind == :person and
+                      inserted_at > ago(1, :minute) ->
+                    0
+
+                  state in [:queued, :running, :waiting] ->
+                    1
+
+                  true ->
+                    2
+                end
+              ) do
+      public? true
+
+      description "Where the run sits in #29's order: the reader's own just started, then the live ones, then the rest."
+    end
+  end
+
+  mishka_gervaz do
+    table do
+      identity do
+        name :runs
+        route "/admin/dashboard/automation/runs"
+        stream_name :runs
+      end
+
+      source do
+        actions do
+          read {:master_list, :list}
+          get {:master_list, :list}
+        end
+      end
+
+      columns do
+        column :number do
+          static true
+          label fn -> dgettext("mishka_gervaz", "Run") end
+
+          requires [
+            :id,
+            :number,
+            :state,
+            :sandbox,
+            :asked,
+            :steps_done,
+            :steps_total,
+            :current_step_id,
+            :started_by_kind,
+            :started_by_label,
+            :started_by_id,
+            :workflow_id,
+            :version_id,
+            :definition,
+            :site_id,
+            :inserted_at,
+            :updated_at,
+            :finished_at
+          ]
+        end
+      end
+
+      filters do
+        filter :q, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :q, value) end
+        end
+
+        filter :state, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :state, value) end
+        end
+
+        filter :project, :text do
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :project_id, value)
+          end
+        end
+
+        filter :by, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
+        end
+
+        filter :range, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :range, value) end
+        end
+
+        filter :workflow, :text do
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :workflow_id, value)
+          end
+        end
+
+        filter :x, :text do
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :extra, URI.decode_query(value))
+          end
+        end
+      end
+
+      hooks do
+        on_load fn query, state ->
+          Ash.Query.load(query, MishkaAutomationWeb.Runs.Table.loads(state.current_user))
+        end
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:run"
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+      end
+
+      pagination do
+        type :load_more
+        page_size 14
+        max_page_size 50
+      end
+
+      data_loader do
+        pagination MishkaAutomationWeb.Runs.Pages
+      end
+
+      url_sync do
+        mode :read_only
+        params [:filters]
+        prefix "rn"
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "No run matches"), icon: "search"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The runs could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        template MishkaAutomationWeb.Templates.RunRows
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+end

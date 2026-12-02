@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Test.PluginCase do
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
+    * `:card_classes`: `tone/0` is one of the design's, `confirm/0` is nil or a title and a
+      button, and `claims?/1` answers a boolean for an approval and a question before steps of
+      each effect, with no database query.
   """
 
   use ExUnit.CaseTemplate
@@ -116,6 +119,20 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     assert is_binary(fall.entry)
     registered!(fall.steps)
+  end
+
+  def check!(:card_classes, plugin) do
+    assert plugin.tone() in [:amber, :indigo, :rose, :grey], "a tone of the design"
+
+    case plugin.confirm() do
+      nil -> :ok
+      confirm -> assert is_binary(confirm.title) and is_binary(confirm.ok)
+    end
+
+    for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
+        type <- ["approval", "question"] do
+      assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
+    end
   end
 
   defp registered!(steps) do

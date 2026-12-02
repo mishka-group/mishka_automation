@@ -28,7 +28,13 @@ defmodule MishkaAutomation.Wait do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban],
-    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      # Track D
+      MishkaAutomation.Resources.Fragments.WaitCard,
+      # Track A
+      MishkaAutomation.Resources.Fragments.WaitCards
+    ]
 
   postgres do
     table "mishka_automation_waits"
@@ -39,6 +45,9 @@ defmodule MishkaAutomation.Wait do
       reference :run, on_delete: :delete
       reference :branch, on_delete: :delete
       reference :answered_by, on_delete: :nilify
+      # Track D
+      reference :given_to, on_delete: :nilify
+      reference :given_by, on_delete: :nilify
     end
 
     custom_indexes do
@@ -47,6 +56,12 @@ defmodule MishkaAutomation.Wait do
       index [:until],
         name: "mishka_automation_waits_open_until_index",
         where: "state = 'open' AND until IS NOT NULL",
+        all_tenants?: true
+
+      # Track D
+      index [:remind_at],
+        name: "mishka_automation_waits_open_remind_at_index",
+        where: "state = 'open' AND remind_at IS NOT NULL",
         all_tenants?: true
     end
   end
@@ -131,7 +146,19 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
-    bypass [action([:engine_read, :open, :expire]), AshOban.Checks.AshObanInteraction] do
+    # Track D: the Decisions page's deck and answers take the decision area or the workflow area;
+    # the deck reads only what the actor may answer, and MayAnswer checks every answer.
+    bypass action([:deck_waiting, :deck_answered, :deck_expired, :answer, :give, :take_back]) do
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:decision",
+                      "admin:api:automation:decision",
+                      "admin:dashboard:automation:workflow",
+                      "admin:api:automation:workflow"
+                    ]}
+    end
+
+    bypass [action([:engine_read, :open, :expire, :remind]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
@@ -149,7 +176,7 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open, :expire, :close]) do
+    policy action([:engine_read, :open_of_gate, :open, :expire, :close, :remind]) do
       forbid_if always()
     end
 

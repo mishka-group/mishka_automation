@@ -55,6 +55,8 @@ defmodule MishkaAutomation.Run do
       MishkaAutomation.Resources.Fragments.SiteSwitch,
       # Track X
       MishkaAutomation.Resources.Fragments.RunJournal,
+      # Track A
+      MishkaAutomation.Resources.Fragments.RunsAdmin,
       # Track B
       MishkaAutomation.Resources.Fragments.RunPage
     ]
@@ -67,6 +69,7 @@ defmodule MishkaAutomation.Run do
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @run_areas ["admin:dashboard:automation:run", "admin:api:automation:run"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
@@ -270,11 +273,15 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy always() do
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @areas ++ @run_areas}
+    end
+
+    policy action_type([:create, :update, :destroy, :action]) do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:read, :cancel, :start_from]) do
+    policy action([:read, :list, :cancel, :start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end

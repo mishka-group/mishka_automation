@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Plugins do
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
   | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `people` |
+  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.Plugins do
   from `infos/1` alone.
   """
 
+  alias MishkaAutomation.{CardClass, CardClasses}
   alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
   alias MishkaAutomation.{JoinRule, JoinRules, StepFamilies, StepFamily}
 
@@ -69,11 +71,23 @@ defmodule MishkaAutomation.Plugins do
         StepFamilies.Actions,
         StepFamilies.People
       ]
+    },
+    # Track D
+    card_classes: %{
+      event: "automation:card_classes",
+      behaviour: CardClass,
+      core: [CardClasses.Ask, CardClasses.Risk, CardClasses.Out, CardClasses.Pub]
     }
   }
 
   @typedoc "A kind of group rule."
-  @type kind :: :group_modes | :join_rules | :failure_rules | :fallbacks | :step_families
+  @type kind ::
+          :group_modes
+          | :join_rules
+          | :failure_rules
+          | :fallbacks
+          | :step_families
+          | :card_classes
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{
