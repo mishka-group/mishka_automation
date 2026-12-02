@@ -36,8 +36,9 @@ defmodule MishkaAutomation.Application do
   # Track G: One step type's own tabs and buttons (`admin:page:parts`).
   @step_type_page [MishkaAutomation.Plugins.StepTypePage]
 
-  # Track F: the Templates page's own buttons (`admin:page:parts`).
-  @templates_page [MishkaAutomation.Plugins.TemplatesPage]
+  # Track F: the Templates page's own buttons and One workflow's "Save as a template"
+  # (`admin:page:parts`).
+  @templates_page [MishkaAutomation.Plugins.TemplatesPage, MishkaAutomation.Plugins.SaveTemplate]
 
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.

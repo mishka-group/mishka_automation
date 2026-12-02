@@ -13,6 +13,10 @@ defmodule MishkaAutomation.SavedTemplate do
   saves such a one, and every site reads it. That is why the resource does not use Ash's
   multitenancy: a site's read is its own rows and the global ones, filtered by the policy.
 
+  "Save as a template" on One workflow is its gervaz form (`MishkaAutomationWeb.Template.SaveWindow`):
+  a name, what it is for, what its setup asks, and, for a master only, "Every site of this
+  install".
+
   The draft never holds a secret: a value under a name that reads like one (a header named
   `Authorization`, a `token`) is dropped when it is saved (`MishkaAutomation.Engine.Lines.received/1`
   decides what reads like one), and a step that signs in keeps only its connection's name, which
@@ -23,7 +27,8 @@ defmodule MishkaAutomation.SavedTemplate do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [MishkaGervaz.Resource]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -49,6 +54,89 @@ defmodule MishkaAutomation.SavedTemplate do
 
     custom_indexes do
       index [:site_id]
+    end
+  end
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :save_template
+      end
+
+      source do
+        actions do
+          create :save_from_workflow
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :workflow_id, :hidden do
+          virtual true
+        end
+
+        field :name, :text do
+          required true
+          max_length 80
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The name of its card on the Templates page.")
+            end
+          end
+        end
+
+        field :description, :textarea do
+          max_length 300
+
+          ui do
+            rows 2
+            label fn -> dgettext("mishka_gervaz", "What it is for") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Checks the shop every morning and asks before it acts.")
+            end
+          end
+        end
+
+        field :asks, :multi_select do
+          options fn ->
+            [{dgettext("mishka_gervaz", "Who approves before it acts"), "approver"}]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Its setup asks for") end
+          end
+        end
+
+        field :every_site, :toggle do
+          virtual true
+          visible fn state -> MishkaCmsCore.Accounts.AdminSite.master?(state.current_user) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Every site of this install") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Off: only this site's people may use it. On: every site sees it under Saved here."
+              )
+            end
+          end
+        end
+      end
+
+      hooks do
+        after_save &MishkaAutomationWeb.Template.SaveWindow.saved/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
     end
   end
 

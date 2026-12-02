@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Lines
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @hidden "[hidden]"
 
@@ -43,10 +44,13 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   end
 
   defp every_site_allowed(false, _actor), do: :ok
-  defp every_site_allowed(true, %{site_id: nil}), do: :ok
 
-  defp every_site_allowed(true, _actor),
-    do: {:error, :every_site, gettext("Only a master saves a template for every site.")}
+  defp every_site_allowed(true, actor) do
+    case AdminSite.master?(actor) do
+      true -> :ok
+      false -> {:error, :every_site, gettext("Only a master saves a template for every site.")}
+    end
+  end
 
   defp workflow(id, actor) do
     case Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: actor) do
