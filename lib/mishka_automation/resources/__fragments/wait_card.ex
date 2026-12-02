@@ -16,7 +16,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     * `answer_kind` (`approved`, `changes`, `rejected`, `answered`), `reason_kind` (`wrong`,
       `not_now`, `should_not`, `other`), `answered_where` (`admin`), `waited_seconds` and
       `then_text`: how it was answered;
+    * `given_to`, `given_by`, `given_at`, `given_note`: who the card was given to (`:give`), until
+      it is taken back (`:take_back`);
     * `remind_at` and `reminders_sent`: the next reminder and how many went.
+
+  An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
+  and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
+  needs its reason in words).
 
   `MishkaAutomation.Resources.Changes.PutCard` fills them when the wait opens.
 
@@ -31,6 +37,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   changes do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
+    change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
+  end
+
+  validations do
+    validate MishkaAutomation.Resources.Validations.AnswerShape, where: [action_is(:answer)]
   end
 
   actions do
@@ -56,6 +67,30 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
       prepare build(sort: [until: :desc, id: :desc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 20
+    end
+
+    update :give do
+      description "Gives the card to someone else who may answer it; the giver may still answer it."
+      require_atomic? false
+      argument :to_id, :uuid, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.GivenMayAnswer
+      change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :take_back do
+      description "The card is only the giver's again."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      validate present(:given_to_id), message: "This card is not given to anyone."
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:given_to_id, nil)
+      change set_attribute(:given_by_id, nil)
+      change set_attribute(:given_at, nil)
+      change set_attribute(:given_note, nil)
     end
   end
 
@@ -102,6 +137,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "What the run did next, in one sentence."
     end
 
+    attribute :given_at, :utc_datetime_usec, public?: true
+
+    attribute :given_note, :string do
+      public? true
+      constraints max_length: 500
+    end
+
     attribute :remind_at, :utc_datetime_usec, public?: true
 
     attribute :reminders_sent, :integer do
@@ -109,6 +151,18 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       allow_nil? false
       default 0
       constraints min: 0
+    end
+  end
+
+  relationships do
+    belongs_to :given_to, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :given_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
     end
   end
 end

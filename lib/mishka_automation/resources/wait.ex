@@ -42,6 +42,9 @@ defmodule MishkaAutomation.Wait do
       reference :run, on_delete: :delete
       reference :branch, on_delete: :delete
       reference :answered_by, on_delete: :nilify
+      # Track D
+      reference :given_to, on_delete: :nilify
+      reference :given_by, on_delete: :nilify
     end
 
     custom_indexes do

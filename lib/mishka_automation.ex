@@ -79,6 +79,8 @@ defmodule MishkaAutomation do
       define :deck_waiting, action: :deck_waiting
       define :deck_answered, action: :deck_answered
       define :deck_expired, action: :deck_expired
+      define :give_card, action: :give, args: [:to_id]
+      define :take_back_card, action: :take_back
     end
 
     resource MishkaAutomation.Version do
