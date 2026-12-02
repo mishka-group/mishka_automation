@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Triggers do
        trigger keeps `dedupe`), else `repeated`;
     5. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    6. the workflow has no run going, else `already_running`;
+    6. the workflow has no run going, else `already_running`; the checks, the start and the
+       signal hold a Postgres advisory lock on the workflow for their transaction, so two events
+       of one workflow arriving at the same instant start one run;
     7. someone to run as: the workflow's owner, else the person who added the trigger, else
        `failed`.
 
@@ -35,11 +37,17 @@ defmodule MishkaAutomation.Triggers do
 
     * `[:mishka_cms, :automation_trigger, :fired]` after every signal, with the metadata
       `:site_id`, `:trigger_id`, `:workflow_id`, `:source` and `:outcome`.
+    * `[:mishka_cms, :automation_trigger, :unmatched]` when a CMS event or a named signal reached
+      no trigger (none listens, or none's "Only when" held), with the measurement `:listening`
+      (how many listen on it) and the metadata `:site_id`, `:kind` (`"event"` or `"signal"`),
+      `:name` and `:event_id`; a `Logger.debug` line says the same. It stores no signal: every
+      CMS write would otherwise fill the site's log.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Plugins, Run, Signal, Switch, Trigger}
@@ -47,7 +55,11 @@ defmodule MishkaAutomation.Triggers do
 
   @engine %{private: %{ash_oban?: true}}
   @fired [:mishka_cms, :automation_trigger, :fired]
+  @unmatched [:mishka_cms, :automation_trigger, :unmatched]
   @going [:queued, :running, :waiting]
+  # The first key of the advisory lock a trigger's start holds per workflow (`fire/2`), so it
+  # never meets another lock of the database.
+  @lock_space 0x4D41_7472
 
   @typedoc "What arrived: where from, its id, its data, and whether it is a test."
   @type given :: %{
@@ -61,6 +73,10 @@ defmodule MishkaAutomation.Triggers do
   @doc "Attach to it to hear every signal stored, with its outcome (see the moduledoc)."
   @spec fired_event() :: [atom()]
   def fired_event, do: @fired
+
+  @doc "Attach to it to hear a CMS event or a named signal that no trigger took (see the moduledoc)."
+  @spec unmatched_event() :: [atom()]
+  def unmatched_event, do: @unmatched
 
   @doc "The private context the engine writes triggers and signals in."
   @spec engine() :: map()
@@ -80,19 +96,41 @@ defmodule MishkaAutomation.Triggers do
     workflow = workflow(trigger)
     source = given[:source] || module.source()
 
-    result =
-      with :ok <- live(trigger, workflow),
-           :ok <- not_repeated(trigger, given[:event_id]),
-           :ok <- not_too_often(workflow),
-           :ok <- not_running(workflow),
-           {:ok, actor} <- runs_as(workflow, trigger) do
-        start(workflow, trigger, module, actor, given)
-      end
+    locked(workflow, fn ->
+      result =
+        with :ok <- live(trigger, workflow),
+             :ok <- not_repeated(trigger, given[:event_id]),
+             :ok <- not_too_often(workflow),
+             :ok <- not_running(workflow),
+             {:ok, actor} <- runs_as(workflow, trigger) do
+          start(workflow, trigger, module, actor, given)
+        end
 
-    {outcome, note, run} = said(result)
+      {outcome, note, run} = said(result)
 
-    store(trigger, workflow, source, outcome, note, run, given)
+      store(trigger, workflow, source, outcome, note, run, given)
+    end)
   end
+
+  # The checks, the start and the signal run in one Ash transaction (its notifications are sent
+  # once it commits) holding a Postgres advisory lock on the workflow, released at its end: a
+  # second event of the same workflow waits there, then sees the first one's run
+  # (`already_running`) or its signal (`repeated`).
+  defp locked(workflow, fun) do
+    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+
+    [Run, Signal]
+    |> Ash.transact(fn ->
+      repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [@lock_space, lock_key(workflow.id)])
+      fun.()
+    end)
+    |> case do
+      {:ok, stored} -> stored
+      {:error, _error} = error -> error
+    end
+  end
+
+  defp lock_key(workflow_id), do: :erlang.phash2(workflow_id, 2_147_483_647)
 
   defp type_or_manual(key) do
     case type(key) do
@@ -339,9 +377,12 @@ defmodule MishkaAutomation.Triggers do
   defp heard_on(nil, _type, _name, _event_id, _payload), do: 0
 
   defp heard_on(site_id, type, name, event_id, payload) do
-    Trigger
-    |> Ash.Query.for_read(:listening, %{type: type, name: name})
-    |> Ash.read!(tenant: site_id, context: @engine)
+    listening =
+      Trigger
+      |> Ash.Query.for_read(:listening, %{type: type, name: name})
+      |> Ash.read!(tenant: site_id, context: @engine)
+
+    listening
     |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
     |> Enum.map(fn trigger ->
       AshOban.run_trigger(trigger, :hear,
@@ -349,7 +390,26 @@ defmodule MishkaAutomation.Triggers do
       )
     end)
     |> length()
+    |> unmatched(length(listening), %{
+      site_id: site_id,
+      kind: type,
+      name: name,
+      event_id: event_id
+    })
   end
+
+  defp unmatched(0, listening, meta) do
+    :telemetry.execute(@unmatched, %{listening: listening}, meta)
+
+    Logger.debug(fn ->
+      "automation: #{meta.kind} #{meta.name} on site #{meta.site_id} matched no trigger " <>
+        "(#{listening} listening, none whose condition held)"
+    end)
+
+    0
+  end
+
+  defp unmatched(queued, _listening, _meta), do: queued
 
   defp record_id(key, %{id: id} = record) do
     at = Map.get(record, :updated_at) || Map.get(record, :inserted_at)
@@ -397,6 +457,40 @@ defmodule MishkaAutomation.Triggers do
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   def signal(site_id, name, payload \\ %{}, opts \\ []),
     do: heard_on(site_id, "signal", name, opts[:event_id], payload)
+
+  @doc """
+  How many workflows of `site_id` start by each kind in `keys`, by their first trigger (the
+  builder's row, `from_draft`, not removed), as `%{key => count}`: one read with one filtered
+  count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
+  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
+  kind with no site, is 0.
+  """
+  @spec kind_counts(String.t() | nil, [String.t()]) :: %{String.t() => non_neg_integer()}
+  def kind_counts(nil, keys), do: Map.new(keys, &{&1, 0})
+  def kind_counts(_site_id, []), do: %{}
+
+  def kind_counts(site_id, keys) do
+    first = Ash.Query.filter(Trigger, from_draft == true and is_nil(removed_at))
+
+    named =
+      for key <- keys, {:ok, module} <- [type(key)], do: {key, module}
+
+    aggregates =
+      for {key, module} <- named,
+          do: {module, :count, query: Ash.Query.filter(first, type == ^key)}
+
+    counts = aggregated(first, aggregates, site_id)
+
+    by_key = Map.new(named, fn {key, module} -> {key, Map.get(counts, module) || 0} end)
+    Map.new(keys, &{&1, Map.get(by_key, &1, 0)})
+  end
+
+  defp aggregated(_query, [], _site_id), do: %{}
+
+  defp aggregated(query, aggregates, site_id) do
+    {:ok, counts} = Ash.aggregate(query, aggregates, tenant: site_id, authorize?: false)
+    counts
+  end
 
   @doc "The CMS events a trigger may start on (`MishkaAutomation.Triggers.Events.options/0`)."
   @spec event_options() :: [{String.t(), String.t()}]

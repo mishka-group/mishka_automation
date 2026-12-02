@@ -28,7 +28,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   Every part is given the context `%{actor:, site_id:, record: workflow}`. A message the page
   does not handle itself (a tab's gervaz form saved, its Undo, a broadcast it follows) is handed to
-  the shown tab as `heard: message`, so a tab LiveComponent answers its own.
+  the shown tab as `heard: message`, so a tab LiveComponent answers its own. While the Settings
+  tab's form holds changes, changing tab asks "Discard your changes?" first (the core's
+  `Windows.attach/2` `inline:` and `RecordPage.tabs/1` `guard`). A tab draws its own window and
+  has the page open or close it with `{:workflow_window, :open | :close, id}`
+  (`MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one whose form holds changes asks first.
 
   ## Live
 
@@ -82,7 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         version: nil,
         moving: nil
       )
-      |> Windows.attach(start_over: :form_round, outside: ["workflow-settings"])
+      |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
 
@@ -492,6 +496,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     {:noreply, socket}
   end
 
+  def handle_info({:workflow_window, :open, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:workflow_window, :close, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.close(socket, id)}
+
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, Windows.close(socket, Parts.run_window_id())}
 
@@ -606,6 +616,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           )
         }
         tab={@tab && @tab.key}
+        guard={Windows.inline_dirty?(assigns)}
       />
       <PageParts.part
         :if={@tab}

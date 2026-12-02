@@ -124,6 +124,17 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     assert LazyHTML.attribute(LazyHTML.query(doc, "input[checked]"), "value") == ["1"]
   end
 
+  test "an empty table draws its design icon; a heroicon still goes to the stock piece" do
+    html =
+      render_component(&UIAdapter.empty_state/1, message: "No connection matches", icon: "key")
+
+    assert paths(html) == [Icons.path("key")]
+    assert html =~ "No connection matches"
+
+    assert render_component(&UIAdapter.empty_state/1, message: "None", icon: "hero-inbox") =~
+             "hero-inbox"
+  end
+
   test "every other piece is the stock one" do
     html = render_component(&UIAdapter.empty_state/1, message: "No workflow matches")
     assert html =~ "No workflow matches"

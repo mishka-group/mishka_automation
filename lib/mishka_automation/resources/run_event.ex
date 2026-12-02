@@ -24,6 +24,10 @@ defmodule MishkaAutomation.RunEvent do
   A step's line that the journal also tells (`journal_kinds/0`: started, done, failed, tried
   again, a card sent, a group opened or joined) is written once, with its step run: the step's
   log and the run's journal both read it.
+
+  A line written with a `key` is written once per run: a job that runs again (a retry after a
+  crash) writes the same line with the same key, and the second write adds nothing (identity
+  `:one_per_key`).
   """
 
   use Ash.Resource,
@@ -75,7 +79,7 @@ defmodule MishkaAutomation.RunEvent do
 
     create :write do
       description "The engine writes one line of a run's journal or of a step's log."
-      accept [:run_id, :step_run_id, :kind, :message, :meta]
+      accept [:run_id, :step_run_id, :kind, :message, :meta, :key]
     end
 
     read :journal do
@@ -138,6 +142,14 @@ defmodule MishkaAutomation.RunEvent do
 
     attribute :message, :string, allow_nil?: false, public?: true, constraints: [max_length: 2000]
     attribute :meta, :map, allow_nil?: false, default: %{}, public?: true
+
+    attribute :key, :string do
+      public? true
+      constraints max_length: 300
+
+      description "What makes the line one of its kind in its run; nil for a line that may repeat."
+    end
+
     create_timestamp :at, public?: true
   end
 
@@ -151,5 +163,9 @@ defmodule MishkaAutomation.RunEvent do
 
     belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
     belongs_to :step_run, MishkaAutomation.StepRun, public?: true
+  end
+
+  identities do
+    identity :one_per_key, [:run_id, :key]
   end
 end

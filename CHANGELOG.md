@@ -64,3 +64,28 @@
 - Templates (#34) are plugins on `automation:templates` (`MishkaAutomation.Template`: name, group, source, questions, needs, the draft made from the answers) beside the templates people saved from a workflow (`MishkaAutomation.SavedTemplate`, of one site or, saved by a master, of every site); a template never holds a secret, a step that signs in names a connection the page asks to connect. Automation ships three: "Watch a site and tell a person", "Call a service after one approval", "Check a list of addresses".
 - A workflow is made from a template and the answers to its questions (`:create_from_template`): a draft at level 1 with the template's steps, the answers where they belong, in the project named like its group; a health check may read its address from the run's data (`url_from`).
 - The Templates page (`/automation/templates?cat=&q=&template=&step=`): the gallery with its group chips and search, nine cards then "Show {n} more", and the setup panel in four steps (Pick, Connect, Fill in, Try it) that tries the workflow once in the sandbox, its steps turning as the run goes, then creates the draft; another extension adds a button or a block of the panel on `dashboard:page_parts` (`automation.templates`). One step type's "Use it in a new workflow" sets up a draft with one step of that type.
+- The bell's "Your export is ready" downloads the file in place, so the page that was open stays live.
+- A decision card's time left (Decisions and One run's waiting panel) turns amber in the browser once less than an hour is left, as it ticks.
+- One workflow asks "Discard your changes?" before it changes tab while its Settings tab holds changes.
+- Triggers offer and read every IANA time zone (the core brings `tz`), and the Runs page's "Today" starts at midnight in the site's trigger time zone (`automation.triggers.timezone`).
+- A run has one engine job at a time, whoever queues it, and a job that runs again after a crash writes each journal line once and opens no second card.
+- A wait whose time comes after its run or branch has ended closes quietly, with no failed job; one whose job has not parked it yet waits for the next minute.
+- A rejected approval or question, or a card nobody answered in time, with no pipe for that answer stops the run: it ends as stopped, says why, and its journal says "The run was stopped" (#30).
+- "When it ends: ask the next person / the owner" is followed: a card nobody answered in time goes to the next person who may answer it, or to the workflow's owner, with a new end time and a journal line, instead of stopping the run; with nobody left it ends and the run stops.
+- A run whose engine job failed for good says so in its journal ("{error}. The run stopped.").
+- The step plugins (`automation:step:before_run`, `after_run`, `on_error`) are called for every item of a for-each's chunk lane too, with the item; a plugin stops one item, not the chunk.
+- "Run again from this step" writes "Started again from {step}" and is no round of the loop cap; only a person's "ask for changes" counts as one.
+- A run waiting for its own time (a delay, a retry's pause) reads "Waits for its time" on Runs, One run and One workflow, apart from one waiting for a person; the Runs page's State filter has "Waiting for its time", and "Running now" counts the runs shown as running.
+- A master on All sites reads the count of every active site under the Workflows title, right before the page connects and with sites that have no project yet.
+- A master's name on a site's pages (One workflow's Owner and its settings, the Workflows rows and Owner filter, Started by on Runs, One run and One workflow): another master holding the user area reads the address, a site's admin reads "a master", never "someone".
+- The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.
+- The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.
+- One step type counts "Runs today" live: it follows the site's runs and reads its numbers again once for a burst; its "Its form" tab lists the site's connections in the HTTP step's Connection field, as "Try its form" does.
+- One run's Config tab draws the step type's own Setup form as the step ran, every field disabled, with its tries and time limit beneath; a missing type still shows names and values.
+- The Connections count in the Settings side menu is kept in memory, put when a connection is made or removed, so drawing the page reads no count.
+- An empty Automation table draws its design icon through the UI adapter (Connections shows a key) once the table template hands the adapter to its empty state.
+- The Triggers part of Settings counts its kinds in one read, not one count per kind.
+- A CMS event or a named signal that no trigger takes is told on telemetry (`[:mishka_cms, :automation_trigger, :unmatched]`) and in a debug log line, without filling the signals log.
+- Two events of one workflow arriving at the same instant start one run: a trigger's checks and start hold a Postgres advisory lock on the workflow.
+- The trigger form on One workflow's Triggers tab asks "Discard your changes?" before Escape, the backdrop, the close button or Cancel closes it with changes in it.
+- A question card whose form is not one choice is answered through a gervaz form, a control per field of its form, each refused field said under it.

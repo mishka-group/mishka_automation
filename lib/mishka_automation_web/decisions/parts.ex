@@ -141,12 +141,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     gettext("%{time} ago", time: waited(seconds))
   end
 
-  @doc "Whether a card ends within the hour: its time left is drawn in amber."
-  @spec hot?(map()) :: boolean()
-  def hot?(%{state: :open, until: %DateTime{} = until}),
-    do: DateTime.diff(until, DateTime.utc_now()) < 3600
-
-  def hot?(_card), do: false
+  @doc "Seconds left under which a card's time left turns amber, in the browser as it ticks."
+  @spec warn() :: pos_integer()
+  def warn, do: 3600
 
   @doc """
   One card of the deck: its kind pill, the time left (or the answer), its title and its from line
@@ -188,14 +185,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         />
         <span
           :if={@card.state == :open && @card.until}
-          class={[
-            "text-[11px] font-bold",
-            hot?(@card) && "text-[#8a5a00]",
-            !hot?(@card) && "text-[#5c5a54]"
-          ]}
+          class="text-[11px] font-bold"
           data-testid="card-left"
         >
-          <LivePage.countdown id={"left-#{@card.id}"} at={@card.until} done={gettext("ended")} />
+          <LivePage.countdown
+            id={"left-#{@card.id}"}
+            at={@card.until}
+            done={gettext("ended")}
+            warn={warn()}
+            class="text-[#5c5a54] data-warning:text-[#8a5a00]"
+          />
         </span>
         <span
           :if={@card.state == :answered}

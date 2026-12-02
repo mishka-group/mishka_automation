@@ -6,9 +6,9 @@ defmodule MishkaAutomation.Connections do
   @moduledoc """
   The one place a connection's secret is sealed and opened (`MishkaAutomation.Connection`).
 
-    * `seal/1` seals a secret with the endpoint's `secret_key_base` (`Phoenix.Token.encrypt/4`),
-      the way the core seals a `:secret` setting (`MishkaCmsCore.Settings`). Rotating
-      `secret_key_base` makes saved secrets unreadable; they are typed again.
+    * `seal/1` seals a secret with the core's `MishkaCmsCore.Settings.seal/2`, the way a `:secret`
+      setting is kept, under the connections' own purpose. Rotating `secret_key_base` makes saved
+      secrets unreadable; they are typed again.
     * `sign/3` is called by a step while it runs, and only then: it finds the run's connection by
       its name, checks it may be used (not paused, not ended, of a kind that is sent, the request
       going to its own host) and answers the request's address and the headers its kind adds. What
@@ -39,9 +39,9 @@ defmodule MishkaAutomation.Connections do
   @typedoc "What a step sends with a connection: the full address and the headers its kind adds."
   @type signed :: %{url: String.t(), headers: %{optional(String.t()) => String.t()}}
 
-  @doc false
+  @doc "`secret` sealed for a connection's row (`MishkaCmsCore.Settings.seal/2`, under its own purpose)."
   @spec seal(String.t()) :: String.t()
-  def seal(secret) when is_binary(secret), do: Phoenix.Token.encrypt(endpoint(), @salt, secret)
+  def seal(secret) when is_binary(secret), do: MishkaCmsCore.Settings.seal(secret, @salt)
 
   @doc """
   The names of the connections of `site_id` a step may send, for the builder's picker, as
@@ -174,8 +174,8 @@ defmodule MishkaAutomation.Connections do
   end
 
   defp opened(%Connection{sealed_secret: sealed} = connection) do
-    case Phoenix.Token.decrypt(endpoint(), @salt, sealed, max_age: :infinity) do
-      {:ok, secret} when is_binary(secret) ->
+    case MishkaCmsCore.Settings.open(sealed, @salt) do
+      secret when is_binary(secret) ->
         {:ok, secret}
 
       _unreadable ->
@@ -197,6 +197,4 @@ defmodule MishkaAutomation.Connections do
         built
     end
   end
-
-  defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
 end

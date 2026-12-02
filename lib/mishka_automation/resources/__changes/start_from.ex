@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
   Once written, in the same transaction and before its job can run: each kept step gets a step
   run in state `kept` with its old output (`MishkaAutomation.StepRun :keep`) and the journal line
   "{step}: kept from the run before", then the run is moved to begin at the failed step
-  (`MishkaAutomation.Engine.Advance.resume_at/3`, which counts it against the loop cap).
+  (`MishkaAutomation.Engine.Advance.resume_at/3`: "Started again from {step}", not a round of the
+  loop cap).
 
   ## Telemetry
 

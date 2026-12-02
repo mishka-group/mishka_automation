@@ -20,7 +20,7 @@ SPDX-License-Identifier: Apache-2.0
           ngettext(
             "Every workflow of the %{count} site in one list, each with its site. Filter, select many and change them together. Press one to open it.",
             "Every workflow of the %{count} sites in one list, each with its site. Filter, select many and change them together. Press one to open it.",
-            length(@choices.sites)
+            @site_count
           ),
         else:
           gettext(

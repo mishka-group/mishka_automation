@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Run.List do
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
     * `loads/1`, what one row loads: its shown state, the person who started it (for
-      `MishkaAutomation.Resources.Calculations.StartedByText.text/2`), the step it is at, its
-      workflow with its project, and its site.
+      `MishkaAutomation.Resources.Calculations.StartedByText.text/3`; in one site its
+      `started_by_text`, which names a master too), the step it is at, its workflow with its
+      project, and its site.
     * `tiles/2`, the five tiles above the list and the line under its heading, from one grouped
       read of runs, one of open decision cards and one count of workflows.
 
@@ -25,9 +26,14 @@ defmodule MishkaAutomation.Run.List do
   ## Search
 
   Every word must match the workflow's name, its project's name, the name of what started the run
-  (`started_by_label`) or, when it is a number with or without its thousands comma or a leading
-  `#` (`48214`, `48,214`, `#48,214`), the run's number. The address of the person who started a
-  run is not searched: a site's admin without the users area may not read it.
+  (`started_by_label`), the address of the person who started it or, when it is a number with or
+  without its thousands comma or a leading `#` (`48214`, `48,214`, `#48,214`), the run's number.
+
+  The address is matched through the `started_by` relationship, so with the reader's own rights on
+  accounts: in one site (`:list`) only the site's own people are joined, the same addresses its
+  Started by column shows; a master's address is never matched there, so a site's admin cannot
+  find out a master's address by searching. A master on All sites (`:master_list`) matches every
+  address.
 
   ## Telemetry
 
@@ -36,6 +42,7 @@ defmodule MishkaAutomation.Run.List do
       site).
   """
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.{Features, Run, Wait, Workflow}
@@ -43,6 +50,7 @@ defmodule MishkaAutomation.Run.List do
   @states %{
     "running" => [:run],
     "waiting" => [:wait],
+    "timer" => [:timer],
     "failed" => [:fail],
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
@@ -52,7 +60,7 @@ defmodule MishkaAutomation.Run.List do
     "asked" => [:asked]
   }
 
-  @state_order ~w(running waiting failed finished stopped sandbox)
+  @state_order ~w(running waiting timer failed finished stopped sandbox)
 
   @starters [
     {"hand", :person},
@@ -94,14 +102,40 @@ defmodule MishkaAutomation.Run.List do
   def range(_word), do: "today"
 
   @doc """
-  When `range` starts: the start of today (UTC) for `today`, seven and thirty days before `now`
-  for `week` and `month`.
+  When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
+  site's, `zone/1`), seven and thirty days before `now` for `week` and `month`.
   """
-  @spec since(String.t(), DateTime.t()) :: DateTime.t()
-  def since(range, now \\ DateTime.utc_now())
-  def since("week", now), do: DateTime.add(now, -7, :day)
-  def since("month", now), do: DateTime.add(now, -30, :day)
-  def since(_today, now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+  @spec since(String.t(), DateTime.t(), String.t()) :: DateTime.t()
+  def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
+  def since("week", now, _zone), do: DateTime.add(now, -7, :day)
+  def since("month", now, _zone), do: DateTime.add(now, -30, :day)
+
+  def since(_today, now, zone) do
+    with {:ok, local} <- DateTime.shift_zone(now, zone),
+         {:ok, midnight} <- midnight(DateTime.to_date(local), zone),
+         {:ok, start} <- DateTime.shift_zone(midnight, "Etc/UTC") do
+      %{start | microsecond: {0, 6}}
+    else
+      _unknown_zone -> %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+    end
+  end
+
+  defp midnight(date, zone) do
+    case DateTime.new(date, ~T[00:00:00], zone) do
+      {:ok, at} -> {:ok, at}
+      {:ambiguous, first, _second} -> {:ok, first}
+      {:gap, _before, just_after} -> {:ok, just_after}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  The time zone a site's day is read in: its triggers' zone (`automation.triggers.timezone`,
+  `MishkaAutomation.Triggers.Defaults`), the global one for `nil` (every site, on All sites).
+  """
+  @spec zone(String.t() | map() | nil) :: String.t()
+  def zone(%{id: site_id}), do: zone(site_id)
+  def zone(site_id), do: MishkaAutomation.Triggers.Defaults.get("timezone", site_id)
 
   @doc "The mishka_installer event another extension filters the list on, see `extra/2`."
   @spec filters_event() :: String.t()
@@ -122,8 +156,12 @@ defmodule MishkaAutomation.Run.List do
       |> Ash.Query.for_read(:read_any, %{}, actor: actor)
       |> Ash.Query.load(:project)
 
-    [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
+    named(actor) ++
+      [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
   end
+
+  defp named(%{site_id: site_id}) when is_binary(site_id), do: [:started_by_text]
+  defp named(_master), do: []
 
   @doc "Keeps the runs every filter in `args` names (see the moduledoc). A filter left out keeps all."
   @spec filter(Ash.Query.t(), map()) :: Ash.Query.t()
@@ -152,20 +190,15 @@ defmodule MishkaAutomation.Run.List do
   defp word(word, query) do
     like = "%" <> escape(word) <> "%"
 
-    case number(word) do
-      nil ->
-        Ash.Query.filter(
-          query,
-          ilike(workflow.name, ^like) or ilike(workflow.project.name, ^like) or
-            ilike(started_by_label, ^like)
-        )
+    text =
+      Ash.Expr.expr(
+        ilike(workflow.name, ^like) or ilike(workflow.project.name, ^like) or
+          ilike(started_by_label, ^like) or ilike(started_by.email, ^like)
+      )
 
-      number ->
-        Ash.Query.filter(
-          query,
-          number == ^number or ilike(workflow.name, ^like) or
-            ilike(workflow.project.name, ^like) or ilike(started_by_label, ^like)
-        )
+    case number(word) do
+      nil -> Ash.Query.filter(query, ^text)
+      number -> Ash.Query.filter(query, number == ^number or ^text)
     end
   end
 
@@ -204,7 +237,7 @@ defmodule MishkaAutomation.Run.List do
   defp starter(query, _word), do: query
 
   defp in_range(query, range) when range in @ranges do
-    since = since(range)
+    since = since(range, DateTime.utc_now(), zone(query.tenant))
     Ash.Query.filter(query, inserted_at >= ^since)
   end
 
@@ -259,7 +292,7 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
-  runs going now, open decision cards and the end of the oldest one, and in `opts[:range]` the
+  runs going now (shown as running, see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
   failed runs and the workflows they failed in, the runs that finished well and their share of
   all, the sandbox runs and all runs; and the workflows in view. `opts[:workflow_id]` keeps them to
   one workflow. Three reads, whatever the number of runs.
@@ -267,7 +300,7 @@ defmodule MishkaAutomation.Run.List do
   @spec tiles(map(), keyword()) :: tiles()
   def tiles(user, opts \\ []) do
     range = range(opts[:range])
-    since = since(range)
+    since = since(range, DateTime.utc_now(), zone(user.site_id))
     workflow_id = opts[:workflow_id]
 
     runs = runs(user, since, workflow_id)
@@ -295,7 +328,7 @@ defmodule MishkaAutomation.Run.List do
 
     aggregates = [
       {:running, :count,
-       query: Run |> Ash.Query.filter(state in [:queued, :running]) |> workflow(workflow_id)},
+       query: Run |> Ash.Query.filter(shown_state == :run) |> workflow(workflow_id)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},

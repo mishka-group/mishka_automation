@@ -214,7 +214,7 @@ defmodule MishkaAutomation.RunPageTest do
       assert Page.panel(read) == :stopped
     end
 
-    test "a run waiting for its own time shows as running with its timer; stopped, its step reads Stopped here",
+    test "a run waiting for its own time shows Waits for its time with its timer; stopped, its step reads Stopped here",
          ctx do
       draft = %{
         "meta" => %{"name" => "Wait a minute"},
@@ -241,7 +241,7 @@ defmodule MishkaAutomation.RunPageTest do
 
       {:ok, waiting} = Page.read(run.id, ctx.admin)
       assert Page.panel(waiting) == :timer
-      assert Page.shown_state(waiting) == :run
+      assert waiting.shown_state == :timer
       assert %{until: %DateTime{}} = Page.timer(waiting)
       assert [%{id: "pause", state: :wait, meta: "its time"}] = Page.lane(waiting)
 

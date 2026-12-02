@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   test "a webhook is added; its secret is shown once, then only its first characters", ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()
-    assert has_element?(view, "[data-testid=trigger-window]")
+    assert has_element?(view, "#trigger-window form")
 
     view |> form() |> render_change(%{"form" => %{"kind" => "webhook"}})
 
@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     html = settled(view)
 
     assert html =~ ~s(The trigger &quot;A webhook&quot; is saved.)
-    refute has_element?(view, "[data-testid=trigger-window]")
+    refute has_element?(view, "#trigger-window form")
 
     [trigger] =
       Enum.reject(
@@ -118,7 +118,37 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
       })
 
     assert html =~ "A cron line has five fields."
-    assert has_element?(view, "[data-testid=trigger-window]")
+    assert has_element?(view, "#trigger-window form")
+  end
+
+  test "the form closes at once with nothing typed, and asks first when it holds changes", ctx do
+    view = open(ctx)
+    view |> element("[data-testid=triggers-add]") |> render_click()
+    assert_push_event(view, "gervaz:exec-js", %{target: "trigger-window"})
+
+    view |> element("[data-testid=trigger-form-cancel]") |> render_click()
+    refute has_element?(view, "[data-role=gervaz-question]")
+    assert_push_event(view, "gervaz:exec-js", %{target: "trigger-window", js: hidden})
+    assert hidden =~ "hide"
+
+    view |> element("[data-testid=triggers-add]") |> render_click()
+    assert_push_event(view, "gervaz:exec-js", %{target: "trigger-window"})
+    view |> form() |> render_change(%{"form" => %{"kind" => "webhook"}})
+
+    render_click(view, "close_window", %{"id" => "trigger-window"})
+    assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+    refute_push_event(view, "gervaz:exec-js", %{target: "trigger-window"})
+
+    render_click(view, "question_cancel", %{})
+    refute has_element?(view, "[data-role=gervaz-question]")
+    assert has_element?(view, "#trigger-window form")
+
+    view |> element("[data-testid=trigger-form-cancel]") |> render_click()
+    assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+
+    render_submit(view, "question_confirm", %{})
+    assert_push_event(view, "gervaz:exec-js", %{target: "trigger-window", js: discarded})
+    assert discarded =~ "hide"
   end
 
   test "a trigger is switched off and on, at once, with its toast", ctx do

@@ -110,6 +110,9 @@ defmodule MishkaAutomation do
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
 
+    # Track D (fix wave): a question card's own form
+    resource MishkaAutomation.Decisions.AnswerForm
+
     # Track A
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make

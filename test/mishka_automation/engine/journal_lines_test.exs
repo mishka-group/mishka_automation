@@ -184,4 +184,25 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     assert [%RunEvent{kind: "run_cancelled", message: message}] = journal(ctx, run)
     assert message =~ "Moving the shop"
   end
+
+  test "a run whose job failed for good says so in its journal, once", ctx do
+    Req.Test.stub(Net, &Req.Test.json(&1, %{"ok" => true}))
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))
+    engine = [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
+
+    failed =
+      run
+      |> Ash.Changeset.for_update(:fail, %{error: "The database went away."}, engine)
+      |> Ash.update!()
+
+    assert failed.state == :failed
+    assert [%RunEvent{kind: "run_failed", message: message}] = journal(ctx, run)
+    assert message =~ "The database went away"
+
+    failed
+    |> Ash.Changeset.for_update(:fail, %{error: "Again."}, engine)
+    |> Ash.update!()
+
+    assert [%RunEvent{kind: "run_failed"}] = journal(ctx, run)
+  end
 end

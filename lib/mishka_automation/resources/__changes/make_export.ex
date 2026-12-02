@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
 
   In `:build` the job makes the file as the person who asked (read again with their permissions,
   `MishkaAutomation.Engine.Actor`) and tells them in the bell, "Your export is ready", with its
-  link (`MishkaCmsCore.Notify`).
+  link marked a download (`MishkaCmsCore.Notify.download?/1`), so the bell saves the file and the
+  page that was open keeps its live socket.
   """
 
   use Ash.Resource.Change
@@ -92,6 +93,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
           ),
         icon: "download",
         link: MishkaAutomationWeb.Routes.export_path(export.id),
+        metadata: %{"download" => true},
         source: "mishka_automation"
       },
       user: export.user_id,

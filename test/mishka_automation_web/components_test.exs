@@ -154,32 +154,4 @@ defmodule MishkaAutomationWeb.ComponentsTest do
 
     assert C.run_segments(%{steps_total: 0}) == []
   end
-
-  test "the lane draws a stop per step with its state, pressable only with an event" do
-    steps = [
-      %{id: "fetch", name: "Fetch", state: :done},
-      %{id: "ask", name: "Ask", state: :wait},
-      %{id: "post", name: "Post", state: :todo}
-    ]
-
-    assigns = %{steps: steps}
-
-    html =
-      rendered_to_string(~H"""
-      <C.lane steps={@steps} selected="ask" event="pick" />
-      """)
-
-    assert attr_of(html, "[data-testid=lane-step-ask]", "data-state") == ["wait"]
-    assert attr_of(html, "[data-testid=lane-step-ask] button", "aria-pressed") == ["true"]
-    assert attr_of(html, "[data-testid=lane-step-post] button", "phx-value-step") == ["post"]
-    assert text(html, "[data-testid=lane-step-ask]") =~ "Waits"
-
-    still =
-      rendered_to_string(~H"""
-      <C.lane steps={@steps} orientation={:vertical} />
-      """)
-
-    assert attr_of(still, "[data-testid=lane]", "data-orientation") == ["vertical"]
-    assert attr_of(still, "[data-testid=lane-step-fetch] button", "disabled") == [""]
-  end
 end

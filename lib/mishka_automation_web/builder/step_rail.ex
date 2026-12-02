@@ -133,20 +133,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp setup(step, data) do
-    case StepTypes.fetch(step.type) do
-      {:ok, module} ->
-        settings = data["settings"] || %{}
-        form = Typed.setup_form(module)
+    settings = data["settings"] || %{}
 
-        Map.merge(Typed.setup_values(form, settings), %{
-          step_type: module,
-          form: form,
-          settings_module: module.__step_type__().settings,
-          settings: settings
-        })
-
-      :error ->
-        %{form: Typed.setup_form(nil), settings_module: nil, settings: data["settings"] || %{}}
+    case Typed.setup_defaults(step.type, settings) do
+      {:ok, defaults} -> defaults
+      :error -> %{form: Typed.setup_form(nil), settings_module: nil, settings: settings}
     end
   end
 

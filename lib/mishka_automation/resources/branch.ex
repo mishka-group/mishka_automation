@@ -72,6 +72,7 @@ defmodule MishkaAutomation.Branch do
         backoff(:exponential)
         timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         actor_persister(MishkaAutomation.Engine.Actor)
+        worker_opts(unique: MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job())
         worker_module_name(MishkaAutomation.Engine.Workers.Branch)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Branch)
       end

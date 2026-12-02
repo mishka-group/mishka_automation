@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.DesignTest do
         Enum.map(Design.card_kinds(), &Design.card_kind/1) ++
         Enum.map(Design.trigger_kinds(), &Design.trigger_kind/1)
 
-    assert length(entries) == 34
+    assert length(entries) == 35
 
     for entry <- entries do
       assert is_binary(entry.label) and entry.label != ""

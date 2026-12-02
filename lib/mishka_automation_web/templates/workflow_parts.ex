@@ -204,8 +204,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## People
 
-  @doc "The owner's whole name as the row can read it: their address, or \"someone\"."
+  @doc """
+  The owner's whole name as the row can read it: its `owner_text` when loaded (a master's
+  included, `MishkaAutomation.People`), else their address, or "someone".
+  """
   @spec owner_name(map()) :: String.t()
+  def owner_name(%{owner_text: text}) when is_binary(text), do: text
   def owner_name(workflow), do: email(Map.get(workflow, :owner))
 
   @doc "The owner's short name, the part of the address before the `@`."
@@ -314,13 +318,21 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     ]
   end
 
-  @doc "The time zones the form offers, those of #28 this server knows, UTC first."
+  @doc """
+  The time zones the form offers: every IANA zone CLDR names
+  (`Localize.DateTime.Timezone.known_timezones/0`) that the server's time zone database knows (the
+  core's `tz`), UTC first, then by name.
+  """
   @spec timezone_options() :: [String.t()]
   def timezone_options do
-    Enum.filter(
-      ["Etc/UTC", "Europe/Berlin", "America/New_York", "Asia/Tehran"],
-      &match?({:ok, _now}, DateTime.now(&1))
-    )
+    known =
+      Localize.DateTime.Timezone.known_timezones()
+      |> Enum.filter(&match?({:ok, _now}, DateTime.now(&1)))
+      |> Enum.reject(&(&1 == "Etc/UTC"))
+      |> Enum.sort()
+      |> Enum.dedup()
+
+    ["Etc/UTC" | known]
   end
 
   @doc "The CMS events a workflow may start on (`MishkaAutomation.Triggers.Events`)."

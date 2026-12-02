@@ -46,9 +46,12 @@ defmodule MishkaAutomation.StepType.Record do
   @typedoc "One step type on one site."
   @type t :: %__MODULE__{}
 
-  @doc "The record of `key` on `site_id` (nil: no site, never off)."
-  @spec of(String.t(), String.t() | nil) :: t()
-  def of(key, site_id) when is_binary(key) do
+  @doc """
+  The record of `key` on `site_id` (nil: no site, never off), its form's choices as `actor` may
+  read them (the site's connections, see `MishkaAutomation.StepType.Fields.rows/2`).
+  """
+  @spec of(String.t(), String.t() | nil, map() | nil) :: t()
+  def of(key, site_id, actor \\ nil) when is_binary(key) do
     switch = switch(key, site_id)
 
     base = %__MODULE__{
@@ -59,12 +62,12 @@ defmodule MishkaAutomation.StepType.Record do
     }
 
     case StepTypes.fetch(key) do
-      {:ok, module} -> installed(base, module)
+      {:ok, module} -> installed(base, module, %{site_id: site_id, actor: actor})
       :error -> %{base | missing?: true, label: key, summary: missing_summary()}
     end
   end
 
-  defp installed(record, module) do
+  defp installed(record, module, context) do
     info = StepType.info(module)
 
     %{
@@ -77,7 +80,7 @@ defmodule MishkaAutomation.StepType.Record do
         outcomes: info.outcomes,
         shelf: shelf(info),
         plugin: Application.get_application(module),
-        fields: Fields.rows(module),
+        fields: Fields.rows(module, context),
         output: Output.code(module)
     }
   end

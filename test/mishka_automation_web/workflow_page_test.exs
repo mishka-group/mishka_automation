@@ -469,6 +469,31 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "There is nothing to discard."
     end
 
+    test "a tab change while the settings hold changes asks first", ctx do
+      workflow = live!(ctx)
+      view = settings(ctx.conn, workflow)
+      path = MishkaAutomationWeb.Routes.workflow_path(workflow.id)
+
+      assert has_element?(view, "a[data-testid=record-tabs-overview]")
+
+      view
+      |> form("[id^=workflow-settings] form")
+      |> render_change(%{"form" => %{"keep_days" => "120"}})
+
+      render(view)
+      overview = element(view, "button[data-testid=record-tabs-overview]")
+      render_click(overview)
+      assert has_element?(view, "[data-role=gervaz-question]", "Discard your changes?")
+
+      render_click(view, "question_cancel", %{})
+      assert has_element?(view, "[data-testid=workflow-settings]")
+
+      render_click(overview)
+      render_submit(view, "question_confirm", %{})
+      assert_patch(view, path <> "?tab=overview")
+      refute has_element?(view, "[data-testid=workflow-settings]")
+    end
+
     test "a new project asks first, then moves it and saves", ctx do
       workflow = live!(ctx)
       other = MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)

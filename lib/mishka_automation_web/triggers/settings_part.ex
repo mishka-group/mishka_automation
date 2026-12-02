@@ -7,9 +7,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   The Triggers part of the Settings page (#31): what may start a run on the site.
 
     * **Kinds**: a tile for each installed trigger type with how many workflows start that way
-      (their builder trigger, `from_draft`), one count per kind; a tile opens a drawer with what
-      it is, an example, the checks before any start, the latest signals of that kind, and
-      "Defaults" and "Open Workflows".
+      (their builder trigger, `from_draft`), counted per kind in one read
+      (`MishkaAutomation.Triggers.kind_counts/2`); a tile opens a drawer with what it is, an
+      example, the checks before any start, the latest signals of that kind, and "Defaults" and
+      "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
       form (`MishkaAutomation.Settings.TriggerDefaultsForm`).
     * **Signals, as they arrive**: the site's stored signals (`MishkaAutomation.Signal :log`),
@@ -27,7 +28,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   require Ash.Query
 
   alias MishkaAutomation.Settings.TriggerDefaultsForm
-  alias MishkaAutomation.{Signal, Topics, Trigger}
+  alias MishkaAutomation.{Signal, Topics}
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
@@ -95,20 +96,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp kinds(socket) do
     site_id = site(socket)
 
-    kinds =
-      for kind <- Words.kinds() do
-        Map.put(kind, :count, count(kind.key, site_id))
-      end
+    kinds = Words.kinds()
+    counts = MishkaAutomation.Triggers.kind_counts(site_id, Enum.map(kinds, & &1.key))
 
-    assign(socket, :kinds, kinds)
-  end
-
-  defp count(_key, nil), do: 0
-
-  defp count(key, site_id) do
-    Trigger
-    |> Ash.Query.filter(type == ^key and from_draft == true and is_nil(removed_at))
-    |> Ash.count!(tenant: site_id, authorize?: false)
+    assign(socket, :kinds, Enum.map(kinds, &Map.put(&1, :count, counts[&1.key])))
   end
 
   defp signals(socket) do

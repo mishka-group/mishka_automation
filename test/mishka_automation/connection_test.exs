@@ -13,6 +13,8 @@ defmodule MishkaAutomation.ConnectionTest do
   use MishkaAutomation.DataCase, async: false
 
   alias MishkaAutomation.{Connection, Connections, Plugins}
+  alias MishkaAutomationWeb.Settings.Parts
+  alias MishkaCmsCore.Sidebar.Counts
   alias MishkaCmsCore.Test.Installer
 
   @base "https://api.shipping.example"
@@ -153,5 +155,36 @@ defmodule MishkaAutomation.ConnectionTest do
              {"Signed", "Signed"},
              {"Warehouse API", "Warehouse API"}
            ]
+  end
+
+  test "the Settings menu reads the count from memory, put on every create and remove", ctx do
+    handler = "connections-counted-#{ctx.site.id}"
+    me = self()
+
+    :telemetry.attach(
+      handler,
+      [:mishka_cms, :automation_connection, :counted],
+      fn _event, measures, meta, _ -> send(me, {:counted, measures, meta}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    site_id = ctx.site.id
+    assert Parts.connection_count(%{site_id: site_id}) == 0
+    assert_received {:counted, %{connections: 0}, %{site_id: ^site_id}}
+
+    {:ok, first} = create(ctx, %{})
+    {:ok, _second} = create(ctx, %{name: "Mail API"})
+    assert_received {:counted, %{connections: 1}, %{site_id: ^site_id}}
+    assert_received {:counted, %{connections: 2}, %{site_id: ^site_id}}
+    assert Counts.for_viewer(site_id)["automation.connections"] == {2, :plain}
+
+    :ok = MishkaAutomation.destroy_connection(first, ctx.opts)
+    assert_received {:counted, %{connections: 1}, %{site_id: ^site_id}}
+
+    Counts.put("automation.connections", 7, :plain, site_id)
+    assert Parts.connection_count(%{site_id: site_id}) == 7
+    refute_received {:counted, _measures, _meta}
   end
 end

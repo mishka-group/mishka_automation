@@ -7,8 +7,9 @@ defmodule MishkaAutomation.StepType.Fields do
   The fields of a step type's settings form as the One step type page lists them (#63, "Its
   form"): one row per key the builder's Setup draws (`MishkaAutomation.Builder.Typed.setup_keys/1`,
   from the settings' guarded_struct or the type's own `setup_keys/0`), each with its kind in words,
-  whether it is needed, and its rule or help read from the field's derives (a range, a choice, a
-  longest text) or its default. A step type with no settings has no rows.
+  whether it is needed, and its rule or help: its own words, else its choices (a field the builder
+  draws as a pick), else a range or longest text read from the field's derives, else its default.
+  A step type with no settings has no rows.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -24,15 +25,22 @@ defmodule MishkaAutomation.StepType.Fields do
           rule: String.t()
         }
 
-  @doc "The rows of `module`'s settings form, in the order the builder draws them."
-  @spec rows(module() | nil) :: [row()]
-  def rows(nil), do: []
+  @doc """
+  The rows of `module`'s settings form, in the order the builder draws them. `context` is what the
+  builder hands the type's `setup_keys/1` (`site_id`, `actor`), so a field whose choices are the
+  site's (the HTTP step's Connection) lists them as the builder and "Try its form" do.
+  """
+  @spec rows(module() | nil, map()) :: [row()]
+  def rows(module, context \\ %{})
+  def rows(nil, _context), do: []
 
-  def rows(module) do
+  def rows(module, context) do
     settings = module.__step_type__().settings
     ops = ops(settings)
 
-    %{step_type: module, settings_module: settings}
+    context
+    |> Map.take([:site_id, :actor])
+    |> Map.merge(%{step_type: module, settings_module: settings})
     |> Typed.setup_keys()
     |> Enum.map(fn key ->
       name = Keyword.fetch!(key, :name)
@@ -74,7 +82,7 @@ defmodule MishkaAutomation.StepType.Fields do
   defp kind(_type, _options), do: gettext("Text")
 
   defp rule(%{ops: ops} = found, key) do
-    found[:doc] || range(ops, measure(ops)) || choice(Keyword.get(key, :options, [])) ||
+    found[:doc] || choice(Keyword.get(key, :options, [])) || range(ops, measure(ops)) ||
       default(Keyword.get(key, :placeholder)) || gettext("No rule")
   end
 

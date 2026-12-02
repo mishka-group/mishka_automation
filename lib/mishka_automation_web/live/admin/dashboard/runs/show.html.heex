@@ -24,7 +24,7 @@
     ]}
   >
     <:pill>
-      <Components.run_pill state={Page.shown_state(@run)} />
+      <Components.run_pill state={@run.shown_state} />
       <Components.pill
         :if={@run.sandbox and @run.shown_state != :sandbox}
         entry={Design.run_state(:sandbox)}
@@ -91,7 +91,12 @@
     <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div class="flex min-w-0 flex-col gap-4">
         <Components.card testid="run-lane-card">
-          <Parts.lane steps={@lane} selected={@step && @step.id} />
+          <MishkaCmsCoreWeb.Live.Admin.Stepper.lane
+            steps={@lane}
+            selected={@step && @step.id}
+            event="pick_step"
+            testid="run-lane"
+          />
           <div class="mt-5">
             <Parts.panel run={@run} lane={@lane} user={@current_user} may={@may} answer={@answer} />
           </div>

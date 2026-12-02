@@ -13,7 +13,7 @@ defmodule MishkaAutomation.RunExport do
   and tells them in the bell, "Your export is ready", with the link (`MishkaCmsCore.Notify`).
 
   A file is kept 7 days: every hour the `:sweep` trigger deletes the ones that are older. Only the
-  person who asked reads it (`MishkaAutomationWeb.RunExportController` serves it), with the runs
+  person who asked reads it (the core's `MishkaCmsCoreWeb.DownloadController` serves it, `MishkaAutomation.Run.Export.file/1`), with the runs
   they could read when it was made: one site's, or every site's for a master on All sites
   (`site_id` nil).
 

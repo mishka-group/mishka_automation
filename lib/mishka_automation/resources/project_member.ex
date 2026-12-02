@@ -156,6 +156,15 @@ defmodule MishkaAutomation.ProjectMember do
     end
   end
 
+  calculations do
+    calculate :user_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :user} do
+      public? true
+      description "The member's name as the reader may see it, a master's included."
+    end
+  end
+
   identities do
     identity :one_role_per_project, [:project_id, :user_id]
   end

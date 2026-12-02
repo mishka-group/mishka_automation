@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Engine.Advance do
   @moduledoc """
   Moves a run as far as it can go in one job (ADR 0004): it walks the run's cursor with
   `MishkaAutomation.Engine.Walk` until the run finishes, fails, or waits, and answers the
-  attributes the `:advance` action writes last: the run's state, and its end.
+  attributes the `:advance` action writes last: the run's state, and its end. A person's step
+  refused with no pipe for that answer stops the run (`cancelled`, #30).
 
   As the cursor's owner it writes the run's progress (`:progress`: its data, current step, steps
   done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
@@ -76,9 +77,9 @@ defmodule MishkaAutomation.Engine.Advance do
   "Run again from this step" makes a new run with the steps before it kept in its data, then calls
   this, in the same transaction, before its job can run. The steps before `step_id` are not run.
 
-  It counts as one round sent back, against `loops.default` (`MishkaAutomation.Defaults`), the
-  same count a person's "ask for changes" moves (`MishkaAutomation.Engine.Walk`): past the cap it
-  answers the cap's sentence and moves nothing. The journal says "Sent back to {step}".
+  It is not a round sent back: the loop cap (`loops.default`), which a person's "ask for
+  changes" counts (`MishkaAutomation.Engine.Walk`), is not asked and its count not moved. The
+  journal says "Started again from {step}".
   """
   @spec resume_at(MishkaAutomation.Run.t(), String.t(), keyword()) ::
           {:ok, MishkaAutomation.Run.t()} | {:error, String.t()}
@@ -86,14 +87,12 @@ defmodule MishkaAutomation.Engine.Advance do
     opts = Keyword.merge(opts, tenant: run.site_id, context: %{private: %{ash_oban?: true}})
 
     with {:ok, definition} <- definition(run, opts),
-         {:ok, step} <- step_of(definition, step_id),
-         {:ok, round} <- Walk.sent_back(run, run.data) do
+         {:ok, step} <- step_of(definition, step_id) do
       visits = get_in(run.data, ["visits", step_id]) || 0
 
       data =
         run.data
         |> Map.delete("resume")
-        |> Map.put("sent_back", round)
         |> Map.update("visits", %{step_id => visits + 1}, &Map.put(&1, step_id, visits + 1))
         |> Map.update("attempts", %{step_id => 1}, &Map.put(&1, step_id, 1))
 
@@ -102,7 +101,7 @@ defmodule MishkaAutomation.Engine.Advance do
         |> Ash.Changeset.for_update(:progress, %{data: data, current_step_id: step_id}, opts)
         |> Ash.update!()
 
-      :ok = Lines.run_resumed(moved, step, round)
+      :ok = Lines.run_restarted(moved, step)
       {:ok, moved}
     end
   end
@@ -212,6 +211,16 @@ defmodule MishkaAutomation.Engine.Advance do
   @impl Walk
   def ended(state, nil), do: finished(:succeeded, nil, state)
   def ended(state, message), do: finished(:failed, message, state)
+
+  @doc """
+  A person refused the run's step and nothing follows that answer: the run is stopped
+  (`cancelled`), with the reason as its error, which the One run page shows under "Why".
+  """
+  @impl Walk
+  def stopped(state, reason) do
+    :ok = Lines.run_stopped(state.run, reason)
+    attributes(state, %{state: :cancelled, error: reason, finished_at: DateTime.utc_now()})
+  end
 
   defp finished(final, error, state) do
     :ok = Lines.run_ended(state.run, error)

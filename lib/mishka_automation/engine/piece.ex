@@ -23,6 +23,15 @@ defmodule MishkaAutomation.Engine.Piece do
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
       was killed); the host tries it again, since every step with an outside effect sends its key.
 
+  ## Another job holds the piece
+
+  Jido.Durable lets one operation at a time run an execution and answers any other
+  `{:error, :execution_busy}`. That is not the step's failure: another job of the same run or
+  branch is running this piece. `run/1` raises `MishkaAutomation.Engine.Piece.Busy`, so this job
+  writes no failure over the other's step run and Oban tries it again later, when the piece's saved
+  answer is there. One `:advance` job per record keeps this rare
+  (`MishkaAutomation.Resources.Changes.EnqueueAdvance.one_job/0`).
+
   ## Telemetry
 
   `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
@@ -33,6 +42,15 @@ defmodule MishkaAutomation.Engine.Piece do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Jido.Durable
+
+  defmodule Busy do
+    @moduledoc "Another job runs this piece now (Jido.Durable's `:execution_busy`)."
+    defexception [:id]
+
+    @impl true
+    def message(%{id: id}), do: "Another job runs the piece #{id} now; this job tries later."
+  end
+
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
 
@@ -169,6 +187,7 @@ defmodule MishkaAutomation.Engine.Piece do
   defp answer({:ok, %{state: state}}, _id),
     do: {:uncertain, gettext("The step stopped as %{state}.", state: state)}
 
+  defp answer({:error, :execution_busy}, id), do: raise(Busy, id: id)
   defp answer({:error, reason}, _id), do: {:failed, message(reason)}
 
   defp result(id) do
