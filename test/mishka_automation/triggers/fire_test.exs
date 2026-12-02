@@ -193,6 +193,50 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert MishkaAutomation.list_runs!(actor: other.admin, tenant: other.site.id) == []
   end
 
+  test "a CMS event no trigger takes is told, not stored as a signal", ctx do
+    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.unmatched_event()])
+    site_id = ctx.site.id
+    post = %{id: Ash.UUID.generate(), site_id: site_id, language: "de", title: "Hallo"}
+
+    level = Logger.level()
+    Logger.configure(level: :debug)
+    on_exit(fn -> Logger.configure(level: level) end)
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+        assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+      end)
+
+    assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 0},
+                     %{site_id: ^site_id, kind: "event", name: "blog:blog_post:after_publish"}}
+
+    assert log =~ "blog:blog_post:after_publish"
+    assert signals(ctx) == []
+
+    {:ok, _english_only} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "event",
+          settings: %{
+            "event" => "blog:blog_post:after_publish",
+            "only_when" => ~s(language is "en")
+          }
+        },
+        actor: ctx.admin,
+        tenant: site_id
+      )
+
+    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+    assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 1}, _meta}
+
+    assert Triggers.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
+             site_id: site_id
+           }) == 1
+
+    refute_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, _measures, _meta}
+  end
+
   test "an installer event reaches its listener and starts the run", ctx do
     {:ok, _trigger} =
       MishkaAutomation.add_trigger(

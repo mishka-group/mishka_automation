@@ -35,11 +35,17 @@ defmodule MishkaAutomation.Triggers do
 
     * `[:mishka_cms, :automation_trigger, :fired]` after every signal, with the metadata
       `:site_id`, `:trigger_id`, `:workflow_id`, `:source` and `:outcome`.
+    * `[:mishka_cms, :automation_trigger, :unmatched]` when a CMS event or a named signal reached
+      no trigger (none listens, or none's "Only when" held), with the measurement `:listening`
+      (how many listen on it) and the metadata `:site_id`, `:kind` (`"event"` or `"signal"`),
+      `:name` and `:event_id`; a `Logger.debug` line says the same. It stores no signal: every
+      CMS write would otherwise fill the site's log.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Plugins, Run, Signal, Switch, Trigger}
@@ -47,6 +53,7 @@ defmodule MishkaAutomation.Triggers do
 
   @engine %{private: %{ash_oban?: true}}
   @fired [:mishka_cms, :automation_trigger, :fired]
+  @unmatched [:mishka_cms, :automation_trigger, :unmatched]
   @going [:queued, :running, :waiting]
 
   @typedoc "What arrived: where from, its id, its data, and whether it is a test."
@@ -61,6 +68,10 @@ defmodule MishkaAutomation.Triggers do
   @doc "Attach to it to hear every signal stored, with its outcome (see the moduledoc)."
   @spec fired_event() :: [atom()]
   def fired_event, do: @fired
+
+  @doc "Attach to it to hear a CMS event or a named signal that no trigger took (see the moduledoc)."
+  @spec unmatched_event() :: [atom()]
+  def unmatched_event, do: @unmatched
 
   @doc "The private context the engine writes triggers and signals in."
   @spec engine() :: map()
@@ -339,9 +350,12 @@ defmodule MishkaAutomation.Triggers do
   defp heard_on(nil, _type, _name, _event_id, _payload), do: 0
 
   defp heard_on(site_id, type, name, event_id, payload) do
-    Trigger
-    |> Ash.Query.for_read(:listening, %{type: type, name: name})
-    |> Ash.read!(tenant: site_id, context: @engine)
+    listening =
+      Trigger
+      |> Ash.Query.for_read(:listening, %{type: type, name: name})
+      |> Ash.read!(tenant: site_id, context: @engine)
+
+    listening
     |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
     |> Enum.map(fn trigger ->
       AshOban.run_trigger(trigger, :hear,
@@ -349,7 +363,26 @@ defmodule MishkaAutomation.Triggers do
       )
     end)
     |> length()
+    |> unmatched(length(listening), %{
+      site_id: site_id,
+      kind: type,
+      name: name,
+      event_id: event_id
+    })
   end
+
+  defp unmatched(0, listening, meta) do
+    :telemetry.execute(@unmatched, %{listening: listening}, meta)
+
+    Logger.debug(fn ->
+      "automation: #{meta.kind} #{meta.name} on site #{meta.site_id} matched no trigger " <>
+        "(#{listening} listening, none whose condition held)"
+    end)
+
+    0
+  end
+
+  defp unmatched(queued, _listening, _meta), do: queued
 
   defp record_id(key, %{id: id} = record) do
     at = Map.get(record, :updated_at) || Map.get(record, :inserted_at)
