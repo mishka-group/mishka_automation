@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   card, the chosen card's blocks and the rows of "Answered lately".
   """
 
-  use MishkaInstaller.Event.Hook, event: "admin:page:parts", initial: %{priority: 10}
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
