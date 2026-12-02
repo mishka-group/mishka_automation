@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Runs.Table do
 
   ## What other extensions add
 
-  A plugin on `"admin:page:parts"` (`MishkaCmsCoreWeb.Live.Admin.PageParts`) adds to the page
+  A plugin on `"dashboard:page_parts"` (`MishkaCmsCoreWeb.Live.Admin.PageParts`) adds to the page
   `"automation.runs"` or `"automation.workflow.runs"`:
 
     * `:column`, a cell drawn after the table's own in every row, its label as the header; its
