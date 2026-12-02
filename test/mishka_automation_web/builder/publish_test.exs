@@ -38,13 +38,35 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     %{admin: admin, site: site, workflow: workflow}
   end
 
+  # The draft's one open to-do item is a first try in the sandbox.
+  defp tried(ctx) do
+    MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id, sandbox: true},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    ctx
+  end
+
   defp make(resource, action, params, actor) do
     resource
     |> Ash.Changeset.for_create(action, params, actor: actor)
     |> Ash.create(actor: actor)
   end
 
+  test "the Publish form is refused while the draft's to-do list has an open item", ctx do
+    assert {:error, error} =
+             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
+
+    assert Exception.message(error) =~ "Finish the open things first, then publish it."
+
+    workflow = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+    assert workflow.state == :draft and is_nil(workflow.live_version_id)
+  end
+
   test "the Publish form publishes the draft as the next version, what changed kept", ctx do
+    tried(ctx)
+
     assert {:ok, %{number: 1, said: said}} =
              make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
 
@@ -74,6 +96,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
   end
 
   test "rolling back asks why and publishes the old version again as a new one", ctx do
+    tried(ctx)
     {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "One"}, ctx.admin)
     {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "Two"}, ctx.admin)
 

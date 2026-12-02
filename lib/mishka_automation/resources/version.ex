@@ -23,12 +23,14 @@ defmodule MishkaAutomation.Version do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [
+      # Track C
+      MishkaAutomation.Resources.Fragments.VersionChanges,
+      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies
+    ]
 
   alias MishkaAutomation.Resources.Changes
-
-  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
-  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
     table "mishka_automation_versions"
@@ -82,23 +84,6 @@ defmodule MishkaAutomation.Version do
 
     policy action_type(:create) do
       forbid_if always()
-    end
-
-    policy action_type(:read) do
-      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @areas}
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(site_id == ^actor(:site_id))
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @all}
-
-      authorize_if {MishkaAutomation.Resources.Checks.ProjectRole,
-                    role: :viewer, through: [:workflow]}
     end
   end
 

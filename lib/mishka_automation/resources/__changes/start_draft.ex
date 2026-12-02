@@ -11,15 +11,18 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
 
   A workflow started empty from the "New workflow" form also gets the form's answers: the
   sentence of what it does (`meta.description`), its trigger (`trigger_type` and the answers of
-  that type), its level (`limits.level`), and who answers its cards and how long a card waits
-  (`metadata.cards`), kept until the steps that ask read them, and how it was started
-  (`metadata.started`).
+  that type), its level (`limits.level`), who answers its cards (`metadata.cards`), kept until the
+  steps that ask read them, and how it was started (`metadata.started`). How long a card waits
+  and what happens then are the workflow's own settings (`card_wait_hours`, `card_then`).
+
+  The draft is put as `:save_draft` puts one (`MishkaAutomation.Resources.Changes.SaveDraft.put/2`),
+  so a run limit it carries is kept on the workflow.
   """
 
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.SaveDraft
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -30,8 +33,21 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
       |> answered(Changeset.get_argument(changeset, :draft), changeset.arguments)
       |> named(Changeset.get_attribute(changeset, :name))
 
-    Draft.put(changeset, draft)
+    changeset
+    |> SaveDraft.put(draft)
+    |> Changeset.force_change_attributes(card_settings(changeset.arguments))
   end
+
+  # How long its cards wait and what happens then are the workflow's own settings.
+  @hours %{"1h" => 1, "4h" => 4, "24h" => 24, "3d" => 72}
+
+  defp card_settings(arguments) do
+    %{card_wait_hours: @hours[arguments[:card_wait]], card_then: then(arguments[:card_then])}
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp then(answer) when answer in ["stop", "next", "owner"], do: String.to_existing_atom(answer)
+  defp then(_answer), do: nil
 
   defp first_draft(%{} = draft) when map_size(draft) > 0, do: stringify(draft)
   defp first_draft(_draft), do: %{"trigger" => %{"type" => "manual"}, "steps" => []}
@@ -71,17 +87,8 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp cron("cron", cron) when is_binary(cron), do: cron
   defp cron(_day, _cron), do: "0 2 * * *"
 
-  defp cards(arguments) do
-    cards =
-      %{
-        "answered_by" => arguments[:answered_by],
-        "wait" => arguments[:card_wait],
-        "then" => arguments[:card_then]
-      }
-      |> Map.reject(fn {_key, value} -> value in [nil, []] end)
-
-    if cards == %{}, do: nil, else: cards
-  end
+  defp cards(%{answered_by: [_ | _] = people}), do: %{"answered_by" => people}
+  defp cards(_arguments), do: nil
 
   defp put_in_draft(draft, _path, nil), do: draft
 

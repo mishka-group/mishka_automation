@@ -160,7 +160,9 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     {:ok, clear} = MishkaCmsBuilder.Graph.Op.build(clear)
     {:ok, graph} = MishkaCmsBuilder.Graph.Op.apply_to(clear, graph)
-    refute Map.has_key?(Document.to_draft(Graph.dump(graph))["limits"], "max_run_seconds")
+
+    assert Map.fetch(Document.to_draft(Graph.dump(graph))["limits"], "max_run_seconds") ==
+             {:ok, nil}
   end
 
   test "a step in no group opens in a group Start, and unplaced groups are laid out", ctx do
