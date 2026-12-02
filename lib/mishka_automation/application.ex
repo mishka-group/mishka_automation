@@ -54,6 +54,9 @@ defmodule MishkaAutomation.Application do
   # Follow-ups (pages): the Runs page's own head buttons (`dashboard:page_parts`).
   @runs_page [MishkaAutomation.Plugins.RunsPage]
 
+  # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
+  @projects_page [MishkaAutomation.Plugins.ProjectsPage]
+
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
   left out of it never registers, so the event it listens on never reaches it. The builder's are
@@ -70,7 +73,12 @@ defmodule MishkaAutomation.Application do
         @run_page ++
         @triggers ++
         @sidebar_menus ++
-        @step_type_page ++ @workflow_page ++ @runs_page ++ @templates_page ++ builder(builder?())
+        @step_type_page ++
+        @workflow_page ++
+        @runs_page ++
+        @templates_page ++
+        @projects_page ++
+        builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

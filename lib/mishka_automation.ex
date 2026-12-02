@@ -140,6 +140,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Workflow.SettingsForm
     resource MishkaAutomation.Workflow.LowerForm
 
+    # Projects page: "Add people" of a project's People
+    resource MishkaAutomation.Project.PeopleForm
+
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]
     end

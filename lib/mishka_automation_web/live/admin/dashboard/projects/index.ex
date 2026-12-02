@@ -1,0 +1,274 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
+  @moduledoc """
+  The Projects page at `/admin/dashboard/automation/projects`: every project of the site, or of
+  every site for a master on All sites, and where a project is made, renamed, given its people and
+  deleted. The design has no page of its own for projects (its People page, #32, gives a person a
+  role in one); this is the smallest place the design implies to manage them.
+
+  The page is thin. The list is `MishkaAutomation.Project`'s gervaz table
+  (`MishkaAutomation.Resources.Fragments.ProjectAdmin`); its row actions are events of the page:
+
+    * **People** opens the project's drawer, whose cards are the `automation.projects` page's
+      `:panel` parts (area `project`), ours first (`MishkaAutomationWeb.Projects.People`);
+    * **Rename** opens the project's form on it;
+    * **Delete**, shown only while it holds no workflow, asks first.
+
+  The head's buttons are the page's `:header_action` parts, "New project" ours
+  (`MishkaAutomation.Plugins.ProjectsPage`), each pressed through its `handle`. Every write goes
+  through the project's own actions as the person on the page, so its policies decide. The list
+  follows the site's projects live (`MishkaAutomation.Topics.projects/1`).
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.projects")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Project, ProjectMember, Topics}
+  alias MishkaAutomation.Project.PeopleForm
+  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Projects.People
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaGervaz.Toast
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @page "automation.projects"
+  @table "projects-table"
+  @window "project-window"
+  @drawer "project-drawer"
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = socket.assigns.current_user
+    context = %{actor: user, site_id: user.site_id}
+
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Projects"), context: context)
+      |> assign(header_parts: PageParts.all(@page, :header_action, context))
+      |> assign(form_round: 0, editing: nil)
+      |> assign(opened: nil, panels: [])
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
+      |> LivePage.follow(&Topics.projects/1)
+
+    {:ok, new_socket}
+  end
+
+  @doc false
+  def table_id, do: @table
+
+  @doc false
+  def window_id, do: @window
+
+  @doc false
+  def drawer_id, do: @drawer
+
+  @doc false
+  def form_id(assigns), do: "project-form-#{assigns.form_round}"
+
+  @doc "Opens the New project window: the `handle` of the `new` header action."
+  @spec open_new(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def open_new(socket, _params) do
+    socket
+    |> assign(:editing, nil)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@window)
+  end
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
+
+  def handle_event("do_delete", %{"id" => id}, socket) do
+    new_socket =
+      with {:ok, project} <- project(socket, id),
+           :ok <- MishkaAutomation.destroy_project(project, opts(socket, project)) do
+        socket
+        |> Toast.push(:ok, gettext(~s("%{name}" was deleted.), name: project.name))
+        |> refresh()
+      else
+        _refused -> Toast.push(socket, :error, gettext("The project could not be deleted."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_info({:row_action, "project_people", %{"id" => id}}, socket) do
+    new_socket =
+      case project(socket, id) do
+        {:ok, project} ->
+          context = Map.merge(socket.assigns.context, %{actor: acting(socket, project)})
+
+          socket
+          |> assign(opened: project, panels: PageParts.all(@page, :panel, context))
+          |> assign(:context, context)
+          |> Windows.open(@drawer, :drawer)
+
+        {:error, _error} ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:row_action, "project_rename", %{"id" => id}}, socket) do
+    new_socket =
+      case project(socket, id) do
+        {:ok, project} ->
+          socket
+          |> assign(:editing, project)
+          |> update(:form_round, &(&1 + 1))
+          |> Windows.open(@window)
+
+        {:error, _error} ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:row_action, "project_delete", %{"id" => id}}, socket) do
+    new_socket =
+      case project(socket, id) do
+        {:ok, project} ->
+          confirm = [
+            title: gettext(~s(Delete "%{name}"?), name: project.name),
+            body:
+              gettext(
+                "It holds no workflow. Its people lose their role in it. This cannot be undone."
+              ),
+            tone: :danger,
+            confirm_label: gettext("Delete it")
+          ]
+
+          Ask.ask(socket, confirm, project, "do_delete", %{"id" => project.id})
+
+        {:error, _error} ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %Project{name: name}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@window)
+      |> update(:form_round, &(&1 + 1))
+      |> Toast.push(
+        :ok,
+        gettext(~s("%{name}" was made. You are its first publisher.), name: name)
+      )
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :update, %Project{name: name}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@window)
+      |> assign(:editing, nil)
+      |> update(:form_round, &(&1 + 1))
+      |> Toast.push(:ok, gettext(~s("%{name}" was saved.), name: name))
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %PeopleForm{added: added}}, socket) do
+    send_update(People, id: panel_id("people"), reload: true)
+
+    new_socket =
+      socket
+      |> Toast.push(
+        :ok,
+        ngettext("They have a role in it now.", "%{count} people have a role in it now.", added)
+      )
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :update, %ProjectMember{}}, socket) do
+    send_update(People, id: panel_id("people"), reload: true)
+    {:noreply, Toast.push(socket, :ok, gettext("The role was saved."))}
+  end
+
+  def handle_info({:form_cancelled, Project}, socket),
+    do: {:noreply, Windows.close(socket, @window)}
+
+  def handle_info({:projects_ask, confirm, run}, socket) do
+    after_run = fn page -> page |> run.() |> refresh() end
+    {:noreply, Ask.ask(socket, confirm, nil, after_run)}
+  end
+
+  def handle_info({:put_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
+
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp refresh(socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: @table, gervaz_refresh: true)
+    socket
+  end
+
+  ## Reading one project
+
+  defp project(socket, id) do
+    Project
+    |> Ash.Query.for_read(:read_any, %{}, actor: socket.assigns.current_user)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one()
+    |> case do
+      {:ok, %Project{} = project} -> {:ok, project}
+      {:ok, nil} -> {:error, :not_found}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp acting(socket, project), do: as_admin(socket.assigns.current_user, project.site_id)
+
+  defp opts(socket, project), do: [actor: acting(socket, project), tenant: project.site_id]
+
+  defp as_admin(%{site_id: nil} = user, site_id) when is_binary(site_id),
+    do: AdminSite.acting(user, site_id)
+
+  defp as_admin(user, _site_id), do: user
+
+  @doc false
+  def panel_id(key), do: "project-panel-" <> key
+
+  @doc false
+  def window_title(nil), do: gettext("New project")
+  def window_title(%Project{name: name}), do: gettext(~s(Rename "%{name}"), name: name)
+
+  @doc false
+  def part_label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
+
+  @doc false
+  def variant(%{key: "new"}), do: :primary
+  def variant(%{tone: :danger}), do: :danger
+  def variant(_part), do: :secondary
+end

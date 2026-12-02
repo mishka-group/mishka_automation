@@ -1,0 +1,205 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ProjectsPageTest do
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Project, ProjectMember}
+
+  @path "/admin/dashboard/automation/projects"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    conn = log_in(build_conn_for_host(), admin)
+    %{admin: admin, project: project, admin_conn: conn}
+  end
+
+  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+
+  defp open(conn) do
+    {:ok, view, _html} = live(conn, @path)
+    render_async(view)
+    view
+  end
+
+  defp names(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=project-name] .truncate.font-bold")
+    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+  end
+
+  defp row_action(view, event, project) do
+    send(view.pid, {:row_action, event, %{"id" => project.id}})
+    render_async(view)
+    view
+  end
+
+  defp role(ctx, project, user) do
+    ProjectMember
+    |> Ash.Query.filter(project_id == ^project.id and user_id == ^user.id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "the page lists the site's projects with their workflows and people", ctx do
+    MishkaAutomation.create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
+
+    view = open(ctx.admin_conn)
+
+    assert has_element?(view, "h1", "Projects")
+    assert names(view) == ["Content"]
+    assert has_element?(view, "[data-testid=project-workflows]", "1 workflow")
+    assert has_element?(view, "[data-testid=project-people]", "1 person")
+  end
+
+  test "New project makes one, with the person as its first publisher", ctx do
+    view = open(ctx.admin_conn)
+
+    view |> element("[data-testid=projects-header-new]") |> render_click()
+
+    view
+    |> form("[id^=project-form] form")
+    |> render_submit(%{"form" => %{"name" => "Shop", "description" => "Orders"}})
+
+    assert render(view) =~ "was made. You are its first publisher."
+    shop = Ash.read_one!(Ash.Query.filter_input(Project, %{name: "Shop"}), opts(ctx))
+    assert role(ctx, shop, ctx.admin).role == :publisher
+  end
+
+  test "Rename changes the name in place", ctx do
+    view = open(ctx.admin_conn)
+    row_action(view, "project_rename", ctx.project)
+
+    view
+    |> form("[id^=project-form] form")
+    |> render_submit(%{"form" => %{"name" => "Posts"}})
+
+    assert has_element?(view, "#gervaz-toasts", ~s("Posts" was saved.))
+    assert Ash.get!(Project, ctx.project.id, opts(ctx)).name == "Posts"
+  end
+
+  defp pick_people(view, people) do
+    for person <- people do
+      view
+      |> element("[id^=multi-select-project-people-form][id$=-user_ids]")
+      |> render_hook("relation_toggle", %{
+        "filter" => "user_ids",
+        "id" => person.id,
+        "label" => to_string(person.email)
+      })
+    end
+
+    view
+  end
+
+  test "People adds many people at once, then changes one's role and takes one out", ctx do
+    ann = create_user!(site_id: ctx.site.id, email: "ann@site.test")
+    bob = create_user!(site_id: ctx.site.id, email: "bob@site.test")
+    elsewhere = create_site!(name: "elsewhere")
+    create_user!(site_id: elsewhere.id, email: "ann@elsewhere.test")
+
+    view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
+    assert has_element?(view, "[data-testid=project-member]", to_string(ctx.admin.email))
+
+    view
+    |> element("[id^=multi-select-project-people-form][id$=-user_ids]")
+    |> render_hook("relation_search", %{"filter" => "user_ids", "value" => "ann"})
+
+    assert has_element?(view, "[id^=multi-select-project-people-form]", "ann@site.test")
+    refute has_element?(view, "[id^=multi-select-project-people-form]", "ann@elsewhere.test")
+
+    view
+    |> pick_people([ann, bob])
+    |> form("[id^=project-people-form] form")
+    |> render_submit(%{"form" => %{"role" => "editor"}})
+
+    assert role(ctx, ctx.project, ann).role == :editor
+    assert role(ctx, ctx.project, bob).role == :editor
+    assert has_element?(view, "#gervaz-toasts", "2 people have a role in it now.")
+
+    member = role(ctx, ctx.project, bob)
+
+    view
+    |> element("[data-member='#{member.id}'] [data-testid=project-member-change]")
+    |> render_click()
+
+    view
+    |> form("[id^=project-role-form] form")
+    |> render_submit(%{"form" => %{"role" => "viewer"}})
+
+    assert role(ctx, ctx.project, bob).role == :viewer
+    assert role(ctx, ctx.project, ann).role == :editor
+
+    view
+    |> element("[data-testid=project-member-remove][phx-value-member='#{member.id}']")
+    |> render_click()
+
+    assert has_element?(view, "h2", "Take bob@site.test out of Content?")
+    render_click(view, "question_confirm", %{})
+
+    assert role(ctx, ctx.project, bob) == nil
+  end
+
+  test "New project on All sites picks its site in a combobox and is made there", ctx do
+    shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+    view = open(ctx.conn)
+
+    view |> element("[data-testid=projects-header-new]") |> render_click()
+    refute has_element?(view, "[id^=project-form] select")
+
+    view
+    |> element("[id^=search-select-project-form][id$=-site_id]")
+    |> render_hook("relation_select", %{"filter" => "site_id", "id" => shop.id, "label" => "shop"})
+
+    view
+    |> form("[id^=project-form] form")
+    |> render_submit(%{"form" => %{"name" => "Orders"}})
+
+    assert [%{name: "Orders"}] = Ash.read!(Project, tenant: shop.id, authorize?: false)
+  end
+
+  test "Delete is offered only for a project with no workflow, and asks first", ctx do
+    busy = MishkaAutomation.create_project!(%{name: "Busy"}, opts(ctx))
+    MishkaAutomation.create_workflow!(%{name: "Digest", project_id: busy.id}, opts(ctx))
+
+    view = open(ctx.admin_conn)
+
+    refute has_element?(
+             view,
+             "[data-testid=project-row-#{busy.id}] [phx-value-event=project_delete]"
+           )
+
+    row_action(view, "project_delete", ctx.project)
+    assert has_element?(view, "h2", ~s(Delete "Content"?))
+    render_click(view, "question_confirm", %{})
+
+    assert has_element?(view, "#gervaz-toasts", ~s("Content" was deleted.))
+    assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "a person without the project area is not let in", ctx do
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    conn = log_in(build_conn_for_host(), viewer)
+
+    assert {:error, {_redirect, _to}} = live(conn, @path)
+  end
+
+  test "a master on All sites sees each project with its site", ctx do
+    view = open(ctx.conn)
+
+    assert "Content" in names(view)
+    assert has_element?(view, "[data-testid=project-site]", "localhost")
+  end
+end

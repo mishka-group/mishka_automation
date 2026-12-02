@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @template_area ["admin:dashboard:automation:template" | @workflow_area]
   @library_area ["admin:dashboard:automation:library" | @workflow_area]
   @settings_area ["admin:dashboard:automation:settings"]
+  @project_area ["admin:dashboard:automation:project"]
 
   @items Sidebar.items!([
            %{
@@ -132,6 +133,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              nav: false,
              mark: "automation.workflows",
              permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.projects",
+             label: gettext_noop("Projects"),
+             icon: "hero-folder",
+             path: "/admin/dashboard/automation/projects",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
+             parent: "automation",
+             order: 80,
+             permissions: @project_area
            },
            %{
              extension: :mishka_automation,

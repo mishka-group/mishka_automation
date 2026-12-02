@@ -19,7 +19,8 @@ defmodule MishkaAutomation.ProjectMember do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.ProjectMemberAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
