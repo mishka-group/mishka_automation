@@ -114,6 +114,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
       title: workflow.name,
       crumbs: [{gettext("Automation"), @base}, {gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
+      hint:
+        gettext(
+          "Drag a group by its title. Drop steps into a group. A pipe carries the result to the next group."
+        ),
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
