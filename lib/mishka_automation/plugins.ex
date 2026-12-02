@@ -4,12 +4,11 @@
 
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
-  The kinds of group rule (and the builder's step families) another extension may add, each a
-  behaviour found the way step types
-  are (`MishkaAutomation.StepTypes`): the core's modules first, then every module a plugin hands
-  back on the kind's mishka_installer event; a module that does not implement the behaviour is
-  dropped, and when two have one key the first one wins. Nothing is cached, so turning a plugin
-  off removes its modules at once.
+  The kinds of group rule (and the builder's step families and the connection kinds) another
+  extension may add, each a behaviour found the way step types are (`MishkaAutomation.StepTypes`):
+  the core's modules first, then every module a plugin hands back on the kind's mishka_installer
+  event; a module that does not implement the behaviour is dropped, and when two have one key the
+  first one wins. Nothing is cached, so turning a plugin off removes its modules at once.
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
@@ -18,6 +17,8 @@ defmodule MishkaAutomation.Plugins do
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
   | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `people` |
+  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
+  | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -35,6 +36,8 @@ defmodule MishkaAutomation.Plugins do
   from `infos/1` alone.
   """
 
+  alias MishkaAutomation.{CardClass, CardClasses}
+  alias MishkaAutomation.{ConnectionKind, ConnectionKinds}
   alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
   alias MishkaAutomation.{JoinRule, JoinRules, StepFamilies, StepFamily}
 
@@ -69,11 +72,35 @@ defmodule MishkaAutomation.Plugins do
         StepFamilies.Actions,
         StepFamilies.People
       ]
+    },
+    # Track D
+    card_classes: %{
+      event: "automation:card_classes",
+      behaviour: CardClass,
+      core: [CardClasses.Ask, CardClasses.Risk, CardClasses.Out, CardClasses.Pub]
+    },
+    # Track I
+    connection_kinds: %{
+      event: "automation:connection_kinds",
+      behaviour: ConnectionKind,
+      core: [
+        ConnectionKinds.ApiKey,
+        ConnectionKinds.Bearer,
+        ConnectionKinds.Basic,
+        ConnectionKinds.WebhookSecret
+      ]
     }
   }
 
   @typedoc "A kind of group rule."
-  @type kind :: :group_modes | :join_rules | :failure_rules | :fallbacks | :step_families
+  @type kind ::
+          :group_modes
+          | :join_rules
+          | :failure_rules
+          | :fallbacks
+          | :step_families
+          | :card_classes
+          | :connection_kinds
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

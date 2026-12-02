@@ -327,6 +327,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         defaults={
           %{
             key: @record.key,
+            site_id: @record.site_id,
+            actor: @user,
             name: @record.label,
             output: @record.key |> String.split(".") |> List.last(),
             on_fail: "retry"

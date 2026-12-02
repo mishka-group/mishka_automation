@@ -24,6 +24,12 @@ defmodule MishkaAutomation.Test.PluginCase do
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
+    * `:card_classes`: `tone/0` is one of the design's, `confirm/0` is nil or a title and a
+      button, and `claims?/1` answers a boolean for an approval and a question before steps of
+      each effect, with no database query.
+    * `:connection_kinds`: `sends?/0` is a boolean, and a kind that is sent answers `headers/2`
+      with header names and values, all text, from its settings as they build with nothing typed
+      (when they do) and a secret.
   """
 
   use ExUnit.CaseTemplate
@@ -64,7 +70,9 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   defp settings!(nil), do: :ok
-  defp settings!(module), do: assert(function_exported?(module, :builder, 1))
+
+  defp settings!(module),
+    do: assert(Code.ensure_loaded?(module) and function_exported?(module, :builder, 1))
 
   @counts for total <- [1, 3, 5],
               ok <- 0..total,
@@ -117,6 +125,34 @@ defmodule MishkaAutomation.Test.PluginCase do
     assert is_binary(fall.entry)
     registered!(fall.steps)
   end
+
+  def check!(:card_classes, plugin) do
+    assert plugin.tone() in [:amber, :indigo, :rose, :grey], "a tone of the design"
+
+    case plugin.confirm() do
+      nil -> :ok
+      confirm -> assert is_binary(confirm.title) and is_binary(confirm.ok)
+    end
+
+    for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
+        type <- ["approval", "question"] do
+      assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
+    end
+  end
+
+  def check!(:connection_kinds, plugin) do
+    assert is_boolean(plugin.sends?())
+
+    with true <- plugin.sends?(),
+         {:ok, settings} <- built_or_nil(plugin.settings()) do
+      headers = plugin.headers(settings, "a-secret-for-the-contract")
+      assert is_map(headers) and map_size(headers) > 0
+      assert Enum.all?(headers, fn {name, value} -> is_binary(name) and is_binary(value) end)
+    end
+  end
+
+  defp built_or_nil(nil), do: {:ok, nil}
+  defp built_or_nil(module), do: module.builder(%{})
 
   defp registered!(steps) do
     for step <- steps,

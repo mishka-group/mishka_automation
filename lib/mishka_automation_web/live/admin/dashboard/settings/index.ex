@@ -17,6 +17,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       (`MishkaAutomation.Switch`): a rose band says so, with who and why, and "Turn it on again";
       the toast has Undo. On All sites there is no switch: it is one site's.
 
+  A part draws its own windows and asks the page to open and close them
+  (`{:settings_window, :open | :close, id}`, `MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one
+  whose form holds changes asks first.
+
   It follows the site's settings live (the core's `setting:<site>:updated`, `setting:updated` on
   All sites): a switch turned elsewhere shows at once, and a saved limit reaches the part, which
   says so instead of overwriting what is being typed.
@@ -37,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @page "automation.settings"
@@ -61,6 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> assign(sections: PageParts.all(@page, :section, context), section: nil)
       |> switch_state()
       |> Ask.attach()
+      |> Windows.attach(outside: ["site-limits"])
       |> Toast.attach()
 
     {:ok, new_socket}
@@ -207,6 +212,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   def handle_info({:settings_ask, confirm, fun}, socket) when is_function(fun, 1),
     do: {:noreply, Ask.ask(socket, confirm, nil, fun)}
+
+  def handle_info({:settings_window, :open, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:settings_window, :close, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.close(socket, id)}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{topic: "setting:" <> _, payload: %{data: %{key: key}}},

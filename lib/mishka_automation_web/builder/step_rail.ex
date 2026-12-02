@@ -77,6 +77,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     base = %{
       token: session.token,
       actor: user,
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
       subject: step.id
     }

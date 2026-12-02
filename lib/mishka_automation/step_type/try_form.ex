@@ -9,7 +9,7 @@ defmodule MishkaAutomation.StepType.TryForm do
   of its output and its rule for failure). "Check the form" validates it and saves nothing: the
   resource has no table, and `:check` only answers what was checked.
 
-  The page opens it with `key` (the step type's key) in its `defaults`. The step type's own fields
+  The page opens it with `key` (the step type's key), `site_id` and `actor` in its `defaults`. The step type's own fields
   are one `:key_map` field, its keys from `MishkaAutomation.Builder.Typed.setup_keys/1`, as the
   builder's Setup draws them; `:check` builds them with the step type's settings module, so a value
   the builder would refuse is refused here with the same sentence.
@@ -58,7 +58,7 @@ defmodule MishkaAutomation.StepType.TryForm do
 
         field :settings, :key_map do
           live_errors true
-          options fn state -> MishkaAutomation.StepType.TryForm.keys(state.defaults[:key]) end
+          options fn state -> MishkaAutomation.StepType.TryForm.keys(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Its settings") end
@@ -149,12 +149,18 @@ defmodule MishkaAutomation.StepType.TryForm do
     end
   end
 
-  @doc "The keys of the step type `key`'s own fields, as the builder's Setup draws them."
-  @spec keys(String.t() | nil) :: [keyword()]
-  def keys(key) do
-    case StepTypes.fetch(key) do
+  @doc """
+  The keys of the form's step type's own fields (`key` in `defaults`), as the builder's Setup draws
+  them for the site and the person in `defaults` (`site_id`, `actor`).
+  """
+  @spec keys(map()) :: [keyword()]
+  def keys(defaults) do
+    case StepTypes.fetch(defaults[:key]) do
       {:ok, module} ->
-        Typed.setup_keys(%{step_type: module, settings_module: module.__step_type__().settings})
+        defaults
+        |> Map.take([:site_id, :actor])
+        |> Map.merge(%{step_type: module, settings_module: module.__step_type__().settings})
+        |> Typed.setup_keys()
 
       :error ->
         []

@@ -23,6 +23,10 @@ defmodule MishkaAutomation.Application do
   # The gate of every Automation setting (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
 
+  # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
+  # page's own tabs (`admin:page:parts`).
+  @card_settings [MishkaAutomation.Plugins.CardSettings, MishkaAutomationWeb.Decisions.Parts]
+
   # Track H: the parts of Automation's Settings page (`admin:page:parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
@@ -43,7 +47,9 @@ defmodule MishkaAutomation.Application do
     do:
       @provision ++
         @seed ++
-        @settings ++ @settings_page ++ @sidebar_menus ++ @step_type_page ++ builder(builder?())
+        @settings ++
+        @card_settings ++
+        @settings_page ++ @sidebar_menus ++ @step_type_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

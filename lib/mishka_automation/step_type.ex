@@ -39,6 +39,8 @@ defmodule MishkaAutomation.StepType do
       `"error"` is always possible and never listed.
     * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
       for-each one branch per item, never in the chunk lane. `false` when not given.
+    * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
+      card before it is a Public change (`MishkaAutomation.CardClasses`). `false` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -52,7 +54,12 @@ defmodule MishkaAutomation.StepType do
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.
     * `{:ok, %{wait: %{decision: map}}}`: stop until a person answers (`MishkaAutomation.Decision`
-      in #11); the answer becomes the outcome.
+      in #11); the answer becomes the outcome. Besides `prompt`, `answered_by`, `form` and
+      `expires_at` (nil: the workflow's or the site's card time), the decision may say what its
+      card on the Decisions page shows (#30), each optional: `title`, `subject`, `body`, `chips`
+      (short words from the thing it asks about), `look` (`%{label:, title:, text:}` or
+      `code:`, the exact thing the run will use), `next` (`[%{text:, effect:}]`, else read from
+      the steps after it), `why` and `card_class` (a key of `MishkaAutomation.CardClasses`).
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
@@ -102,9 +109,10 @@ defmodule MishkaAutomation.StepType do
   @doc """
   The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives them
   (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a choice
-  from installed plugins, or settings the compiler fills that a person does not set.
+  from installed plugins or from the site's rows (its connections), or settings the compiler fills
+  that a person does not set. `context` holds the workflow's `:site_id` and the person's `:actor`.
   """
-  @callback setup_keys() :: [keyword()]
+  @callback setup_keys(context :: map()) :: [keyword()]
 
   @doc """
   The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
@@ -130,11 +138,18 @@ defmodule MishkaAutomation.StepType do
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2, output: 0
+  @optional_callbacks check_settings: 1, setup_keys: 1, setup_form: 0, preview: 2, output: 0
 
   defmacro __using__(opts) do
-    %{key: key, kind: kind, effect: effect, outcomes: outcomes, settings: settings, waits: waits} =
-      check_options!(opts)
+    %{
+      key: key,
+      kind: kind,
+      effect: effect,
+      outcomes: outcomes,
+      settings: settings,
+      waits: waits,
+      publishes: publishes
+    } = check_options!(opts)
 
     action_name = "automation_" <> String.replace(key, ".", "__")
 
@@ -156,7 +171,8 @@ defmodule MishkaAutomation.StepType do
           effect: unquote(effect),
           outcomes: unquote(outcomes),
           settings: unquote(settings),
-          waits: unquote(waits)
+          waits: unquote(waits),
+          publishes: unquote(publishes)
         }
       end
     end
@@ -174,7 +190,8 @@ defmodule MishkaAutomation.StepType do
       effect: Keyword.fetch!(opts, :effect),
       outcomes: Keyword.fetch!(opts, :outcomes),
       settings: Keyword.get(opts, :settings),
-      waits: Keyword.get(opts, :waits, false)
+      waits: Keyword.get(opts, :waits, false),
+      publishes: Keyword.get(opts, :publishes, false)
     }
 
     key!(options.key)
