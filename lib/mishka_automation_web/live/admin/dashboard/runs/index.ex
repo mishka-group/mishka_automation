@@ -347,6 +347,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       {"", gettext("Every state")},
       {"running", gettext("Running")},
       {"waiting", gettext("Waiting for a person")},
+      {"timer", gettext("Waiting for its time")},
       {"failed", gettext("Failed")},
       {"finished", gettext("Finished well")},
       {"stopped", gettext("Stopped by a person")},

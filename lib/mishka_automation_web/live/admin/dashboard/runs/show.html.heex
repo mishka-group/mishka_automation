@@ -24,7 +24,7 @@
     ]}
   >
     <:pill>
-      <Components.run_pill state={Page.shown_state(@run)} />
+      <Components.run_pill state={@run.shown_state} />
       <Components.pill
         :if={@run.sandbox and @run.shown_state != :sandbox}
         entry={Design.run_state(:sandbox)}

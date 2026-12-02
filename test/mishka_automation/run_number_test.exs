@@ -73,13 +73,26 @@ defmodule MishkaAutomation.RunNumberTest do
   test "the shown state follows the state, as #29 lists it" do
     shown = fn refs ->
       Ash.calculate!(Run, :shown_state,
-        refs: Map.merge(%{state: :succeeded, sandbox: false, asked: false}, refs)
+        refs:
+          Map.merge(
+            %{
+              state: :succeeded,
+              sandbox: false,
+              asked: false,
+              waits_for_person: false,
+              waits_for_time: false
+            },
+            refs
+          )
       )
     end
 
     assert shown.(%{state: :queued}) == :run
     assert shown.(%{state: :running, sandbox: true}) == :run
-    assert shown.(%{state: :waiting}) == :wait
+    assert shown.(%{state: :waiting, waits_for_person: true}) == :wait
+    assert shown.(%{state: :waiting, waits_for_person: true, waits_for_time: true}) == :wait
+    assert shown.(%{state: :waiting, waits_for_time: true}) == :timer
+    assert shown.(%{state: :waiting}) == :run
     assert shown.(%{state: :failed, sandbox: true}) == :fail
     assert shown.(%{state: :cancelled}) == :stopped
     assert shown.(%{sandbox: true, asked: true}) == :sandbox
@@ -103,9 +116,13 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.number(%{number: 48_214}) == "#48,214"
     assert Words.number(%{number: 7}) == "#7"
     assert Words.state(:asked) == "Finished, asked a person"
+    assert Words.state(:timer) == "Waits for its time"
 
     assert Words.progress(%{shown_state: :ok}) == "ran to the end"
     assert Words.progress(%{shown_state: :wait, current_step_name: "Ask"}) == ~s(waits at "Ask")
+
+    assert Words.progress(%{shown_state: :timer, current_step_name: "Pause"}) ==
+             ~s(waits at "Pause" until its time)
 
     assert Words.progress(%{shown_state: :fail, current_step_name: "Fetch"}) ==
              ~s(failed at "Fetch")

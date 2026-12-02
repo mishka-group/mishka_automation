@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   def progress(_run), do: ""
 
   defp at(:wait, step), do: gettext("waits at \"%{step}\"", step: step)
+  defp at(:timer, step), do: gettext("waits at \"%{step}\" until its time", step: step)
   defp at(:stopped, step), do: gettext("stopped at \"%{step}\"", step: step)
   defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
   defp at(_running, step), do: gettext("at \"%{step}\"", step: step)

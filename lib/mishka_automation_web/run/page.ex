@@ -219,12 +219,8 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec panel(Run.t()) :: atom()
   def panel(%{shown_state: :run}), do: :running
 
-  def panel(%{shown_state: :wait} = run) do
-    case card(run) do
-      nil -> timer_or_person(run)
-      _card -> :waiting
-    end
-  end
+  def panel(%{shown_state: :wait}), do: :waiting
+  def panel(%{shown_state: :timer}), do: :timer
 
   def panel(%{shown_state: :fail}), do: :failed
   def panel(%{shown_state: :stopped}), do: :stopped
@@ -269,13 +265,6 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec kept_count(Run.t()) :: non_neg_integer()
   def kept_count(run), do: Enum.count(step_runs(run), &(&1.state == :kept))
 
-  defp timer_or_person(run) do
-    case timer(run) do
-      nil -> :waiting
-      _timer -> :timer
-    end
-  end
-
   @doc "The open decision card of a waiting run, or nil."
   @spec card(Run.t()) :: map() | nil
   def card(%{waits: waits}) when is_list(waits), do: Enum.find(waits, &(&1.kind == :decision))
@@ -287,20 +276,6 @@ defmodule MishkaAutomationWeb.Run.Page do
     do: Enum.find(waits, &(&1.kind != :decision and not is_nil(&1.until)))
 
   def timer(_run), do: nil
-
-  @doc """
-  The state the page's pill shows: the run's `shown_state`, except that a run waiting for its own
-  time (a delay), not a person, shows as running.
-  """
-  @spec shown_state(Run.t()) :: atom()
-  def shown_state(%{shown_state: :wait} = run) do
-    case panel(run) do
-      :timer -> :run
-      _person -> :wait
-    end
-  end
-
-  def shown_state(%{shown_state: state}), do: state
 
   @doc "The address of the run's page, with the step and the tab of its record."
   @spec path(String.t(), map()) :: String.t()

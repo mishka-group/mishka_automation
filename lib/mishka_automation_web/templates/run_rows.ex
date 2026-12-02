@@ -411,7 +411,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   defp line_class(:fail), do: "text-[#a23a52]"
   defp line_class(:wait), do: "text-[#a5691a]"
-  defp line_class(:run), do: "text-[#4f4bcc]"
+  defp line_class(state) when state in [:run, :timer], do: "text-[#4f4bcc]"
   defp line_class(_ended), do: "text-[#6f6d68]"
 
   @doc false
@@ -427,7 +427,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   @doc false
   def time(%{shown_state: :run}), do: gettext("running")
 
-  def time(%{shown_state: :wait, updated_at: %DateTime{} = since}),
+  def time(%{shown_state: state, updated_at: %DateTime{} = since}) when state in [:wait, :timer],
     do: gettext("waits %{time}", time: Words.duration(%{inserted_at: since}))
 
   def time(run), do: Words.duration(run)
