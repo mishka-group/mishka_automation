@@ -38,19 +38,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def handle_params(%{"id" => id}, _uri, socket) do
     new_socket =
       case read(id, socket.assigns.current_user) do
-        {:ok, run} -> assign(socket, page_title: Words.number(run), run: run)
-        {:error, _not_here} -> assign(socket, :run, nil)
+        {:ok, %Run{} = run} -> assign(socket, page_title: Words.number(run), run: run)
+        _not_here -> assign(socket, :run, nil)
       end
 
     {:noreply, new_socket}
   end
 
   defp read(id, user) do
-    with {:ok, run} <- Ash.get(Run, id, action: :read_any, actor: user) do
-      Ash.load(run, [:shown_state, :started_by_text, workflow: [:name]],
-        actor: user,
-        tenant: run.site_id
-      )
+    with {:ok, %Run{} = run} <- Ash.get(Run, id, action: :read_any, actor: user),
+         {:ok, %Run{} = loaded} <-
+           Ash.load(run, [:shown_state, :started_by_text, workflow: [:name]],
+             actor: user,
+             tenant: run.site_id
+           ) do
+      {:ok, loaded}
     end
   end
 

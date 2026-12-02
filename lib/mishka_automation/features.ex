@@ -33,9 +33,7 @@ defmodule MishkaAutomation.Features do
   @doc "Whether `feature` is shown."
   @spec on?(feature()) :: boolean()
   def on?(feature) when feature in @features do
-    :mishka_automation
-    |> Application.get_env(:features, [])
-    |> Keyword.get(feature, false)
-    |> Kernel.==(true)
+    set = Application.get_env(:mishka_automation, :features, [])
+    Keyword.get(set, feature, false) == true
   end
 end

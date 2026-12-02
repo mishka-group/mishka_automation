@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Run.Words do
   alias MishkaAutomationWeb.Design
 
   @doc ~s(The run's number as the pages print it: "#48,214".)
-  @spec number(%{number: non_neg_integer()}) :: String.t()
+  @spec number(map()) :: String.t()
   def number(%{number: number}) when is_integer(number), do: "#" <> thousands(number)
 
   defp thousands(number) do
