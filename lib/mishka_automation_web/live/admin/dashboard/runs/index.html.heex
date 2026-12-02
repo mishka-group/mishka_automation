@@ -53,7 +53,7 @@ SPDX-License-Identifier: Apache-2.0
     url_state={@url_state}
     parts={@parts}
   >
-    <:filters>
+    <:filters :let={table}>
       <div
         class="grid grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_auto] items-end gap-3 max-[900px]:grid-cols-2"
         data-testid="runs-filters"
@@ -79,21 +79,16 @@ SPDX-License-Identifier: Apache-2.0
             </span>
           </div>
         </form>
-        <form id="runs-selects" phx-change="filter" class="contents">
+        <form id="runs-state" phx-change="filter" class="contents">
           <.filter_select
             name="state"
             label={gettext("State")}
             value={@params["state"]}
             options={state_options()}
           />
-          <.filter_select
-            name="project"
-            label={gettext("Project")}
-            value={@params["project"]}
-            options={[
-              {"", gettext("All %{count} projects", count: length(@projects))} | @projects
-            ]}
-          />
+        </form>
+        <PageFilters.filter table={table} name={:project} testid="runs-filter-project" />
+        <form id="runs-selects" phx-change="filter" class="contents">
           <.filter_select
             name="by"
             label={gettext("Started by")}

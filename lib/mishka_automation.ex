@@ -109,6 +109,7 @@ defmodule MishkaAutomation do
 
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
+    resource MishkaAutomation.Settings.SiteForm
 
     # Track D (fix wave): a question card's own form
     resource MishkaAutomation.Decisions.AnswerForm
@@ -143,6 +144,8 @@ defmodule MishkaAutomation do
     # Track C
     resource MishkaAutomation.Workflow.SettingsForm
     resource MishkaAutomation.Workflow.LowerForm
+    resource MishkaAutomation.Workflow.LowerManyForm
+    resource MishkaAutomation.Workflow.MoveForm
 
     # Projects page: "Add people" of a project's People
     resource MishkaAutomation.Project.PeopleForm

@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Runs.Table do
       parts = Runs.Table.parts("automation.workflow.runs", %{actor: user, site_id: site_id})
 
       <Runs.Table.table id="workflow-runs" current_user={@current_user} url_state={@url_state} parts={@parts}>
-        <:filters>… the page's own filter row …</:filters>
+        <:filters :let={table}>… the page's own filter row, the table's filters drawn with
+          MishkaAutomationWeb.PageFilters.filter/1 …</:filters>
         <:head>… the card's heading …</:head>
       </Runs.Table.table>
 
@@ -141,7 +142,7 @@ defmodule MishkaAutomationWeb.Runs.Table do
       current_user={@current_user}
       url_state={@url_state}
     >
-      <:filter_actions parts={@parts}>{render_slot(@filters)}</:filter_actions>
+      <:filter_actions :let={table} parts={@parts}>{render_slot(@filters, table)}</:filter_actions>
       <:before_table>{render_slot(@head)}</:before_table>
     </.live_component>
     """

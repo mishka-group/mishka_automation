@@ -162,6 +162,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec any_project?(map(), String.t()) :: boolean()
   def any_project?(user, site_id) do
     MishkaAutomation.Project
+    |> Ash.Query.new()
     |> projects(%{current_user: user, defaults: %{site_id: site_id}})
     |> Ash.exists?(tenant: site_id, authorize?: false)
   end
@@ -216,6 +217,73 @@ defmodule MishkaAutomationWeb.Pickers do
 
       _nobody ->
         Ash.Query.filter(query, false)
+    end
+  end
+
+  @doc """
+  A table filter's picker of the projects the person sees, as the table's own read sees them:
+  every site's for a master on All sites, else their site's, all of them for a holder of all of
+  Automation, else those they hold any role in; by name.
+  """
+  @spec seen_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def seen_projects(query, %{current_user: user}),
+    do: query |> seen(user) |> Ash.Query.sort(name: :asc, id: :asc)
+
+  @doc """
+  What a project reads as in `seen_projects/2`: its name, with its site's for a master on All
+  sites when the filter loads the site (`preload do master [:site] end`).
+  """
+  @spec seen_project(map(), map()) :: String.t()
+  def seen_project(%{site: %{name: site}} = project, %{current_user: %{site_id: nil}}),
+    do: "#{project.name} · #{site}"
+
+  def seen_project(project, _state), do: project.name
+
+  @doc """
+  A table filter's picker of the people who may own a workflow the person sees: the person, and
+  the editors and publishers of the projects of `seen_projects/2`; by email.
+  """
+  @spec seen_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def seen_people(query, %{current_user: user}) do
+    project_ids =
+      MishkaAutomation.Project
+      |> seen(user)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(action: :read_any, authorize?: false)
+      |> Enum.map(& &1.id)
+
+    user_ids =
+      ProjectMember
+      |> Ash.Query.filter(project_id in ^project_ids and role in [:editor, :publisher])
+      |> Ash.Query.select([:user_id])
+      |> Ash.read!(action: :read_any, authorize?: false)
+      |> Enum.map(& &1.user_id)
+
+    query
+    |> Ash.Query.filter(id in ^Enum.uniq([user.id | user_ids]))
+    |> Ash.Query.sort(email: :asc, id: :asc)
+  end
+
+  defp seen(query, %{site_id: nil}), do: query
+
+  defp seen(query, %{site_id: site_id} = user) do
+    query = Ash.Query.filter(query, site_id == ^site_id)
+
+    case AccessPermissions.match?(user, %{}, permissions: @all) do
+      true ->
+        query
+
+      false ->
+        user_id = user.id
+
+        project_ids =
+          ProjectMember
+          |> Ash.Query.filter(user_id == ^user_id)
+          |> Ash.Query.select([:project_id])
+          |> Ash.read!(tenant: site_id, authorize?: false)
+          |> Enum.map(& &1.project_id)
+
+        Ash.Query.filter(query, id in ^project_ids)
     end
   end
 end
