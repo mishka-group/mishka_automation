@@ -20,9 +20,11 @@ defmodule MishkaAutomation.Application do
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Plugins.Seed]
 
-  # Its settings on the Settings page: a run's time limit and whether waiting counts
-  # (`settings:register`).
+  # The gate of every Automation setting (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
+
+  # Track H: the parts of Automation's Settings page (`admin:page:parts`).
+  @settings_page [MishkaAutomationWeb.Settings.Parts]
 
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
@@ -34,7 +36,10 @@ defmodule MishkaAutomation.Application do
   left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
-  def plugins, do: @provision ++ @seed ++ @settings ++ @sidebar_menus ++ builder(builder?())
+  def plugins,
+    do:
+      @provision ++
+        @seed ++ @settings ++ @settings_page ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()
