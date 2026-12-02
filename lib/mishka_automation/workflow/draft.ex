@@ -408,6 +408,14 @@ defmodule MishkaAutomation.Workflow.Draft do
       String.contains?(id, @made) ->
         error(:steps, gettext("A step id may not hold two underscores in a row."), step: id)
 
+      Map.has_key?(by_key, id) ->
+        message =
+          gettext("A step and a group are both called %{id}. Give one of them another name.",
+            id: id
+          )
+
+        error(:steps, message, step: id)
+
       is_nil(step.group) ->
         error(:steps, gettext("Put step %{id} in a group.", id: id), step: id)
 

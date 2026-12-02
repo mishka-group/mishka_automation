@@ -213,6 +213,41 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert %{x: 8, y: 40} = Graph.get(graph, "collect")
   end
 
+  test "a group whose key is a step's id opens under a free key, its steps and pipes with it",
+       ctx do
+    draft =
+      @draft
+      |> put_in(["groups", Access.at(0), "key"], "fetch")
+      |> put_in(["steps", Access.at(0), "group"], "fetch")
+      |> put_in(["pipes", Access.at(0), "from"], "fetch")
+      |> put_in(["pipes", Access.at(1), "to"], "fetch")
+
+    {:ok, saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert Enum.any?(saved.draft_problems, &(&1["message"] =~ "both called fetch"))
+
+    assert {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert %{id: "fetch_group", label: "Collect"} = Graph.get(graph, "fetch_group")
+    assert %{container: "fetch_group"} = Graph.get(graph, "fetch")
+    assert %{container: "fetch_group"} = Graph.get(graph, "trigger")
+
+    assert [%{from: "fetch_group", to: "decide"}, %{from: "decide", to: "fetch_group"}] =
+             graph.edges
+
+    assert Document.problems(Graph.dump(graph), %{}) |> Enum.all?(&(&1[:node] != "fetch"))
+  end
+
+  test "a draft whose ids clash another way opens nothing and says why", ctx do
+    draft = put_in(@draft, ["steps", Access.at(0), "id"], "trigger")
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert {:error, message} = Document.load(ctx(ctx))
+    assert message =~ "two parts with the same name"
+  end
+
   test "save writes the draft as the actor and pins what is wrong", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     [trigger, fetch | rest] = graph.nodes
