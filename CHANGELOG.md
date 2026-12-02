@@ -63,3 +63,4 @@
 - A master's name on a site's pages (One workflow's Owner and its settings, the Workflows rows and Owner filter, Started by on Runs, One run and One workflow): another master holding the user area reads the address, a site's admin reads "a master", never "someone".
 - The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.
 - The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.
+- One step type counts "Runs today" live: it follows the site's runs and reads its numbers again once for a burst; its "Its form" tab lists the site's connections in the HTTP step's Connection field, as "Try its form" does.
