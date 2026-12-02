@@ -247,6 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           ),
         tone: :warn,
         confirm_label: gettext("Pause it"),
+        cancel_label: gettext("Cancel"),
         reason: [
           label: gettext("Why (shown to the others)"),
           placeholder: gettext("The site is being redesigned"),
@@ -278,6 +279,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           ),
         tone: :danger,
         confirm_label: gettext("Archive it"),
+        cancel_label: gettext("Cancel"),
         reason: [
           label: gettext("Why"),
           placeholder: gettext("Replaced by a newer workflow"),
@@ -452,6 +454,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         ),
       tone: :danger,
       confirm_label: gettext("Archive them"),
+      cancel_label: gettext("Cancel"),
       reason: [label: gettext("Why"), placeholder: gettext("No longer needed"), required: true]
     ]
 
