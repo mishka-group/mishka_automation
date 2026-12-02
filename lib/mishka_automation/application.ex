@@ -36,6 +36,9 @@ defmodule MishkaAutomation.Application do
   # Track G: One step type's own tabs and buttons (`admin:page:parts`).
   @step_type_page [MishkaAutomation.Plugins.StepTypePage]
 
+  # Track F: the Templates page's own buttons (`admin:page:parts`).
+  @templates_page [MishkaAutomation.Plugins.TemplatesPage]
+
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
@@ -52,7 +55,11 @@ defmodule MishkaAutomation.Application do
         @seed ++
         @settings ++
         @card_settings ++
-        @settings_page ++ @run_page ++ @sidebar_menus ++ @step_type_page ++ builder(builder?())
+        @settings_page ++
+        @run_page ++
+        @sidebar_menus ++
+        @step_type_page ++
+        @templates_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

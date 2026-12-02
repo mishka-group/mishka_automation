@@ -94,6 +94,24 @@ page (`MishkaAutomationWeb.Run.Page.read/2`), its blocks worked out from it with
 its step record's tabs as `automation.run` `:tab` parts, and every live burst read once with
 `LivePage.soon/2` plus the lines after the last `seq` it holds (`RunEvent :after_seq`).
 
+## Templates and their setup
+
+A template is a plugin (`MishkaAutomation.Template`, kind `:templates` of `MishkaAutomation.Plugins`,
+event `automation:templates`) or a row a person saved (`MishkaAutomation.SavedTemplate`). The
+Templates page reads both through one function, `MishkaAutomation.Templates.list/1`, as
+`MishkaAutomation.Templates.Entry` (a gervaz table lists only rows of one resource, and the
+plugins' templates are not rows). A template's questions are its guarded_struct, drawn as one gervaz
+`:key_map` form (`MishkaAutomation.Templates.AnswersForm`) the way a step's settings are; shared
+questions (who approves) live in `MishkaAutomation.Templates.Questions`. A template never holds a
+secret: a step names a connection, and `needs/0` lists it so the page asks to connect it.
+
+The setup panel (`MishkaAutomationWeb.Template.Setup`) is one LiveComponent; the page hands it its
+forms' messages and its try's run topics, and puts its step in the address. Its try is a real
+sandbox run, so the draft is made first as a try (`template_try`) and kept by "Create the workflow"
+(`MishkaAutomation.Templates.Try`); a try left for another card is dropped with its runs. Another
+extension adds a block to a step of the panel with a `:setup_step` part whose `area` is `pick`,
+`connect`, `fill` or `try`, given the chosen `Entry` as `record`.
+
 ## A part of the Settings page
 
 A Settings part is a LiveComponent on `automation.settings`'s `:section` (Connections 20, Triggers

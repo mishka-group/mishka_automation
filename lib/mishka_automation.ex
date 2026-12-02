@@ -134,5 +134,7 @@ defmodule MishkaAutomation do
       define :save_template, action: :save_from_workflow
       define :destroy_saved_template, action: :destroy
     end
+
+    resource MishkaAutomation.Templates.AnswersForm
   end
 end

@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     * `open_try/2` opens "Try its form" (`MishkaAutomation.StepType.TryForm`);
     * `ask_off/2` asks why first, and the page's `"do_turn_off"` turns it off with Undo;
     * `turn_on/2` turns it on at once (also the banner's "Turn it on" and the Undo);
-    * `new_workflow/2` opens the shared "New workflow" form on the Workflows page.
+    * `new_workflow/2` sets up a new workflow that holds one step of the type, on the Templates
+      page (`MishkaAutomation.Templates.step_key/1`): its draft is made with that step.
 
   The page assigns `record` (the `MishkaAutomation.StepType.Record`) and `current_user`; a write
   is the person's, on the record's site.
@@ -96,10 +97,15 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     end
   end
 
-  @doc "Opens the shared \"New workflow\" form of the Workflows page."
+  @doc """
+  Opens the Templates page's setup of a workflow that holds one step of the type, so "Create the
+  workflow" makes the draft with that step.
+  """
   @spec new_workflow(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def new_workflow(socket, _params),
-    do: Phoenix.LiveView.push_navigate(socket, to: "/admin/dashboard/automation/workflows?new=1")
+  def new_workflow(%{assigns: %{record: record}} = socket, _params) do
+    query = URI.encode_query(%{"template" => MishkaAutomation.Templates.step_key(record.key)})
+    Phoenix.LiveView.push_navigate(socket, to: "/admin/dashboard/automation/templates?" <> query)
+  end
 
   @doc "The actor and tenant of a write on the record's site."
   @spec opts(Phoenix.LiveView.Socket.t()) :: keyword()

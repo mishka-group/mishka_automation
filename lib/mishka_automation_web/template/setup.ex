@@ -1,0 +1,579 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Template.Setup do
+  @moduledoc """
+  The setup panel of the Templates page (#34): "Set up · step {n} of 4", the four marks (Pick,
+  Connect, Fill in, Try it) and the body of the step, for the template chosen. One
+  LiveComponent: the answers, the connections made, the sandbox try and the workflow made stay
+  in it while the person moves between steps, and choosing another card starts it over (a try
+  that was not kept is dropped, `MishkaAutomation.Templates.Try.drop/2`).
+
+  The page gives it `entry` (`MishkaAutomation.Templates.Entry`), `step` (from the address),
+  `context` (`%{actor:, site_id:}`) and `setup_parts` (the `automation.templates` `:setup_step`
+  parts), and hands it what its forms and the try's run say as
+  `send_update(Setup, id: "template-setup", heard: message)`:
+
+    * `{:template_answers, form_id, answers}` while the questions are typed;
+    * `{:form_saved, :create, %MishkaAutomation.Templates.AnswersForm{}}`: the answers are good;
+    * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made;
+    * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`).
+
+  It asks the page to put a step in the address with `{:templates_step, key, step}`, to open or
+  close its windows with `{:templates_window, :open | :close, id}` and to follow a run with
+  `{:templates_follow, run_id}`.
+
+  The order rule: a mark before or at the current step goes back to it, the next one is the main
+  button (the questions are checked), one further on says `Finish "{step}" first.`
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Connection, Templates}
+  alias MishkaAutomation.Templates.{AnswersForm, Try}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Template.Parts
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Windows}
+  alias MishkaGervaz.Toast
+
+  @connect "template-connect-window"
+  @settings ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
+
+  @doc "The id of the \"Connect {name}\" window."
+  @spec connect_window() :: String.t()
+  def connect_window, do: @connect
+
+  @impl true
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       entry: nil,
+       step: 1,
+       done: [],
+       answers: %{},
+       round: 0,
+       connecting: nil,
+       needs: [],
+       workflow: nil,
+       run: nil,
+       try_steps: [],
+       created: false,
+       try_error: nil
+     )}
+  end
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :context, :setup_parts]))
+      |> chosen(assigns.entry)
+      |> stepped(assigns.step)
+
+    {:ok, new_socket}
+  end
+
+  # Another card starts the panel over; the try that was not kept is dropped.
+  defp chosen(%{assigns: %{entry: %{key: key}}} = socket, %{key: key}), do: socket
+
+  defp chosen(socket, entry) do
+    Try.drop(socket.assigns.workflow, opts(socket))
+
+    socket
+    |> assign(
+      entry: entry,
+      done: [],
+      answers: Templates.default_answers(entry),
+      round: socket.assigns.round + 1,
+      workflow: nil,
+      run: nil,
+      created: false,
+      try_error: nil
+    )
+    |> assign(:needs, Templates.needs(entry, site_id(socket), socket.assigns.context.actor))
+    |> assign(:try_steps, Try.steps(entry, nil, []))
+  end
+
+  defp stepped(socket, step) when step in 1..4, do: assign(socket, :step, step)
+  defp stepped(socket, _step), do: assign(socket, :step, 1)
+
+  ## What the page hands on
+
+  defp heard(socket, {:template_answers, _form_id, answers}),
+    do: assign(socket, :answers, Map.merge(socket.assigns.answers, answers))
+
+  defp heard(socket, {:form_saved, :create, %AnswersForm{answers: answers}}) do
+    socket
+    |> assign(:answers, answers || %{})
+    |> go(4)
+  end
+
+  defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
+    send(self(), {:templates_window, :close, @connect})
+    Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
+    needs = Templates.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
+    assign(socket, needs: needs, connecting: nil)
+  end
+
+  defp heard(socket, {:form_cancelled, Connection}) do
+    send(self(), {:templates_window, :close, @connect})
+    assign(socket, :connecting, nil)
+  end
+
+  defp heard(%{assigns: %{run: %{id: id}}} = socket, %Phoenix.Socket.Broadcast{}),
+    do: read_try(socket, id)
+
+  defp heard(socket, _message), do: socket
+
+  defp read_try(socket, run_id) do
+    opts = opts(socket)
+
+    case MishkaAutomation.get_run(run_id, opts) do
+      {:ok, run} ->
+        assign(socket, run: run, try_steps: Try.steps(socket.assigns.entry, run, opts))
+
+      {:error, _gone} ->
+        socket
+    end
+  end
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("mark", %{"step" => step}, socket) do
+    wanted = String.to_integer(step)
+    %{step: now, created: created} = socket.assigns
+
+    cond do
+      created -> {:noreply, socket}
+      wanted <= now -> {:noreply, go(socket, wanted)}
+      wanted == now + 1 and now < 3 -> {:noreply, next(socket)}
+      wanted == now + 1 -> {:noreply, submit_hint(socket)}
+      true -> {:noreply, finish_first(socket)}
+    end
+  end
+
+  def handle_event("next", _params, socket), do: {:noreply, next(socket)}
+
+  def handle_event("back", _params, socket),
+    do: {:noreply, go(socket, max(socket.assigns.step - 1, 1))}
+
+  def handle_event("connect", %{"name" => name}, socket) do
+    send(self(), {:templates_window, :open, @connect})
+    {:noreply, assign(socket, connecting: name, round: socket.assigns.round + 1)}
+  end
+
+  def handle_event("try", _params, socket), do: {:noreply, start_try(socket)}
+
+  def handle_event("create", _params, socket), do: {:noreply, create(socket)}
+
+  defp next(%{assigns: %{step: 1, entry: %{needs: []}}} = socket),
+    do: socket |> assign(:done, Enum.uniq([1, 2 | socket.assigns.done])) |> go(3)
+
+  defp next(%{assigns: %{step: step}} = socket) when step in [1, 2], do: go(socket, step + 1)
+
+  defp next(%{assigns: %{step: 3, entry: %{questions: nil}}} = socket), do: go(socket, 4)
+  defp next(socket), do: socket
+
+  # The questions are checked by their form: the mark asks for its submit button.
+  defp submit_hint(socket) do
+    Toast.send_toast(:info, gettext("Press \"Next: try it once\" to check the answers."))
+    socket
+  end
+
+  defp finish_first(socket) do
+    name = Enum.at(Parts.mark_names(), socket.assigns.step - 1)
+    Toast.send_toast(:info, gettext(~s(Finish "%{step}" first.), step: name))
+    socket
+  end
+
+  defp go(socket, step) do
+    done = Enum.uniq(socket.assigns.done ++ Enum.to_list(1..(step - 1)//1))
+
+    send(self(), {:templates_step, socket.assigns.entry.key, step})
+    assign(socket, step: step, done: done)
+  end
+
+  defp start_try(%{assigns: %{entry: entry, answers: answers, workflow: workflow}} = socket) do
+    case Try.start(entry, answers, workflow, opts(socket)) do
+      {:ok, workflow, run} ->
+        send(self(), {:templates_follow, run.id})
+
+        socket
+        |> assign(workflow: workflow, run: run, try_error: nil)
+        |> read_try(run.id)
+
+      {:error, workflow, error} ->
+        assign(socket, workflow: workflow, try_error: sentence(error, MishkaAutomation.Run))
+    end
+  end
+
+  defp create(%{assigns: %{workflow: workflow, entry: entry}} = socket) when workflow != nil do
+    case Try.create(workflow, opts(socket)) do
+      {:ok, kept} ->
+        Toast.send_toast(
+          :ok,
+          gettext(~s("%{name}" was created as a draft from the template.), name: entry.name),
+          navigate: Routes.workflow_path(kept.id),
+          link_label: gettext("Open it")
+        )
+
+        assign(socket, workflow: kept, created: true)
+
+      {:error, error} ->
+        assign(socket, :try_error, sentence(error, MishkaAutomation.Workflow))
+    end
+  end
+
+  defp create(socket), do: socket
+
+  defp sentence(error, resource), do: MishkaGervaz.Errors.format_flash_message(error, resource)
+
+  defp site_id(socket), do: socket.assigns.context[:site_id]
+
+  defp opts(%{assigns: %{context: %{actor: actor, site_id: site_id}}}) when is_binary(site_id),
+    do: [actor: actor, tenant: site_id]
+
+  defp opts(_socket), do: []
+
+  defp may_connect?(%{context: %{actor: actor}}),
+    do: AccessPermissions.match?(actor, %{}, permissions: @settings)
+
+  ## Drawing
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        outcome: outcome(assigns),
+        missing: Enum.count(assigns.needs, &(not &1.connected?)),
+        no_site: is_nil(assigns.context[:site_id]),
+        parts:
+          Enum.filter(assigns.setup_parts || [], &((&1.area || "pick") == area(assigns.step)))
+      )
+
+    ~H"""
+    <section
+      class="sticky top-4 rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      data-testid="template-setup"
+      data-step={@step}
+    >
+      <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+        {gettext("Set up · step %{n} of 4", n: @step)}
+      </div>
+      <h2 class={[
+        "m-0 mt-1.5 text-lg font-semibold tracking-[-0.01em] text-[#17161a]",
+        Components.space_font()
+      ]}>
+        {@entry.name}
+      </h2>
+
+      <Parts.marks step={@step} done={@done} created={@created} target={@myself} />
+
+      <div :if={@step == 1} class="mk-in" data-testid="template-step-pick">
+        <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
+          {@entry.description}
+        </p>
+        <div class="mt-3.5 text-[10.5px] font-bold text-[#6f6d68]">{gettext("Its steps")}</div>
+        <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
+          <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
+        </div>
+        <Components.soft class="mt-3.5 px-[11px] py-[9px]">
+          <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
+          <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
+            {gettext("Level 1, asks every time")}
+          </div>
+        </Components.soft>
+      </div>
+
+      <div :if={@step == 2} class="mk-in" data-testid="template-step-connect">
+        <div class="mt-[18px] text-[10.5px] font-bold text-[#6f6d68]">
+          {gettext("It needs these connections")}
+        </div>
+        <div class="mt-2 flex flex-col gap-2">
+          <Parts.need_row
+            :for={need <- @needs}
+            need={need}
+            may_connect={may_connect?(assigns) and not @no_site}
+            target={@myself}
+          />
+          <Components.soft :if={@needs == []} class="px-3 py-2.5 text-xs font-medium text-[#3a382f]">
+            {gettext("It needs nothing. Go on to the questions.")}
+          </Components.soft>
+        </div>
+        <div
+          :if={@missing > 0}
+          class="mt-2.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
+          data-testid="template-needs-warning"
+        >
+          {ngettext(
+            "One connection is missing. Connect it now, or go on: the workflow is created as a draft and asks again before its first run.",
+            "%{count} connections are missing. Connect them now, or go on: the workflow is created as a draft and asks again before its first run.",
+            @missing
+          )}
+        </div>
+      </div>
+
+      <div :if={@step == 3} class="mk-in" data-testid="template-step-fill">
+        <div class="mt-4 text-[10.5px] font-bold text-[#6f6d68]">{gettext("A few questions")}</div>
+        <div :if={@entry.questions} class="mt-2" data-testid="template-questions">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={answers_form_id(assigns)}
+            resource={AnswersForm}
+            current_user={@context.actor}
+            submit={:external}
+            defaults={
+              %{
+                template: @entry.key,
+                site_id: @context[:site_id],
+                actor: @context.actor,
+                answers: @answers
+              }
+            }
+          />
+        </div>
+        <Components.soft
+          :if={is_nil(@entry.questions)}
+          class="mt-2 px-3 py-2.5 text-xs font-medium text-[#3a382f]"
+          testid="template-no-questions"
+        >
+          {gettext("This template has no question. It is plain automation with fixed steps.")}
+        </Components.soft>
+        <Components.soft class="mt-2.5 px-3 py-2.5 text-xs font-medium text-[#3a382f]">
+          {gettext(
+            "It starts at level 1: every step asks you. It earns more freedom from its own record."
+          )}
+        </Components.soft>
+      </div>
+
+      <div :if={@step == 4} class="mk-in" data-testid="template-step-try">
+        <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
+          {try_text(@outcome)}
+        </p>
+        <div class="mt-3 flex flex-col gap-1.5" data-testid="template-try-steps">
+          <Parts.try_row :for={step <- @try_steps} step={step} target={@myself} />
+        </div>
+        <div
+          :if={@outcome == :ok and not @created}
+          class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
+          data-testid="template-try-worked"
+        >
+          {gettext("It worked. Nothing left the site: the outside actions were only written down.")}
+        </div>
+        <div
+          :if={@outcome == :failed and not @created}
+          class="mk-in mt-2.5 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#a23a52]"
+          data-testid="template-try-failed"
+        >
+          {gettext(
+            "It failed its first try. You can still create the draft and fix it in the builder."
+          )}
+        </div>
+        <p
+          :if={@try_error}
+          class="mt-2.5 mb-0 text-[11.5px] font-bold text-[#a23a52]"
+          role="alert"
+          data-testid="template-try-refused"
+        >
+          {@try_error}
+        </p>
+        <div
+          :if={@created}
+          class="mk-in mt-2.5 rounded-xl border border-[#dcdaf7] bg-[#faf9ff] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#3b37a8]"
+          data-testid="template-created"
+        >
+          {gettext(
+            "The workflow was created as a draft at level 1. Publish it from its page when you are ready."
+          )}
+        </div>
+      </div>
+
+      <PageParts.part
+        :for={part <- @parts}
+        part={part}
+        id={"template-setup-part-" <> part.key}
+        record={@entry}
+        context={@context}
+      />
+
+      <p
+        :if={@no_site}
+        class="mt-3 mb-0 text-xs font-semibold text-[#6f6d68]"
+        data-testid="template-pick-site"
+      >
+        {gettext("Pick a site in the top bar to set this template up there.")}
+      </p>
+
+      <div :if={not @no_site} class="mt-4 flex gap-2.5">
+        <Components.action_button
+          :if={@step > 1 and not @created}
+          phx-click="back"
+          phx-target={@myself}
+          class="h-10 flex-1"
+          data-testid="template-back"
+        >
+          {gettext("Back")}
+        </Components.action_button>
+        <.main
+          step={@step}
+          entry={@entry}
+          outcome={@outcome}
+          created={@created}
+          workflow={@workflow}
+          form={answers_form_id(assigns)}
+          target={@myself}
+        />
+      </div>
+
+      <.connect_window :if={@connecting} name={@connecting} round={@round} actor={@context.actor} />
+    </section>
+    """
+  end
+
+  # A try that could not start leaves its draft: it failed, and may still be created.
+  defp outcome(%{run: nil, workflow: %{}, try_error: error}) when is_binary(error), do: :failed
+  defp outcome(%{run: run}), do: Try.outcome(run)
+
+  defp area(1), do: "pick"
+  defp area(2), do: "connect"
+  defp area(3), do: "fill"
+  defp area(4), do: "try"
+
+  defp try_text(:none),
+    do:
+      gettext(
+        "Try it once before you create it. It uses a sample input. Every outside action is only written down, so nothing is published, sent or paid."
+      )
+
+  defp try_text(:running), do: gettext("Running once in the sandbox with a sample input…")
+
+  defp try_text(_ended),
+    do: gettext("The sandbox run is done. Look at what each step did, then create the workflow.")
+
+  defp answers_form_id(assigns),
+    do: "template-answers-#{:erlang.phash2(assigns.entry.key)}-#{assigns.round}"
+
+  attr(:step, :integer, required: true)
+  attr(:entry, :map, required: true)
+  attr(:outcome, :atom, required: true)
+  attr(:created, :boolean, required: true)
+  attr(:workflow, :any, required: true)
+  attr(:form, :string, required: true)
+  attr(:target, :any, required: true)
+
+  defp main(%{created: true} = assigns) do
+    ~H"""
+    <Components.action_button
+      variant={:primary}
+      navigate={Routes.workflow_path(@workflow.id)}
+      class="flex-[2_1_0]"
+      data-testid="template-open"
+    >
+      {gettext("Open the workflow")}
+    </Components.action_button>
+    """
+  end
+
+  defp main(%{step: 3, entry: %{questions: questions}} = assigns) when questions != nil do
+    ~H"""
+    <Components.action_button
+      variant={:primary}
+      type="submit"
+      form={@form <> "-form"}
+      class="flex-[2_1_0]"
+      data-testid="template-next"
+    >
+      {gettext("Next: try it once")}
+    </Components.action_button>
+    """
+  end
+
+  defp main(%{step: 4} = assigns) do
+    ~H"""
+    <Components.action_button
+      variant={:primary}
+      phx-click={(@outcome in [:ok, :failed] && "create") || "try"}
+      phx-target={@target}
+      disabled={@outcome == :running}
+      class="flex-[2_1_0]"
+      data-testid="template-next"
+    >
+      {main_word(@outcome)}
+    </Components.action_button>
+    """
+  end
+
+  defp main(assigns) do
+    ~H"""
+    <Components.action_button
+      variant={:primary}
+      phx-click="next"
+      phx-target={@target}
+      class="flex-[2_1_0]"
+      data-testid="template-next"
+    >
+      {next_word(@step)}
+    </Components.action_button>
+    """
+  end
+
+  defp main_word(:none), do: gettext("Run it once in the sandbox")
+  defp main_word(:running), do: gettext("Running…")
+  defp main_word(_ended), do: gettext("Create the workflow")
+
+  defp next_word(1), do: gettext("Next: connect")
+  defp next_word(2), do: gettext("Next: fill in")
+  defp next_word(_three), do: gettext("Next: try it once")
+
+  attr(:name, :string, required: true)
+  attr(:round, :integer, required: true)
+  attr(:actor, :map, required: true)
+
+  defp connect_window(assigns) do
+    assigns = assign(assigns, id: @connect, form_id: "template-connect-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id={@id}
+      icon="plug"
+      title={gettext("Connect %{name}", name: @name)}
+      sub={gettext("The secret is sealed when you save it and is never shown again.")}
+      request_close={Windows.ask_close(@id)}
+      class="sm:w-[min(560px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={Connection}
+        current_user={@actor}
+        submit={:external}
+        defaults={%{name: @name, kind: "bearer"}}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <Components.action_button
+          phx-click={Windows.ask_close(@id)}
+          data-testid="template-connect-cancel"
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="template-connect-save"
+        >
+          {gettext("Connect")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+end

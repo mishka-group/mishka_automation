@@ -4,8 +4,28 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @moduledoc """
-  The Templates page (#34) at `/admin/dashboard/automation/templates`: the ready workflows to start from (Track F fills it in). Today it is the page's gate,
-  the site pick, its head as the design draws it and one empty panel.
+  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=`:
+  the gallery of ready workflows on the left, the setup panel of the chosen one on the right
+  (`MishkaAutomationWeb.Template.Setup`).
+
+  The page is thin. The templates are `MishkaAutomation.Templates.list/1` (the plugins' with no
+  query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
+  skeletons; the group chips and their counts (`Templates.groups/1`) and the search
+  (`Templates.filter/3`, applied on Enter and when the field is left) work on that one list.
+  Nine cards show first, then "Show {n} more of {total}", which a group or a search hides. The
+  group, the search, the chosen template and the step are in the address, so a shared link opens
+  the same view; an unknown template opens the first one.
+
+  Nothing on the page moves by itself but the sandbox try: the page follows that one run's topics
+  (`MishkaAutomation.Topics.run/1`) once the panel asks (`{:templates_follow, run_id}`), and hands
+  each message to the panel, as it hands the panel's forms' messages.
+
+  ## Parts
+
+  Through `MishkaCmsCoreWeb.Live.Admin.PageParts` for the page `automation.templates` (ours in
+  `MishkaAutomation.Plugins.TemplatesPage`): `:header_action` (the buttons of the head) and
+  `:setup_step` (blocks another extension draws in the setup panel). Every part is given
+  `%{actor:, site_id:}`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -17,12 +37,153 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomation.{Templates, Topics}
+  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Template.{Parts, Setup}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
+  alias MishkaGervaz.Toast
+
+  @page "automation.templates"
+  @first 9
+  @names ~w(cat q template step)
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :page_title, gettext("Templates"))}
+    user = socket.assigns.current_user
+    context = %{actor: user, site_id: user.site_id}
+
+    new_socket =
+      socket
+      |> assign(
+        page_title: gettext("Templates"),
+        context: context,
+        params: %{},
+        more: false,
+        entry: nil,
+        step: 1,
+        followed: MapSet.new(),
+        form_round: 0,
+        header_parts: PageParts.all(@page, :header_action, context),
+        setup_parts: PageParts.all(@page, :setup_step, context)
+      )
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
+      |> Panel.read(:gallery, fn -> {:ok, Templates.list(context)} end)
+
+    {:ok, new_socket}
   end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    kept = params |> Map.take(@names) |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+
+    new_socket =
+      socket
+      |> assign(params: kept, step: step(kept["step"]))
+      |> choose(kept["template"])
+
+    {:noreply, new_socket}
+  end
+
+  defp step(value) do
+    case Integer.parse(to_string(value)) do
+      {n, ""} when n in 1..4 -> n
+      _other -> 1
+    end
+  end
+
+  defp choose(socket, key) do
+    case Templates.fetch(key, socket.assigns.context) do
+      {:ok, entry} -> assign(socket, :entry, entry)
+      :error -> assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
+    end
+  end
+
+  defp first(context) do
+    with [module | _rest] <- Templates.Core.templates(),
+         {:ok, entry} <- Templates.fetch(module.key(), context) do
+      entry
+    else
+      _none -> nil
+    end
+  end
+
+  defp patch(socket, changes) do
+    query =
+      socket.assigns.params
+      |> Map.merge(changes)
+      |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+
+    push_patch(socket, to: path(query))
+  end
+
+  defp path(query) when map_size(query) == 0, do: "/admin/dashboard/automation/templates"
+  defp path(query), do: "/admin/dashboard/automation/templates?" <> URI.encode_query(query)
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("group", %{"cat" => cat}, socket),
+    do: {:noreply, patch(socket, %{"cat" => blank_all(cat)})}
+
+  def handle_event("search", params, socket) do
+    q = params |> Map.get("q", "") |> to_string() |> String.trim()
+
+    case q == (socket.assigns.params["q"] || "") do
+      true -> {:noreply, socket}
+      false -> {:noreply, patch(socket, %{"q" => q})}
+    end
+  end
+
+  def handle_event("clear", _params, socket),
+    do: {:noreply, patch(socket, %{"cat" => nil, "q" => nil})}
+
+  def handle_event("more", _params, socket), do: {:noreply, assign(socket, :more, true)}
+
+  def handle_event("use", %{"template" => key}, socket),
+    do: {:noreply, patch(socket, %{"template" => key, "step" => "1"})}
+
+  def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp blank_all(value) do
+    case value == Templates.all_group() do
+      true -> nil
+      false -> value
+    end
+  end
+
+  ## What the panel and its forms say
+
+  @impl true
+  def handle_info({:templates_step, key, step}, socket),
+    do: {:noreply, patch(socket, %{"template" => key, "step" => Integer.to_string(step)})}
+
+  def handle_info({:templates_window, :open, id}, socket),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:templates_window, :close, id}, socket),
+    do: {:noreply, Windows.close(socket, id)}
+
+  def handle_info({:templates_follow, run_id}, socket) do
+    case MapSet.member?(socket.assigns.followed, run_id) do
+      true ->
+        {:noreply, socket}
+
+      false ->
+        Enum.each(Topics.run(run_id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        {:noreply, update(socket, :followed, &MapSet.put(&1, run_id))}
+    end
+  end
+
+  def handle_info(message, socket) do
+    send_update(Setup, id: "template-setup", heard: message)
+    {:noreply, socket}
+  end
+
+  ## Drawing
 
   @impl true
   def render(assigns) do
@@ -43,15 +204,156 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
             "Pick a ready workflow, connect what it needs, answer a short form and try it once. No code."
           )}
         </:sub>
+        <:actions>
+          <Components.action_button
+            :for={part <- @header_parts}
+            icon={part.icon}
+            class="h-10"
+            phx-click="part"
+            phx-value-kind="header_action"
+            phx-value-key={part.key}
+            data-testid={"templates-header-#{part.key}"}
+          >
+            {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+          </Components.action_button>
+        </:actions>
       </Components.page_head>
 
-      <Components.card testid="templates-page-panel">
-        <Components.list_state
-          status={:empty}
-          title={gettext("No template yet")}
-          text={gettext("Ready workflows to start from show here.")}
+      <.async_result :let={entries} assign={@gallery}>
+        <:loading>
+          <Parts.skeletons />
+        </:loading>
+        <:failed :let={_reason}>
+          <Components.card>
+            <Components.list_state
+              status={:error}
+              title={gettext("The templates could not be read")}
+              text={gettext("Try again in a moment.")}
+            >
+              <:action>
+                <Components.action_button
+                  phx-click="panel_retry"
+                  phx-value-key="gallery"
+                  data-testid="templates-retry"
+                >
+                  {gettext("Try again")}
+                </Components.action_button>
+              </:action>
+            </Components.list_state>
+          </Components.card>
+        </:failed>
+        <.gallery
+          entries={entries}
+          params={@params}
+          more={@more}
+          entry={@entry}
+          step={@step}
+          context={@context}
+          setup_parts={@setup_parts}
         />
-      </Components.card>
+      </.async_result>
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  attr(:entries, :list, required: true)
+  attr(:params, :map, required: true)
+  attr(:more, :boolean, required: true)
+  attr(:entry, :map, default: nil)
+  attr(:step, :integer, required: true)
+  attr(:context, :map, required: true)
+  attr(:setup_parts, :list, required: true)
+
+  defp gallery(assigns) do
+    cat = assigns.params["cat"] || Templates.all_group()
+    q = assigns.params["q"]
+    list = Templates.filter(assigns.entries, cat, q)
+    narrowed = cat != Templates.all_group() or q not in [nil, ""]
+    shown = if narrowed or assigns.more, do: list, else: Enum.take(list, @first)
+
+    assigns =
+      assign(assigns,
+        cat: cat,
+        q: q,
+        groups: Templates.groups(assigns.entries),
+        shown: shown,
+        total: length(list),
+        can_more: not narrowed and not assigns.more and length(list) > @first
+      )
+
+    ~H"""
+    <div class="flex flex-wrap items-center gap-2" data-testid="templates-groups">
+      <Parts.chip :for={chip <- @groups} chip={chip} on={chip.value == @cat} />
+      <span class="flex-auto"></span>
+      <form
+        id="templates-search-form"
+        phx-submit="search"
+        phx-change="search"
+        class="relative w-full sm:w-[250px]"
+        role="search"
+      >
+        <input
+          type="text"
+          name="q"
+          value={@q}
+          phx-debounce="blur"
+          placeholder={gettext("Search templates…")}
+          aria-label={gettext("Search templates")}
+          data-testid="templates-search"
+          class="mk-field box-border h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[12.5px] font-medium text-[#3a382f] outline-none"
+        />
+        <span class="pointer-events-none absolute top-2.5 left-[11px] flex text-[#6f6d68]">
+          <Components.glyph name="search" size={15} />
+        </span>
+      </form>
+    </div>
+
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_392px]">
+      <div>
+        <div
+          :if={@shown != []}
+          class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3"
+          data-testid="templates-gallery"
+        >
+          <Parts.card
+            :for={entry <- @shown}
+            entry={entry}
+            on={@entry != nil and entry.key == @entry.key}
+            needs={Parts.needs_words(entry.needs)}
+          />
+        </div>
+        <Components.card :if={@shown == []} testid="templates-empty">
+          <Components.list_state
+            status={:empty}
+            title={gettext("No template matches")}
+            text={gettext("Nothing fits these words in this group.")}
+          >
+            <:action>
+              <Components.action_button phx-click="clear" data-testid="templates-show-all">
+                {gettext("Show all templates")}
+              </Components.action_button>
+            </:action>
+          </Components.list_state>
+        </Components.card>
+        <div :if={@can_more} class="mt-3.5 flex justify-center">
+          <Components.action_button phx-click="more" data-testid="templates-more">
+            {gettext("Show %{n} more of %{total}", n: @total - 9, total: @total)}
+          </Components.action_button>
+        </div>
+      </div>
+
+      <.live_component
+        :if={@entry}
+        module={Setup}
+        id="template-setup"
+        entry={@entry}
+        step={@step}
+        context={@context}
+        setup_parts={@setup_parts}
+      />
     </div>
     """
   end
