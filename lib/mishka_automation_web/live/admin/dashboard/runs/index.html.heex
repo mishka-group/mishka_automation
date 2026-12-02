@@ -1,0 +1,197 @@
+<%!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+--%>
+
+<div class="flex flex-col gap-4" data-testid="runs-page">
+  <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+  <Components.page_head
+    title={gettext("Runs")}
+    crumbs={[
+      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
+      %{label: gettext("Runs")}
+    ]}
+  >
+    <:sub>
+      {gettext(
+        "Every run of every workflow on this site. The newest are first, and running ones move while you watch. Press a run to open its record."
+      )}
+    </:sub>
+    <:actions>
+      <LivePage.live_toggle held={@live_held} testid="runs-live" />
+      <Components.action_button
+        :for={part <- @parts.header_action}
+        icon={part.icon}
+        phx-click="runs_header_action"
+        phx-value-key={part.key}
+        data-testid={"runs-header-#{part.key}"}
+      >
+        {part_label(part)}
+      </Components.action_button>
+      <Components.action_button
+        icon="download"
+        phx-click={Windows.show(export_window(), export_form_id(assigns))}
+        data-testid="runs-export"
+      >
+        {gettext("Export")}
+      </Components.action_button>
+      <Components.action_button
+        variant={:primary}
+        icon="flow"
+        navigate="/admin/dashboard/automation/workflows"
+        data-testid="runs-all-workflows"
+      >
+        {gettext("All workflows")}
+      </Components.action_button>
+    </:actions>
+  </Components.page_head>
+
+  <LivePage.live_band held={@live_held} testid="runs-live-band" />
+
+  <Panel.panel :let={tiles} async={@tiles} key={:tiles} rows={1}>
+    <div
+      class="grid grid-cols-5 gap-3 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
+      data-testid="runs-tiles"
+    >
+      <.tile_button :for={tile <- tiles(tiles, @params["state"])} tile={tile} />
+    </div>
+  </Panel.panel>
+
+  <Table.table
+    :if={@url_state}
+    id={table_id()}
+    current_user={@current_user}
+    url_state={@url_state}
+    parts={@parts}
+  >
+    <:filters>
+      <div
+        class="grid grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_auto] items-end gap-3 max-[900px]:grid-cols-2"
+        data-testid="runs-filters"
+      >
+        <form id="runs-search" phx-submit="search" role="search">
+          <label for="runs-q" class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">
+            {gettext("Search")}
+          </label>
+          <div class="relative">
+            <input
+              id="runs-q"
+              type="text"
+              name="q"
+              value={@params["q"]}
+              phx-blur="search"
+              placeholder={gettext("A workflow name or a run number…")}
+              aria-label={gettext("Search runs")}
+              data-testid="runs-q"
+              class="mk-field box-border h-[42px] w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-9 text-[12.5px] font-medium text-[#3a382f] outline-none"
+            />
+            <span class="absolute top-[13px] left-3 flex text-[#6f6d68]">
+              <Components.glyph name="search" size={15} />
+            </span>
+          </div>
+        </form>
+        <form id="runs-selects" phx-change="filter" class="contents">
+          <.filter_select
+            name="state"
+            label={gettext("State")}
+            value={@params["state"]}
+            options={state_options()}
+          />
+          <.filter_select
+            name="project"
+            label={gettext("Project")}
+            value={@params["project"]}
+            options={[
+              {"", gettext("All %{count} projects", count: length(@projects))} | @projects
+            ]}
+          />
+          <.filter_select
+            name="by"
+            label={gettext("Started by")}
+            value={@params["by"]}
+            options={starter_options()}
+          />
+          <div :for={part <- @parts.filter} data-testid="runs-plugin-filter">
+            <PageParts.part
+              part={part}
+              id={"runs-filter-" <> part.key}
+              record={@params[part.key]}
+              context={@parts.context}
+            />
+          </div>
+        </form>
+        <div>
+          <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{gettext("Time")}</span>
+          <Components.segmented
+            options={range_options()}
+            value={@params["range"] || "today"}
+            event="range"
+            param="range"
+            label={gettext("Time")}
+            testid="runs-range"
+          />
+        </div>
+      </div>
+    </:filters>
+    <:head>
+      <.async_result :let={tiles} assign={@tiles}>{sub(tiles, @tiles_range)}</.async_result>
+    </:head>
+  </Table.table>
+
+  <UIAdapter.window
+    id={export_window()}
+    icon="download"
+    title={gettext("Export runs")}
+    sub={gettext("A file with one line for each run.")}
+    request_close={Windows.ask_close(export_window())}
+    class="sm:w-[min(600px,calc(100vw-48px))]"
+  >
+    <.live_component
+      module={MishkaGervaz.Form.Web.Live}
+      id={export_form_id(assigns)}
+      resource={MishkaAutomation.RunExport}
+      current_user={@current_user}
+      submit={:external}
+      notify_dirty
+      defaults={%{range: @tiles_range || "today", format: "csv", columns: ["steps"]}}
+    />
+    <:footer>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(export_window())}
+        data-testid="export-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        type="submit"
+        form={export_form_id(assigns) <> "-form"}
+        data-testid="export-make"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Making it…")}>
+          {gettext("Make the file")}
+        </Tailwind.working>
+      </button>
+    </:footer>
+  </UIAdapter.window>
+
+  <iframe
+    :if={@download}
+    id={"runs-download-" <> Path.basename(@download)}
+    src={@download}
+    class="hidden"
+    title={gettext("Download")}
+    data-testid="runs-download"
+  ></iframe>
+
+  <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+</div>
