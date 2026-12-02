@@ -98,9 +98,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       socket
       |> assign(:params, own)
       |> assign(:url_state, url_state)
+      |> open_new(params)
 
     {:noreply, new_socket}
   end
+
+  # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" asks,
+  # then leaves the address, so a reload does not open it again.
+  defp open_new(socket, %{"new" => "1"}) do
+    case connected?(socket) do
+      true -> socket |> Windows.open(@new_window) |> patch(%{}, false)
+      false -> socket
+    end
+  end
+
+  defp open_new(socket, _params), do: socket
 
   ## The address
 
@@ -234,19 +246,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info({:form_saved, :create, %Run{} = run}, socket) do
     name = socket.assigns.run_workflow && socket.assigns.run_workflow.name
 
-    text =
-      if run.sandbox,
-        do: gettext("A sandbox run of \"%{name}\" started.", name: name),
-        else: gettext("A run of \"%{name}\" started.", name: name)
-
     new_socket =
       socket
       |> Windows.close(@run_window)
       |> assign(:run_workflow, nil)
-      |> Toast.push(:ok, text,
-        href: "/admin/dashboard/automation/runs/#{run.id}",
-        link_label: gettext("Follow it")
-      )
+      |> Actions.started(run, name)
 
     {:noreply, new_socket}
   end
@@ -674,26 +678,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def acting(user, _site_id), do: user
 
   @doc false
-  def run_defaults(workflow) do
-    names =
-      case workflow.live_version || %{definition: workflow.draft} do
-        %{definition: %{"inputs" => %{"fields" => [_ | _] = fields}}} ->
-          Enum.map(fields, & &1["name"])
-
-        _none ->
-          ["input"]
-      end
-
-    %{workflow_id: workflow.id, sandbox: workflow.state == :draft, input_names: names}
-  end
+  def run_defaults(workflow), do: Actions.run_defaults(workflow)
 
   @doc false
-  def run_note(1), do: gettext("Level 1: it asks before every action.")
-  def run_note(4), do: gettext("Level 4: it runs alone and reports after.")
-
-  def run_note(level),
-    do:
-      gettext("Level %{level}: it asks before outside actions it is unsure about.", level: level)
+  def run_note(level), do: Actions.run_note(level)
 
   @doc false
   def table_id, do: @table

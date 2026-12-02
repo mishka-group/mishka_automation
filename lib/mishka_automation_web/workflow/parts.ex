@@ -1,0 +1,792 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.Parts do
+  @moduledoc """
+  How One workflow (#56) draws what is its own, as the design's #Workflow board draws it: the
+  buttons of each state, the six banners, the draft's to-do list, the "Run now" window and the
+  publish drawer. What it says comes from `MishkaAutomationWeb.Workflow.Page`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
+  alias MishkaAutomationWeb.UIAdapter
+  alias MishkaAutomationWeb.Workflow.{Actions, Page}
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @run_window "workflow-run-window"
+  @publish_drawer "workflow-publish-drawer"
+  @step_drawer "workflow-step-drawer"
+  @version_drawer "workflow-version-drawer"
+  @lower_window "workflow-lower-window"
+
+  @doc "The id of the \"Run now\" window."
+  @spec run_window_id() :: String.t()
+  def run_window_id, do: @run_window
+
+  @doc "The id of the drawer of a lane's step."
+  @spec step_drawer_id() :: String.t()
+  def step_drawer_id, do: @step_drawer
+
+  @doc "The id of the drawer of a version."
+  @spec version_drawer_id() :: String.t()
+  def version_drawer_id, do: @version_drawer
+
+  @doc "The id of the \"Lower the level\" window."
+  @spec lower_window_id() :: String.t()
+  def lower_window_id, do: @lower_window
+
+  @doc "The id of the publish drawer."
+  @spec publish_drawer_id() :: String.t()
+  def publish_drawer_id, do: @publish_drawer
+
+  @rose "border-[#f0d5dc]"
+  @b2 "mk-b2 inline-flex h-9 cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+  @title "text-[15px] font-semibold text-[#17161a]"
+
+  ## The buttons of each state
+
+  @doc """
+  The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
+  for a paused one, Open the builder and Publish for a draft, else Edit in the builder. `may` says
+  what the person's role lets them do (`:run`, `:edit`, `:publish`).
+  """
+  attr(:workflow, :map, required: true)
+  attr(:may, :map, required: true)
+
+  def actions(assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may.run and @workflow.shown_state not in [:draft, :paused]}
+      icon="play"
+      phx-click="run_now"
+      data-testid="workflow-run-now"
+    >
+      {gettext("Run now")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may.publish and @workflow.shown_state not in [:draft, :paused]}
+      icon="pause"
+      phx-click="pause"
+      data-testid="workflow-pause"
+    >
+      {gettext("Pause")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may.publish and @workflow.shown_state == :paused}
+      icon="play"
+      phx-click="resume"
+      data-testid="workflow-resume"
+    >
+      {gettext("Turn on again")}
+    </Components.action_button>
+    <%= if @workflow.shown_state == :draft do %>
+      <Components.action_button
+        :if={@may.edit}
+        navigate={Routes.builder_path(@workflow.id)}
+        data-testid="workflow-open-builder"
+      >
+        {gettext("Open the builder")}
+      </Components.action_button>
+      <Components.action_button
+        :if={@may.publish}
+        variant={:primary}
+        icon="upload"
+        phx-click="publish"
+        data-testid="workflow-publish"
+      >
+        {Page.publish_label(@workflow)}
+      </Components.action_button>
+    <% else %>
+      <Components.action_button
+        :if={@may.edit}
+        variant={:primary}
+        icon="edit"
+        navigate={Routes.builder_path(@workflow.id)}
+        data-testid="workflow-edit"
+      >
+        {gettext("Edit in the builder")}
+      </Components.action_button>
+    <% end %>
+    """
+  end
+
+  ## The banner of its state
+
+  @doc "The one banner of the workflow's state (#56), which stays when the tab changes."
+  attr(:banner, :map, required: true)
+  attr(:workflow, :map, required: true)
+  attr(:may, :map, required: true)
+
+  def banner(%{banner: %{kind: :failing}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="mk-in rounded-2xl border border-[#f0d5dc] bg-[#fdf4f6] px-[18px] py-4"
+      data-testid="workflow-banner"
+      data-kind="failing"
+    >
+      <div class="flex flex-wrap items-start gap-3">
+        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbe3e8] text-[#a23a52]">
+          <Components.glyph name="warn" size={17} />
+        </span>
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+          <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+            {@banner.text}
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <.link
+            navigate={RunPage.path(@banner.run.id, %{"step" => @banner.run.current_step_id})}
+            class={[@b2, @rose]}
+            data-testid="workflow-open-failed-run"
+          >
+            {gettext("Open the failed run")}
+          </.link>
+          <button
+            :if={@may.run}
+            type="button"
+            phx-click="run_now"
+            class={[@b2, @rose]}
+            data-testid="workflow-run-again"
+          >
+            {gettext("Run it again")}
+          </button>
+        </div>
+      </div>
+      <div class="mt-3 rounded-xl bg-[#17161a] px-[13px] py-[11px]" data-testid="workflow-error">
+        <div class="text-[10.5px] font-bold text-[#f08aa0]">
+          {@banner.error || gettext("The step reported an error")}
+        </div>
+        <div class={["mt-1.5 text-[11px] text-[#bdbab3]", Components.mono_font()]}>
+          {gettext("No details were kept.")}
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :waiting}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0e1b8] bg-[#fffdf6] px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="waiting"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbf0e3] text-[#8a5a00]">
+        <Components.glyph name="user" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+      </div>
+      <span
+        :if={@banner.until}
+        class={[
+          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]",
+          Components.mono_font()
+        ]}
+        data-testid="workflow-card-left"
+      >
+        <LivePage.countdown id="workflow-card-countdown" at={@banner.until} done={gettext("no time")} />
+        {gettext("left")}
+      </span>
+      <Components.action_button
+        variant={:primary}
+        navigate={card_path(@banner.card)}
+        data-testid="workflow-answer-card"
+      >
+        {gettext("Answer the card")}
+      </Components.action_button>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :running}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#dcdaf7] bg-[#faf9ff] px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="running"
+    >
+      <span class="mk-pulse-i flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#eeedfb] text-[#4f4bcc]">
+        <Components.glyph name="pulse" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-2 h-1.5 overflow-hidden rounded bg-[#e4e2f7]">
+          <div
+            class="mk-stripes h-full rounded bg-[#6d69e6] transition-[width] duration-900"
+            style={"width: #{max(@banner.percent, 4)}%"}
+            data-testid="workflow-progress"
+          >
+          </div>
+        </div>
+      </div>
+      <.link
+        navigate={RunPage.path(@banner.run.id, %{"follow" => "newest"})}
+        class={[@b2, "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"]}
+        data-testid="workflow-follow-run"
+      >
+        {gettext("Follow the run")}
+      </.link>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :healthy}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#cfe9dc] bg-[#f3f8f4] px-[18px] py-3"
+      data-testid="workflow-banner"
+      data-kind="healthy"
+    >
+      <Components.dot tone={:ok} live />
+      <span class="flex-auto text-[13px] font-semibold text-[#17161a]">{@banner.title}</span>
+      <span class="text-xs font-medium text-[#6f6d68]">{@banner.text}</span>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :paused}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f7f6f3] px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="paused"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#eceae4] text-[#5c5a54]">
+        <Components.glyph name="pause" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+      </div>
+      <button
+        :if={@may.publish}
+        type="button"
+        phx-click="resume"
+        class={[@b2, "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
+        data-testid="workflow-banner-resume"
+      >
+        {gettext("Turn on again")}
+      </button>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :draft}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="rounded-2xl border border-dashed border-[#cfcdc6] bg-white px-[18px] py-4"
+      data-testid="workflow-banner"
+      data-kind="draft"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[#5c5a54]">
+          <Components.glyph name="edit" size={17} />
+        </span>
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+          <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+        </div>
+        <span
+          class="inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#f2f1ec] px-[11px] py-1 text-[10.5px] font-bold text-[#5c5a54]"
+          data-testid="workflow-to-do-count"
+        >
+          {@banner.count}
+        </span>
+      </div>
+      <.to_do items={@banner.items} workflow={@workflow} may={@may} />
+    </section>
+    """
+  end
+
+  def banner(assigns), do: ~H""
+
+  defp styled(assigns), do: assign(assigns, b2: @b2, rose: @rose, title_class: @title)
+
+  @doc "A draft's to-do list, in two columns: a round mark, the item, and its button when open."
+  attr(:items, :list, required: true)
+  attr(:workflow, :map, required: true)
+  attr(:may, :map, required: true)
+
+  def to_do(assigns) do
+    ~H"""
+    <ul
+      class="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2"
+      data-testid="workflow-to-do"
+    >
+      <li
+        :for={item <- @items}
+        class="flex items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+        data-testid={"workflow-to-do-#{item.key}"}
+        data-done={to_string(item.done)}
+      >
+        <span class={[
+          "flex h-5 w-5 flex-none items-center justify-center rounded-full text-white",
+          item.done && "bg-[#1f9d6b]",
+          !item.done && "bg-[#d6d3cb]"
+        ]}>
+          <Components.glyph :if={item.done} name="check" size={12} stroke="2.4" />
+        </span>
+        <span class={[
+          "flex-auto text-[12.5px] font-semibold",
+          item.done && "text-[#6f6d68]",
+          !item.done && "text-[#17161a]"
+        ]}>
+          {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
+        </span>
+        <.to_do_action :if={!item.done} item={item} workflow={@workflow} may={@may} />
+      </li>
+    </ul>
+    """
+  end
+
+  attr(:item, :map, required: true)
+  attr(:workflow, :map, required: true)
+  attr(:may, :map, required: true)
+
+  defp to_do_action(%{item: %{action: "builder"}} = assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may.edit}
+      navigate={Routes.builder_path(@workflow.id)}
+      data-testid={"workflow-to-do-#{@item.key}-action"}
+    >
+      {gettext("Open the builder")}
+    </Components.action_button>
+    """
+  end
+
+  defp to_do_action(%{item: %{action: "try"}} = assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may.run}
+      phx-click="try"
+      data-testid={"workflow-to-do-#{@item.key}-action"}
+    >
+      {gettext("Try it")}
+    </Components.action_button>
+    """
+  end
+
+  defp to_do_action(assigns), do: ~H""
+
+  defp card_path(%{id: id}), do: "/admin/dashboard/automation/decisions?card=#{id}"
+  defp card_path(_card), do: "/admin/dashboard/automation/decisions"
+
+  ## The "Run now" window
+
+  @doc """
+  The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
+  why), opened with the sandbox on for a draft and from "Try it", and the level's note under it.
+  """
+  attr(:workflow, :map, default: nil)
+  attr(:sandbox, :boolean, default: false)
+  attr(:form_id, :string, required: true)
+  attr(:user, :map, required: true)
+
+  def run_window(assigns) do
+    assigns = assign(assigns, :run_window, @run_window)
+
+    ~H"""
+    <UIAdapter.window
+      id={@run_window}
+      icon="play"
+      title={@workflow && gettext("Run \"%{name}\" now", name: @workflow.name)}
+      sub={gettext("It starts by hand, as you, with the input below.")}
+      request_close={Windows.ask_close(@run_window)}
+      class="sm:w-[min(640px,calc(100vw-48px))]"
+    >
+      <div :if={@workflow}>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={MishkaAutomation.Run}
+          current_user={@user}
+          submit={:external}
+          notify_dirty
+          defaults={Actions.run_defaults(@workflow, @sandbox)}
+        />
+      </div>
+      <:footer>
+        <p
+          :if={@workflow}
+          class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
+          data-testid="run-note"
+        >
+          {Actions.run_note(@workflow.level)}
+        </p>
+        <span class="flex-auto"></span>
+        <button
+          type="button"
+          phx-click={Windows.ask_close(@run_window)}
+          data-testid="run-cancel"
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Cancel")}
+        </button>
+        <button
+          :if={@workflow}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="run-start"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Starting…")}>
+            {gettext("Start the run")}
+          </Tailwind.working>
+        </button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  ## The publish drawer
+
+  @doc """
+  The publish drawer (#56): every to-do item, done or still open; while one is open only Close,
+  and when all are done "Publish version <n>".
+  """
+  attr(:workflow, :map, required: true)
+
+  def publish_drawer(assigns) do
+    items = assigns.workflow.to_do || []
+    open = Enum.count(items, &(not &1.done))
+    next = Page.next_version(assigns.workflow)
+    assigns = assign(assigns, items: items, open: open, next: next, id: @publish_drawer)
+
+    ~H"""
+    <Windows.drawer
+      id={@id}
+      title={gettext("Before \"%{name}\" can be published", name: @workflow.name)}
+      sub={
+        if @open == 0,
+          do: gettext("Everything is ready"),
+          else:
+            gettext("%{open} of %{total} things are still open", open: @open, total: length(@items))
+      }
+      icon="upload"
+    >
+      <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="publish-items">
+        <li
+          :for={item <- @items}
+          class="flex items-center justify-between gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
+          data-testid={"publish-item-#{item.key}"}
+        >
+          <span class="text-[12.5px] font-semibold text-[#17161a]">
+            {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
+          </span>
+          <Components.pill entry={
+            if item.done,
+              do: %{
+                bg: "bg-[#e9f6ef]",
+                fg: "text-[#177a53]",
+                dot: "bg-[#1f9d6b]",
+                label: gettext("Done")
+              },
+              else: %{
+                bg: "bg-[#fdf3dc]",
+                fg: "text-[#8a5a00]",
+                dot: "bg-[#e0a23a]",
+                label: gettext("Still open")
+              }
+          } />
+        </li>
+      </ul>
+      <p
+        class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.5] text-[#5c5a54]"
+        data-testid="publish-note"
+      >
+        {if @open == 0,
+          do: gettext("Publishing makes version %{n} live. Its triggers start to fire.", n: @next),
+          else:
+            gettext(
+              "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
+            )}
+      </p>
+      <:actions>
+        <Components.action_button phx-click={Windows.ask_close(@id)} data-testid="publish-close">
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@open == 0}
+          variant={:primary}
+          phx-click="go_live"
+          data-testid="publish-go"
+        >
+          {Page.publish_label(@workflow)}
+        </Components.action_button>
+      </:actions>
+    </Windows.drawer>
+    """
+  end
+
+  ## A step of the lane
+
+  @doc """
+  The drawer of a step of the lane (#56): what it is and does, its type (a link to One step type),
+  its last 20 records and, on the step that failed, why.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:step, :string, default: nil)
+  attr(:numbers, :map, default: nil)
+
+  def step_drawer(assigns) do
+    lane = Page.lane(assigns.workflow)
+    step = Enum.find(lane, &(&1.id == assigns.step))
+    assigns = assign(assigns, id: @step_drawer, lane: lane, it: step)
+
+    ~H"""
+    <Windows.drawer
+      id={@id}
+      title={(@it && @it.name) || gettext("A step")}
+      sub={
+        @it &&
+          gettext("Step %{i} of %{n} · %{kind}",
+            i: @it.index,
+            n: length(@lane),
+            kind: MishkaAutomationWeb.Workflow.Tabs.Overview.kind(@it.type).label
+          )
+      }
+      icon="flow"
+    >
+      <div :if={@it} class="flex flex-col gap-4" data-testid="step-drawer">
+        <div class="flex flex-wrap gap-1.5">
+          <Components.chip testid="step-drawer-state">{Page.lane_word(@it.state)}</Components.chip>
+          <Components.chip :if={@it.note}>{@it.note}</Components.chip>
+        </div>
+        <section>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What it does")}</h3>
+          <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-does">
+            {Page.step_summary(@it.type)}
+          </p>
+          <StepTypeParts.type_link
+            :if={@it.type}
+            key={@it.type}
+            class={["mt-1.5 inline-block text-[12px]", Components.mono_font()]}
+            testid="step-drawer-type"
+          />
+        </section>
+        <section data-testid="step-drawer-numbers">
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+            {gettext("Last 20 runs of this step")}
+          </h3>
+          <dl class="m-0 mt-2 grid grid-cols-3 gap-2">
+            <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
+              <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Usual time")}</dt>
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold">{Page.ms(@numbers["usual_ms"])}</dd>
+            </div>
+            <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
+              <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Finished well")}</dt>
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold">
+                {Page.share(@numbers && %{"finished" => @numbers["runs"], "well" => @numbers["well"]})}
+              </dd>
+            </div>
+            <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
+              <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold">
+                {(@numbers && @numbers["again"]) || 0}
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section :if={@it.state == :fail}>
+          <h3 class="m-0 text-[12px] font-bold text-[#a23a52]">{gettext("Why it failed")}</h3>
+          <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-error">
+            {@it.error || gettext("The step reported an error")}
+          </p>
+        </section>
+      </div>
+      <:actions>
+        <Components.action_button phx-click={Windows.ask_close(@id)} data-testid="step-drawer-close">
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@it}
+          variant={:primary}
+          navigate={Routes.builder_path(@workflow.id, step: @it.id)}
+          data-testid="step-drawer-builder"
+        >
+          {gettext("Open this step in the builder")}
+        </Components.action_button>
+      </:actions>
+    </Windows.drawer>
+    """
+  end
+
+  ## A version
+
+  @doc """
+  The drawer of a version (#56): who published it and when, its note, what it changed, and how it
+  differs from the live one ("This is the live version." for that one).
+  """
+  attr(:workflow, :map, required: true)
+  attr(:open, :map, default: nil)
+
+  def version_drawer(assigns) do
+    assigns = assign(assigns, :id, @version_drawer)
+
+    ~H"""
+    <Windows.drawer
+      id={@id}
+      title={version_title(@open, @workflow)}
+      sub={version_sub(@open)}
+      icon="history"
+    >
+      <div :if={@open} class="flex flex-col gap-4" data-testid="version-drawer">
+        <section :if={@open.version}>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("Change note")}</h3>
+          <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">
+            {@open.version.note || gettext("No note was written.")}
+          </p>
+        </section>
+        <section>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What changed")}</h3>
+          <div class="mt-1.5">
+            <MishkaAutomationWeb.Workflow.Tabs.Versions.chips changes={@open.changes} />
+          </div>
+        </section>
+        <section data-testid="version-drawer-live">
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+            {gettext("Compared with the live version")}
+          </h3>
+          <p
+            :if={@open.against_live == :live}
+            class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]"
+          >
+            {gettext("This is the live version.")}
+          </p>
+          <p :if={is_nil(@open.against_live)} class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">
+            {gettext("Nothing is live yet.")}
+          </p>
+          <div :if={is_list(@open.against_live)} class="mt-1.5">
+            <MishkaAutomationWeb.Workflow.Tabs.Versions.chips changes={@open.against_live} />
+            <p :if={@open.against_live == []} class="m-0 text-[13px] font-medium text-[#3a382f]">
+              {gettext("The same steps as the live version.")}
+            </p>
+          </div>
+        </section>
+      </div>
+      <:actions>
+        <Components.action_button
+          phx-click={Windows.ask_close(@id)}
+          data-testid="version-drawer-close"
+        >
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          navigate={Routes.builder_path(@workflow.id)}
+          data-testid="version-drawer-builder"
+        >
+          {gettext("Open in the builder")}
+        </Components.action_button>
+      </:actions>
+    </Windows.drawer>
+    """
+  end
+
+  defp version_title(%{version: %{number: n}}, workflow),
+    do: gettext("v%{n} of \"%{name}\"", n: n, name: workflow.name)
+
+  defp version_title(%{version: nil}, workflow),
+    do: gettext("The draft of \"%{name}\"", name: workflow.name)
+
+  defp version_title(_open, _workflow), do: gettext("A version")
+
+  defp version_sub(%{version: %{} = version}),
+    do:
+      "#{MishkaAutomationWeb.Templates.WorkflowParts.email(version.published_by)} · #{MishkaAutomationWeb.Templates.WorkflowParts.ago(version.published_at)}"
+
+  defp version_sub(_open), do: nil
+
+  ## Lower the level
+
+  @doc "\"Lower the level of …\" (#56): the new level, one below the current by default, and why."
+  attr(:workflow, :map, required: true)
+  attr(:form_id, :string, required: true)
+  attr(:user, :map, required: true)
+
+  def lower_window(assigns) do
+    level = assigns.workflow.level
+
+    assigns =
+      assign(assigns,
+        id: @lower_window,
+        defaults: %{
+          workflow_id: assigns.workflow.id,
+          level: to_string(max(level - 1, 1)),
+          levels: for(n <- 1..max(level - 1, 1), do: {gettext("Level %{n}", n: n), to_string(n)})
+        }
+      )
+
+    ~H"""
+    <UIAdapter.window
+      id={@id}
+      icon="shield"
+      title={gettext("Lower the level of \"%{name}\"", name: @workflow.name)}
+      sub={gettext("It takes effect at once. Going up again needs evidence.")}
+      request_close={Windows.ask_close(@id)}
+      class="sm:w-[min(640px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={MishkaAutomation.Workflow.LowerForm}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={@defaults}
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <button
+          type="button"
+          phx-click={Windows.ask_close(@id)}
+          data-testid="lower-cancel"
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Cancel")}
+        </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="lower-save"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Lowering…")}>
+            {gettext("Lower the level")}
+          </Tailwind.working>
+        </button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+end

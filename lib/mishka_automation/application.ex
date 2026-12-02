@@ -30,6 +30,12 @@ defmodule MishkaAutomation.Application do
   # Track H: the parts of Automation's Settings page (`admin:page:parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
+  # Track B: the tabs of One run's step record (`admin:page:parts`).
+  @run_page [MishkaAutomation.Plugins.RunPage]
+
+  # Track G: One step type's own tabs and buttons (`admin:page:parts`).
+  @step_type_page [MishkaAutomation.Plugins.StepTypePage]
+
   # Track E: the triggers' parts of One workflow and of Settings (`admin:page:parts`), and the
   # listeners of the CMS events a trigger may start on.
   @triggers [MishkaAutomationWeb.Triggers.Parts | MishkaAutomation.Triggers.Listeners.all()]
@@ -37,6 +43,9 @@ defmodule MishkaAutomation.Application do
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
+
+  # Track C: One workflow's own tabs and "More actions" entries (`admin:page:parts`).
+  @workflow_page [MishkaAutomation.Plugins.WorkflowPage]
 
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
@@ -49,7 +58,10 @@ defmodule MishkaAutomation.Application do
       @provision ++
         @seed ++
         @settings ++
-        @card_settings ++ @settings_page ++ @triggers ++ @sidebar_menus ++ builder(builder?())
+        @card_settings ++
+        @settings_page ++
+        @run_page ++
+        @triggers ++ @sidebar_menus ++ @step_type_page ++ @workflow_page ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

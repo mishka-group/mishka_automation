@@ -68,6 +68,14 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert Live.link_label(%{overlay: asking}) =~ ~s(waits for a person at "Pause a while")
   end
 
+  test "the workflow kind draws its pipes from the header line, with the design's corners" do
+    opts = MishkaCmsBuilder.Graph.Scene.options(MishkaAutomationWeb.Builder.WorkflowKind)
+
+    assert opts[:ports][:anchor] == :header
+    assert Enum.sort(opts[:ports][:sides]) == [:bottom, :left, :right, :top]
+    assert opts[:edge][:corner] == 2
+  end
+
   test "a workflow that never ran opens with no run", %{ctx: ctx} do
     assert {:ok, %{run: nil, steps: %{}}} = Live.overlay(:opened, %{shown?: true}, ctx)
     assert Live.link_label(%{overlay: %{run: nil}}) =~ "No run yet"

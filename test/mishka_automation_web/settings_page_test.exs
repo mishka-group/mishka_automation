@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @path "/admin/dashboard/automation/settings"
+  @limits @path <> "?section=limits"
 
   setup :serve_localhost!
 
@@ -69,9 +70,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   test "only the registered parts are in the menu; an unknown section opens the first", ctx do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
-    assert has_element?(view, "[data-testid=settings-menu-triggers][aria-selected=true]")
+    assert has_element?(view, "[data-testid=settings-menu-connections][aria-selected=true]")
     assert has_element?(view, "[data-testid=settings-menu-limits-count]", "4")
-    assert has_element?(view, "[data-testid=settings-triggers]")
+    assert has_element?(view, "[data-testid=settings-connections]")
     refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
 
     Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())
@@ -164,7 +165,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
 
     test "a master on All sites edits every site's limits and has no switch", ctx do
-      view = open(ctx.conn)
+      view = open(ctx.conn, @limits)
 
       refute has_element?(view, "[data-testid=settings-switch]")
       assert has_element?(view, "[data-testid=settings-limits-every-site]")
@@ -174,7 +175,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   describe "the limits" do
     test "a value out of range is refused under the field and nothing is saved", ctx do
-      view = open(ctx.site_conn)
+      view = open(ctx.site_conn, @limits)
 
       limits_form(view) |> render_change(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
       assert has_element?(view, "[data-testid=settings-limits-dirty]")
@@ -187,7 +188,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
 
     test "saved together, read by the engine; Nothing changed; back to the defaults", ctx do
-      view = open(ctx.site_conn)
+      view = open(ctx.site_conn, @limits)
 
       view |> element("[data-testid=settings-limits-save]") |> render_click()
       assert settled(view) =~ "Nothing changed."
@@ -209,7 +210,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
 
     test "a save in another window is announced, not written over what is typed", ctx do
-      view = open(ctx.site_conn)
+      view = open(ctx.site_conn, @limits)
       limits_form(view) |> render_change(%{"form" => %{"limits" => %{"journal_days" => "40"}}})
 
       rows = SiteLimits.rows(ctx.site.id)

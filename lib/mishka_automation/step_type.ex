@@ -109,9 +109,10 @@ defmodule MishkaAutomation.StepType do
   @doc """
   The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives them
   (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a choice
-  from installed plugins, or settings the compiler fills that a person does not set.
+  from installed plugins or from the site's rows (its connections), or settings the compiler fills
+  that a person does not set. `context` holds the workflow's `:site_id` and the person's `:actor`.
   """
-  @callback setup_keys() :: [keyword()]
+  @callback setup_keys(context :: map()) :: [keyword()]
 
   @doc """
   The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
@@ -127,10 +128,17 @@ defmodule MishkaAutomation.StepType do
   """
   @callback preview(settings :: struct() | nil, context :: map()) :: map()
 
+  @doc """
+  The guarded_struct module of what a step of this type hands to the next step, its `output`, which
+  a later step reads by the step's output name. The One step type page shows it as code
+  (`MishkaAutomation.StepType.Output`); without it the page says the type does not tell.
+  """
+  @callback output() :: module()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 0, setup_form: 0, preview: 2
+  @optional_callbacks check_settings: 1, setup_keys: 1, setup_form: 0, preview: 2, output: 0
 
   defmacro __using__(opts) do
     %{

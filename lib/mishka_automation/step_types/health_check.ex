@@ -49,6 +49,27 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     def check(attrs), do: Net.url_setting(attrs)
   end
 
+  defmodule Output do
+    @moduledoc "What a health check hands on: the answer and what was wrong with it."
+    use GuardedStruct
+
+    guardedstruct do
+      field :status, integer(),
+        derives: "validate(optional=[integer])",
+        doc: "The status code, when the server answered."
+
+      field :reason, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "Why it is unhealthy, or empty."
+
+      field :latency_ms, integer(), derives: "validate(integer)", doc: "How long the answer took."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "The answer and what was wrong with it."
+  def output, do: Output
+
   @impl MishkaAutomation.StepType
   def label, do: gettext("Check a web address")
 

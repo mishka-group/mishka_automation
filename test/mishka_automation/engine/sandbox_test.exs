@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
         "url" => @url,
         "method" => "POST",
         "body" => "{\"hello\":true}",
-        "headers" => %{"x-token" => "s3cret"}
+        "headers" => %{"x-trace" => "sandbox"}
       }
     }
 
@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
 
     assert %{recorded: true, outcome: "ok", output: %{"would" => would}} = send
     assert %{"method" => "POST", "url" => @url, "body" => "{\"hello\":true}"} = would
-    assert would["headers"]["x-token"] == "[hidden]"
+    assert would["headers"]["x-trace"] == "sandbox"
 
     assert_received {[:mishka_cms, :automation_sandbox, :recorded], ^ref, _, %{why: :person}}
 

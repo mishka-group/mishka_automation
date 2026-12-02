@@ -77,6 +77,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     base = %{
       token: session.token,
       actor: user,
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
       subject: step.id
     }
@@ -298,10 +299,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             {@step.label}
           </h3>
           <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
-            {gettext(~s(%{kind} · in group "%{group}"),
-              kind: (@info && @info.label) || @step.type,
-              group: @group && @group.label
-            )}
+            <MishkaAutomationWeb.StepType.Parts.type_link
+              :if={@step.type != "trigger"}
+              key={@step.type}
+              class="font-semibold"
+              testid="step-rail-type"
+            >
+              {(@info && @info.label) || @step.type}
+            </MishkaAutomationWeb.StepType.Parts.type_link>
+            <span :if={@step.type == "trigger"}>{(@info && @info.label) || @step.type}</span>
+            {gettext(~s(· in group "%{group}"), group: @group && @group.label)}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
             <Parts.small id="step-rename" click="open" value="rename_step" target={@myself}>

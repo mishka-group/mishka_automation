@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
           {"/workflows/#{Ash.UUID.generate()}", "workflow-page", "/workflows"},
           {"/workflows/not-an-id", "workflow-page", "/workflows"},
           {"/runs/#{Ash.UUID.generate()}", "run-page", "/runs"},
-          {"/library/steps/nope", "step-type-page", "/workflows"}
+          {"/library/steps/NOPE", "step-type-page", "/workflows"}
         ] do
       {:ok, view, _html} = live(ctx.conn, @root <> path)
 
@@ -161,5 +161,8 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
 
     assert has_element?(view, "[data-testid=record-tabs-test_extension\\.notes-count]", "3")
     assert has_element?(view, "[data-testid=notes-tab]", "Weekly digest")
+
+    {:ok, view, _html} = live(ctx.conn, "#{@root}/workflows/#{ctx.workflow.id}?tab=nope")
+    assert has_element?(view, "[data-testid=workflow-overview]")
   end
 end
