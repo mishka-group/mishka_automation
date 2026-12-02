@@ -26,6 +26,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   `:update_settings` saves them with the name, the sentence of what it does and the owner
   (publisher). Moving it to another project stays `:move`, asked first on the page.
 
+  ## Before it goes live
+
+  `to_do` lists what it still needs (`MishkaAutomation.Workflow.ToDo`, with the items other
+  extensions add on `"automation:workflow:to_do"`). A person publishes from its page with
+  `:go_live`, refused while an item is open
+  (`MishkaAutomation.Resources.Validations.ToDoDone`); `:publish` stays the unchecked way the
+  builder and code use.
+
   ## A copy, and deleting it
 
   `:duplicate` makes a copy as a draft at level 1 (`MishkaAutomation.Resources.Changes.Duplicate`).
@@ -78,6 +86,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       change Changes.PutOwner
     end
 
+    update :go_live do
+      description "Publishes it as a person does from its page: only once its to-do list is done."
+      require_atomic? false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ToDoDone
+      change {Changes.Publish, source: :draft}
+    end
+
     create :duplicate do
       description "Makes a copy of a workflow as a draft at level 1: its steps, trigger and settings."
       argument :workflow_id, :uuid, allow_nil?: false
@@ -97,10 +114,30 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       authorize_if {ProjectRole, role: :editor}
     end
 
-    policy action(:update_settings) do
+    policy action([:update_settings, :go_live]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
+    end
+  end
+
+  calculations do
+    calculate :to_do,
+              {:array, :struct},
+              MishkaAutomation.Resources.Calculations.ToDo do
+      public? true
+      constraints items: [instance_of: MishkaAutomation.Workflow.ToDo]
+      description "What it still needs before it is published (`MishkaAutomation.Workflow.ToDo`)."
+    end
+  end
+
+  aggregates do
+    exists :tried_in_sandbox, :runs do
+      public? true
+      filter expr(sandbox == true)
+      multitenancy :bypass
+      authorize? false
+      description "Whether a sandbox run of it ever started."
     end
   end
 

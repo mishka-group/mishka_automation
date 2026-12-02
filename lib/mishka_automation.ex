@@ -56,6 +56,7 @@ defmodule MishkaAutomation do
       # Track C
       define :update_workflow_settings, action: :update_settings
       define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
+      define :go_live, action: :go_live
     end
 
     resource MishkaAutomation.DurableRecord
