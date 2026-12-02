@@ -1,0 +1,265 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.WorkflowPageTest do
+  @moduledoc """
+  What One workflow (#56) keeps on a workflow: its own settings and their ranges, its run limit
+  (the one the builder sets too, the workflow's winning over the site's), a copy, when it may be
+  deleted, and its level history.
+  """
+  use MishkaAutomation.DataCase, async: true
+
+  alias MishkaAutomation.Repo
+
+  @area "admin:dashboard:automation:workflow"
+
+  @draft %{
+    "meta" => %{"name" => "Digest"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "main",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      }
+    ]
+  }
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    publisher = create_user_with_permissions!([@area], site_id: site.id)
+    editor = create_user_with_permissions!([@area], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    for {user, role} <- [{publisher, :publisher}, {editor, :editor}] do
+      MishkaAutomation.add_member!(%{project_id: project.id, user_id: user.id, role: role},
+        actor: admin,
+        tenant: site.id
+      )
+    end
+
+    workflow =
+      MishkaAutomation.create_workflow!(
+        %{
+          name: "Digest",
+          project_id: project.id,
+          level: 2,
+          description: "Sends the digest.",
+          trigger_type: "manual",
+          card_wait: "4h",
+          card_then: "owner"
+        },
+        actor: publisher,
+        tenant: site.id
+      )
+
+    %{site: site, admin: admin, publisher: publisher, editor: editor, workflow: workflow}
+  end
+
+  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.publisher, tenant: ctx.site.id]
+
+  describe "its settings" do
+    test "the New workflow form's card answers are its own settings", ctx do
+      assert ctx.workflow.card_wait_hours == 4
+      assert ctx.workflow.card_then == :owner
+      assert ctx.workflow.max_parallel_runs == 5
+      assert ctx.workflow.keep_days == 90
+      refute get_in(ctx.workflow.draft, ["metadata", "cards"])
+    end
+
+    test "are saved with its name and sentence, which its draft follows", ctx do
+      assert {:ok, saved} =
+               MishkaAutomation.update_workflow_settings(
+                 ctx.workflow,
+                 %{
+                   name: "Morning digest",
+                   description: "Sends the morning digest.",
+                   card_wait_hours: 72,
+                   remind_after_minutes: 0,
+                   max_parallel_runs: 1,
+                   step_retries: 0,
+                   keep_days: 365,
+                   tell_owner: :email,
+                   max_run_seconds: 600
+                 },
+                 opts(ctx)
+               )
+
+      assert saved.name == "Morning digest"
+      assert saved.draft["meta"]["name"] == "Morning digest"
+      assert saved.draft["meta"]["description"] == "Sends the morning digest."
+
+      assert {saved.card_wait_hours, saved.remind_after_minutes, saved.max_parallel_runs} ==
+               {72, 0, 1}
+
+      assert {saved.step_retries, saved.keep_days, saved.tell_owner} == {0, 365, :email}
+      assert saved.max_run_seconds == 600
+      assert saved.draft["steps"] == ctx.workflow.draft["steps"]
+    end
+
+    test "each is refused outside the choices the page offers, and nothing is saved", ctx do
+      for {field, value} <- [
+            card_wait_hours: 5,
+            remind_after_minutes: 7,
+            max_parallel_runs: 3,
+            step_retries: 1,
+            keep_days: 10,
+            max_run_seconds: 3_000_000
+          ] do
+        assert {:error, error} =
+                 MishkaAutomation.update_workflow_settings(
+                   ctx.workflow,
+                   %{field => value},
+                   opts(ctx)
+                 ),
+               "#{field}"
+
+        assert Enum.any?(error.errors, &(&1.field == field)), "#{field}"
+      end
+
+      assert {:error, _} =
+               MishkaAutomation.update_workflow_settings(ctx.workflow, %{name: "  "}, opts(ctx))
+
+      assert MishkaAutomation.get_workflow!(ctx.workflow.id, opts(ctx)).card_wait_hours == 4
+    end
+
+    test "only a publisher of its project saves them", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.update_workflow_settings(
+                 ctx.workflow,
+                 %{keep_days: 30},
+                 opts(ctx, ctx.editor)
+               )
+    end
+  end
+
+  describe "its run limit" do
+    test "the builder's and the settings' are one value, and a draft no longer carries it", ctx do
+      draft = Map.put(@draft, "limits", %{"max_run_seconds" => 120, "level" => 2})
+      {:ok, saved} = MishkaAutomation.save_draft(ctx.workflow, draft, opts(ctx))
+
+      assert saved.max_run_seconds == 120
+      refute Map.has_key?(saved.draft["limits"], "max_run_seconds")
+
+      assert MishkaAutomationWeb.Builder.Document.with_run_limit(saved)["limits"][
+               "max_run_seconds"
+             ] == 120
+
+      {:ok, saved} =
+        MishkaAutomation.update_workflow_settings(saved, %{max_run_seconds: 0}, opts(ctx))
+
+      assert MishkaAutomationWeb.Builder.Document.with_run_limit(saved)["limits"][
+               "max_run_seconds"
+             ] == 0
+
+      {:ok, kept} = MishkaAutomation.save_draft(saved, @draft, opts(ctx))
+      assert kept.max_run_seconds == 0
+    end
+
+    test "a run takes the workflow's own limit, 0 for none, and the site's when it has none",
+         ctx do
+      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
+
+      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 86_400, 5
+
+      {:ok, workflow} =
+        MishkaAutomation.update_workflow_settings(workflow, %{max_run_seconds: 600}, opts(ctx))
+
+      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 600, 5
+
+      {:ok, workflow} =
+        MishkaAutomation.update_workflow_settings(workflow, %{max_run_seconds: 0}, opts(ctx))
+
+      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      assert run.deadline_at == nil
+    end
+  end
+
+  describe "a copy" do
+    test "is a draft at level 1 with its steps, trigger, owner and settings", ctx do
+      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
+
+      {:ok, workflow} =
+        MishkaAutomation.update_workflow_settings(workflow, %{keep_days: 30}, opts(ctx))
+
+      assert {:ok, copy} =
+               MishkaAutomation.duplicate_workflow(workflow.id, %{}, opts(ctx, ctx.editor))
+
+      assert copy.id != workflow.id
+      assert copy.name == workflow.name <> " (copy)"
+      assert {copy.state, copy.level} == {:draft, 1}
+      assert copy.project_id == workflow.project_id
+      assert copy.owner_id == workflow.owner_id
+      assert copy.keep_days == 30
+      assert copy.card_wait_hours == 4
+      assert copy.draft["steps"] == workflow.draft["steps"]
+      assert copy.draft["trigger"] == workflow.draft["trigger"]
+    end
+
+    test "of a workflow the person may not see is refused", ctx do
+      other = create_site!()
+      stranger = create_user_with_permissions!([@area], site_id: other.id)
+
+      assert {:error, _} =
+               MishkaAutomation.duplicate_workflow(ctx.workflow.id, %{},
+                 actor: stranger,
+                 tenant: other.id
+               )
+    end
+  end
+
+  describe "deleting it" do
+    test "works at once when it never ran", ctx do
+      assert :ok = MishkaAutomation.destroy_workflow(ctx.workflow, opts(ctx))
+    end
+
+    test "with runs, only once it has been archived for 90 days", ctx do
+      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
+      MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+
+      assert {:error, error} = MishkaAutomation.destroy_workflow(workflow, opts(ctx))
+      assert Exception.message(error) =~ "archived first"
+
+      {:ok, archived} = MishkaAutomation.archive_workflow(workflow, %{reason: "Old"}, opts(ctx))
+      assert {:error, _} = MishkaAutomation.destroy_workflow(archived, opts(ctx))
+
+      long_ago = DateTime.add(DateTime.utc_now(), -91, :day)
+
+      Repo.query!(
+        "UPDATE mishka_automation_workflows SET archived_at = $1 WHERE id = $2",
+        [long_ago, Ecto.UUID.dump!(archived.id)]
+      )
+
+      archived = MishkaAutomation.get_workflow!(archived.id, opts(ctx))
+      assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx))
+    end
+  end
+
+  describe "its level history" do
+    test "keeps the level it was made at and each lowering, with why and who", ctx do
+      {:ok, _lower} =
+        MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "A check failed", opts(ctx))
+
+      assert [lowered, made] = MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx))
+
+      assert {made.from, made.level, made.by_id} == {nil, 2, ctx.publisher.id}
+      assert {lowered.from, lowered.level} == {2, 1}
+      assert lowered.reason == "A check failed"
+      assert lowered.by_id == ctx.publisher.id
+    end
+
+    test "a lowering that changes nothing adds nothing", ctx do
+      {:ok, low} = MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "Why", opts(ctx))
+      {:ok, _same} = MishkaAutomation.lower_workflow_level(low, 1, "Again", opts(ctx))
+
+      assert length(MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx))) == 2
+    end
+  end
+end

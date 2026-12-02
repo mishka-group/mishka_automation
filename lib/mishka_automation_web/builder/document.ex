@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp loaded(workflow) do
-    {:ok, graph} = workflow.draft |> to_graph() |> Graph.builder()
+    {:ok, graph} = workflow |> with_run_limit() |> to_graph() |> Graph.builder()
 
     %{
       document: placed(graph),
@@ -142,6 +142,22 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp start_key, do: "start"
+
+  @doc """
+  The draft of `workflow` with its own run limit in `limits.max_run_seconds`, where the trigger's
+  part reads it: the limit is kept on the workflow (`MishkaAutomation.Workflow`'s
+  `max_run_seconds`), and the draft the builder saves carries it back.
+  """
+  @spec with_run_limit(map()) :: map()
+  def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
+    limits = draft |> stringified() |> Map.get("limits") || %{}
+
+    Map.put(
+      stringified(draft),
+      "limits",
+      Map.put(stringified(limits), "max_run_seconds", seconds)
+    )
+  end
 
   defp first_key([group | _rest]), do: text(group, "key")
 
@@ -292,16 +308,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     })
   end
 
-  # The workflow's own run limit is set where its trigger is (`TriggerPart`), the rest of its
+  # The workflow's own run limit is set where its trigger is (`TriggerPart`), and always rides in
+  # the saved draft, empty included, so `:save_draft` keeps it on the workflow; the rest of its
   # limits ride in the graph's meta.
-  defp limits([node | _rest], kept) do
-    rest = Map.delete(kept["limits"] || %{}, "max_run_seconds")
-
-    case TriggerPart.run_limit(plain(node)) do
-      nil -> rest
-      seconds -> Map.put(rest, "max_run_seconds", seconds)
-    end
-  end
+  defp limits([node | _rest], kept),
+    do: Map.put(kept["limits"] || %{}, "max_run_seconds", TriggerPart.run_limit(plain(node)))
 
   defp limits([], kept), do: kept["limits"] || %{}
 

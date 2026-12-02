@@ -93,7 +93,11 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
 
   # A roll back makes the old version the draft: the open editor takes it, as one undo step.
   defp redraft(%{assigns: %{session: session, current_user: user}} = socket, :roll_back, record) do
-    {:ok, graph} = record.draft |> Document.to_graph() |> Graph.builder()
+    {:ok, graph} =
+      %{draft: record.draft, max_run_seconds: run_limit(socket.assigns)}
+      |> Document.with_run_limit()
+      |> Document.to_graph()
+      |> Graph.builder()
 
     DocumentSession.apply_op(
       session.token,
@@ -106,6 +110,10 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
   end
 
   defp redraft(socket, :publish, _record), do: socket
+
+  # A roll back changes the steps, not the workflow's own run limit (kept on the workflow).
+  defp run_limit(%{read: %{workflow: %{max_run_seconds: seconds}}}), do: seconds
+  defp run_limit(_assigns), do: nil
 
   @impl true
   def handle_event("roll_back", %{"id" => id}, socket),

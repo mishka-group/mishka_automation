@@ -53,6 +53,9 @@ defmodule MishkaAutomation do
       define :move_workflow, action: :move, args: [:project_id]
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
       define :destroy_workflow, action: :destroy
+      # Track C
+      define :update_workflow_settings, action: :update_settings
+      define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
     end
 
     resource MishkaAutomation.DurableRecord
@@ -92,5 +95,10 @@ defmodule MishkaAutomation do
 
     # Track H
     resource MishkaAutomation.Settings.LimitsForm
+
+    # Track C
+    resource MishkaAutomation.LevelChange do
+      define :level_history, action: :of_workflow, args: [:workflow_id]
+    end
   end
 end
