@@ -23,7 +23,11 @@ defmodule MishkaAutomation.Version do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [
+      # Track C
+      MishkaAutomation.Resources.Fragments.VersionChanges
+    ]
 
   alias MishkaAutomation.Resources.Changes
 

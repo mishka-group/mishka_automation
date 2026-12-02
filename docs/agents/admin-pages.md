@@ -57,6 +57,13 @@ line, `use MishkaCmsCore.Test.PagePartsCase, plugin: …, page: …, kind: …`.
 | `automation.step_type` | `:tab`, `:header_action`, `:fact` |
 | `automation.settings` | `:section` |
 
+One workflow's own parts are registered by `MishkaAutomation.Plugins.WorkflowPage`: tabs
+`overview` 10, `runs` 20, `versions` 30, `trust` 50, `settings` 60 (40 is the Triggers tab's), and
+"More actions" `duplicate` 10 and `archive` 90 (20 to 80 are free, e.g. "Save as a template"). A
+tab is a LiveComponent given `record` and `context`; it reads its blocks with `assign_async` and
+`Panel.panel`, and the page hands it `retry: key` for a block's "Try again" and `changed: true`
+when its workflow or runs change.
+
 ## A record page
 
 One workflow, One run and One step type are drawn on `MishkaCmsCoreWeb.Live.Admin.RecordPage`:

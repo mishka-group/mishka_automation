@@ -1,0 +1,245 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
+  @moduledoc """
+  The Versions tab of One workflow (#56): one card per version, newest first, six at a time with
+  "Show older versions": its label, Live or Older, the note it was published with, who and when,
+  what it changed against the one before (`MishkaAutomation.Version`'s `changes`), and its
+  buttons. "What is in it" and "Compare with live" open the page's version drawer; "Roll back to
+  it" asks the page why first. A workflow never published shows its draft as the one card.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCoreWeb.Live.Admin.Panel
+
+  @page 6
+
+  @impl true
+  def update(%{changed: true}, socket), do: {:ok, read(socket)}
+  def update(%{retry: "versions"}, socket), do: {:ok, read(socket)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(workflow: assigns.record, context: assigns.context)
+      |> assign_new(:shown, fn -> @page end)
+      |> read_once()
+
+    {:ok, new_socket}
+  end
+
+  defp read_once(%{assigns: %{versions: _read}} = socket), do: socket
+  defp read_once(socket), do: read(socket)
+
+  defp read(socket) do
+    %{id: id, site_id: site} = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+    shown = socket.assigns.shown
+
+    assign_async(socket, :versions, fn ->
+      case versions(id, site, actor, shown) do
+        {:ok, found} -> {:ok, %{versions: found}}
+        {:error, reason} -> {:error, reason}
+      end
+    end)
+  end
+
+  @doc "The newest `limit` versions of the workflow `id` and how many it has, as the cards draw them."
+  @spec versions(String.t(), String.t(), map(), pos_integer()) ::
+          {:ok, %{versions: list(), total: non_neg_integer()}} | {:error, term()}
+  def versions(id, site_id, actor, limit) do
+    opts = [actor: actor, tenant: site_id]
+
+    query =
+      MishkaAutomation.Version
+      |> Ash.Query.for_read(:for_workflow, %{workflow_id: id}, opts)
+
+    with {:ok, total} <- Ash.count(query, opts),
+         {:ok, versions} <-
+           query
+           |> Ash.Query.limit(limit)
+           |> Ash.Query.load([:changes, published_by: [:email]])
+           |> Ash.read(opts) do
+      {:ok, %{versions: versions, total: total}}
+    end
+  end
+
+  @impl true
+  def handle_event("older", _params, socket),
+    do: {:noreply, socket |> update(:shown, &(&1 + @page)) |> read()}
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-3" data-testid="workflow-versions">
+      <Panel.panel :let={found} async={@versions} key={:versions}>
+        <div class="flex flex-col gap-3">
+          <.draft_card :if={found.total == 0} workflow={@workflow} />
+          <.card
+            :for={version <- found.versions}
+            version={version}
+            workflow={@workflow}
+            publisher?={MishkaAutomation.Plugins.WorkflowPage.publisher?(@context)}
+          />
+          <div
+            :if={found.total > 0}
+            class="flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <span class="text-xs font-medium text-[#6f6d68]" data-testid="versions-foot">
+              {gettext(
+                "Showing the newest %{n} of %{total} versions. Every published version is kept.",
+                n: length(found.versions),
+                total: found.total
+              )}
+            </span>
+            <Components.action_button
+              :if={length(found.versions) < found.total}
+              phx-click="older"
+              phx-target={@myself}
+              data-testid="versions-older"
+            >
+              {gettext("Show older versions")}
+            </Components.action_button>
+          </div>
+        </div>
+      </Panel.panel>
+    </div>
+    """
+  end
+
+  attr(:workflow, :map, required: true)
+
+  defp draft_card(assigns) do
+    assigns =
+      assign(assigns, :changes, VersionChanges.diff(nil, assigns.workflow.draft))
+
+    ~H"""
+    <section class="rounded-2xl border border-[#ecebe6] bg-white p-5" data-testid="version-draft">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class={["text-[20px] font-semibold tracking-[-0.02em]", Components.space_font()]}>
+          {gettext("Draft")}
+        </span>
+        <.tag kind={:draft} />
+        <div class="min-w-0 flex-[1_1_320px]">
+          <div class="text-[13.5px] font-bold text-[#17161a]">
+            {gettext("The first draft. It was never published.")}
+          </div>
+        </div>
+        <.chips changes={@changes} />
+        <Components.action_button
+          phx-click="open_version"
+          phx-value-id="draft"
+          data-testid="version-open-draft"
+        >
+          {gettext("What is in it")}
+        </Components.action_button>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:version, :map, required: true)
+  attr(:workflow, :map, required: true)
+  attr(:publisher?, :boolean, default: false)
+
+  defp card(assigns) do
+    live? = assigns.version.id == assigns.workflow.live_version_id
+    assigns = assign(assigns, :live?, live?)
+
+    ~H"""
+    <section
+      class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      data-testid={"version-#{@version.number}"}
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <span class={[
+          "text-[20px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          v{@version.number}
+        </span>
+        <.tag kind={if @live?, do: :live, else: :older} />
+        <div class="min-w-0 flex-[1_1_320px]">
+          <div class="text-[13.5px] font-bold text-[#17161a]">
+            {@version.note || gettext("No note was written.")}
+          </div>
+          <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
+            {WorkflowParts.email(@version.published_by)} · {WorkflowParts.ago(@version.published_at)}
+          </div>
+        </div>
+        <.chips changes={@version.changes} total={@version.step_count} />
+        <div class="flex gap-1.5">
+          <Components.action_button
+            phx-click="open_version"
+            phx-value-id={@version.id}
+            data-testid={"version-#{@version.number}-open"}
+          >
+            {if @live?, do: gettext("What is in it"), else: gettext("Compare with live")}
+          </Components.action_button>
+          <Components.action_button
+            :if={!@live? and @publisher?}
+            phx-click="roll_back"
+            phx-value-id={@version.id}
+            data-testid={"version-#{@version.number}-back"}
+          >
+            {gettext("Roll back to it")}
+          </Components.action_button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:kind, :atom, required: true)
+
+  defp tag(assigns) do
+    ~H"""
+    <Components.pill entry={tag_entry(@kind)} testid="version-tag" />
+    """
+  end
+
+  defp tag_entry(:live),
+    do: %{label: gettext("Live"), bg: "bg-[#e9f6ef]", fg: "text-[#177a53]", dot: "bg-[#1f9d6b]"}
+
+  defp tag_entry(:older),
+    do: %{label: gettext("Older"), bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]", dot: "bg-[#a8a5a0]"}
+
+  defp tag_entry(:draft),
+    do: %{label: gettext("Draft"), bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]", dot: "bg-[#d6d3cb]"}
+
+  attr(:changes, :list, required: true)
+  attr(:total, :integer, default: nil)
+
+  @doc "The chips of what a version changed."
+  def chips(assigns) do
+    ~H"""
+    <div class="flex flex-wrap gap-1.5" data-testid="version-changes">
+      <Components.chip :for={change <- @changes}>{change_words(change)}</Components.chip>
+      <Components.chip :if={@total}>
+        {ngettext("%{count} step", "%{count} steps", @total)}
+      </Components.chip>
+    </div>
+    """
+  end
+
+  @doc ~s(The words of one change: "1 step added", "the trigger changed".)
+  @spec change_words(map()) :: String.t()
+  def change_words(%{kind: :steps_added, count: n}),
+    do: ngettext("%{count} step added", "%{count} steps added", n)
+
+  def change_words(%{kind: :steps_removed, count: n}),
+    do: ngettext("%{count} step removed", "%{count} steps removed", n)
+
+  def change_words(%{kind: :steps_changed, count: n}),
+    do: ngettext("%{count} step changed", "%{count} steps changed", n)
+
+  def change_words(%{kind: :trigger_changed}), do: gettext("the trigger changed")
+  def change_words(%{kind: :pipes_changed}), do: gettext("its pipes changed")
+end

@@ -129,6 +129,96 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       constraints items: [instance_of: MishkaAutomation.Workflow.ToDo]
       description "What it still needs before it is published (`MishkaAutomation.Workflow.ToDo`)."
     end
+
+    calculate :recent,
+              :map,
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_build_object(
+                     'finished', count(*) FILTER (WHERE r.state IN ('succeeded', 'failed')),
+                     'well', count(*) FILTER (WHERE r.state = 'succeeded'),
+                     'asked', count(*) FILTER (WHERE r.asked),
+                     'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.finished_at - r.inserted_at) * 1000)),
+                     'slowest_ms', round(max(extract(epoch FROM r.finished_at - r.inserted_at) * 1000)))
+                   FROM (SELECT state, asked, inserted_at, finished_at FROM mishka_automation_runs
+                         WHERE workflow_id = ? ORDER BY inserted_at DESC LIMIT 20) AS r)
+                  """,
+                  id
+                )
+              ) do
+      public? true
+
+      description "Its last 20 runs in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
+    end
+
+    calculate :run_counts,
+              :map,
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_build_object(
+                     'all', count(*),
+                     'run', count(*) FILTER (WHERE state IN ('queued', 'running')),
+                     'ok', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND NOT asked),
+                     'asked', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND asked),
+                     'fail', count(*) FILTER (WHERE state = 'failed'),
+                     'sandbox', count(*) FILTER (WHERE sandbox))
+                   FROM mishka_automation_runs WHERE workflow_id = ?)
+                  """,
+                  id
+                )
+              ) do
+      public? true
+
+      description "Its runs by result in one grouped read: `all`, `run`, `ok`, `asked`, `fail` and `sandbox` (#56, the Runs tab)."
+    end
+
+    calculate :runs_by_day,
+              {:array, :map},
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_agg(jsonb_build_object('day', d.day, 'runs', COALESCE(c.runs, 0), 'failed', COALESCE(c.failed, 0)) ORDER BY d.day)
+                   FROM generate_series(CURRENT_DATE - 13, CURRENT_DATE, interval '1 day') AS d(day)
+                   LEFT JOIN (SELECT inserted_at::date AS day, count(*) AS runs,
+                                     count(*) FILTER (WHERE state = 'failed') AS failed
+                              FROM mishka_automation_runs
+                              WHERE workflow_id = ? AND inserted_at >= CURRENT_DATE - 13
+                              GROUP BY 1) AS c ON c.day = d.day)
+                  """,
+                  id
+                )
+              ) do
+      public? true
+
+      description "Its runs on each of the last 14 days (UTC), with the failed ones apart, in one grouped read."
+    end
+
+    calculate :step_numbers,
+              :map,
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_build_object(
+                     'runs', count(*),
+                     'well', count(*) FILTER (WHERE s.state = 'succeeded'),
+                     'again', count(*) FILTER (WHERE s.attempt > 1),
+                     'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY s.run_ms)))
+                   FROM (SELECT sr.state, sr.attempt, sr.run_ms FROM mishka_automation_step_runs AS sr
+                         JOIN mishka_automation_runs AS run ON run.id = sr.run_id
+                         WHERE run.workflow_id = ? AND sr.step_id = ?
+                         ORDER BY sr.inserted_at DESC LIMIT 20) AS s)
+                  """,
+                  id,
+                  ^arg(:step_id)
+                )
+              ) do
+      public? true
+      argument :step_id, :string, allow_nil?: false
+
+      description "One of its steps over its last 20 records: `runs`, `well`, `again` and `usual_ms`."
+    end
   end
 
   aggregates do

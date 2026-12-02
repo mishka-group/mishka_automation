@@ -1,0 +1,262 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
+  @moduledoc """
+  The Settings tab of One workflow (#56): its settings saved in place, all together
+  (`MishkaAutomation.Workflow.SettingsForm`, a gervaz form), with "Changes not saved" while the
+  form holds changes and Discard; and the Danger zone, Archive and Delete, which the page asks
+  about first. A person who may not change it reads the same values without the form's buttons.
+
+  The page tells it when the form holds changes (`send_update/2` with `dirty:`).
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Defaults, Project, ProjectMember}
+  alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaGervaz.Toast
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @impl true
+  def update(%{changed: true}, socket), do: {:ok, socket}
+  def update(%{dirty: dirty?}, socket), do: {:ok, assign(socket, :dirty, dirty?)}
+  def update(%{retry: "choices"}, socket), do: {:ok, read(socket)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(workflow: assigns.record, context: assigns.context)
+      |> assign_new(:dirty, fn -> false end)
+      |> assign_new(:round, fn -> 0 end)
+      |> read_once()
+
+    {:ok, new_socket}
+  end
+
+  defp read_once(%{assigns: %{choices: _read}} = socket), do: socket
+  defp read_once(socket), do: read(socket)
+
+  defp read(socket) do
+    %{project_id: project_id, site_id: site_id} = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+
+    assign_async(socket, :choices, fn ->
+      {:ok, %{choices: choices(project_id, site_id, actor)}}
+    end)
+  end
+
+  defp choices(project_id, site_id, actor) do
+    opts = [actor: actor, tenant: site_id]
+
+    projects =
+      Project
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.read!(opts)
+      |> Enum.map(&{&1.name, &1.id})
+
+    people =
+      ProjectMember
+      |> Ash.Query.filter(project_id == ^project_id)
+      |> Ash.Query.load(user: [:email])
+      |> Ash.read!(opts)
+      |> Enum.map(&{WorkflowParts.email(&1.user), &1.user_id})
+
+    %{projects: projects, people: people, site_limit: Defaults.get(site_id).runs.max_seconds}
+  end
+
+  @impl true
+  def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
+    Toast.send_toast(:info, gettext("Your changes were discarded."))
+    {:noreply, socket |> update(:round, &(&1 + 1)) |> assign(:dirty, false)}
+  end
+
+  def handle_event("discard", _params, socket) do
+    Toast.send_toast(:info, gettext("There is nothing to discard."))
+    {:noreply, socket}
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        may?: MishkaAutomation.Plugins.WorkflowPage.publisher?(assigns.context),
+        form_id: "workflow-settings-#{assigns.round}"
+      )
+
+    ~H"""
+    <div
+      class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+      data-testid="workflow-settings"
+    >
+      <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Settings")}
+            </h2>
+            <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+              {gettext("These do not change its steps. The steps are edited in the builder.")}
+            </div>
+          </div>
+          <span
+            :if={@dirty}
+            class="inline-flex items-center rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+            data-testid="settings-dirty"
+          >
+            {gettext("Changes not saved")}
+          </span>
+        </div>
+        <Panel.panel :let={choices} async={@choices} key={:choices} rows={6} class="mt-4">
+          <fieldset disabled={!@may?} class="m-0 border-0 p-0">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@form_id}
+              resource={MishkaAutomation.Workflow.SettingsForm}
+              current_user={@context.actor}
+              submit={:external}
+              notify_dirty
+              defaults={defaults(@workflow, choices)}
+            />
+          </fieldset>
+          <div :if={@may?} class="mt-[18px] flex justify-end gap-2">
+            <Components.action_button
+              phx-click="discard"
+              phx-target={@myself}
+              data-testid="settings-discard"
+            >
+              {gettext("Discard")}
+            </Components.action_button>
+            <button
+              type="submit"
+              form={@form_id <> "-form"}
+              data-testid="settings-save"
+              class={[
+                "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+                Tailwind.working_class()
+              ]}
+            >
+              <Tailwind.working label={gettext("Saving…")}>
+                {gettext("Save changes")}
+              </Tailwind.working>
+            </button>
+          </div>
+        </Panel.panel>
+      </section>
+
+      <section
+        :if={@may?}
+        class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid="danger-zone"
+      >
+        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("Danger zone")}
+        </h2>
+        <div class="mt-3 flex flex-col gap-2.5">
+          <div class="flex items-center gap-3 rounded-xl border border-[#ecebe6] px-3.5 py-3">
+            <span class="flex-auto">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {gettext("Archive this workflow")}
+              </span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {gettext("It starts nothing and keeps its runs. You can restore it.")}
+              </span>
+            </span>
+            <Components.action_button phx-click="archive" data-testid="danger-archive">
+              {gettext("Archive")}
+            </Components.action_button>
+          </div>
+          <div class="flex items-center gap-3 rounded-xl border border-[#f0dcd8] px-3.5 py-3">
+            <span class="flex-auto">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {gettext("Delete it for good")}
+              </span>
+              <span
+                class="block text-[11.5px] font-medium text-[#6f6d68]"
+                data-testid="danger-delete-text"
+              >
+                {delete_text(@workflow)}
+              </span>
+            </span>
+            <Components.action_button
+              phx-click="delete"
+              class={(@workflow.run_count || 0) > 0 && "opacity-60"}
+              data-testid="danger-delete"
+            >
+              {gettext("Delete")}
+            </Components.action_button>
+          </div>
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  defp delete_text(%{run_count: count}) when is_integer(count) and count > 0,
+    do:
+      gettext("It has %{n} runs. Archive it first; it can be deleted %{days} days later.",
+        n: count,
+        days: MayDelete.days()
+      )
+
+  defp delete_text(_workflow), do: gettext("It has no runs, so it can be deleted now.")
+
+  @doc "What the settings form opens with for `workflow`, with the choices read for it."
+  @spec defaults(map(), map()) :: map()
+  def defaults(workflow, choices) do
+    %{
+      workflow_id: workflow.id,
+      name: workflow.name,
+      description: get_in(workflow.draft, ["meta", "description"]),
+      project_id: workflow.project_id,
+      owner_id: workflow.owner_id,
+      remind_after_minutes: value(workflow.remind_after_minutes),
+      card_wait_hours: value(workflow.card_wait_hours),
+      tell_owner: value(workflow.tell_owner),
+      max_parallel_runs: value(workflow.max_parallel_runs),
+      step_retries: value(workflow.step_retries),
+      max_run_seconds: value(workflow.max_run_seconds),
+      keep_days: value(workflow.keep_days),
+      projects: choices.projects,
+      people: choices.people,
+      run_limits: run_limits(workflow.max_run_seconds, choices.site_limit)
+    }
+  end
+
+  defp value(nil), do: ""
+  defp value(value), do: to_string(value)
+
+  @doc """
+  The run limit's choices (#56, the owner's Question 6): the site's default with its time, 10
+  minutes, 1 hour, 1 day and no limit, and the workflow's own when the builder set another.
+  """
+  @spec run_limits(non_neg_integer() | nil, non_neg_integer() | nil) :: [{String.t(), String.t()}]
+  def run_limits(own, site) do
+    choices = [
+      {gettext("The site default (%{time})", time: seconds(site)), ""},
+      {gettext("10 minutes"), "600"},
+      {gettext("1 hour"), "3600"},
+      {gettext("1 day"), "86400"},
+      {gettext("No limit"), "0"}
+    ]
+
+    case own in [nil, 0, 600, 3600, 86_400] do
+      true -> choices
+      false -> choices ++ [{seconds(own), to_string(own)}]
+    end
+  end
+
+  defp seconds(nil), do: gettext("no limit")
+  defp seconds(0), do: gettext("no limit")
+  defp seconds(s) when rem(s, 86_400) == 0, do: ngettext("1 day", "%{count} days", div(s, 86_400))
+  defp seconds(s) when rem(s, 3600) == 0, do: ngettext("1 hour", "%{count} hours", div(s, 3600))
+  defp seconds(s) when rem(s, 60) == 0, do: ngettext("1 minute", "%{count} minutes", div(s, 60))
+  defp seconds(s), do: ngettext("1 second", "%{count} seconds", s)
+end

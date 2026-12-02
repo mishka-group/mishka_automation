@@ -98,6 +98,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.LimitsForm
 
     # Track C
+    resource MishkaAutomation.Workflow.SettingsForm
+    resource MishkaAutomation.Workflow.LowerForm
+
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]
     end

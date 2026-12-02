@@ -22,12 +22,14 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
   def days, do: @days
 
   @impl true
-  def validate(changeset, _opts, _context) do
-    workflow = changeset.data
+  def validate(changeset, _opts, _context), do: check(changeset.data)
 
+  @doc "Whether `workflow` may be deleted now: `:ok`, or the error with the sentence a person reads."
+  @spec check(map()) :: :ok | {:error, keyword()}
+  def check(workflow) do
     MishkaAutomation.Run
     |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.exists?(tenant: changeset.tenant, authorize?: false)
+    |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
     |> allowed?(workflow)
   end
 

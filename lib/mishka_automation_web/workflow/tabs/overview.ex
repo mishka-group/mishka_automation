@@ -1,0 +1,416 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
+  @moduledoc """
+  The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
+  in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
+  right its facts. A part of `automation.workflow`'s `:tab` slot
+  (`MishkaAutomation.Plugins.WorkflowPage`).
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @blocks %{"activity" => :activity, "latest" => :latest}
+
+  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
+
+  @impl true
+  def update(%{changed: true}, socket), do: {:ok, socket |> read(:activity) |> read(:latest)}
+  def update(%{retry: key}, socket), do: {:ok, read(socket, Map.get(@blocks, key))}
+
+  def update(assigns, socket) do
+    workflow = assigns.record
+
+    new_socket =
+      socket
+      |> assign(workflow: workflow, lane: Page.lane(workflow), context: assigns.context)
+      |> assign(
+        facts: PageParts.all("automation.workflow", :fact, assigns.context),
+        panels: PageParts.all("automation.workflow", :panel, assigns.context)
+      )
+      |> read_once()
+
+    {:ok, new_socket}
+  end
+
+  # A block reads when the tab opens, and again when the page hands it a "Try again" or a change.
+  defp read_once(%{assigns: %{activity: _read}} = socket), do: socket
+  defp read_once(socket), do: socket |> read(:activity) |> read(:latest)
+
+  @doc false
+  def read(socket, :activity) do
+    %{id: id, site_id: site} = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+    assign_async(socket, :activity, fn -> answer(:activity, Page.activity(id, site, actor)) end)
+  end
+
+  def read(socket, :latest) do
+    %{id: id, site_id: site} = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+    assign_async(socket, :latest, fn -> answer(:latest, Page.latest_runs(id, site, actor, 5)) end)
+  end
+
+  def read(socket, _unknown), do: socket
+
+  defp answer(key, {:ok, value}), do: {:ok, %{key => value}}
+  defp answer(_key, {:error, reason}), do: {:error, reason}
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div
+      class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]"
+      data-testid="workflow-overview"
+    >
+      <div class="flex min-w-0 flex-col gap-4">
+        <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div>
+              <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("The lane")}
+              </h2>
+              <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+                {ngettext(
+                  "%{count} step. Press a step to see what it does and how it did.",
+                  "%{count} steps. Press a step to see what it does and how it did.",
+                  length(@lane)
+                )}
+              </div>
+            </div>
+            <.link
+              navigate={Routes.builder_path(@workflow.id)}
+              class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+              data-testid="lane-builder"
+            >
+              {gettext("Open in the builder")}
+            </.link>
+          </div>
+          <div class="mt-4" data-testid="workflow-lane">
+            <button
+              :for={{step, index} <- Enum.with_index(@lane)}
+              type="button"
+              phx-click="open_step"
+              phx-value-step={step.id}
+              class="mk-row flex w-full cursor-pointer gap-[13px] rounded-xl border-0 bg-transparent px-2 text-left text-[#1b1a18]"
+              data-testid={"lane-step-#{step.id}"}
+              data-state={step.state}
+            >
+              <span class="flex flex-col items-center pt-2">
+                <span class={[
+                  "box-border flex h-7 w-7 flex-none items-center justify-center rounded-full border-2 text-[11.5px] font-extrabold transition-colors",
+                  stop_class(step.state)
+                ]}>
+                  <Components.glyph :if={step.state == :done} name="check" size={13} stroke="2.4" />
+                  <span :if={step.state != :done}>{step.index}</span>
+                </span>
+                <span class={[
+                  "mt-[3px] -mb-[5px] min-h-2.5 w-0.5 flex-auto",
+                  index == length(@lane) - 1 && "bg-transparent",
+                  index < length(@lane) - 1 && step.state == :done && "bg-[#1f9d6b]",
+                  index < length(@lane) - 1 && step.state != :done && "bg-[#e6e4de]"
+                ]}></span>
+              </span>
+              <span class="min-w-0 flex-auto pt-2 pb-3">
+                <span class="flex flex-wrap items-center gap-2">
+                  <span class="text-[13.5px] font-bold text-[#17161a]">{step.name}</span>
+                  <span class={[
+                    "inline-flex items-center whitespace-nowrap rounded-[7px] px-[7px] py-px text-[10.5px] font-semibold",
+                    kind(step.type).bg,
+                    kind(step.type).fg
+                  ]}>
+                    {kind(step.type).label}
+                  </span>
+                  <span :if={step.note} class="text-[11.5px] font-medium text-[#6f6d68]">
+                    {step.note}
+                  </span>
+                  <span class="flex-auto"></span>
+                  <span class={["whitespace-nowrap text-[11.5px] font-bold", word_class(step.state)]}>
+                    {Page.lane_word(step.state)}
+                  </span>
+                </span>
+                <span
+                  :if={step.state == :run}
+                  class="mt-[7px] block h-1 overflow-hidden rounded-[3px] bg-[#e4e2f7]"
+                >
+                  <span class="mk-stripes block h-full w-1/2 rounded-[3px] bg-[#6d69e6]"></span>
+                </span>
+              </span>
+            </button>
+            <Components.list_state
+              :if={@lane == []}
+              status={:empty}
+              title={gettext("No step yet")}
+              text={gettext("Add its steps in the builder.")}
+            />
+          </div>
+        </section>
+
+        <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Activity")}
+          </h2>
+          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+            {gettext("Runs each day, last 14 days. Rose is failed.")}
+          </div>
+          <Panel.panel :let={activity} async={@activity} key={:activity}>
+            <div
+              class="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+              data-testid="workflow-activity"
+            >
+              <.tile
+                label={gettext("Runs today")}
+                value={@workflow.runs_today || 0}
+                note={gettext("%{n} in all", n: @workflow.run_count || 0)}
+                testid="activity-today"
+              />
+              <.tile
+                label={gettext("Finished well")}
+                value={Page.share(@workflow.recent)}
+                note={gettext("of the last 20")}
+                testid="activity-well"
+              />
+              <.tile
+                label={gettext("Usual time")}
+                value={Page.ms(@workflow.recent["usual_ms"])}
+                note={
+                  gettext("slowest of 20: %{time}", time: Page.ms(@workflow.recent["slowest_ms"]))
+                }
+                testid="activity-time"
+              />
+            </div>
+            <p class="mt-2 mb-0 text-[11px] font-medium text-[#6f6d68]" data-testid="activity-asked">
+              {ngettext(
+                "It asked a person once in its last 20 runs.",
+                "It asked a person %{count} times in its last 20 runs.",
+                @workflow.recent["asked"] || 0
+              )}
+            </p>
+            <div
+              class="mt-3.5 flex h-[84px] items-end gap-[5px] border-b border-[#ecebe6]"
+              data-testid="activity-days"
+            >
+              <span
+                :for={{day, index} <- Enum.with_index(activity)}
+                class="flex h-full flex-[1_1_0] flex-col-reverse gap-px"
+                title={
+                  gettext("%{day}: %{runs} runs, %{failed} failed",
+                    day: day["day"],
+                    runs: day["runs"],
+                    failed: day["failed"]
+                  )
+                }
+                data-testid="activity-day"
+                data-runs={day["runs"]}
+                data-failed={day["failed"]}
+              >
+                <span
+                  class={[
+                    "rounded-t-[3px]",
+                    index == 13 && "bg-[#6d69e6]",
+                    index != 13 && "bg-[#1f9d6b]"
+                  ]}
+                  style={"height: #{Page.bar(day["runs"] - day["failed"], activity)}%"}
+                ></span>
+                <span
+                  class="rounded-t-[3px] bg-[#c8546d]"
+                  style={"height: #{Page.bar(day["failed"], activity)}%"}
+                ></span>
+              </span>
+            </div>
+            <div class={[
+              "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
+              Components.mono_font()
+            ]}>
+              <span>{Page.day_label(List.first(activity))}</span>
+              <span>{Page.day_label(Enum.at(activity, 6))}</span>
+              <span>{gettext("today")}</span>
+            </div>
+          </Panel.panel>
+        </section>
+
+        <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+          <div class="flex items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Latest runs")}
+            </h2>
+            <.link
+              patch={Routes.workflow_path(@workflow.id, "runs")}
+              class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+              data-testid="latest-all"
+            >
+              {gettext("All its runs")}
+            </.link>
+          </div>
+          <Panel.panel :let={runs} async={@latest} key={:latest} class="px-0">
+            <.link
+              :for={run <- runs}
+              navigate={Routes.run_path(run.id)}
+              class="mk-row grid grid-cols-[70px_minmax(0,1.2fr)_minmax(0,1fr)_80px_64px] items-center gap-2.5 border-t border-[#f0efea] px-5 py-[11px] text-inherit no-underline"
+              data-testid="latest-run"
+            >
+              <span class={["text-[11px] font-semibold text-[#5c5a54]", Components.mono_font()]}>
+                {Words.number(run)}
+              </span>
+              <span><Components.run_pill state={run.shown_state} /></span>
+              <span class="truncate text-xs font-medium text-[#6f6d68]">{Words.started_by(run)}</span>
+              <span class="text-xs font-medium text-[#6f6d68]">{WorkflowParts.ago(run.inserted_at)}</span>
+              <span class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+                {Words.duration(run)}
+              </span>
+            </.link>
+            <div
+              :if={runs == []}
+              class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-7 text-center"
+              data-testid="latest-none"
+            >
+              <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No run yet")}</div>
+              <div class="text-xs font-medium text-[#6f6d68]">
+                {gettext(
+                  "It has never started. Try it once in the sandbox: real input, and nothing leaves the site."
+                )}
+              </div>
+              <Components.action_button phx-click="try" data-testid="latest-try">
+                {gettext("Try it in the sandbox")}
+              </Components.action_button>
+            </div>
+          </Panel.panel>
+        </section>
+      </div>
+
+      <div class="flex min-w-0 flex-col gap-4">
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-facts"
+        >
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Facts")}
+          </h2>
+          <dl class="m-0 mt-3 flex flex-col">
+            <.fact label={gettext("Owner")} testid="fact-owner">
+              <span class="flex items-center gap-2">
+                <Components.avatar
+                  name={WorkflowParts.owner_name(@workflow)}
+                  class={WorkflowParts.avatar_class(WorkflowParts.owner_name(@workflow))}
+                />
+                {WorkflowParts.owner_name(@workflow)}
+              </span>
+            </.fact>
+            <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
+            <.fact label={gettext("Site")} testid="fact-site">{site_name(@workflow)}</.fact>
+            <.fact label={gettext("Starts")} testid="fact-starts">
+              {Design.trigger_text(@workflow.trigger)}
+            </.fact>
+            <.fact label={gettext("Version")} testid="fact-version">
+              {Page.version_fact(@workflow)}
+            </.fact>
+            <.fact label={gettext("Level")} testid="fact-level">
+              <.link
+                patch={Routes.workflow_path(@workflow.id, "trust")}
+                class="flex items-center gap-[7px] text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+              >
+                <span class="flex gap-0.5">
+                  <span
+                    :for={level <- 1..4}
+                    class={[
+                      "h-3.5 w-[9px] rounded-[2px]",
+                      level <= @workflow.level && "bg-[#6d69e6]",
+                      level > @workflow.level && "bg-[#e4e2dc]"
+                    ]}
+                  ></span>
+                </span>
+                {Design.level(@workflow.level).rule}
+              </.link>
+            </.fact>
+            <.fact label={gettext("Answers its cards")} testid="fact-answers">
+              {Page.answers(@workflow)}
+            </.fact>
+            <PageParts.part
+              :for={part <- @facts}
+              part={part}
+              id={"workflow-fact-" <> part.key}
+              record={@workflow}
+              context={@context}
+            />
+          </dl>
+        </section>
+        <PageParts.part
+          :for={part <- @panels}
+          part={part}
+          id={"workflow-panel-" <> part.key}
+          record={@workflow}
+          context={@context}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  attr(:label, :string, required: true)
+  attr(:value, :any, required: true)
+  attr(:note, :string, default: nil)
+  attr(:testid, :string, default: nil)
+
+  defp tile(assigns) do
+    ~H"""
+    <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5" data-testid={@testid}>
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">{@label}</div>
+      <div class={[
+        "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
+        Components.space_font()
+      ]}>
+        {@value}
+      </div>
+      <div :if={@note} class="mt-px text-[11px] font-medium text-[#6f6d68]">{@note}</div>
+    </div>
+    """
+  end
+
+  attr(:label, :string, required: true)
+  attr(:testid, :string, default: nil)
+  slot(:inner_block, required: true)
+
+  defp fact(assigns) do
+    ~H"""
+    <div
+      class="flex items-center justify-between gap-3.5 border-t border-[#f0efea] py-[9px] first:border-t-0"
+      data-testid={@testid}
+    >
+      <dt class="flex-none text-xs font-medium text-[#6f6d68]">{@label}</dt>
+      <dd class="m-0 min-w-0 text-right text-[12.5px] font-bold text-[#17161a]">
+        {render_slot(@inner_block)}
+      </dd>
+    </div>
+    """
+  end
+
+  defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
+  defp site_name(_workflow), do: "—"
+
+  @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kind/1`)."
+  @spec kind(String.t() | nil) :: map()
+  def kind(type) do
+    case MishkaAutomation.StepTypes.fetch(type) do
+      {:ok, module} -> Design.step_kind(module.__step_type__().kind)
+      :error -> Design.step_kind(:auto)
+    end
+  end
+
+  defp stop_class(:done), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
+  defp stop_class(:run), do: "mk-pulse-i border-[#6d69e6] bg-[#6d69e6] text-white"
+  defp stop_class(:wait), do: "mk-pulse-a border-[#e0a23a] bg-[#e0a23a] text-white"
+  defp stop_class(:fail), do: "border-[#c8546d] bg-[#c8546d] text-white"
+  defp stop_class(_todo), do: "border-[#dcdad3] bg-white text-[#8a877f]"
+
+  defp word_class(:done), do: "text-[#177a53]"
+  defp word_class(:run), do: "text-[#4f4bcc]"
+  defp word_class(:wait), do: "text-[#8a5a00]"
+  defp word_class(:fail), do: "text-[#a23a52]"
+  defp word_class(_todo), do: "text-[#8a877f]"
+end

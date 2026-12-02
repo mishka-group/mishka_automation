@@ -1,0 +1,565 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.WorkflowMenu do
+  @moduledoc false
+
+  def call(%{page: "automation.workflow", kind: :menu_item, parts: parts} = data) do
+    item = %{
+      key: "test_extension.template",
+      label: "Save as a template",
+      order: 50,
+      handle: {__MODULE__, :save}
+    }
+
+    {:reply, %{data | parts: parts ++ [item]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def save(socket, _params), do: MishkaGervaz.Toast.push(socket, :ok, "Saved as a template.")
+end
+
+defmodule MishkaAutomationWeb.WorkflowPageTest do
+  @moduledoc """
+  One workflow (#56): each of the six states shows its pill, its buttons and its banner, the
+  banner stays when the tab changes, a draft's to-do list and publish drawer, the buttons that
+  write hidden from a viewer, and the "More actions" entries.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Repo
+  alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
+
+  @root "/admin/dashboard/automation/workflows"
+
+  @draft %{
+    "meta" => %{"name" => "Weekly digest", "description" => "Sends the weekly digest."},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "main",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    %{admin: admin, project: project, opts: [actor: admin, tenant: site.id]}
+  end
+
+  defp draft!(ctx),
+    do: MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: @draft}, ctx.opts)
+
+  defp live!(ctx), do: ctx |> draft!() |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+  defp run!(ctx, workflow, set) do
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+
+    for {column, value} <- set do
+      Repo.query!("UPDATE mishka_automation_runs SET #{column} = $1 WHERE id = $2", [
+        value,
+        Ecto.UUID.dump!(run.id)
+      ])
+    end
+
+    run
+  end
+
+  defp open(conn, workflow, query \\ "") do
+    {:ok, view, _html} = live(conn, "#{@root}/#{workflow.id}#{query}")
+    view
+  end
+
+  defp banner(view, kind),
+    do: has_element?(view, "[data-testid=workflow-banner][data-kind=#{kind}]")
+
+  test "a draft: its pill, the builder and Publish, and its to-do list", ctx do
+    workflow = draft!(ctx)
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "h1", "Weekly digest")
+    assert has_element?(view, "[data-testid=workflow-state]", "Draft")
+    assert has_element?(view, "[data-testid=workflow-version-chip]", "never published")
+    assert has_element?(view, "[data-testid=workflow-publish]", "Publish version 1")
+    assert has_element?(view, "[data-testid=workflow-open-builder]")
+    refute has_element?(view, "[data-testid=workflow-run-now]")
+    refute has_element?(view, "[data-testid=workflow-pause]")
+
+    assert banner(view, "draft")
+    assert has_element?(view, "[data-testid=workflow-to-do-count]", "3 of 4 done")
+    assert has_element?(view, "[data-testid=workflow-to-do-sandbox][data-done=false]")
+    assert has_element?(view, "[data-testid=workflow-to-do-sandbox-action]", "Try it")
+    assert has_element?(view, "[data-testid=lane-step-fetch]", "Not tried yet")
+  end
+
+  test "Publish opens the drawer, closed while an item is open, then makes version 1 live",
+       ctx do
+    workflow = draft!(ctx)
+    view = open(ctx.conn, workflow)
+
+    view |> element("[data-testid=workflow-publish]") |> render_click()
+    assert has_element?(view, "[data-testid=publish-item-sandbox]", "Still open")
+    refute has_element?(view, "[data-testid=publish-go]")
+
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
+    view = open(ctx.conn, workflow)
+    view |> element("[data-testid=workflow-publish]") |> render_click()
+    assert has_element?(view, "[data-testid=publish-note]", "version 1 live")
+
+    view |> element("[data-testid=publish-go]") |> render_click()
+    assert render(view) =~ "is live as version 1."
+    assert has_element?(view, "[data-testid=workflow-version-chip]", "v1 live")
+  end
+
+  test "Try it opens Run now with the sandbox on", ctx do
+    workflow = draft!(ctx)
+    view = open(ctx.conn, workflow)
+
+    view |> element("[data-testid=workflow-to-do-sandbox-action]") |> render_click()
+    assert has_element?(view, "[data-testid=run-note]", "Level 2")
+    assert has_element?(view, "#workflow-run-window input[type=checkbox][checked]")
+  end
+
+  test "healthy: Run now, Pause and Edit in the builder, and the green line", ctx do
+    workflow = live!(ctx)
+    run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+    assert has_element?(view, "[data-testid=workflow-version-chip]", "v1 live")
+    assert has_element?(view, "[data-testid=workflow-run-now]")
+    assert has_element?(view, "[data-testid=workflow-pause]")
+    assert has_element?(view, "[data-testid=workflow-edit]")
+    refute has_element?(view, "[data-testid=workflow-publish]")
+    assert banner(view, "healthy")
+    assert render(view) =~ "of the last 20 finished well"
+  end
+
+  test "running: the run's number, its step and Follow the run", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-state]", "Running")
+    assert banner(view, "running")
+    assert has_element?(view, "[data-testid=workflow-banner]", "Run #1 is at step 1 of 2: Fetch")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=workflow-follow-run][href="/admin/dashboard/automation/runs/#{run.id}"])
+           )
+  end
+
+  test "waiting: the step it waits at and Answer the card", ctx do
+    workflow = live!(ctx)
+    run!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1})
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-banner]",
+             "A run waits for a person at \"Ask\""
+           )
+
+    assert has_element?(view, "[data-testid=workflow-answer-card]")
+  end
+
+  test "failing: where it stopped, the error, and the failed run", ctx do
+    workflow = live!(ctx)
+
+    run =
+      run!(ctx, workflow, %{
+        state: "failed",
+        current_step_id: "fetch",
+        error: "The site answered 500."
+      })
+
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-state]", "Failing")
+    assert banner(view, "failing")
+    assert has_element?(view, "[data-testid=workflow-error]", "The site answered 500.")
+    assert has_element?(view, "[data-testid=workflow-run-again]")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=workflow-open-failed-run][href="/admin/dashboard/automation/runs/#{run.id}"])
+           )
+  end
+
+  test "paused: Turn on again instead of Run now and Pause; Pause asks, and Undo turns it on",
+       ctx do
+    workflow = live!(ctx)
+    view = open(ctx.conn, workflow)
+
+    view |> element("[data-testid=workflow-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Redesign"})
+
+    assert has_element?(view, "[data-testid=workflow-state]", "Paused")
+    assert banner(view, "paused")
+    assert has_element?(view, "[data-testid=workflow-banner]", "Redesign")
+    assert has_element?(view, "[data-testid=workflow-resume]")
+    refute has_element?(view, "[data-testid=workflow-run-now]")
+
+    view |> element("[data-testid=workflow-banner-resume]") |> render_click()
+    assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+  end
+
+  test "the banner stays when the tab changes", ctx do
+    workflow = draft!(ctx)
+    view = open(ctx.conn, workflow, "?tab=nope")
+
+    assert banner(view, "draft")
+    assert has_element?(view, "[data-testid=workflow-overview]")
+  end
+
+  test "a viewer sees no button that writes and no More actions", ctx do
+    workflow = live!(ctx)
+
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+      ctx.opts
+    )
+
+    conn = log_in(build_conn_for_host(), viewer)
+    view = open(conn, workflow)
+
+    assert has_element?(view, "h1", "Weekly digest")
+
+    for button <- ~w(workflow-run-now workflow-pause workflow-edit workflow-publish record-more) do
+      refute has_element?(view, "[data-testid=#{button}]"), button
+    end
+  end
+
+  test "More actions: Duplicate makes a draft copy, Archive asks why", ctx do
+    workflow = live!(ctx)
+    view = open(ctx.conn, workflow)
+
+    view |> element("[data-testid=workflow-menu-duplicate]") |> render_click()
+    assert render(view) =~ "A copy was made as a draft at level 1."
+    assert {:ok, [_one, _copy]} = MishkaAutomation.list_workflows(ctx.opts)
+
+    view |> element("[data-testid=workflow-menu-archive]") |> render_click()
+    assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
+  end
+
+  describe "the Overview tab" do
+    test "a workflow that never ran: the lane not tried, No run yet and Try it in the sandbox",
+         ctx do
+      workflow = draft!(ctx)
+      view = open(ctx.conn, workflow)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=lane-step-fetch][data-state=untried]",
+               "Not tried yet"
+             )
+
+      assert has_element?(view, "[data-testid=latest-none]", "No run yet")
+      assert has_element?(view, "[data-testid=latest-try]")
+      assert has_element?(view, "[data-testid=fact-project]", "Content")
+      assert has_element?(view, "[data-testid=fact-version]", "draft")
+    end
+
+    test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
+      workflow = live!(ctx)
+      run!(ctx, workflow, %{state: "succeeded"})
+      run!(ctx, workflow, %{state: "failed"})
+      view = open(ctx.conn, workflow)
+      render_async(view)
+
+      days =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=activity-day]")
+
+      assert Enum.count(days) == 14
+      assert has_element?(view, "[data-testid=activity-day][data-runs='2'][data-failed='1']")
+      assert has_element?(view, "[data-testid=activity-today]", "2")
+      assert has_element?(view, "[data-testid=activity-well]", "50%")
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[data-testid=latest-run]")
+             |> Enum.count() == 2
+    end
+
+    test "a step opens its drawer, its type a link to One step type", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow)
+
+      view |> element("[data-testid=lane-step-fetch]") |> render_click()
+      assert has_element?(view, "[data-testid=step-drawer]")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=step-drawer-type][href="/admin/dashboard/automation/library/steps/http"])
+             )
+
+      assert has_element?(view, "[data-testid=step-drawer-builder]")
+    end
+  end
+
+  describe "the Runs tab" do
+    test "its runs with a count on each result, a result chosen, and the way to all of them",
+         ctx do
+      workflow = live!(ctx)
+      run!(ctx, workflow, %{state: "succeeded"})
+      run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
+      view = open(ctx.conn, workflow, "?tab=runs")
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
+      assert has_element?(view, "[data-testid=runs-result-all]", "2")
+      assert has_element?(view, "[data-testid=runs-result-fail]", "1")
+      assert has_element?(view, "[data-testid=runs-result-sandbox]", "0")
+
+      view |> element("[data-testid=runs-result-fail]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=runs-row]", "failed at \"Fetch\"")
+
+      view |> element("[data-testid=runs-result-sandbox]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=runs-empty]", "No run of this kind")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=runs-all][href="/admin/dashboard/automation/runs?q=Weekly+digest"])
+             )
+    end
+
+    test "a workflow that never ran says so", ctx do
+      view = open(ctx.conn, draft!(ctx), "?tab=runs")
+      render_async(view)
+      assert has_element?(view, "[data-testid=runs-empty]", "No run yet")
+      refute has_element?(view, "[data-testid=runs-all]")
+    end
+  end
+
+  describe "the Versions tab" do
+    test "a draft that was never published is one Draft card with its steps added", ctx do
+      view = open(ctx.conn, draft!(ctx), "?tab=versions")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=version-draft]",
+               "The first draft. It was never published."
+             )
+
+      assert has_element?(view, "[data-testid=version-draft]", "2 steps added")
+    end
+
+    test "cards newest first with what changed; six, then six more", ctx do
+      workflow = live!(ctx)
+      changed = put_in(@draft, ["steps", Access.at(0), "name"], "Fetch it")
+      {:ok, workflow} = MishkaAutomation.save_draft(workflow, changed, ctx.opts)
+
+      workflow =
+        Enum.reduce(1..6, workflow, fn _n, w ->
+          MishkaAutomation.publish_workflow!(w, ctx.opts)
+        end)
+
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=record-tabs-versions-count]", "7")
+      assert has_element?(view, "[data-testid=version-7] [data-testid=version-tag]", "Live")
+      assert has_element?(view, "[data-testid=version-2]", "1 step changed")
+
+      assert has_element?(
+               view,
+               "[data-testid=versions-foot]",
+               "Showing the newest 6 of 7 versions."
+             )
+
+      view |> element("[data-testid=versions-older]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=version-1]", "2 steps added")
+      refute has_element?(view, "[data-testid=versions-older]")
+    end
+
+    test "Compare with live opens the drawer; Roll back asks why and makes a new version", ctx do
+      workflow = live!(ctx)
+      workflow = MishkaAutomation.publish_workflow!(workflow, ctx.opts)
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+
+      view |> element("[data-testid=version-1-open]") |> render_click()
+      assert has_element?(view, "[data-testid=version-drawer]")
+
+      view |> element("[data-testid=version-2-open]") |> render_click()
+      assert has_element?(view, "[data-testid=version-drawer-live]", "This is the live version.")
+
+      view |> element("[data-testid=version-1-back]") |> render_click()
+      assert render(view) =~ "Roll back to v1?"
+      render_submit(view, "question_confirm", %{"reason" => "The new one was worse"})
+
+      assert render(view) =~ "Rolled back: v1 is live again as v3."
+      assert has_element?(view, "[data-testid=workflow-version-chip]", "v3 live")
+    end
+  end
+
+  describe "the Settings tab" do
+    defp settings(conn, workflow) do
+      view = open(conn, workflow, "?tab=settings")
+      render_async(view)
+      view
+    end
+
+    defp save_settings(view, values),
+      do: view |> form("[id^=workflow-settings] form") |> render_submit(%{"form" => values})
+
+    test "saves in place, says when nothing changed, and Discard with nothing to drop", ctx do
+      workflow = live!(ctx)
+      view = settings(ctx.conn, workflow)
+
+      save_settings(view, %{"keep_days" => "365", "max_run_seconds" => "600"})
+      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+      assert {saved.keep_days, saved.max_run_seconds} == {365, 600}
+
+      view = settings(ctx.conn, saved)
+      save_settings(view, %{})
+      assert render(view) =~ "Nothing changed."
+
+      view |> element("[data-testid=settings-discard]") |> render_click()
+      assert render(view) =~ "There is nothing to discard."
+    end
+
+    test "a new project asks first, then moves it and saves", ctx do
+      workflow = live!(ctx)
+      other = MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
+      view = settings(ctx.conn, workflow)
+
+      save_settings(view, %{"project_id" => other.id, "keep_days" => "30"})
+      assert render(view) =~ "Move &quot;Weekly digest&quot; to Marketing?"
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).project_id == ctx.project.id
+
+      render_submit(view, "question_confirm", %{})
+      moved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+      assert {moved.project_id, moved.keep_days} == {other.id, 30}
+    end
+
+    test "Delete needs the name typed, and a workflow with runs must be archived first", ctx do
+      workflow = draft!(ctx)
+      view = settings(ctx.conn, workflow)
+      assert has_element?(view, "[data-testid=danger-delete-text]", "It has no runs")
+
+      view |> element("[data-testid=danger-delete]") |> render_click()
+      assert render(view) =~ "Type the name of the workflow to confirm"
+
+      render_submit(view, "question_confirm", %{})
+      assert {:ok, _still} = MishkaAutomation.get_workflow(workflow.id, ctx.opts)
+
+      render_change(view, "question_typed", %{"answer" => "Weekly digest"})
+      render_submit(view, "question_confirm", %{})
+      assert {:error, _gone} = MishkaAutomation.get_workflow(workflow.id, ctx.opts)
+
+      ran = live!(ctx)
+      run!(ctx, ran, %{})
+      view = settings(ctx.conn, ran)
+      view |> element("[data-testid=danger-delete]") |> render_click()
+      assert render(view) =~ "It has runs, so it must be archived first."
+    end
+  end
+
+  describe "the Trust tab" do
+    test "its level, what each level may do alone, and the history; Lower it with a reason",
+         ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=trust")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-level]",
+               "Level 2: Asks before outside actions"
+             )
+
+      assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
+      assert has_element?(view, "[data-testid=trust-may]", "Publish on the site")
+      refute has_element?(view, "[data-testid=trust-may]", "Call a model")
+      assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
+      refute render(view) =~ "Ask to go up"
+      refute render(view) =~ "Budget"
+
+      view |> element("[data-testid=trust-lower]") |> render_click()
+
+      view
+      |> form("[id^=workflow-lower-form] form")
+      |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
+
+      assert render(view) =~ "is at level 1 now."
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-history-entry]",
+               "Dropped from level 2 to level 1"
+             )
+
+      assert has_element?(view, "[data-testid=trust-history-entry]", "A check started to fail")
+
+      view |> element("[data-testid=trust-lower]") |> render_click()
+      assert render(view) =~ "It is already at level 1, the lowest."
+    end
+  end
+
+  describe "live and plugged" do
+    test "a run starting elsewhere moves the banner and the lane without a reload", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow)
+      assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
+
+      ref = :telemetry_test.attach_event_handlers(self(), [LivePage.settled_event()])
+      MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+
+      # The broadcast is in the page's mailbox before this call; the read it asks for is sent to
+      # the page while it handles it, so the second call comes after that read.
+      render(view)
+      render(view)
+      assert_received {[:mishka_cms, :live_page, :settled], ^ref, _measures, _meta}
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Running")
+      assert banner(view, "running")
+    end
+
+    test "another extension's More actions entry is drawn and pressed through its handle", ctx do
+      Installer.register!(MishkaAutomation.Test.WorkflowMenu, PageParts.event())
+      view = open(ctx.conn, live!(ctx))
+
+      view |> element("[data-testid=workflow-menu-test_extension\\.template]") |> render_click()
+      assert render(view) =~ "Saved as a template."
+    end
+  end
+end
