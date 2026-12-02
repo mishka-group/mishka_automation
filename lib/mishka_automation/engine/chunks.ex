@@ -202,8 +202,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     results =
       state
       |> durable!(durable_id, items)
-      |> Enum.zip(cursors)
-      |> Enum.map(fn {result, cursor} ->
+      |> Enum.zip_with(cursors, fn result, cursor ->
         told(result, state.run, step, step_run, item(cursor))
       end)
 

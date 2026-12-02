@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     run = run!(ctx, %{})
     card = card(ctx, run)
     people = card |> People.may_answer() |> Enum.map(& &1.id)
-    assert length(people) >= 2
+    assert [_, _ | _] = people
 
     walked =
       Enum.map(people, fn _person ->
