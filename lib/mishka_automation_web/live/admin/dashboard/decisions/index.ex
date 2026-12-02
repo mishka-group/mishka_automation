@@ -233,14 +233,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("do_approve", %{"id" => id}, socket),
     do: with_card(socket, id, &approve(socket, &1))
 
-  def handle_event("answer", %{"card" => id} = params, socket) do
-    with_card(socket, id, fn card ->
-      case answer_of(card, params, socket.assigns.choice) do
-        nil -> Toast.push(socket, :warn, gettext("Pick one of the three answers first."))
-        form -> answered(socket, card, %{"answer" => form}, fn -> answered_words(card, form) end)
-      end
-    end)
-  end
+  def handle_event("answer", %{"card" => id} = params, socket),
+    do: with_card(socket, id, &answer(socket, &1, answer_of(&1, params, socket.assigns.choice)))
 
   def handle_event("open_reject", %{"id" => id}, socket) do
     with_card(socket, id, fn _card ->
@@ -456,6 +450,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       end
     end)
   end
+
+  defp answer(socket, _card, nil),
+    do: Toast.push(socket, :warn, gettext("Pick one of the three answers first."))
+
+  defp answer(socket, card, form),
+    do: answered(socket, card, %{"answer" => form}, fn -> answered_words(card, form) end)
 
   defp answer_of(card, params, choice) do
     case Parts.options(card) do
