@@ -39,6 +39,11 @@ defmodule MishkaAutomation.Engine.Walk do
       edge, or the cursor fails with the step's error.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
       `exhausted_to`, or fails the cursor when it has none.
+    * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
+      for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
+      A run is sent back at most `loops.default` times (`MishkaAutomation.Defaults`, 2 unless
+      the config says otherwise); one more fails it with the cap's sentence
+      (`MishkaAutomation.Engine.Advance.resume_at/3` counts the same rounds).
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).
@@ -331,7 +336,62 @@ defmodule MishkaAutomation.Engine.Walk do
 
     state
     |> put_step(piece.step["id"], outcome, output)
-    |> follow(outcome)
+    |> go_on(outcome, output)
+  end
+
+  defp go_on(%{current: id} = state, "changes", %{"back_to" => to})
+       when is_binary(to) and is_map_key(state.steps, to) do
+    case edge(state, id, "changes") do
+      nil -> send_back(state, to)
+      _edge -> follow(state, "changes")
+    end
+  end
+
+  defp go_on(state, outcome, _output), do: follow(state, outcome)
+
+  @doc """
+  Sends the cursor back to step `to`, one more round of the run's sent-back count, or fails it
+  when the count reached `loops.default` (`MishkaAutomation.Defaults`).
+  """
+  @spec send_back(state(), String.t()) :: term()
+  def send_back(state, to) do
+    case sent_back(state.run, state.data) do
+      {:ok, round} ->
+        Lines.run_resumed(state.run, state.steps[to], round)
+
+        state
+        |> Map.update!(:data, &Map.put(&1, "sent_back", round))
+        |> move(to)
+
+      {:error, message} ->
+        fail(state, message)
+    end
+  end
+
+  @doc """
+  The round a run sent back once more would be (`{:ok, round}`), or the cap's sentence when it was
+  sent back `loops.default` times already.
+  """
+  @spec sent_back(map(), map()) :: {:ok, pos_integer()} | {:error, String.t()}
+  def sent_back(run, data) do
+    cap = MishkaAutomation.Defaults.get(run.site_id).loops.default
+    round = (data["sent_back"] || 0) + 1
+
+    case round > cap do
+      false ->
+        {:ok, round}
+
+      true ->
+        :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+          site_id: run.site_id,
+          run_id: run.id,
+          from: nil,
+          to: nil,
+          exhausted_to: nil
+        })
+
+        {:error, gettext("The run was sent back %{cap} times, its limit.", cap: cap)}
+    end
   end
 
   defp again(true, retry, message, piece, state) do
