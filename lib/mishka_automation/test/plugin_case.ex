@@ -154,9 +154,6 @@ defmodule MishkaAutomation.Test.PluginCase do
     end
   end
 
-  defp built_or_nil(nil), do: {:ok, nil}
-  defp built_or_nil(module), do: module.builder(%{})
-
   def check!(:trigger_types, plugin) do
     assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
 
@@ -175,6 +172,9 @@ defmodule MishkaAutomation.Test.PluginCase do
       end
     end
   end
+
+  defp built_or_nil(nil), do: {:ok, nil}
+  defp built_or_nil(module), do: module.builder(%{})
 
   defp trigger_settings(nil), do: %{}
 
