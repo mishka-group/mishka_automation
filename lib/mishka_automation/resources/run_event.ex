@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.RunEvent do
+  @moduledoc """
+  One line of a run's journal, or of one step's log (#57: "rows, not a text blob"). A journal line
+  has no `step_run_id` ("The run started.", "A card was sent. The run is parked."); a log line
+  belongs to one `MishkaAutomation.StepRun` (one attempt at one visit).
+
+  `seq` rises with every line of every run (a `bigserial`), so a run's lines in `seq` order are the
+  order they were written, and a page that reconnects reads only the lines after the last one it
+  holds (`:after_seq`). `kind` says what the line is (`"run_started"`, `"step_done"`,
+  `"wait_opened"`, `"log"`, ...; an extension's starts with its name and a dot), `message` is the
+  sentence the page shows and `meta` what else it keeps (never a secret).
+
+  Only the engine writes, through `MishkaAutomation.Journal.write/3`: the `:write` action passes
+  its policy only in AshOban's private context, as the engine's other writes do. Reading follows
+  the run's project role (`MishkaAutomation.Resources.Fragments.RunRecordPolicies`).
+
+  Every line is broadcast on `automation:run_event:<run_id>` (`MishkaAutomation.Topics`), so the
+  One run page grows its log and its journal without a reload.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+
+  postgres do
+    table "mishka_automation_run_events"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+    migration_types seq: :bigserial
+
+    references do
+      reference :site, on_delete: :delete
+      reference :run, on_delete: :delete
+      reference :step_run, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:run_id, :seq]
+      index [:step_run_id, :seq]
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :write do
+      description "The engine writes one line of a run's journal or of a step's log."
+      accept [:run_id, :step_run_id, :kind, :message, :meta]
+    end
+
+    read :journal do
+      description "A run's journal: its lines that belong to no step, oldest first."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and is_nil(step_run_id))
+      prepare build(sort: [seq: :asc])
+      pagination keyset?: true, required?: false
+    end
+
+    read :of_step do
+      description "One step run's log, oldest first."
+      argument :step_run_id, :uuid, allow_nil?: false
+      filter expr(step_run_id == ^arg(:step_run_id))
+      prepare build(sort: [seq: :asc])
+      pagination keyset?: true, required?: false
+    end
+
+    read :after_seq do
+      description "Every line of a run written after `seq`: what a page that reconnects has not read."
+      argument :run_id, :uuid, allow_nil?: false
+      argument :seq, :integer, allow_nil?: false, constraints: [min: 0]
+      filter expr(run_id == ^arg(:run_id) and seq > ^arg(:seq))
+      prepare build(sort: [seq: :asc])
+      pagination keyset?: true, required?: false
+    end
+  end
+
+  policies do
+    bypass [action(:write), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:write) do
+      forbid_if always()
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:run_event"
+    publish_all :create, [:run_id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    integer_primary_key :seq, public?: true
+
+    attribute :kind, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 80, match: ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
+    end
+
+    attribute :message, :string, allow_nil?: false, public?: true, constraints: [max_length: 2000]
+    attribute :meta, :map, allow_nil?: false, default: %{}, public?: true
+    create_timestamp :at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :step_run, MishkaAutomation.StepRun, public?: true
+  end
+end

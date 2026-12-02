@@ -71,14 +71,26 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     assert [
              %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
              %{key: "automation.workflows", parent: "automation"},
+             %{key: "automation.workflows.show", nav: false, mark: "automation.workflows"},
+             %{key: "automation.runs", parent: "automation.workflows"},
+             %{key: "automation.runs.show", nav: false, mark: "automation.runs"},
+             %{key: "automation.templates", parent: "automation.workflows"},
+             %{key: "automation.decisions", parent: "automation"},
+             %{key: "automation.library.step", nav: false, mark: "automation.workflows"},
+             %{key: "automation.settings", parent: "automation"},
              %{key: "automation.workflows.builder", nav: false, mark: "automation.workflows"}
            ] = MishkaAutomationWeb.SidebarMenu.items()
 
+    # A page with a record in its address is declared by the part before it, which keeps its
+    # entry marked while it is open.
     for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
+      static = path |> String.split("/:") |> hd()
+
       assert Enum.any?(
                MishkaAutomationWeb.SidebarMenu.items(),
-               &(&1.module == module and &1.path == "/admin/dashboard" <> path)
-             )
+               &(&1.module == module and &1.path == "/admin/dashboard" <> static)
+             ),
+             path
     end
   end
 end

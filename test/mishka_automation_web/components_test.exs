@@ -138,4 +138,48 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert attr_of(html, "a[role=row]", "href") == ["/run/1"]
     assert find(html, "a.mk-new") |> Enum.count() == 1
   end
+
+  test "a run's segments: done, the step it is at in its state, then the rest" do
+    assert C.run_segments(%{steps_total: 4, steps_done: 1, shown_state: :wait}) ==
+             [:done, :wait, :todo, :todo]
+
+    assert C.run_segments(%{steps_total: 3, steps_done: 1, shown_state: :run}) ==
+             [:done, :run, :todo]
+
+    assert C.run_segments(%{steps_total: 3, steps_done: 2, shown_state: :ok}) ==
+             [:done, :done, :done]
+
+    assert C.run_segments(%{steps_total: 3, steps_done: 1, shown_state: :stopped}) ==
+             [:done, :todo, :todo]
+
+    assert C.run_segments(%{steps_total: 0}) == []
+  end
+
+  test "the lane draws a stop per step with its state, pressable only with an event" do
+    steps = [
+      %{id: "fetch", name: "Fetch", state: :done},
+      %{id: "ask", name: "Ask", state: :wait},
+      %{id: "post", name: "Post", state: :todo}
+    ]
+
+    assigns = %{steps: steps}
+
+    html =
+      rendered_to_string(~H"""
+      <C.lane steps={@steps} selected="ask" event="pick" />
+      """)
+
+    assert attr_of(html, "[data-testid=lane-step-ask]", "data-state") == ["wait"]
+    assert attr_of(html, "[data-testid=lane-step-ask] button", "aria-pressed") == ["true"]
+    assert attr_of(html, "[data-testid=lane-step-post] button", "phx-value-step") == ["post"]
+    assert text(html, "[data-testid=lane-step-ask]") =~ "Waits"
+
+    still =
+      rendered_to_string(~H"""
+      <C.lane steps={@steps} orientation={:vertical} />
+      """)
+
+    assert attr_of(still, "[data-testid=lane]", "data-orientation") == ["vertical"]
+    assert attr_of(still, "[data-testid=lane-step-fetch] button", "disabled") == [""]
+  end
 end

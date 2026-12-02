@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.TopicsTest do
+  @moduledoc """
+  The topics a page follows are the ones its resources publish, and every AI-only part is off
+  until the AI stage turns it on.
+  """
+  # The feature test changes the app's env.
+  use ExUnit.Case, async: false
+
+  alias MishkaAutomation.{Features, Topics}
+
+  test "a site's runs and workflows, and every site's for nil" do
+    assert Topics.runs("s1") == ["automation:run:s1:created", "automation:run:s1:updated"]
+    assert Topics.runs(nil) == ["automation:run:created", "automation:run:updated"]
+    assert "automation:workflow:s1:destroyed" in Topics.workflows("s1")
+  end
+
+  test "one run's page follows the run, its step runs, its branches and its lines" do
+    assert Topics.run("r1") == [
+             "automation:run:r1",
+             "automation:step_run:r1",
+             "automation:branch:r1",
+             "automation:run_event:r1"
+           ]
+  end
+
+  test "the topics are the resources' own publish names" do
+    for {resource, prefix} <- [
+          {MishkaAutomation.Run, "automation:run"},
+          {MishkaAutomation.StepRun, "automation:step_run"},
+          {MishkaAutomation.Branch, "automation:branch"},
+          {MishkaAutomation.RunEvent, "automation:run_event"},
+          {MishkaAutomation.Wait, "automation:wait"},
+          {MishkaAutomation.Workflow, "automation:workflow"}
+        ] do
+      assert Ash.Notifier.PubSub.Info.prefix(resource) == prefix
+    end
+  end
+
+  test "every AI-only part is off, and one turns on in one place" do
+    refute Enum.any?(Features.all(), &Features.on?/1)
+
+    Application.put_env(:mishka_automation, :features, spend: true)
+    on_exit(fn -> Application.delete_env(:mishka_automation, :features) end)
+
+    assert Features.on?(:spend)
+    refute Features.on?(:evals)
+  end
+end

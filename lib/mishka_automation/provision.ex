@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Provision do
     * `admin:dashboard:automation:*` and `admin:api:automation:*`: all of Automation.
     * `…:workflow`: workflows and their versions.
     * `…:project`: projects and who is a member of them.
+    * `…:run`, `…:decision`, `…:template`, `…:library`, `…:settings`: the Runs, Decisions,
+      Templates, step type and Settings pages (the workflow area opens all but Settings too).
 
   What a person may do with one workflow is then their role in its project
   (`MishkaAutomation.Checks.ProjectRole`).
@@ -53,9 +55,21 @@ defmodule MishkaAutomation.Provision do
     {"admin:dashboard:automation:workflow",
      "Workflows and their versions on the dashboard; what one may do with a workflow is the role in its project."},
     {"admin:dashboard:automation:project", "Projects and their members on the dashboard."},
+    {"admin:dashboard:automation:run", "Runs and their records on the dashboard."},
+    {"admin:dashboard:automation:decision",
+     "The decision cards a run waits on, on the dashboard."},
+    {"admin:dashboard:automation:template", "Templates and starting from one, on the dashboard."},
+    {"admin:dashboard:automation:library",
+     "The step types and what they hold, on the dashboard."},
+    {"admin:dashboard:automation:settings", "Automation's settings of a site, on the dashboard."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
-    {"admin:api:automation:project", "Projects and their members over the admin API."}
+    {"admin:api:automation:project", "Projects and their members over the admin API."},
+    {"admin:api:automation:run", "Runs and their records over the admin API."},
+    {"admin:api:automation:decision", "The decision cards a run waits on, over the admin API."},
+    {"admin:api:automation:template", "Templates and starting from one, over the admin API."},
+    {"admin:api:automation:library", "The step types and what they hold, over the admin API."},
+    {"admin:api:automation:settings", "Automation's settings of a site, over the admin API."}
   ]
 
   @required ["admin:dashboard:runtime:site"]

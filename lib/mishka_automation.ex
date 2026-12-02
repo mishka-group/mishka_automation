@@ -81,5 +81,12 @@ defmodule MishkaAutomation do
       define :get_version, action: :read, get_by: :id
       define :list_versions, action: :for_workflow, args: [:workflow_id]
     end
+
+    # Track 0
+    resource MishkaAutomation.RunEvent do
+      define :run_journal, action: :journal, args: [:run_id]
+      define :step_log, action: :of_step, args: [:step_run_id]
+      define :run_events_after, action: :after_seq, args: [:run_id, :seq]
+    end
   end
 end

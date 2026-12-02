@@ -1,0 +1,207 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.Actions do
+  @moduledoc """
+  What a page does to one workflow, the same on the Workflows page (#28) and One workflow (#56):
+  read it for the person, ask before it pauses or archives it (`MishkaCmsCoreWeb.Live.Admin.Ask`,
+  with a reason), do it, and say what happened in a toast with Undo (`MishkaGervaz.Toast`).
+
+  A page that uses it answers the events the questions keep, `"do_pause"` and `"do_archive"`
+  (`%{"id" => id, "reason" => reason}`), and gervaz's `{:toast_undo, {action, ids}}`:
+
+      def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket),
+        do: {:noreply, Actions.pause(socket, id, reason)}
+
+      def handle_info({:toast_undo, {action, ids}}, socket),
+        do: {:noreply, Actions.undo(socket, action, ids)}
+
+  Every function takes the page's socket (with `current_user`, `Ask` and `Toast` attached) and
+  answers it. A workflow the person may not read, or one gone, says "This workflow is not here any
+  more." and changes nothing.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Workflow
+  alias MishkaCmsCoreWeb.Live.Admin.Ask
+  alias MishkaGervaz.Toast
+
+  @doc """
+  Runs `fun` with the workflow `id` as the page's person reads it (with its run count, shown state
+  and live version), or says it is not here.
+  """
+  @spec with_workflow(Phoenix.LiveView.Socket.t(), String.t(), (Workflow.t() ->
+                                                                  Phoenix.LiveView.Socket.t())) ::
+          Phoenix.LiveView.Socket.t()
+  def with_workflow(socket, id, fun) do
+    case Ash.get(Workflow, id,
+           action: :read_any,
+           actor: socket.assigns.current_user,
+           load: [:run_count, :shown_state, :live_version]
+         ) do
+      {:ok, workflow} ->
+        fun.(workflow)
+
+      {:error, _not_found} ->
+        toast(socket, :error, gettext("This workflow is not here any more."))
+    end
+  end
+
+  @doc "The options of an action on `workflow` for the page's person: its actor and the workflow's site."
+  @spec opts(Phoenix.LiveView.Socket.t(), Workflow.t()) :: keyword()
+  def opts(socket, workflow), do: [actor: socket.assigns.current_user, tenant: workflow.site_id]
+
+  @doc ~s(Asks "Pause …?", with an optional reason; the answer runs the page's `"do_pause"`.)
+  @spec ask_pause(Phoenix.LiveView.Socket.t(), Workflow.t()) :: Phoenix.LiveView.Socket.t()
+  def ask_pause(socket, workflow) do
+    confirm = [
+      title: gettext("Pause \"%{name}\"?", name: workflow.name),
+      body:
+        gettext(
+          "New runs will not start. A run that is going now finishes. Its triggers stay as they are, and you can turn it on again at any time."
+        ),
+      tone: :warn,
+      confirm_label: gettext("Pause it"),
+      reason: [
+        label: gettext("Why (shown to the others)"),
+        placeholder: gettext("The site is being redesigned"),
+        required: false
+      ]
+    ]
+
+    Ask.ask(socket, confirm, workflow, "do_pause", %{"id" => workflow.id})
+  end
+
+  @doc "Pauses the workflow `id` with `reason` (blank for none), with Undo."
+  @spec pause(Phoenix.LiveView.Socket.t(), String.t(), String.t() | nil) ::
+          Phoenix.LiveView.Socket.t()
+  def pause(socket, id, reason) do
+    with_workflow(socket, id, fn workflow ->
+      case MishkaAutomation.pause_workflow(
+             workflow,
+             %{reason: blank(reason)},
+             opts(socket, workflow)
+           ) do
+        {:ok, paused} ->
+          toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
+            undo: {:resume, [paused.id]}
+          )
+
+        {:error, error} ->
+          refused(socket, error)
+      end
+    end)
+  end
+
+  @doc "Turns the paused workflow `id` on again."
+  @spec resume(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def resume(socket, id) do
+    with_workflow(socket, id, fn workflow ->
+      case MishkaAutomation.resume_workflow(workflow, opts(socket, workflow)) do
+        {:ok, on} -> toast(socket, :ok, gettext("\"%{name}\" is on again.", name: on.name))
+        {:error, error} -> refused(socket, error)
+      end
+    end)
+  end
+
+  @doc ~s(Asks "Archive …?", with a needed reason; the answer runs the page's `"do_archive"`.)
+  @spec ask_archive(Phoenix.LiveView.Socket.t(), Workflow.t()) :: Phoenix.LiveView.Socket.t()
+  def ask_archive(socket, workflow) do
+    confirm = [
+      title: gettext("Archive \"%{name}\"?", name: workflow.name),
+      body:
+        gettext(
+          "It leaves this list and starts nothing. Its %{runs} runs are kept. You can restore it from the Archived view.",
+          runs: workflow.run_count || 0
+        ),
+      tone: :danger,
+      confirm_label: gettext("Archive it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("Replaced by a newer workflow"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, workflow, "do_archive", %{"id" => workflow.id})
+  end
+
+  @doc "Archives the workflow `id` with `reason`, with Undo."
+  @spec archive(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def archive(socket, id, reason) do
+    with_workflow(socket, id, fn workflow ->
+      case MishkaAutomation.archive_workflow(workflow, %{reason: reason}, opts(socket, workflow)) do
+        {:ok, archived} ->
+          toast(socket, :ok, gettext("\"%{name}\" was archived.", name: archived.name),
+            undo: {:unarchive, [archived.id]}
+          )
+
+        {:error, error} ->
+          refused(socket, error)
+      end
+    end)
+  end
+
+  @doc "Brings the archived workflow `id` back, paused."
+  @spec restore(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def restore(socket, id) do
+    with_workflow(socket, id, fn workflow ->
+      case MishkaAutomation.unarchive_workflow(workflow, opts(socket, workflow)) do
+        {:ok, back} ->
+          toast(socket, :ok, gettext("\"%{name}\" is back in the list, paused.", name: back.name))
+
+        {:error, error} ->
+          refused(socket, error)
+      end
+    end)
+  end
+
+  @doc """
+  Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
+  person may change. Answers the ids it changed.
+  """
+  @spec undo(Phoenix.LiveView.Socket.t(), :resume | :pause | :unarchive, [String.t()]) ::
+          Phoenix.LiveView.Socket.t()
+  def undo(socket, action, ids) do
+    workflows =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, actor: socket.assigns.current_user)
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.read!()
+
+    fun =
+      case action do
+        :resume -> &MishkaAutomation.resume_workflow(&1, &2)
+        :pause -> &MishkaAutomation.pause_workflow(&1, &2)
+        :unarchive -> &MishkaAutomation.unarchive_workflow(&1, &2)
+      end
+
+    each(socket, workflows, fun)
+    socket
+  end
+
+  @doc "Runs `fun` on each of `workflows` with the page's options; answers the ids it changed."
+  @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], (Workflow.t(), keyword() ->
+                                                             {:ok, term()} | {:error, term()})) ::
+          [String.t()]
+  def each(socket, workflows, fun) do
+    for workflow <- workflows,
+        match?({:ok, _done}, fun.(workflow, opts(socket, workflow))),
+        do: workflow.id
+  end
+
+  @doc "Says a refused action in a toast, in gervaz's words for the error."
+  @spec refused(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def refused(socket, error),
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Workflow))
+
+  defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
+
+  defp blank(""), do: nil
+  defp blank(text), do: text
+end

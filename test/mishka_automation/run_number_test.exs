@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.RunNumberTest do
+  @moduledoc """
+  Every page names a run by its number in its site and says its state in #29's words: each site
+  counts its own runs from 1, a run's shown state follows its state (a sandbox run that ended well
+  reads `sandbox`), and who started it reads as one phrase.
+  """
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.Run
+  alias MishkaAutomationWeb.Run.Words
+
+  @draft %{
+    "meta" => %{"name" => "Digest"},
+    "trigger" => %{"type" => "manual"},
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "main",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      }
+    ],
+    "groups" => [%{"key" => "main", "name" => "Main"}]
+  }
+
+  defp site_with_workflow do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{site: site, admin: admin, workflow: workflow}
+  end
+
+  defp start!(%{site: site, admin: admin, workflow: workflow}, actor \\ nil) do
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true},
+      actor: actor || admin,
+      tenant: site.id
+    )
+  end
+
+  test "each site counts its own runs from 1" do
+    one = site_with_workflow()
+    two = site_with_workflow()
+
+    assert [1, 2, 3] = for(_ <- 1..3, do: start!(one).number)
+    assert [1, 2] = for(_ <- 1..2, do: start!(two).number)
+  end
+
+  test "two runs of a site never share a number" do
+    ctx = site_with_workflow()
+    run = start!(ctx)
+
+    assert_raise Ash.Error.Invalid, fn ->
+      Ash.Seed.seed!(
+        Run,
+        %{site_id: ctx.site.id, workflow_id: ctx.workflow.id, number: run.number},
+        tenant: ctx.site.id
+      )
+    end
+  end
+
+  test "the shown state follows the state, as #29 lists it" do
+    shown = fn refs ->
+      Ash.calculate!(Run, :shown_state,
+        refs: Map.merge(%{state: :succeeded, sandbox: false, asked: false}, refs)
+      )
+    end
+
+    assert shown.(%{state: :queued}) == :run
+    assert shown.(%{state: :running, sandbox: true}) == :run
+    assert shown.(%{state: :waiting}) == :wait
+    assert shown.(%{state: :failed, sandbox: true}) == :fail
+    assert shown.(%{state: :cancelled}) == :stopped
+    assert shown.(%{sandbox: true, asked: true}) == :sandbox
+    assert shown.(%{asked: true}) == :asked
+    assert shown.(%{}) == :ok
+  end
+
+  test "who started a run reads as one phrase, \"you\" for the reader's own" do
+    ctx = site_with_workflow()
+    run = start!(ctx)
+    other = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    mine = Ash.load!(run, :started_by_text, actor: ctx.admin, tenant: ctx.site.id)
+    theirs = Ash.load!(run, :started_by_text, actor: other, tenant: ctx.site.id)
+
+    assert mine.started_by_text == "you, by hand"
+    assert theirs.started_by_text == "#{ctx.admin.email}, by hand"
+  end
+
+  test "the run's words: its number, state, progress and duration" do
+    assert Words.number(%{number: 48_214}) == "#48,214"
+    assert Words.number(%{number: 7}) == "#7"
+    assert Words.state(:asked) == "Finished, asked a person"
+
+    assert Words.progress(%{shown_state: :ok}) == "ran to the end"
+    assert Words.progress(%{shown_state: :wait, current_step_name: "Ask"}) == ~s(waits at "Ask")
+
+    assert Words.progress(%{shown_state: :fail, current_step_name: "Fetch"}) ==
+             ~s(failed at "Fetch")
+
+    start = ~U[2026-12-02 10:00:00Z]
+    assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 10:01:05Z]}) == "1m 5s"
+
+    assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 12:30:00Z]}) ==
+             "2h 30m"
+  end
+end

@@ -27,19 +27,94 @@ building a page; the page's own issue (#27–#79) says what is on it.
 - **Bulk and row actions:** gervaz `bulk_actions` call the resource's update actions (bulk-ready
   code interfaces); a confirm comes first where the page's issue asks.
 
-## Generic pieces that belong in mishka_cms_core (hard rule 3)
+## A workflow page plugs in its parts
 
-These are not Automation's: they are what every extension's admin page needs, and the core already
-holds their base (`AdminSite`, `UIAdapters.Admin`, `CardChrome`). Add each to the core on the open
-core PR when a page first needs it, then use it here, never a copy:
+Every place of a workflow page another extension may add to is a slot of the core's
+`MishkaCmsCoreWeb.Live.Admin.PageParts`, on the mishka_installer event `"admin:page:parts"`. A page
+draws its own tabs, columns and actions through the same call, so ours and a plugin's are one thing:
 
-| Piece | What it does |
+```elixir
+tabs = PageParts.all("automation.workflow", :tab, %{actor: user, site_id: site_id, record: workflow})
+tab = RecordPage.tab(tabs, params)          # ?tab=, an unknown one opens the first
+PageParts.count(tab, workflow)              # the number beside it
+PageParts.handle(actions, key, socket, params)  # an action pressed
+<PageParts.part part={tab} id={"tab-" <> tab.key} record={workflow} context={context} />
+```
+
+A part is `PageParts.Part` (a guarded_struct): `key` (an extension's starts with its name and a
+dot), `label` (`gettext_noop`), `order`, `permissions` (any one is enough), `component` or `render`,
+`count`, `shown?`, `loads`, `handle`, `area`, `icon`, `tone`. A malformed part is dropped and
+logged, a part the person lacks the permissions of is not drawn, and a plugin proves itself with one
+line, `use MishkaCmsCore.Test.PagePartsCase, plugin: …, page: …, kind: …`.
+
+| Page key | Slots |
 |---|---|
-| Site pick on mount | wraps `AdminSite.chosen/1` / `acting/2`: one site acts as that site's admin, All sites keeps every site; re-mounts on the pick's topic |
-| Site cell | `shown?/1` (a master) and the row's site name, for a Site column or a row template |
-| Live page | follow a site's (or every site's) topics; hand a row's broadcast to the table, refresh counts for the rest, debounced |
-| Windows and confirm | open and close a gervaz window, ask before an action, guard a form with unsaved changes |
-| Table template base | `features/0`, `default_options/0`, and "this row just arrived" (`Shared.arrived?/1`) for the glow |
-| Design blocks | stat tile, segmented control, tabs, pill, chip, empty block, skeleton rows, table footer: `MishkaAutomationWeb.Components` holds Automation's copy until the core has them |
+| `automation.workflow` | `:tab`, `:header_action`, `:menu_item`, `:fact`, `:panel` (`area` left or right), `:banner` |
+| `automation.workflow.runs`, `automation.runs` | `:column`, `:filter`, `:row_action`, `:header_action` |
+| `automation.run` | `:tab` (of the step's record), `:fact`, `:panel`, `:header_action` |
+| `automation.decisions` | `:tab` (of the deck), `:panel` (the right part of a card), `:card_action` |
+| `automation.templates` | `:header_action`, `:setup_step` |
+| `automation.step_type` | `:tab`, `:header_action`, `:fact` |
+| `automation.settings` | `:section` |
 
-Checked 2026-11-30 against the Mishka extensions' admin pages (patterns only).
+## A record page
+
+One workflow, One run and One step type are drawn on `MishkaCmsCoreWeb.Live.Admin.RecordPage`:
+`frame/1` (trail, title with `title_class={Components.serif_font()}`, pills, buttons, the "More
+actions" menu, the underline tabs from `tab_links/4`), and `not_here/1` for a record the person
+may not read or that is gone. Their addresses come from `MishkaAutomationWeb.Routes`
+(`workflow_path/2`, `run_path/1`, `step_type_path/1`); no page adds a route or a menu entry of its
+own (`routes.ex` and `sidebar_menu.ex` hold every one).
+
+## A shared resource grows by a fragment
+
+A page's additions to `Workflow`, `Run`, `Wait`, `StepRun` or `Version` (attributes, actions,
+calculations, its gervaz table) go into its own Spark fragment in `resources/__fragments/`, and the
+resource gains one line in `fragments: [...]` under a comment with the track's letter. The only body
+edits are policies that must change, said in the commit.
+
+## Live topics
+
+A page follows the topics `MishkaAutomation.Topics` names, never a spelled topic:
+`LivePage.follow(socket, &Topics.runs/1)`.
+
+| #76 name | `Topics` | Topic |
+|---|---|---|
+| `runs` | `runs/1` | `automation:run[:<site>]:created\|updated` |
+| `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+| `workflows` | `workflows/1`, `workflow/1` | `automation:workflow[:<site>]:created\|updated\|destroyed`, `automation:workflow:<id>`, `automation:version:<id>:published` |
+| `cards` | `cards/1` | `automation:wait:<site>:changed` |
+| `signals` | `signals/1` | `automation:signal:<site>:created` |
+| `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` |
+
+A message for a row on screen is handed to its table (`LivePage.heard_row/4`), anything else reads
+the counts once (`LivePage.soon/2`). "Pause live" is `LivePage.live_toggle/1` and `live_band/1`:
+`follow/3` answers their buttons, `heard_row/4` holds what arrives meanwhile and Resume applies it
+once. A countdown is `LivePage.countdown/1` (the end sent once, the core's `Countdown` hook ticks
+it); Copy is `LivePage.copy/1`.
+
+## What is AI-only is hidden
+
+`MishkaAutomation.Features.on?(:spend | :evals | :checks | :chat | :assistant | :knowledge)`, all
+off: a hidden part has no markup, no tab, no column and no dead link.
+
+## Generic pieces in mishka_cms_core (hard rule 3)
+
+These are what every extension's admin page needs. Use them; when a generic piece is still missing,
+write it in the page's own parts module, mark it `# core:` in the handoff, and the integrator moves
+it to the core PR:
+
+| Piece | In the core |
+|---|---|
+| Site pick on mount, Site cell | `MishkaCmsCore.Accounts.AdminSite`, `SiteCell` |
+| Live page, pause live, countdown, copy | `MishkaCmsCoreWeb.Live.Admin.LivePage` |
+| Parts another extension adds | `MishkaCmsCoreWeb.Live.Admin.PageParts`, `MishkaCmsCore.Test.PagePartsCase` |
+| Record page frame, tabs in the address, not here | `MishkaCmsCoreWeb.Live.Admin.RecordPage` |
+| A block that reads by itself, with "Try again" | `MishkaCmsCoreWeb.Live.Admin.Panel` |
+| Window, drawer, discard guard | `MishkaCmsCoreWeb.Live.Admin.Windows` (`drawer/1`, `open(socket, id, :drawer)`) |
+| Confirm, a reason, a word to type | `MishkaCmsCoreWeb.Live.Admin.Ask` (`reason:`, `answer:`) |
+| Address names, picked rows | `UrlNames`, `Picked` |
+| Sidebar count | `MishkaCmsCore.Sidebar.Counts` |
+| Design blocks (stat tile, pill, chips, lane, step bar) | `MishkaAutomationWeb.Components` holds Automation's copy until the core has them |
+
+Checked 2026-12-02 against the core's admin helpers.

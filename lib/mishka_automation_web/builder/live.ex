@@ -27,10 +27,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
-  def topics(%{site_id: nil}), do: ["automation:run:created", "automation:run:updated"]
-
-  def topics(%{site_id: site_id}),
-    do: ["automation:run:#{site_id}:created", "automation:run:#{site_id}:updated"]
+  def topics(%{site_id: site_id}), do: MishkaAutomation.Topics.runs(site_id)
 
   @doc "The overlay after `message`, or `:ignore`."
   @spec overlay(term(), map(), map()) :: {:ok, map()} | :ignore
