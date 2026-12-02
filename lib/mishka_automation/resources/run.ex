@@ -78,6 +78,9 @@ defmodule MishkaAutomation.Run do
       reference :workflow, on_delete: :delete
       reference :version, on_delete: :nilify
       reference :started_by, on_delete: :nilify
+      # Track B
+      reference :stopped_by, on_delete: :nilify
+      reference :restarted_from, on_delete: :nilify
     end
 
     custom_indexes do
