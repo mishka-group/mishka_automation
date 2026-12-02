@@ -447,4 +447,28 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       refute Enum.any?(Document.problems(changed, %{}), &(&1[:node] == "fetch"))
     end
   end
+
+  test "a copied step keeps its type and data under the next free id, named a copy", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    plain = Graph.dump(graph)
+    fetch = Enum.find(plain.nodes, &(&1.id == "fetch"))
+
+    assert {:ok, %{"id" => "fetch_2", "label" => "Fetch the page copy", "type" => "http"} = copy} =
+             Document.new_node(%{copy: fetch}, plain, %{})
+
+    assert copy["data"]["settings"] == %{"url" => "https://example.com"}
+
+    assert {:ok, %{"id" => "fetch_3"}} =
+             Document.new_node(
+               %{copy: %{fetch | id: "fetch_2"}},
+               plain_with(plain, "fetch_2"),
+               %{}
+             )
+
+    assert Regex.match?(~r/^[a-z][a-z0-9_]*$/, copy["id"])
+
+    trigger = Enum.find(plain.nodes, &(&1.id == "trigger"))
+    assert {:error, sentence} = Document.new_node(%{copy: trigger}, plain, %{})
+    assert sentence =~ "one trigger"
+  end
 end

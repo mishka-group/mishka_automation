@@ -41,6 +41,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
   made; `problems/2` is what the draft as it stands would not publish with.
 
+  The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
+  shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
+  the pipe's two groups (`splice/4`), and a copied step (paste, duplicate) gets the next free id
+  of its own and "copy" in its name (`new_node/3` with `%{copy: node}`).
+
   The latest run of the workflow is drawn over the canvas (`topics/1`, `overlay/3`, through
   `MishkaAutomationWeb.Builder.Live`).
 
@@ -757,7 +762,39 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(%{trigger: type}, document, _ctx), do: TriggerPart.set(type, document)
 
+  def new_node(%{copy: node}, document, _ctx), do: copy(plain(node), document)
+
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
+
+  # A copy of a step (paste, duplicate): the same type and data under the next free id of its
+  # own (`fetch` → `fetch_2`), named "… copy". The trigger is never copied: a workflow has one.
+  defp copy(%{"type" => type} = node, document) when is_binary(type) do
+    case TriggerPart.trigger?(node) do
+      true ->
+        {:error,
+         gettext("A workflow has one trigger. Choose another way to start in the library.")}
+
+      false ->
+        taken =
+          MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+
+        label = gettext("%{name} copy", name: node["label"] || node["id"])
+
+        copied =
+          node
+          |> Map.take(~w(type line icon tone data))
+          |> Map.merge(%{
+            "id" => node["id"] |> copy_base() |> free_name(taken),
+            "label" => String.slice(label, 0, @step_name)
+          })
+
+        {:ok, copied}
+    end
+  end
+
+  defp copy(_node, _document), do: {:error, gettext("This is not a step.")}
+
+  defp copy_base(id), do: String.replace(to_string(id), ~r/_\d+$/, "")
 
   # A step id is the type's last word, then the first free number: `http`, `http_2`. A group's
   # key or a pipe's id is taken too, since every part of the canvas has its own id.
