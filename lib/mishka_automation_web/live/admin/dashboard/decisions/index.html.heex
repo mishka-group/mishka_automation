@@ -242,7 +242,7 @@ SPDX-License-Identifier: Apache-2.0
               type="radio"
               name="reason_kind"
               value={key}
-              checked={key == "wrong"}
+              checked={key == @reject["reason_kind"]}
               class="mt-0.5 accent-[#5b57d6]"
               data-testid={"reject-reason-" <> key}
             />
@@ -264,7 +264,7 @@ SPDX-License-Identifier: Apache-2.0
           }
           class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
           data-testid="reject-note"
-        ></textarea>
+        >{@reject["note"]}</textarea>
         <span
           :if={@errors != %{}}
           role="alert"
@@ -308,7 +308,13 @@ SPDX-License-Identifier: Apache-2.0
           class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
           data-testid="give-to"
         >
-          <option :for={person <- @people} value={person.id}>{person.email}</option>
+          <option
+            :for={person <- @people}
+            value={person.id}
+            selected={person.id == @give["to_id"]}
+          >
+            {person.email}
+          </option>
         </select>
         <span class="text-[11.5px] font-medium text-[#6f6d68]">
           {if @people == [],
@@ -327,7 +333,7 @@ SPDX-License-Identifier: Apache-2.0
           maxlength="500"
           placeholder={gettext("You know this customer better than I do.")}
           class="mk-field rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2 text-[12.5px] font-medium"
-        ></textarea>
+        >{@give["note"]}</textarea>
       </label>
     </form>
     <:footer>

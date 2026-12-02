@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Resources.Validations.GivenMayAnswer do
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Validations.MayAnswer
 
   @impl true
@@ -30,13 +32,13 @@ defmodule MishkaAutomation.Resources.Validations.GivenMayAnswer do
   defp person(nil, _site_id), do: nil
 
   defp person(id, site_id) do
-    case Ash.get(MishkaCmsCore.Accounts.User, id,
-           tenant: nil,
-           authorize?: false,
-           load: [permissions: [:name]]
-         ) do
-      {:ok, %{site_id: site} = user} when site in [nil, site_id] -> user
-      _other -> nil
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(id == ^id and (is_nil(site_id) or site_id == ^site_id))
+    |> Ash.Query.load(permissions: [:name])
+    |> Ash.read_one(authorize?: false, tenant: nil)
+    |> case do
+      {:ok, %{} = user} -> user
+      _none -> nil
     end
   end
 

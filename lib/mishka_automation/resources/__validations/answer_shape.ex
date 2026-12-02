@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   What an answer to a decision card must say (#30): an approval is `"approved"` or `"rejected"`,
   and a refusal carries the person's words (`"note"`) and, when given, the kind of its reason
   (`"reason_kind"`: `wrong`, `not_now`, `should_not` or `other`); a question's answer is its
-  filled-in form, a map. The step checks the form itself when the run wakes.
+  filled-in form, a map, or a refusal as an approval's. The step checks the form itself when the run wakes.
   """
 
   use Ash.Resource.Validation
@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
   def reasons, do: @reasons
 
   defp check("question", %{"answer" => form}) when is_map(form), do: :ok
+  defp check("question", %{"answer" => "rejected"} = answer), do: check("approval", answer)
 
   defp check("question", _answer),
     do: {:error, field: :answer, message: gettext("Pick one of the answers first.")}

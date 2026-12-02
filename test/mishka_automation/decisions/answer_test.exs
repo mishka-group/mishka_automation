@@ -139,6 +139,9 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
     assert_receive {[:mishka_cms, :automation_card, :given], ^ref, %{count: 1},
                     %{wait_id: ^card_id}}
 
+    holder = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    assert {:ok, _} = MishkaAutomation.give_card(given, holder.id, opts(ctx, publisher))
+
     assert {:ok, back} = MishkaAutomation.take_back_card(given, opts(ctx, publisher))
     assert back.given_to_id == nil
     assert {:error, _} = MishkaAutomation.take_back_card(back, opts(ctx, publisher))

@@ -8,7 +8,8 @@ defmodule MishkaAutomation.StepTypes.Question do
   The form is an admin-made `MishkaAutomation.Schema`, and the answer is checked by it: the
   Decisions page checks with the same shape before it sends, and the step checks again, since an
   answer can come from the API too. With no answer in time it follows `timed_out`, or fails when
-  `on_timeout` is `fail`.
+  `on_timeout` is `fail`. A person who rejects the card (`"answer" => "rejected"`, with their
+  words) fails the step, so the run stops there.
   """
 
   use MishkaAutomation.StepType,
@@ -48,6 +49,9 @@ defmodule MishkaAutomation.StepTypes.Question do
       {:error, errors} -> {:error, {:invalid_answer, errors}}
     end
   end
+
+  def run(_params, %{resume: %{"answer" => "rejected"} = resume}),
+    do: {:error, gettext("A person rejected it: %{note}", note: resume["note"] || "")}
 
   def run(%{settings: %{on_timeout: "fail"}}, %{resume: %{"timeout" => true}}),
     do: {:error, Human.timed_out()}

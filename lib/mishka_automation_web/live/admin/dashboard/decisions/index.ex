@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @give "give-window"
   @rules "rules-window"
   @lately 6
+  @reject_start %{"reason_kind" => "wrong", "note" => ""}
   @answered_event [:mishka_cms, :automation_card, :answered]
 
   @impl true
@@ -74,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
-      |> assign(errors: %{}, people: [], rules: nil)
+      |> assign(errors: %{}, people: [], rules: nil, reject: @reject_start, give: %{})
       |> Windows.attach()
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
@@ -194,7 +195,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     {:noreply, push_patch(socket, to: address(%{"tab" => tab, "card" => id}))}
   end
 
-  def handle_event("choose", %{"value" => value}, socket),
+  def handle_event("choose", %{"option" => value}, socket),
     do: {:noreply, assign(socket, :choice, value)}
 
   def handle_event("older", _params, socket) do
@@ -238,9 +239,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("open_reject", %{"id" => id}, socket) do
     with_card(socket, id, fn _card ->
-      socket |> assign(:errors, %{}) |> Windows.open(@reject)
+      socket |> assign(errors: %{}, reject: @reject_start) |> Windows.open(@reject)
     end)
   end
+
+  def handle_event("reject_change", params, socket),
+    do: {:noreply, assign(socket, :reject, Map.take(params, ["reason_kind", "note"]))}
 
   def handle_event("reject", %{"card" => id} = params, socket) do
     with_card(socket, id, fn card ->
@@ -259,7 +263,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("open_give", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
       people = People.may_answer(card, socket.assigns.current_user.id)
-      socket |> assign(errors: %{}, people: people) |> Windows.open(@give)
+      socket |> assign(errors: %{}, people: people, give: %{}) |> Windows.open(@give)
     end)
   end
 
@@ -286,7 +290,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           |> refresh()
 
         {:error, error} ->
-          assign(socket, :errors, errors(error))
+          assign(socket, errors: errors(error), give: Map.take(params, ["to_id", "note"]))
       end
     end)
   end
@@ -325,7 +329,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     case channels do
       [] ->
         errors = %{channels: gettext("Choose at least one place to send cards to.")}
-        {:noreply, assign(socket, :errors, errors)}
+        {:noreply, assign(socket, errors: errors, rules: as_typed(socket.assigns.rules, params))}
 
       _some ->
         {:noreply, save_rules(socket, params, channels)}
@@ -479,6 +483,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       end
 
     gettext("Answered: \"%{option}\". The run goes on.", option: label)
+  end
+
+  # What the person chose, kept on screen when the form is refused.
+  defp as_typed(rules, params) do
+    %{
+      rules
+      | remind_after: cast(nil, params["remind_after"] || "") || rules.remind_after,
+        ends_after: cast(nil, params["ends_after"] || "") || rules.ends_after,
+        on_end: params["on_end"] || rules.on_end,
+        channels: Map.get(params, "channels", []),
+        quiet_hours: params["quiet_hours"] == "true"
+    }
   end
 
   defp save_rules(socket, params, channels) do
@@ -651,9 +667,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp drawer_title({_kind, card}), do: card.title
   defp drawer_title(_none), do: ""
 
-  defp drawer_icon({:look, _card}), do: "doc"
-  defp drawer_icon({:card, %{state: :expired}}), do: "clock"
-  defp drawer_icon(_drawer), do: "checkc"
+  defp drawer_icon({:look, _card}), do: "hero-document-text"
+  defp drawer_icon({:card, %{state: :expired}}), do: "hero-clock"
+  defp drawer_icon(_drawer), do: "hero-check-circle"
 
   defp drawer_sub({:look, card}, _me), do: Parts.from(card)
 
@@ -914,7 +930,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 :for={option <- elem(@options, 1)}
                 type="button"
                 phx-click="choose"
-                phx-value-value={option.value}
+                phx-value-option={option.value}
                 aria-pressed={to_string(@choice == option.value)}
                 data-testid="chosen-option"
                 class={[
