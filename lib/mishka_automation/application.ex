@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Application do
   # Track H: the parts of Automation's Settings page (`admin:page:parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
+  # Track B: the tabs of One run's step record (`admin:page:parts`).
+  @run_page [MishkaAutomation.Plugins.RunPage]
+
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
   @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
@@ -39,7 +42,8 @@ defmodule MishkaAutomation.Application do
   def plugins,
     do:
       @provision ++
-        @seed ++ @settings ++ @settings_page ++ @sidebar_menus ++ builder(builder?())
+        @seed ++
+        @settings ++ @settings_page ++ @run_page ++ @sidebar_menus ++ builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

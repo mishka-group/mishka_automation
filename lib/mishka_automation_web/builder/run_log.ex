@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       </div>
       <a
         :if={@run}
-        href={"/admin/dashboard/automation/runs/#{@run.id}"}
+        href={MishkaAutomationWeb.Routes.run_path(@run.id)}
         class="text-[12.5px] font-bold text-[#4f4bcc]"
       >
         {gettext("Open the run")}

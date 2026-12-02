@@ -38,3 +38,6 @@
 - Plugins act around a step (`automation:step:before_run`, `:after_run`, `:on_error`) and before a run starts (`automation:run:before_start`: the site switch, "already running" for a trigger, a plugin's own refusal).
 - A run goes on at a chosen step: a person's "ask for changes" sends it back, and a run made by "Run again from this step" starts there; both stop at the loop cap (2).
 - A wait wakes its run at its own time, not at the next minute; the builder's live link says a run waits for a person only when a person's step asks.
+- A site's lowered "Items in one loop" holds a run already going, not only the workflows published after it.
+- A run is stopped only by its workflow's owner, a publisher of its project or a master, and keeps who stopped it; a failed run starts again from the step it failed at, its earlier steps kept from before and not run again.
+- One run (#57): the lane of its steps in their eight states, the panel of its state, the record of a step pinned in the address with its Log, Input and output and Config tabs, what each step did, its facts and its journal, all live; Stop asks why, Run again opens the Run now form, Run again from this step reuses the earlier steps, and Follow the newest run moves with its workflow. Another extension adds tabs, facts, panels and buttons on `admin:page:parts` (`automation.run`).
