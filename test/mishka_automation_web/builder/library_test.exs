@@ -62,6 +62,15 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert hidden =~ ~s(data-state="not_reached")
   end
 
+  test "a group's grip is drawn only on a group that can be dragged: one on the canvas" do
+    group = %{id: "main", label: "Main", parent: nil, data: %{"mode" => "in_order"}}
+
+    assert render_component(&Nodes.group/1, container: group) =~ ~s(data-testid="group-grip")
+
+    refute render_component(&Nodes.group/1, container: %{group | parent: "outer"}) =~
+             ~s(data-testid="group-grip")
+  end
+
   defp render(node, overlay),
     do: render_component(&Nodes.step/1, node: node, overlay: overlay)
 end

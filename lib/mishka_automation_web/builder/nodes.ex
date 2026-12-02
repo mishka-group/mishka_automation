@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       the same, in the Triggers colour, with what it starts on as its line. A line is read from the
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
-    * `group/1`: a group's grip, its name and the badge of its mode;
+    * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
     * `pipe_label/1`: the words on a pipe, after a diamond.
   """
   use Phoenix.Component
@@ -113,6 +113,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     ~H"""
     <span class="flex min-w-0 flex-1 items-center gap-2" data-testid="automation-group">
       <svg
+        :if={is_nil(Map.get(@container, :parent))}
+        data-testid="group-grip"
         width="12"
         height="12"
         viewBox="0 0 24 24"
