@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   `level`, `trigger`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
   changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). It asks before it
   acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why), opens the forms in
-  windows (`MishkaCmsCoreWeb.Live.Admin.Windows`) and says what happened in toasts with Undo
+  windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
+  gervaz forms `MishkaAutomation.Workflow.LowerManyForm` and `MoveForm`, whose answer the page
+  acts on) and says what happened in toasts with Undo
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
   realtime (`MishkaGervaz.Table.Realtime`).
 
@@ -43,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Project, Run, Workflow}
+  alias MishkaAutomation.Workflow.{LowerManyForm, MoveForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
@@ -82,7 +85,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:new_step, %{})
       |> assign(:run_workflow, nil)
       |> assign(:picked, nil)
-      |> assign(:bulk_error, nil)
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
@@ -182,17 +184,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
-  def handle_event("bulk_form", %{"kind" => kind} = params, socket) do
-    case bulk_form_error(kind, params) do
-      nil ->
-        new_socket = socket |> Windows.close(@bulk_window) |> assign(:bulk_error, nil)
-        handle_event("do_bulk", params, new_socket)
-
-      error ->
-        {:noreply, assign(socket, :bulk_error, error)}
-    end
-  end
-
   def handle_event("bulk_cancel", _params, socket),
     do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
 
@@ -257,6 +248,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_info({:form_step, form_id, step}, socket),
     do: {:noreply, assign(socket, :new_step, %{form_id => step})}
+
+  def handle_info({:form_saved, :create, %LowerManyForm{} = answer}, socket),
+    do: {:noreply, bulk_answered(socket, "lower_level", answer)}
+
+  def handle_info({:form_saved, :create, %MoveForm{} = answer}, socket),
+    do: {:noreply, bulk_answered(socket, "move", answer)}
+
+  def handle_info({:form_cancelled, resource}, socket) when resource in [LowerManyForm, MoveForm],
+    do: {:noreply, socket |> Windows.close(@bulk_window) |> assign(:picked, nil)}
 
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, socket |> Windows.close(@run_window) |> assign(:run_workflow, nil)}
@@ -371,8 +371,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp ask_bulk(socket, kind, workflows) when kind in ["lower_level", "move"] do
     socket
     |> assign(:picked, %{kind: kind, workflows: workflows})
-    |> assign(:bulk_error, nil)
+    |> update(:form_round, &(&1 + 1))
     |> Windows.open(@bulk_window)
+  end
+
+  defp bulk_answered(socket, kind, answer) do
+    case socket.assigns.picked do
+      %{kind: ^kind, workflows: workflows} ->
+        socket
+        |> Windows.close(@bulk_window)
+        |> assign(:picked, nil)
+        |> bulk(kind, workflows, answer)
+        |> unpick()
+
+      _gone ->
+        socket
+    end
   end
 
   defp skipped_sentence(0, _total), do: ""
@@ -384,13 +398,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           idle: idle,
           total: total
         )
-
-  defp bulk_form_error("lower_level", %{"reason" => reason}) when is_binary(reason) do
-    if String.trim(reason) == "", do: gettext("Please say why, in a few words."), else: nil
-  end
-
-  defp bulk_form_error("lower_level", _params), do: gettext("Please say why, in a few words.")
-  defp bulk_form_error(_kind, _params), do: nil
 
   ## Doing it to many
 
@@ -466,8 +473,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> Toast.push(:ok, text, undo: {:unarchive, done})
   end
 
-  defp bulk(socket, "lower_level", workflows, %{"level" => level, "reason" => reason}) do
-    level = String.to_integer(level)
+  defp bulk(socket, "lower_level", workflows, %LowerManyForm{level: level, reason: reason}) do
     lower = Enum.filter(workflows, &(&1.level > level))
 
     done =
@@ -484,7 +490,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> Toast.push(:ok, text)
   end
 
-  defp bulk(socket, "move", workflows, %{"project_id" => project_id}) do
+  defp bulk(socket, "move", workflows, %MoveForm{project_id: project_id}) do
     done = Actions.each(socket, workflows, &MishkaAutomation.move_workflow(&1, project_id, &2))
     project = Enum.find(socket.assigns.choices.projects, &(&1.id == project_id))
     name = project && project.name
@@ -654,6 +660,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @doc false
   def new_form_id(assigns), do: "new-workflow-form-#{assigns.form_round}"
+
+  @doc false
+  def bulk_form_id(assigns), do: "bulk-form-#{assigns.form_round}"
+
+  @doc false
+  def bulk_form(%{kind: "lower_level"}), do: LowerManyForm
+  def bulk_form(%{kind: "move"}), do: MoveForm
+
+  @doc """
+  What a bulk window's form starts with: the four levels to lower to, or the site of the picked
+  workflows whose projects Move offers (none when they are of several sites).
+  """
+  def bulk_defaults(%{kind: "lower_level"}) do
+    levels =
+      for level <- 1..4,
+          do:
+            {gettext("Level %{level}", level: level) <> " · " <> Design.level(level).rule, level}
+
+    %{levels: levels, level: 1}
+  end
+
+  def bulk_defaults(%{kind: "move", workflows: workflows}) do
+    case workflows |> Enum.map(& &1.site_id) |> Enum.uniq() do
+      [site_id] -> %{site_id: site_id}
+      _several -> %{}
+    end
+  end
 
   @doc false
   def run_form_id(assigns), do: "run-form-#{assigns.form_round}"

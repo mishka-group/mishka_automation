@@ -394,6 +394,77 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
+  describe "the bulk window's forms" do
+    defp bulk_form(view), do: form(view, "[id^=bulk-form-] form")
+
+    test "Lower the level asks why, then lowers each ticked workflow above the level", ctx do
+      workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn)
+
+      Enum.each(workflows, &tick(view, &1))
+      view |> element("[data-testid=workflows-bulk-lower_level]") |> render_click()
+      assert render(view) =~ "Lower the level of 2 workflows"
+      assert has_element?(view, "[data-testid=bulk-form] select[name='form[level]']")
+
+      html = bulk_form(view) |> render_submit(%{"form" => %{"level" => "1", "reason" => " "}})
+      assert html =~ "Please say why, in a few words."
+      assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.level == 2))
+
+      ref = :telemetry_test.attach_event_handlers(self(), [Index.bulk_event()])
+
+      bulk_form(view)
+      |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
+
+      # The form hands its answer to the page, which acts on it next.
+      render(view)
+
+      assert_received {[:mishka_cms, :automation_bulk], ^ref, %{picked: 2, done: 2},
+                       %{kind: "lower_level"}}
+
+      assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.level == 1))
+      assert render(view) =~ "2 workflows are at level 1 or lower now."
+      refute has_element?(view, "[data-testid=bulk-form]")
+    end
+
+    test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
+      ops = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+      workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn)
+
+      Enum.each(workflows, &tick(view, &1))
+      view |> element("[data-testid=workflows-bulk-move]") |> render_click()
+      assert has_element?(view, "[data-testid=bulk-form] [role=combobox]")
+      refute has_element?(view, "select[name=project_id]")
+
+      view
+      |> element("[id^=search-select-bulk-form][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => ops.id,
+        "label" => "Ops"
+      })
+
+      bulk_form(view) |> render_submit(%{})
+      render(view)
+
+      assert Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.project_id) == [ops.id, ops.id]
+      assert render(view) =~ "2 workflows moved to Ops."
+    end
+
+    test "Cancel closes the window and changes nothing", ctx do
+      workflow = workflow(ctx, "Lane 1")
+      view = open(ctx.conn)
+
+      tick(view, workflow)
+      view |> element("[data-testid=workflows-bulk-move]") |> render_click()
+      view |> element("[data-testid=bulk-cancel]") |> render_click()
+
+      refute has_element?(view, "[data-testid=bulk-form]")
+      assert [%{project_id: project_id}] = Ash.read!(Workflow, opts(ctx))
+      assert project_id == ctx.project.id
+    end
+  end
+
   test "a question that asks why has a Cancel button that says so", ctx do
     workflow = workflow(ctx, "Lane 1")
     view = open(ctx.conn)
