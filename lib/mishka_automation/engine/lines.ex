@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
+  | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "{error}. The run stopped." |
   | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
   | `card_passed` | a card nobody answered in time went to the next person or the owner | "Nobody answered "{card}" in time: it went to {who}, until {time}" |
@@ -206,6 +207,13 @@ defmodule MishkaAutomation.Engine.Lines do
     message = gettext("Sent back to %{step}", step: name(step))
     meta = %{"step_id" => step["id"], "round" => round}
     write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
+  end
+
+  @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
+  @spec run_restarted(map(), map()) :: :ok
+  def run_restarted(run, step) do
+    message = gettext("Started again from %{step}", step: name(step))
+    write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
   end
 
   @doc "The run ended: well (`nil`), or with a sentence."

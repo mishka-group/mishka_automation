@@ -50,8 +50,8 @@ defmodule MishkaAutomation.Engine.Walk do
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
       for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
       A run is sent back at most `loops.default` times (`MishkaAutomation.Defaults`, 2 unless
-      the config says otherwise); one more fails it with the cap's sentence
-      (`MishkaAutomation.Engine.Advance.resume_at/3` counts the same rounds).
+      the config says otherwise); one more fails it with the cap's sentence. A new run begun at a
+      step (`MishkaAutomation.Engine.Advance.resume_at/3`) is no round.
 
   Its writes are the engine's own: they carry AshOban's private context, which only those actions'
   policies accept (`AshOban.Checks.AshObanInteraction`).

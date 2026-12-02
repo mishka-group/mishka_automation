@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
   @moduledoc """
   A run goes on at a chosen step: a step that asks for changes sends its run back
   (`MishkaAutomation.Engine.Walk`), and a run that has not started begins at another step
-  (`MishkaAutomation.Engine.Advance.resume_at/3`). Both count against the loop cap
-  (`loops.default`, 2), and the steps before the chosen one are not run.
+  (`MishkaAutomation.Engine.Advance.resume_at/3`, "Run again from this step"). A send-back counts
+  against the loop cap (`loops.default`, 2) and says "Sent back to"; a start somewhere else is no
+  round and says "Started again from". The steps before the chosen one are not run.
   """
 
   # `register!/2` rebuilds a global event.
@@ -98,10 +99,15 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
     run = MishkaAutomation.get_run!(run.id, opts(ctx))
     assert run.state == :succeeded
     assert {calls(run, "a"), calls(run, "b"), calls(run, "c")} == {0, 1, 1}
-    assert run.data["sent_back"] == 1
+    assert run.data["sent_back"] == nil
+
+    kinds = run.id |> MishkaAutomation.run_journal!(opts(ctx)) |> Enum.map(&{&1.kind, &1.message})
+    assert {"run_restarted", message} = Enum.find(kinds, &(elem(&1, 0) == "run_restarted"))
+    assert message =~ "Started again from b"
+    refute Enum.any?(kinds, &(elem(&1, 0) == "run_resumed"))
   end
 
-  test "a run past the cap, a step it lacks, or a run already going is refused", ctx do
+  test "a step it lacks, or a run already going, is refused; the loop cap is not asked", ctx do
     workflow = workflow!(ctx, [step("a"), step("b")])
     run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
@@ -109,8 +115,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
     assert message =~ "no step"
 
     capped = %{run | data: Map.put(run.data, "sent_back", 2)}
-    assert {:error, message} = Advance.resume_at(capped, "b", actor: ctx.admin)
-    assert message =~ "sent back 2 times"
+    assert {:ok, %{data: %{"sent_back" => 2}}} = Advance.resume_at(capped, "b", actor: ctx.admin)
 
     drain()
     done = MishkaAutomation.get_run!(run.id, opts(ctx))
