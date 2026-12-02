@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   `:deck_waiting`, `:deck_answered` and `:deck_expired` read the cards of one tab, only those the
   actor may answer (`MishkaAutomation.Resources.Preparations.MayAnswer`, in the database). The
-  Decisions page counts each tab with the same read.
+  Decisions page counts each tab with the same read. With no tenant they read every site's cards,
+  for a master on All sites; a site user still reads only their own site's.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshOban]
@@ -76,6 +77,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   actions do
     read :deck_waiting do
+      multitenancy :allow_global
       description "The cards waiting for an answer that the actor may answer, oldest first."
       filter expr(kind == :decision and state == :open)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
@@ -84,6 +86,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     end
 
     read :deck_answered do
+      multitenancy :allow_global
       description "The answered cards the actor may answer, newest answer first."
       filter expr(kind == :decision and state == :answered)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
@@ -92,6 +95,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     end
 
     read :deck_expired do
+      multitenancy :allow_global
       description "The cards that ended with no answer, that the actor may answer, newest first."
       filter expr(kind == :decision and state == :expired)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer

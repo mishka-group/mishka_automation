@@ -36,6 +36,9 @@ defmodule MishkaAutomation.Resources.Changes.CountCards do
     end)
   end
 
+  @impl true
+  def atomic(changeset, opts, context), do: {:ok, change(changeset, opts, context)}
+
   @doc "Counts the open cards of `site_id` and puts the number beside the menu entry."
   @spec count(String.t()) :: non_neg_integer()
   def count(site_id) do

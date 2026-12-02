@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
   the Decisions page (#30) lists only the cards the person may answer, in the database: a card
   whose `asked` names them (`user:<id>`), a role they hold at least in the run's project
   (`role:<role>`), or a permission they hold (`permission:<name>`). A master and a person holding
-  all of Automation read every card of the site; nobody signed in reads none.
+  all of Automation read every card of the site; nobody signed in reads none. A site user reads only
+  their own site's cards, whatever tenant the read is given.
 
   A held permission is matched as the core matches it (`AccessPermissions.covers?/2`), with one
   difference: a `*` in the middle of a held name covers more than one segment here. The answer is
@@ -28,10 +29,12 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
   @impl true
   def prepare(query, _opts, %{actor: %{site_id: nil}}), do: query
 
-  def prepare(query, _opts, %{actor: %{id: id} = actor}) do
+  def prepare(query, _opts, %{actor: %{id: id, site_id: site_id} = actor}) do
+    own_site = Ash.Query.filter(query, site_id == ^site_id)
+
     case AccessPermissions.match?(actor, %{}, permissions: @all) do
-      true -> query
-      false -> Ash.Query.filter(query, ^may_answer(id, held(actor)))
+      true -> own_site
+      false -> Ash.Query.filter(own_site, ^may_answer(id, held(actor)))
     end
   end
 

@@ -35,6 +35,10 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
     })
   end
 
+  # Only `:answer` keeps an answer, and it is never atomic: an atomic update (`:close`) has none.
+  @impl true
+  def atomic(changeset, _opts, _context), do: {:ok, changeset}
+
   defp kind(%{"answer" => "approved"}), do: :approved
   defp kind(%{"answer" => "rejected"}), do: :rejected
   defp kind(_form), do: :answered

@@ -149,7 +149,7 @@ defmodule MishkaAutomation.Decisions.DeckTest do
 
     assert ids(ctx, editor, :deck_expired) == MapSet.new([ended.id])
     assert ids(ctx, editor, :deck_answered) == MapSet.new()
-    assert length(queries) == 1
+    assert [_one] = queries
   end
 
   defp flush do

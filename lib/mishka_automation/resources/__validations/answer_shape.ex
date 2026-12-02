@@ -21,6 +21,10 @@ defmodule MishkaAutomation.Resources.Validations.AnswerShape do
     check(kind, Ash.Changeset.get_argument(changeset, :answer) || %{})
   end
 
+  # Only `:answer` is checked, and it is never atomic.
+  @impl true
+  def atomic(_changeset, _opts, _context), do: :ok
+
   @doc "The kinds of reason a refusal may give."
   @spec reasons() :: [String.t()]
   def reasons, do: @reasons

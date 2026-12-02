@@ -21,8 +21,9 @@ defmodule MishkaAutomation.Application do
   # (`settings:register`).
   @settings [MishkaAutomation.Plugins.AutomationSettings]
 
-  # Track D: the site's defaults for decision cards (`settings:register`).
-  @card_settings [MishkaAutomation.Plugins.CardSettings]
+  # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
+  # page's own tabs (`admin:page:parts`).
+  @card_settings [MishkaAutomation.Plugins.CardSettings, MishkaAutomationWeb.Decisions.Parts]
 
   # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
   # it adds (`builder:node:before_add_container`): only when the builder is installed.
