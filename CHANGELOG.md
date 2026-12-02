@@ -64,3 +64,4 @@
 - The Runs search also finds a run by the address of the person who started it: a site's own people in one site, every address for a master on All sites.
 - The Runs page draws its head from its page parts alone: Export and All workflows are its own `:header_action` parts (`MishkaAutomation.Plugins.RunsPage`), so another extension's button sits among them by its order.
 - One step type counts "Runs today" live: it follows the site's runs and reads its numbers again once for a burst; its "Its form" tab lists the site's connections in the HTTP step's Connection field, as "Try its form" does.
+- One run's Config tab draws the step type's own Setup form as the step ran, every field disabled, with its tries and time limit beneath; a missing type still shows names and values.

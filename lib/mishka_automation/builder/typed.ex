@@ -136,6 +136,29 @@ defmodule MishkaAutomation.Builder.Typed do
   def setup_form(_type), do: MishkaAutomation.Builder.StepSetup
 
   @doc """
+  The `defaults` a step's Setup form opens with, for the step type `key` and the step's
+  `settings`: its form resource (`setup_form/1`), its type, its settings module and the settings,
+  with what `setup_values/2` reads from them. `:error` for a key no plugin registers. The builder's
+  Step tab and One run's Config tab open the same form with them.
+  """
+  @spec setup_defaults(String.t(), map()) :: {:ok, map()} | :error
+  def setup_defaults(key, settings) do
+    with {:ok, module} <- MishkaAutomation.StepTypes.fetch(key) do
+      form = setup_form(module)
+
+      defaults =
+        Map.merge(setup_values(form, settings), %{
+          step_type: module,
+          form: form,
+          settings_module: module.__step_type__().settings,
+          settings: settings
+        })
+
+      {:ok, defaults}
+    end
+  end
+
+  @doc """
   What a Setup form starts with, from the step's `settings`, whose keys are text in a draft and
   may be atoms in an open editor's document.
   """
