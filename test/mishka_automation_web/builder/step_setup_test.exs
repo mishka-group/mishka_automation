@@ -180,4 +180,14 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert saved_step(workflow, "condition")["settings"]["rules"] in [nil, []]
     assert step_line(view, "condition") =~ "not set up yet"
   end
+
+  test "an address that names a group opens the Group tab on a fresh load", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+
+    assert has_element?(view, "[data-testid=group-rail]")
+    refute has_element?(view, "[data-testid=step-rail-empty]")
+  end
 end
