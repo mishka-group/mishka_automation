@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
@@ -587,10 +588,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           projects,
           &%{id: &1.id, label: project_label(&1, user), name: &1.name, site_id: &1.site_id}
         ),
-      sites: projects |> Enum.map(& &1.site) |> Enum.reject(&is_nil/1) |> Enum.uniq_by(& &1.id),
+      sites: sites(user),
       counts: Map.new(projects, &{&1.id, &1.active_workflow_count}),
       people: people(members, user)
     }
+  end
+
+  # The sites the person may make a workflow on: every active site for a master, from the core's
+  # site cache (`SiteState`, as the top bar's switcher reads it), whether or not it has a project
+  # yet; their own site for anyone else.
+  defp sites(%{site_id: nil}) do
+    SiteState.get_active_sites()
+    |> Enum.sort_by(&String.downcase(to_string(&1.name)))
+    |> Enum.map(&%{id: &1.id, name: &1.name})
+  end
+
+  defp sites(%{site_id: site_id}) do
+    case SiteState.get(site_id) do
+      {:ok, site} -> [%{id: site.id, name: site.name}]
+      _gone -> []
+    end
   end
 
   defp rows({:ok, rows}), do: rows

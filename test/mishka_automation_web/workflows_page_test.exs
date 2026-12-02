@@ -162,6 +162,23 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"
   end
 
+  test "a master's New workflow offers every active site, also one with no project yet", ctx do
+    shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+    cache_site(shop)
+
+    view = open(ctx.conn)
+
+    sites =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#new-workflow-site-pick option")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+    assert "localhost" in sites
+    assert "shop" in sites
+  end
+
   test "three ticked rows pause together, and Undo turns them on again", ctx do
     workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
     workflow(ctx, "Untouched")
