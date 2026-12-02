@@ -186,6 +186,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         at: at,
         at_name: (at && at.name) || run.current_step_name || "",
         card: Page.card(run),
+        timer: Page.timer(run),
         made: Page.made(run)
       )
 
@@ -244,6 +245,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </:actions>
       </.panel_box>
 
+      <.panel_box :if={@kind == :timer} tone={:info} icon="clock">
+        <:title>{gettext("Waits until its time: %{step}", step: lower_first(@at_name))}</:title>
+        <div class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
+          {gettext("It goes on by itself in")}
+          <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
+            id={"run-timer-left-" <> @timer.id}
+            at={@timer.until}
+            done={gettext("a moment")}
+          />. {gettext("No job runs while it waits.")}
+        </div>
+      </.panel_box>
+
       <.panel_box :if={@kind == :failed} tone={:bad} icon="warn">
         <:title>{gettext("Failed at \"%{step}\"", step: @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium">
@@ -261,7 +274,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >{@at.step_run.error}</pre>
         <:actions>
           <Components.action_button
-            :if={@at && MishkaAutomation.Application.builder?()}
+            :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
             icon="edit"
             navigate={
               MishkaAutomationWeb.Routes.builder_path(@run.workflow_id,
@@ -705,7 +718,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
       |> Enum.flat_map(& &1.attempts)
       |> Enum.sort_by(& &1.inserted_at, DateTime)
 
-    assigns = assign(assigns, rows: rows, names: names)
+    newest =
+      assigns.lane |> Enum.map(& &1.step_run) |> Enum.reject(&is_nil/1) |> MapSet.new(& &1.id)
+
+    assigns = assign(assigns, rows: rows, names: names, newest: newest)
 
     ~H"""
     <Components.card
@@ -757,7 +773,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">{Page.took(row) || "—"}</span>
             <span class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row.state)]}>
-              {result(row)}
+              {result(row, MapSet.member?(@newest, row.id))}
             </span>
           </Components.list_row>
         </div>
@@ -785,19 +801,28 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp result_tone(:failed), do: "text-[#a23a52]"
   defp result_tone(_state), do: "text-[#3a382f]"
 
-  defp result(%{state: :succeeded, recorded: true}), do: gettext("Recorded, not done")
-  defp result(%{state: :succeeded}), do: gettext("Handed on its result")
-  defp result(%{state: :kept}), do: gettext("Kept from the run before")
-  defp result(%{state: :running}), do: gettext("Working…")
+  defp result(%{state: :succeeded, recorded: true}, _newest?), do: gettext("Recorded, not done")
+  defp result(%{state: :succeeded}, _newest?), do: gettext("Handed on its result")
+  defp result(%{state: :kept}, _newest?), do: gettext("Kept from the run before")
+  defp result(%{state: :running}, true), do: gettext("Working…")
 
-  defp result(%{state: :waiting, branches_total: total} = gate) when total > 0,
+  defp result(%{state: :waiting, branches_total: total} = gate, _newest?) when total > 0,
     do: Page.gate_counts(gate)
 
-  defp result(%{state: :waiting}), do: gettext("Waits for a person")
-  defp result(%{state: :failed, error: error}) when is_binary(error), do: error
-  defp result(%{state: :failed}), do: gettext("Failed")
-  defp result(%{state: :skipped}), do: gettext("Skipped")
-  defp result(_row), do: gettext("Stopped")
+  defp result(%{state: :waiting, type: type}, true) do
+    case Library.kind(type) do
+      :human -> gettext("Waits for a person")
+      _other -> gettext("Waits for its time")
+    end
+  end
+
+  defp result(%{state: state}, false) when state in [:waiting, :running],
+    do: gettext("Woke and went on")
+
+  defp result(%{state: :failed, error: error}, _newest?) when is_binary(error), do: error
+  defp result(%{state: :failed}, _newest?), do: gettext("Failed")
+  defp result(%{state: :skipped}, _newest?), do: gettext("Skipped")
+  defp result(_row, _newest?), do: gettext("Stopped")
 
   ## The right column
 

@@ -192,6 +192,28 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert html =~ ~s(href="#{@root}#{run.id}?step=b&amp;tab=log")
   end
 
+  test "a viewer of the project reads the run, with no Stop, Run again or builder link", ctx do
+    workflow = workflow!(ctx, ["a", "b"])
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+
+    viewer =
+      create_admin("viewer#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+        "admin:dashboard:automation:workflow"
+      ])
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+      ctx.opts
+    )
+
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), viewer), @root <> run.id)
+
+    assert has_element?(view, "[data-testid=run-lane]")
+    refute has_element?(view, "[data-testid=run-stop]")
+    refute has_element?(view, "[data-testid=run-again]")
+    refute has_element?(view, "[data-testid=run-change-step]")
+  end
+
   test "an unknown run is not here, with the way back to Runs", ctx do
     {:ok, view, _html} = live(ctx.conn, @root <> Ash.UUID.generate())
     assert has_element?(view, "[data-testid=not-here]")

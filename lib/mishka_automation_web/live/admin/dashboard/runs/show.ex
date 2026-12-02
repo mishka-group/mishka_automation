@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         facts: [],
         panels: [],
         header_parts: [],
-        may: %{stop: false, run: false},
+        may: %{stop: false, run: false, edit: false},
         last_seq: 0,
         log_of: nil,
         journal_of: nil,
@@ -150,7 +150,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       stop:
         WorkflowParts.may?(workflow, user, :publisher) or
           (is_binary(workflow.owner_id) and workflow.owner_id == user.id),
-      run: WorkflowParts.may?(workflow, user, :runner)
+      run: WorkflowParts.may?(workflow, user, :runner),
+      edit: WorkflowParts.may?(workflow, user, :editor)
     }
   end
 
@@ -166,11 +167,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     socket
     |> assign(:log_of, id)
     |> stream(:log, lines, reset: true)
-    |> seen(lines)
+    |> first_seen(lines)
   end
 
   defp read_log(socket, _step),
     do: socket |> assign(:log_of, nil) |> stream(:log, [], reset: true)
+
+  # Only the first read sets where the live lines start from; later ones come from `lines_since/1`,
+  # so a log read for another step never skips a journal line written before it.
+  defp first_seen(%{assigns: %{last_seq: 0}} = socket, lines), do: seen(socket, lines)
+  defp first_seen(socket, _lines), do: socket
 
   defp read_journal(%{assigns: %{journal_of: id}} = socket, %{id: id}), do: socket
 

@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       |> Ash.Query.filter(is_nil(branch_id))
       |> Ash.Query.sort(inserted_at: :asc)
 
-    waits = Ash.Query.filter(Wait, state == :open and kind == :decision)
+    waits = Ash.Query.filter(Wait, state == :open)
 
     [
       :shown_state,
@@ -85,10 +85,11 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
     attempts = Enum.group_by(step_runs(run), & &1.step_id)
+    gates = gates(run)
 
     for {step, index} <- Enum.with_index(steps(run), 1) do
       tries = Map.get(attempts, step["id"], [])
-      last = List.last(tries)
+      last = List.last(tries) || Map.get(gates, step["group"])
       state = state(run, step, last)
 
       %{
@@ -108,8 +109,22 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp step_runs(%{step_runs: rows}) when is_list(rows), do: rows
   defp step_runs(_run), do: []
 
-  defp state(run, _step, %{state: :running}) when run.state in [:failed, :cancelled],
-    do: :stopped
+  # A step inside a side-by-side group runs in its branches, so the run's own rows hold only the
+  # group's gate: such a step shows its gate's state and counts, by the group it sits in.
+  defp gates(run) do
+    groups = Map.new(steps(run), &{&1["id"], &1["group"]})
+
+    for %{branches_total: total, step_id: id} = gate <- step_runs(run),
+        total > 0,
+        group = groups[id],
+        not is_nil(group),
+        into: %{},
+        do: {group, gate}
+  end
+
+  defp state(run, _step, %{state: state})
+       when run.state in [:failed, :cancelled] and state in [:running, :waiting],
+       do: :stopped
 
   defp state(_run, _step, %{state: state}), do: step_state(state)
 
@@ -127,6 +142,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc "The meta line under a step of the lane (#57's table of step states)."
   @spec meta(atom(), map() | nil, Run.t()) :: String.t() | nil
+  def meta(:done, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
   def meta(:done, step_run, _run), do: took(step_run)
   def meta(:kept, _step_run, _run), do: gettext("not run again")
   def meta(:run, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
@@ -147,12 +163,19 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc "The time a step run took: its own run time, else from its start to its end."
   @spec took(map() | nil) :: String.t() | nil
-  def took(%{run_ms: ms}) when is_integer(ms) and ms > 0, do: ms(ms)
+  def took(step_run) do
+    case took_ms(step_run) do
+      nil -> nil
+      ms -> ms(ms)
+    end
+  end
 
-  def took(%{inserted_at: %DateTime{} = start, finished_at: %DateTime{} = finish}),
-    do: finish |> DateTime.diff(start, :millisecond) |> max(0) |> ms()
+  defp took_ms(%{run_ms: ms}) when is_integer(ms) and ms > 0, do: ms
 
-  def took(_step_run), do: nil
+  defp took_ms(%{inserted_at: %DateTime{} = start, finished_at: %DateTime{} = finish}),
+    do: finish |> DateTime.diff(start, :millisecond) |> max(0)
+
+  defp took_ms(_step_run), do: nil
 
   @doc ~s(Milliseconds as the pages say them: "640 ms", "2.4 s", "3m 5s".)
   @spec ms(non_neg_integer()) :: String.t()
@@ -190,10 +213,17 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   ## The panel under the lane
 
-  @doc "The panel the run's state draws: `:running`, `:waiting`, `:failed`, `:finished`, `:sandbox` or `:stopped`."
+  @doc "The panel the run's state draws: `:running`, `:waiting` (a person), `:timer` (its own time), `:failed`, `:finished`, `:sandbox` or `:stopped`."
   @spec panel(Run.t()) :: atom()
   def panel(%{shown_state: :run}), do: :running
-  def panel(%{shown_state: :wait}), do: :waiting
+
+  def panel(%{shown_state: :wait} = run) do
+    case card(run) do
+      nil -> timer_or_person(run)
+      _card -> :waiting
+    end
+  end
+
   def panel(%{shown_state: :fail}), do: :failed
   def panel(%{shown_state: :stopped}), do: :stopped
   def panel(%{shown_state: :sandbox}), do: :sandbox
@@ -224,7 +254,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     run
     |> step_runs()
     |> Enum.reject(&(&1.state == :kept))
-    |> Enum.reduce(0, &((&1.run_ms || 0) + &2))
+    |> Enum.reduce(0, &((took_ms(&1) || 0) + &2))
     |> ms()
   end
 
@@ -237,10 +267,38 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec kept_count(Run.t()) :: non_neg_integer()
   def kept_count(run), do: Enum.count(step_runs(run), &(&1.state == :kept))
 
+  defp timer_or_person(run) do
+    case timer(run) do
+      nil -> :waiting
+      _timer -> :timer
+    end
+  end
+
   @doc "The open decision card of a waiting run, or nil."
   @spec card(Run.t()) :: map() | nil
-  def card(%{waits: [card | _rest]}), do: card
+  def card(%{waits: waits}) when is_list(waits), do: Enum.find(waits, &(&1.kind == :decision))
   def card(_run), do: nil
+
+  @doc "The open timer of a run that waits for its time (a delay), or nil."
+  @spec timer(Run.t()) :: map() | nil
+  def timer(%{waits: waits}) when is_list(waits),
+    do: Enum.find(waits, &(&1.kind != :decision and not is_nil(&1.until)))
+
+  def timer(_run), do: nil
+
+  @doc """
+  The state the page's pill shows: the run's `shown_state`, except that a run waiting for its own
+  time (a delay), not a person, shows as running.
+  """
+  @spec shown_state(Run.t()) :: atom()
+  def shown_state(%{shown_state: :wait} = run) do
+    case panel(run) do
+      :timer -> :run
+      _person -> :wait
+    end
+  end
+
+  def shown_state(%{shown_state: state}), do: state
 
   @doc "The address of the run's page, with the step and the tab of its record."
   @spec path(String.t(), map()) :: String.t()

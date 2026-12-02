@@ -24,7 +24,7 @@
     ]}
   >
     <:pill>
-      <Components.run_pill state={@run.shown_state} />
+      <Components.run_pill state={Page.shown_state(@run)} />
       <Components.pill
         :if={@run.sandbox and @run.shown_state != :sandbox}
         entry={Design.run_state(:sandbox)}
@@ -102,7 +102,7 @@
             step={@step}
             total={length(@lane)}
             picked={@picked}
-            builder={builder(@run, @step)}
+            builder={@may.edit && builder(@run, @step)}
           />
           <div class="mt-4">
             <RecordPage.tabs

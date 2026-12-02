@@ -213,5 +213,83 @@ defmodule MishkaAutomation.RunPageTest do
       assert a in [:stopped, :todo]
       assert Page.panel(read) == :stopped
     end
+
+    test "a run waiting for its own time shows as running with its timer; stopped, its step reads Stopped here",
+         ctx do
+      draft = %{
+        "meta" => %{"name" => "Wait a minute"},
+        "trigger" => %{"type" => "manual"},
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "pause",
+            "group" => "main",
+            "type" => "delay",
+            "name" => "Pause",
+            "settings" => %{"seconds" => 60}
+          }
+        ]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> MishkaAutomation.create_workflow!(opts(ctx))
+        |> MishkaAutomation.publish_workflow!(opts(ctx))
+
+      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      Oban.drain_queue(queue: :automation)
+
+      {:ok, waiting} = Page.read(run.id, ctx.admin)
+      assert Page.panel(waiting) == :timer
+      assert Page.shown_state(waiting) == :run
+      assert %{until: %DateTime{}} = Page.timer(waiting)
+      assert [%{id: "pause", state: :wait, meta: "its time"}] = Page.lane(waiting)
+
+      MishkaAutomation.cancel_run!(MishkaAutomation.get_run!(run.id, opts(ctx)), %{}, opts(ctx))
+      {:ok, stopped} = Page.read(run.id, ctx.admin)
+      assert [%{id: "pause", state: :stopped}] = Page.lane(stopped)
+    end
+
+    test "a step inside a for-each group shows its gate's state and counts", ctx do
+      draft = %{
+        "meta" => %{"name" => "Each"},
+        "trigger" => %{"type" => "manual"},
+        "groups" => [
+          %{
+            "key" => "each",
+            "name" => "Each",
+            "mode" => "for_each",
+            "rules" => %{"items" => "input.items", "lane" => "item"}
+          }
+        ],
+        "steps" => [
+          %{
+            "id" => "get",
+            "type" => "test.work",
+            "name" => "Get",
+            "group" => "each",
+            "retry" => %{"max_attempts" => 1}
+          }
+        ]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> MishkaAutomation.create_workflow!(opts(ctx))
+        |> MishkaAutomation.publish_workflow!(opts(ctx))
+
+      run =
+        MishkaAutomation.start_run!(
+          %{workflow_id: workflow.id, input: %{"items" => [1, 2, 3]}},
+          opts(ctx)
+        )
+
+      drain()
+      {:ok, read} = Page.read(run.id, ctx.admin)
+      lane = Page.lane(read)
+
+      assert %{state: :done, meta: "3 of 3 branches"} = Enum.find(lane, &(&1.id == "get"))
+      assert Enum.all?(lane, &(&1.state == :done))
+    end
   end
 end
