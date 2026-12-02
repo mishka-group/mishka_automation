@@ -33,22 +33,21 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
     old = Ash.Query.filter(MishkaAutomation.Signal, inserted_at < ^before)
     count = Ash.count!(old, tenant: site_id, authorize?: false)
 
-    result =
-      Ash.bulk_destroy(old, :trimmed, %{},
-        tenant: site_id,
-        authorize?: false,
-        strategy: [:atomic, :stream],
-        return_records?: false,
-        return_errors?: true
-      )
-
-    case result do
-      %Ash.BulkResult{status: :success} ->
-        :telemetry.execute(@trimmed, %{count: count}, %{site_id: site_id, days: days})
-        {:ok, count}
-
-      %Ash.BulkResult{errors: errors} ->
-        {:error, errors}
-    end
+    old
+    |> Ash.bulk_destroy(:trimmed, %{},
+      tenant: site_id,
+      authorize?: false,
+      strategy: [:atomic, :stream],
+      return_records?: false,
+      return_errors?: true
+    )
+    |> trimmed(count, site_id, days)
   end
+
+  defp trimmed(%Ash.BulkResult{status: :success}, count, site_id, days) do
+    :telemetry.execute(@trimmed, %{count: count}, %{site_id: site_id, days: days})
+    {:ok, count}
+  end
+
+  defp trimmed(%Ash.BulkResult{errors: errors}, _count, _site_id, _days), do: {:error, errors}
 end

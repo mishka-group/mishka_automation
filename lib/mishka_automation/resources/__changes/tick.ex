@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.Tick do
   @moduledoc """
   A schedule's time came (`MishkaAutomation.Trigger :tick`). On time (less than 90 seconds late) it
-  fires once (`MishkaAutomation.Triggers.fire/2`) and its next time follows the one that came. A
+  fires once (`MishkaAutomation.Triggers.fire/2`) and its next time is the next one from now. A
   time the server missed follows the trigger's rule (`missed`):
 
     * `once`: it fires once now, and its next time is the next one from now;
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
   end
 
   defp plan(%{state: state}, _missed, _late, _due, now) when state != :active, do: {false, now}
-  defp plan(_workflow, _missed, late, due, _now) when late < @late, do: {true, due}
+  defp plan(_workflow, _missed, late, _due, now) when late < @late, do: {true, now}
   defp plan(_workflow, "skip", _late, _due, now), do: {false, now}
   defp plan(_workflow, "each", _late, due, _now), do: {true, due}
   defp plan(_workflow, _once, _late, _due, now), do: {true, now}

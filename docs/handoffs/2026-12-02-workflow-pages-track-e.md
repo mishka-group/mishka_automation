@@ -77,10 +77,33 @@ in the record's `:secret` metadata, and shown once on the tab; pages show `secre
       offered and read (`WorkflowParts.timezone_options/0`, `Triggers.Clock`). Adding `tz` (or
       `tzdata`) and `config :elixir, :time_zone_database` turns the others on with no code change.
 
+## Checks
+
+- `MIX_TEST_PARTITION=_wfe mix ci` green on the branch, rebased on the shared branch with A and D in.
+- Tests: `test/mishka_automation/triggers/{trigger,fire}_test.exs`,
+  `test/mishka_automation_web/triggers/{webhook,tab,settings_part,parts}_test.exs`, the
+  `:trigger_types` contract in `plugin_contracts_test.exs`.
+- Chrome on port 4021 (`mishka_cms_automation_wfe`, host endpoint given the raw-body reader
+  locally), as master and as `admin@site-a.test`: the builder's row and "By hand"; Add a trigger
+  (a four-field cron refused under its field, "Every minute" saved); it fired at the next minute
+  (run #1, `started_by: schedule`, "last: now" live); switched off, nothing more started; a webhook
+  added with its secret shown once; `curl` signed (202, run #2), wrong signature (401, refused),
+  the same event id again (200, repeated), wrong address (404); a real `:publish` of a blog post
+  started "Share a published post" with the post as input; Send a test (sandbox run, "Follow it");
+  Settings → Triggers: counts per kind, the log live, Hold counted one, Follow again showed it,
+  a line's drawer, Defaults refused 500 hours and saved 48 for the chosen site; a site-a admin
+  sees only site-a's workflows and signals, and localhost's workflow is "not here". Console and
+  server log clean. Screenshots `scratchpad/screens/wfe-*.jpg`.
+
 ## Not done, or open
 
 - [ ] Tile counts are one count per kind (5 queries), not one grouped read.
 - [ ] A CMS event that matches no trigger stores no signal ("no trigger matched" is not logged):
       every CMS write would fill the log.
+- [ ] Two CMS events of one workflow arriving in the same instant can both start a run: "already
+      running" is checked before the start, not under a lock.
+- [ ] The trigger form closes on Escape without "Discard your changes?" (it is the tab's own
+      window, since C's page does not lend a tab its `Windows`); Escape on an open native select
+      also closes it.
 - [ ] Chat triggers stay hidden (AI); the "Connection" chip and "A signal" from a connected service
       wait for Track I's connections.

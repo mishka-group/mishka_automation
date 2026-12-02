@@ -89,19 +89,17 @@ defmodule MishkaAutomation.Triggers.Defaults do
   """
   @spec check(map()) :: {:ok, map()} | {:error, %{String.t() => String.t()}}
   def check(typed) do
-    checked =
-      for {name, value} <- typed,
-          Map.has_key?(@shipped, name),
-          into: %{},
-          do: {name, checked(name, value)}
+    {values, refused} =
+      typed
+      |> Enum.filter(fn {name, _value} -> Map.has_key?(@shipped, name) end)
+      |> Enum.reduce({%{}, %{}}, fn {name, value}, {values, refused} ->
+        case checked(name, value) do
+          {:ok, kept} -> {Map.put(values, name, kept), refused}
+          {:error, message} -> {values, Map.put(refused, name, message)}
+        end
+      end)
 
-    case for({name, {:error, message}} <- checked, into: %{}, do: {name, message}) do
-      refused when map_size(refused) == 0 ->
-        {:ok, Map.new(checked, fn {name, {:ok, v}} -> {name, v} end)}
-
-      refused ->
-        {:error, refused}
-    end
+    if refused == %{}, do: {:ok, values}, else: {:error, refused}
   end
 
   defp checked("signed", value), do: {:ok, value in [true, "true", "on"]}

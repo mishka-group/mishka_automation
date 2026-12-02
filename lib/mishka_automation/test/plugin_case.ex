@@ -135,6 +135,9 @@ defmodule MishkaAutomation.Test.PluginCase do
     for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
         type <- ["approval", "question"] do
       assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
+    end
+  end
+
   def check!(:trigger_types, plugin) do
     assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
 
