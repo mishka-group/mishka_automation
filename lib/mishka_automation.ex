@@ -113,5 +113,13 @@ defmodule MishkaAutomation do
       define :update_connection, action: :update
       define :destroy_connection, action: :destroy
     end
+
+    # Track G
+    resource MishkaAutomation.StepTypeSwitch do
+      define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
+      define :turn_step_type_on, action: :turn_on, args: [:key]
+    end
+
+    resource MishkaAutomation.StepType.TryForm
   end
 end

@@ -1,0 +1,234 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.StepTypeFact do
+  @moduledoc false
+  use Phoenix.Component
+
+  def call(%{page: "automation.step_type", kind: :fact, parts: parts} = data) do
+    fact = %{key: "test_extension.owner", label: "Owner", render: {__MODULE__, :draw}}
+    {:reply, %{data | parts: parts ++ [fact]}}
+  end
+
+  def call(%{page: "automation.step_type", kind: :tab, parts: parts} = data) do
+    tab = %{
+      key: "test_extension.examples",
+      label: "Examples",
+      order: 50,
+      render: {__MODULE__, :tab}
+    }
+
+    {:reply, %{data | parts: parts ++ [tab]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def draw(assigns), do: ~H(<div data-testid="owner-fact">{@record.key} belongs to ops</div>)
+  def tab(assigns), do: ~H(<p data-testid="examples-tab">Examples of {@record.label}</p>)
+end
+
+defmodule MishkaAutomationWeb.StepTypePageTest do
+  @moduledoc """
+  One step type (#63): its head, four numbers and four tabs in the address; its form's fields as
+  its shape says; "Try its form" checks and saves nothing; turning it off asks why, hides it and
+  is undone; a missing step type opens as one, with no buttons; another extension adds a fact and
+  a tab.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node; one
+  # test registers a page parts plugin.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.StepType.Fields
+  alias MishkaAutomation.StepTypes
+  alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+
+  @root "/admin/dashboard/automation/library/steps"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    workflow =
+      MishkaAutomation.create_workflow!(
+        %{
+          project_id: project.id,
+          draft: draft("Weekly digest", "http", %{"url" => "https://example.com"})
+        },
+        opts
+      )
+
+    conn = narrow_conn(site, ["admin:dashboard:automation:*"])
+    %{workflow: workflow, opts: opts, project: project, site_conn: conn}
+  end
+
+  defp draft(name, type, settings) do
+    %{
+      "meta" => %{"name" => name},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "fetch",
+          "group" => "main",
+          "type" => type,
+          "name" => "Fetch",
+          "settings" => settings
+        }
+      ]
+    }
+  end
+
+  test "a step type's head, numbers and tabs, each tab in the address", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+
+    assert has_element?(view, "h1", "Call a web address")
+    assert has_element?(view, "[data-testid=step-type-state]", "Outside action")
+    assert has_element?(view, "[data-testid=step-type-key]", "http")
+    assert has_element?(view, "[data-testid=step-type-shelf]", "Actions")
+
+    for key <- ~w(try turn_off new_workflow),
+        do: assert(has_element?(view, "[data-testid=step-type-header-#{key}]"))
+
+    refute has_element?(view, "[data-testid=step-type-header-turn_on]")
+    assert render_async(view) =~ "step-type-numbers"
+    assert has_element?(view, "[data-testid=step-type-used-by]", "1")
+
+    for tab <- ~w(overview form used hooks),
+        do: assert(has_element?(view, "[data-testid=record-tabs-#{tab}]"))
+
+    assert has_element?(view, "[data-testid=fact-plugin]", "mishka_automation")
+    assert has_element?(view, "[data-testid=step-type-output] pre", "status")
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=nope")
+    assert has_element?(view, "[data-testid=step-type-overview]")
+  end
+
+  test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+    {:ok, http} = StepTypes.fetch("http")
+    fields = Fields.rows(http)
+
+    view |> element("[data-testid=record-tabs-form]") |> render_click()
+    assert_patch(view, "#{@root}/http?tab=form")
+    assert fields != []
+    assert view |> render() |> count("data-testid=\"step-type-field\"") == length(fields)
+    assert has_element?(view, "[data-testid=record-tabs-form-count]", "#{length(fields)}")
+    assert has_element?(view, "[data-testid=step-type-field]", "From 100 to 60000")
+    assert has_element?(view, "[data-testid=step-type-field]", "At most 20 items")
+    refute render(view) =~ "By default %{}"
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
+    render_async(view)
+    assert has_element?(view, "[data-testid=step-type-used-row]", "Weekly digest")
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=hooks")
+    assert has_element?(view, "[data-testid=step-type-place-before]", "2 hooks")
+
+    view
+    |> element("[data-testid=step-type-hook-row]", "Call a web address")
+    |> render_click()
+
+    assert has_element?(view, "[data-testid=step-type-hook-can]", "It is the step")
+  end
+
+  test "Try its form checks the output name and the settings, and saves nothing", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+    view |> element("[data-testid=step-type-header-try]") |> render_click()
+
+    form = "#step-type-try-form-1-form"
+
+    html =
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{"name" => "Fetch", "output" => "Bad Name", "settings" => %{"url" => ""}}
+      })
+
+    assert html =~ "Small letters, digits and _ only"
+    refute html =~ "The form is complete"
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Fetch",
+        "output" => "page",
+        "on_fail" => "retry",
+        "settings" => %{"url" => "https://example.com", "method" => "GET"}
+      }
+    })
+
+    assert settled(view) =~
+             "The form is complete. In the builder this would be saved on the step."
+
+    assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).draft == ctx.workflow.draft
+  end
+
+  test "turning it off asks why, hides it, and Undo brings it back", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+    view |> element("[data-testid=step-type-header-turn_off]") |> render_click()
+
+    assert render(view) =~ ~s(Turn &quot;Call a web address&quot; off on this site?)
+
+    view |> element("[data-role=admin-question] form") |> render_submit(%{"reason" => ""})
+    assert render(view) =~ "Please say why"
+
+    view
+    |> element("[data-role=admin-question] form")
+    |> render_submit(%{"reason" => "No outside calls"})
+
+    assert has_element?(view, "[data-testid=step-type-off]", "No outside calls")
+    assert has_element?(view, "[data-testid=step-type-state]", "Turned off")
+    assert has_element?(view, "[data-testid=step-type-header-turn_on]")
+    assert "http" in StepTypes.off_keys(ctx.site.id)
+
+    send(view.pid, {:toast_undo, {:turn_on, ["http"]}})
+    assert has_element?(view, "[data-testid=step-type-state]", "Outside action")
+    refute "http" in StepTypes.off_keys(ctx.site.id)
+  end
+
+  test "a missing step type opens as one, with no buttons and no form", ctx do
+    MishkaAutomation.create_workflow!(
+      %{project_id: ctx.project.id, draft: draft("Titles", "seo.titles", %{})},
+      ctx.opts
+    )
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/seo.titles")
+
+    assert has_element?(view, "[data-testid=step-type-state]", "Missing")
+    assert has_element?(view, "[data-testid=step-type-missing]", "1 workflow uses it")
+    refute has_element?(view, "[data-testid^=step-type-header-]")
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/seo.titles?tab=form")
+    assert has_element?(view, "[data-testid=step-type-no-form]", "There is no form yet")
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/seo.titles?tab=used")
+    render_async(view)
+    assert has_element?(view, "[data-testid=step-type-used-row]", "Cannot publish")
+  end
+
+  test "another extension adds a fact and a tab", ctx do
+    Installer.register!(MishkaAutomation.Test.StepTypeFact, PageParts.event())
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay")
+    assert has_element?(view, "[data-testid=owner-fact]", "delay belongs to ops")
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=test_extension.examples")
+    assert has_element?(view, "[data-testid=examples-tab]", "Examples of Wait")
+  end
+
+  # The form says it was saved in a message to the page, and the toast is drawn after it.
+  defp settled(view) do
+    render(view)
+    render(view)
+  end
+
+  defp count(html, needle), do: html |> String.split(needle) |> length() |> Kernel.-(1)
+end

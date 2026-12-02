@@ -119,6 +119,13 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
 
     assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-name]", "Wait")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-rail-type][href="/admin/dashboard/automation/library/steps/delay"]),
+             "Wait"
+           )
+
     assert has_element?(view, "#pb-graph-node-delay[class*=ring-2]")
   end
 

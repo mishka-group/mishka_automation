@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepTypeOutputTest.Http do
+  @moduledoc "An HTTP step hands on the server's answer."
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepTypes.Http,
+    output: %{"status" => 200, "headers" => %{"content-type" => "text/html"}, "body" => "<p>"}
+end
+
+defmodule MishkaAutomation.StepTypeOutputTest.HealthCheck do
+  @moduledoc "A health check hands on the answer and what was wrong with it."
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepTypes.HealthCheck,
+    output: %{"status" => 503, "reason" => "The server answered 503.", "latency_ms" => 40}
+end
+
+defmodule MishkaAutomation.StepTypeOutputTest.Condition do
+  @moduledoc "A condition hands on whether its rules held."
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepTypes.Condition,
+    output: %{"holds" => true}
+end
+
+defmodule MishkaAutomation.StepTypeOutputTest.Approval do
+  @moduledoc "An approval hands on the person's answer, or that nobody answered."
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepTypes.Approval,
+    output: %{"answer" => "approved", "note" => "Fine", "by" => "lena@site.test"}
+end
+
+defmodule MishkaAutomation.StepTypeOutputTest.Delay do
+  @moduledoc "A delay says nothing of what it hands on."
+  use MishkaAutomation.Test.StepTypeCase, module: MishkaAutomation.StepTypes.Delay
+end
+
+defmodule MishkaAutomation.StepTypeOutputTest do
+  @moduledoc """
+  A step type says what it hands to the next step (#63): its output shape is drawn as code, one
+  line per value with its kind and its doc, and a type that does not say has none.
+  """
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.StepType.Output
+  alias MishkaAutomation.StepTypes
+
+  test "every core step type keeps the contract" do
+    for module <- StepTypes.Core.types() do
+      MishkaAutomation.Test.StepTypeCase.check_names!(module)
+      MishkaAutomation.Test.StepTypeCase.check_output!(module, nil)
+    end
+
+    assert Enum.count(StepTypes.Core.types(), &Output.of/1) == 4
+  end
+
+  test "the output is drawn as code, a value per line with its kind and doc" do
+    code = Output.code(StepTypes.Http)
+
+    assert code =~ ~r/"status": number,\s+\/\/ The status code, like 200\./
+    assert code =~ ~s("body": any)
+    assert String.starts_with?(code, "{") and String.ends_with?(code, "}")
+    assert Output.code(StepTypes.Delay) == nil
+    assert Output.entries(nil) == []
+  end
+end

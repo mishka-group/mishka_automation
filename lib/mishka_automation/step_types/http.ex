@@ -74,6 +74,21 @@ defmodule MishkaAutomation.StepTypes.Http do
     defp address(attrs), do: Net.url_setting(attrs)
   end
 
+  defmodule Output do
+    @moduledoc "What an HTTP step hands on: the answer of the server."
+    use GuardedStruct
+
+    guardedstruct do
+      field :status, integer(), derives: "validate(integer)", doc: "The status code, like 200."
+      dynamic_field :headers, doc: "The answer's headers, by name."
+      field :body, any(), doc: "The body: text, or decoded when it is JSON."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "The answer of the server."
+  def output, do: Output
+
   @impl MishkaAutomation.StepType
   def label, do: gettext("Call a web address")
 
