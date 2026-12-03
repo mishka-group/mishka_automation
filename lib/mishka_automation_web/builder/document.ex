@@ -724,9 +724,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   # Whether the pipes lead from the group `start` to the group `target`.
   defp reaches?(document, start, target) do
-    next = Enum.group_by(document.edges, &field(&1, :from), &field(&1, :to))
-    reaches?(next, [start], target, %{})
+    document.edges
+    |> Enum.group_by(&field(&1, :from), &field(&1, :to))
+    |> leads_to?(start, target)
   end
+
+  @doc """
+  Whether `next` (each group's key to the keys its pipes go to) leads from the group `start` to
+  the group `target`.
+  """
+  @spec leads_to?(%{optional(String.t()) => [String.t()]}, String.t(), String.t()) :: boolean()
+  def leads_to?(next, start, target), do: reaches?(next, [start], target, %{})
 
   defp reaches?(_next, [], _target, _seen), do: false
   defp reaches?(_next, [target | _rest], target, _seen), do: true

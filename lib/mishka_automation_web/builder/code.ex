@@ -255,19 +255,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
       |> Enum.reject(fn {_pipe, m} -> m == n end)
       |> Enum.group_by(fn {pipe, _m} -> pipe["from"] end, fn {pipe, _m} -> pipe["to"] end)
 
-    reaches?(next, [to], from, %{})
+    Document.leads_to?(next, to, from)
   end
 
   defp closes_ring?(_pipe, _n, _pipes), do: false
-
-  defp reaches?(_next, [], _target, _seen), do: false
-  defp reaches?(_next, [target | _rest], target, _seen), do: true
-
-  defp reaches?(next, [id | rest], target, seen) when is_map_key(seen, id),
-    do: reaches?(next, rest, target, seen)
-
-  defp reaches?(next, [id | rest], target, seen),
-    do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   defp loop_ceiling do
     %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
