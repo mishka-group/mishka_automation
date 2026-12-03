@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
   alias MishkaCmsBuilder.Graph
 
-  @first ~w(id key name type group from to on label tone trigger meta inputs limits groups steps pipes)
+  @first ~w(id key name type group from to on label tone meta trigger inputs limits groups steps pipes)
   @air 330
 
   @doc "The draft of `document` as pretty JSON, keys in a fixed order."
@@ -543,15 +543,23 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp finding(message, line, target \\ nil), do: %{message: message, line: line, target: target}
 
   # The line where `"key": "value"` stands in the text (any value when `value` is nil), or nil.
+  # Each line is read with one fixed pattern, so no pattern is made from the text.
   defp line_of(_text, _key, ""), do: nil
 
   defp line_of(text, key, value) do
-    value = if is_nil(value), do: "", else: ~s("#{Regex.escape(to_string(value))}")
-    pattern = Regex.compile!(~s("#{Regex.escape(key)}"\\s*:\\s*) <> value, "i")
+    wanted = value && String.downcase(to_string(value))
 
-    case Regex.run(pattern, text, return: :index) do
-      [{at, _length} | _rest] -> line_at(text, at)
-      nil -> nil
+    text
+    |> String.split("\n")
+    |> Enum.find_index(&pair?(&1, key, wanted))
+    |> then(&(&1 && &1 + 1))
+  end
+
+  defp pair?(line, key, wanted) do
+    case Regex.run(~r/"([^"]+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)")?/, line) do
+      [_all, ^key | _rest] when is_nil(wanted) -> true
+      [_all, ^key, found] -> String.downcase(found) == wanted
+      _other -> false
     end
   end
 
