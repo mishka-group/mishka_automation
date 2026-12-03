@@ -1,0 +1,584 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Code do
+  @moduledoc """
+  The workflow builder's code (#33): the draft as JSON, written by hand and read back.
+
+  `code/2` is the draft exactly as `MishkaAutomationWeb.Builder.Document.save/2` writes it
+  (`MishkaAutomationWeb.Builder.Document.to_draft/1`), `metadata` included, pretty-printed with a
+  fixed key order, so pasting it back gives the same workflow. `from_code/3` reads it back:
+
+    1. `Jason.decode/1`; text that is not JSON is one finding on the line where reading stopped;
+    2. `MishkaAutomation.Workflow.Draft.builder/1`, the guarded shape the workflow keeps, whose
+       errors name their group, step or pipe;
+    3. the rules the canvas itself never breaks: every step type is installed, a step's settings
+       the text changed build with the step type's own settings, and every loop has a cap;
+    4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
+       the text gives no place goes to the right of the others.
+
+  Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
+  `"key"` or its pipe's `"from"`, found in the text) and the part of the canvas it names. What
+  the draft would not publish with (a step not set up yet, a group with no way in) is not a
+  finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
+
+  `part_code/3` and `from_part_code/4` do the same for one chosen part, for the code drawer under
+  the canvas: a step, a group, a pipe or the trigger as JSON, read back into the smallest ops
+  (`rename`, `set_data`, `set_edge`, `place`) that make it so.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Defaults, StepTypes}
+  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaCmsBuilder.Graph
+
+  @first ~w(id key name type group from to on label tone meta trigger inputs limits groups steps pipes)
+  @air 330
+
+  @doc "The draft of `document` as pretty JSON, keys in a fixed order."
+  @spec code(map(), map()) :: String.t()
+  def code(document, _ctx), do: document |> Document.to_draft() |> json()
+
+  @doc """
+  The document the Code view's `text` stands for, or every finding that stops it. `document` is
+  the one on the canvas, so a step's settings the text left as they were are not checked again.
+  """
+  @spec from_code(String.t(), map(), map()) ::
+          {:ok, map()} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
+  def from_code(text, document, _ctx) when is_binary(text) do
+    with {:ok, data} <- decode(text),
+         {:ok, _built} <- shaped(data, text),
+         :ok <- installed(data, text, Document.to_draft(document)),
+         :ok <- capped(data, text) do
+      graph(data, text)
+    end
+  end
+
+  defp decode(text) do
+    case Jason.decode(text) do
+      {:ok, %{} = data} -> {:ok, data}
+      {:ok, _other} -> {:error, [finding(gettext("The code is one JSON object, in { }."), 1)]}
+      {:error, %Jason.DecodeError{} = error} -> {:error, [not_json(text, error)]}
+    end
+  end
+
+  defp not_json(text, %Jason.DecodeError{position: position, token: token}) do
+    line = line_at(text, position)
+
+    message =
+      case token do
+        nil ->
+          gettext(
+            "Line %{line}: the code ends before it is closed. A closing bracket or quote is missing.",
+            line: line
+          )
+
+        token ->
+          gettext("Line %{line}: a comma or a closing bracket is missing before %{token}.",
+            line: line,
+            token: token
+          )
+      end
+
+    finding(message, line)
+  end
+
+  defp line_at(text, position) do
+    text
+    |> binary_part(0, min(position, byte_size(text)))
+    |> String.split("\n")
+    |> length()
+  end
+
+  defp shaped(data, text) do
+    case Draft.builder(data) do
+      {:ok, built} ->
+        {:ok, built}
+
+      {:error, errors} ->
+        found =
+          errors
+          |> List.wrap()
+          |> DraftChange.listed()
+          |> Enum.map(&located(&1, data, text))
+          |> Enum.uniq()
+
+        {:error, found}
+    end
+  end
+
+  defp located(%{"step" => step} = problem, data, text) do
+    item = part_of(data, "steps", step, "id")
+    id = item["id"] || to_string(step)
+    name = item["name"] || id
+    message = gettext(~s(Step "%{name}": %{message}), name: name, message: problem["message"])
+    finding(message, line_of(text, "id", id), {:node, id})
+  end
+
+  defp located(%{"group" => group} = problem, data, text) do
+    item = part_of(data, "groups", group, "key")
+    key = item["key"] || to_string(group)
+    name = item["name"] || key
+    message = gettext(~s(Group "%{name}": %{message}), name: name, message: problem["message"])
+    finding(message, line_of(text, "key", key), {:container, key})
+  end
+
+  defp located(%{"pipe" => n} = problem, data, text) when is_integer(n) do
+    message = gettext("Pipe %{n}: %{message}", n: n, message: problem["message"])
+    finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})
+  end
+
+  defp located(problem, _data, text) do
+    field = problem["field"] |> to_string() |> String.split(".") |> List.first()
+    finding(problem["message"], line_of(text, field, nil), nil)
+  end
+
+  # A part named by its id or key, or by its place from 1.
+  defp part_of(data, list, n, _key) when is_integer(n),
+    do: data |> items(list) |> Enum.at(n - 1) |> plain_map()
+
+  defp part_of(data, list, id, key),
+    do: data |> items(list) |> Enum.find(&(plain_map(&1)[key] == id)) |> plain_map()
+
+  defp items(data, list) do
+    case data[list] do
+      items when is_list(items) -> items
+      _none -> []
+    end
+  end
+
+  defp plain_map(%{} = map), do: map
+  defp plain_map(_other), do: %{}
+
+  defp pipe_id(data, n) do
+    case get_in(data, ["metadata", "pipe_ids"]) do
+      ids when is_list(ids) -> Enum.at(ids, n - 1) || "p#{n}"
+      _none -> "p#{n}"
+    end
+  end
+
+  # A step whose type is not installed cannot be drawn, and a step whose settings the text
+  # changed builds them with its step type, as its Setup form does.
+  defp installed(data, text, current) do
+    before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
+
+    found =
+      for %{} = step <- items(data, "steps"),
+          message = step_problem(step, before),
+          do: finding(message, line_of(text, "id", step["id"]), {:node, step["id"]})
+
+    case found do
+      [] -> :ok
+      found -> {:error, found}
+    end
+  end
+
+  defp step_problem(%{"type" => type} = step, before) do
+    name = step["name"] || step["id"]
+    settings = step["settings"] || %{}
+
+    case StepTypes.fetch(type) do
+      :error ->
+        gettext(~s(Step "%{name}": the step type "%{type}" is not installed.),
+          name: name,
+          type: type
+        )
+
+      {:ok, _module} when settings == %{} ->
+        nil
+
+      {:ok, module} ->
+        case Map.get(before, step["id"]) == settings do
+          true -> nil
+          false -> settings_problem(module, settings, name)
+        end
+    end
+  end
+
+  defp step_problem(_step, _before), do: nil
+
+  defp settings_problem(module, settings, name) do
+    case module.__step_type__().settings do
+      nil ->
+        gettext(~s(Step "%{name}": this step type takes no settings.), name: name)
+
+      settings_module ->
+        case settings_module.builder(settings) do
+          {:ok, _built} ->
+            nil
+
+          {:error, errors} ->
+            errors
+            |> List.wrap()
+            |> DraftChange.listed()
+            |> Enum.map_join(" ", & &1["message"])
+            |> then(&gettext(~s(Step "%{name}": %{message}), name: name, message: &1))
+        end
+    end
+  end
+
+  # Every loop needs a cap: a ring of pipes none of which has `max_visits` is refused on the pipe
+  # that closes it.
+  defp capped(data, text) do
+    pipes =
+      data
+      |> items("pipes")
+      |> Enum.with_index(1)
+      |> Enum.filter(fn {pipe, _n} -> is_map(pipe) and is_nil(pipe["max_visits"]) end)
+
+    case Enum.find(pipes, fn {pipe, n} -> closes_ring?(pipe, n, pipes) end) do
+      nil ->
+        :ok
+
+      {pipe, n} ->
+        max = loop_ceiling()
+
+        message =
+          gettext(
+            ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 1 to %{max}.),
+            n: n,
+            to: pipe["to"],
+            max: max
+          )
+
+        {:error, [finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})]}
+    end
+  end
+
+  defp closes_ring?(%{"from" => from, "to" => to}, n, pipes) when from != to do
+    next =
+      pipes
+      |> Enum.reject(fn {_pipe, m} -> m == n end)
+      |> Enum.group_by(fn {pipe, _m} -> pipe["from"] end, fn {pipe, _m} -> pipe["to"] end)
+
+    Document.leads_to?(next, to, from)
+  end
+
+  defp closes_ring?(_pipe, _n, _pipes), do: false
+
+  defp loop_ceiling do
+    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
+    min(max, hard)
+  end
+
+  defp graph(data, text) do
+    attrs = data |> placed() |> Document.to_graph()
+
+    case Graph.builder(attrs) do
+      {:ok, graph} ->
+        {:ok, Graph.dump(graph)}
+
+      {:error, errors} ->
+        found =
+          errors
+          |> List.wrap()
+          |> Enum.map(fn error ->
+            id = error[:id] || error[:value]
+
+            finding(
+              gettext(
+                "Two parts of the workflow have the same id. Give every step, group and pipe its own."
+              ),
+              line_of(text, "id", id) || line_of(text, "key", id),
+              nil
+            )
+          end)
+          |> Enum.uniq()
+
+        {:error, found}
+    end
+  end
+
+  # A group the text gives no place goes to the right of the groups that have one, each a column
+  # further, at the height of the highest; the rest keep theirs.
+  defp placed(data) do
+    groups = items(data, "groups")
+
+    case Enum.split_with(groups, &placed?/1) do
+      {_set, []} ->
+        data
+
+      {set, _unset} ->
+        right = set |> Enum.map(& &1["x"]) |> Enum.max(fn -> 40 - @air end)
+        top = set |> Enum.map(& &1["y"]) |> Enum.min(fn -> 40 end)
+        {groups, _x} = Enum.map_reduce(groups, right, &place(&1, &2, top))
+
+        data
+        |> Map.put("groups", groups)
+        |> Map.update("metadata", %{"placed" => true}, &Map.put(plain_map(&1), "placed", true))
+    end
+  end
+
+  defp placed?(%{"x" => x, "y" => y}) when is_integer(x) and is_integer(y), do: true
+  defp placed?(_group), do: false
+
+  defp place(%{} = group, x, top) do
+    case placed?(group) do
+      true -> {group, x}
+      false -> {Map.merge(group, %{"x" => x + @air, "y" => group["y"] || top}), x + @air}
+    end
+  end
+
+  defp place(group, x, _top), do: {group, x}
+
+  @doc """
+  The code of one part for the code drawer: a step, a group, a pipe or the trigger, as the draft
+  keeps it. `:none` when the part is not on the canvas.
+  """
+  @spec part_code(MishkaCmsCore.Builder.Kind.Document.target(), map(), map()) ::
+          {:ok, String.t()} | :none
+  def part_code(target, document, _ctx) do
+    case part(target, Document.to_draft(document)) do
+      nil -> :none
+      item -> {:ok, json(item)}
+    end
+  end
+
+  defp part({:node, "trigger"}, draft), do: draft["trigger"]
+
+  defp part({:node, id}, draft),
+    do: draft["steps"] |> Enum.find(&(&1["id"] == id)) |> drop("group")
+
+  defp part({:container, key}, draft), do: Enum.find(draft["groups"], &(&1["key"] == key))
+
+  defp part({:edge, id}, draft) do
+    draft
+    |> get_in(["metadata", "pipe_ids"])
+    |> Enum.find_index(&(&1 == id))
+    |> then(&(&1 && Enum.at(draft["pipes"], &1)))
+  end
+
+  defp part(_target, _draft), do: nil
+
+  defp drop(nil, _key), do: nil
+  defp drop(map, key), do: Map.delete(map, key)
+
+  @doc """
+  The ops that make the chosen part as `text` says, checked with the part's own guarded shape. A
+  part's id and a step's type stay: other steps read a step by its id, and another type is
+  another step.
+  """
+  @spec from_part_code(MishkaCmsCore.Builder.Kind.Document.target(), String.t(), map(), map()) ::
+          {:ok, [map()]} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
+  def from_part_code(target, text, document, _ctx) do
+    current = part(target, Document.to_draft(document))
+
+    with {:ok, data} <- decode(text),
+         :ok <- present(current),
+         {:ok, _built} <- part_shape(target, data, current, text) do
+      ops(target, data, current)
+    end
+  end
+
+  defp present(nil),
+    do: {:error, [finding(gettext("This part is no longer on the canvas."), nil)]}
+
+  defp present(_current), do: :ok
+
+  defp part_shape({:node, "trigger"}, data, _current, _text) do
+    case TriggerPart.settings_module(data) do
+      nil ->
+        trigger_type(data)
+
+      module ->
+        with {:ok, _type} <- trigger_type(data),
+             do: built(module.builder(data["settings"] || %{}), 1)
+    end
+  end
+
+  defp part_shape({:node, id}, data, current, text) do
+    with :ok <- kept(data, current, "id", id, text),
+         :ok <- kept(data, current, "type", current["type"], text),
+         {:ok, built} <-
+           built(
+             MishkaAutomation.Workflow.Step.builder(Map.put(data, "group", current["group"])),
+             1
+           ),
+         :ok <- installed(%{"steps" => [data]}, text, %{"steps" => [current]}) do
+      {:ok, built}
+    end
+  end
+
+  defp part_shape({:container, key}, data, current, text) do
+    with :ok <- kept(data, current, "key", key, text),
+         do: built(Draft.Group.builder(data), 1)
+  end
+
+  defp part_shape({:edge, _id}, data, current, text) do
+    with :ok <- kept(data, current, "from", current["from"], text),
+         :ok <- kept(data, current, "to", current["to"], text),
+         do: built(Draft.Pipe.builder(data), 1)
+  end
+
+  defp trigger_type(%{"type" => type}) when is_binary(type) do
+    case type in MishkaAutomation.Workflow.Trigger.types() do
+      true ->
+        {:ok, type}
+
+      false ->
+        {:error,
+         [finding(gettext(~s(There is no way to start called "%{type}".), type: type), 1)]}
+    end
+  end
+
+  defp trigger_type(_data), do: {:error, [finding(gettext(~s(The trigger needs its "type".)), 1)]}
+
+  defp kept(data, current, key, value, text) do
+    case Map.get(data, key, value) == value do
+      true ->
+        :ok
+
+      false ->
+        message =
+          gettext(~s("%{key}" stays "%{value}" here. Other parts name it by it.),
+            key: key,
+            value: current[key] || value
+          )
+
+        {:error, [finding(message, line_of(text, key, nil) || 1)]}
+    end
+  end
+
+  defp built({:ok, built}, _line), do: {:ok, built}
+
+  defp built({:error, errors}, line) do
+    found =
+      errors
+      |> List.wrap()
+      |> DraftChange.listed()
+      |> Enum.map(&finding(&1["message"], line))
+
+    {:error, found}
+  end
+
+  defp ops({:node, "trigger"}, data, _current) do
+    {:ok,
+     [%{"kind" => "set_data", "id" => TriggerPart.id(), "path" => ["trigger"], "value" => data}]}
+  end
+
+  defp ops({:node, id}, data, current) do
+    data_ops =
+      for key <- ~w(settings timeout_seconds retry note),
+          Map.get(data, key) != Map.get(current, key),
+          do: %{"kind" => "set_data", "id" => id, "path" => [key], "value" => Map.get(data, key)}
+
+    {:ok, rename(id, data["name"], current["name"]) ++ data_ops}
+  end
+
+  defp ops({:container, key}, data, current) do
+    data_ops =
+      for field <- ~w(mode rules place),
+          Map.get(data, field) != Map.get(current, field),
+          do: %{
+            "kind" => "set_data",
+            "id" => key,
+            "path" => [field],
+            "value" => Map.get(data, field)
+          }
+
+    place =
+      case {data["x"], data["y"]} do
+        {x, y} when is_integer(x) and is_integer(y) ->
+          moved(key, {x, y}, {current["x"], current["y"]})
+
+        _unplaced ->
+          []
+      end
+
+    {:ok, rename(key, data["name"], current["name"]) ++ data_ops ++ place}
+  end
+
+  defp ops({:edge, id}, data, current) do
+    edge =
+      for field <- ~w(on tone max_visits),
+          Map.get(data, field) != Map.get(current, field),
+          into: %{},
+          do: {field, Map.get(data, field)}
+
+    edge =
+      case data["label"] != current["label"] or Map.has_key?(edge, "max_visits") do
+        true -> Map.put(edge, "label", Document.pipe_label(data))
+        false -> edge
+      end
+
+    edge_ops = if edge == %{}, do: [], else: [%{"kind" => "set_edge", "id" => id, "item" => edge}]
+
+    data_ops =
+      for {field, key} <- [{"label", "name"}, {"condition", "condition"}, {"at_cap", "at_cap"}],
+          Map.get(data, field) != Map.get(current, field),
+          do: %{
+            "kind" => "set_data",
+            "id" => id,
+            "path" => [key],
+            "value" => Map.get(data, field)
+          }
+
+    {:ok, edge_ops ++ data_ops}
+  end
+
+  defp moved(_key, same, same), do: []
+  defp moved(key, {x, y}, _was), do: [%{"kind" => "place", "id" => key, "x" => x, "y" => y}]
+
+  defp rename(_id, same, same), do: []
+
+  defp rename(id, name, _current) when is_binary(name),
+    do: [%{"kind" => "rename", "id" => id, "label" => name}]
+
+  defp rename(_id, _name, _current), do: []
+
+  defp finding(message, line, target \\ nil), do: %{message: message, line: line, target: target}
+
+  # The line where `"key": "value"` stands in the text (any value when `value` is nil), or nil.
+  # Each line is read with one fixed pattern, so no pattern is made from the text.
+  defp line_of(_text, _key, ""), do: nil
+
+  defp line_of(text, key, value) do
+    wanted = value && String.downcase(to_string(value))
+
+    text
+    |> String.split("\n")
+    |> Enum.find_index(&pair?(&1, key, wanted))
+    |> then(&(&1 && &1 + 1))
+  end
+
+  defp pair?(line, key, wanted) do
+    case Regex.run(~r/"([^"]+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)")?/, line) do
+      [_all, ^key | _rest] when is_nil(wanted) -> true
+      [_all, ^key, found] -> String.downcase(found) == wanted
+      _other -> false
+    end
+  end
+
+  # The line of the `n`th pipe's `"from"` after `"pipes"`.
+  defp pipe_line(text, n) do
+    with [{start, _length}] <- Regex.run(~r/"pipes"\s*:/, text, return: :index),
+         rest = binary_part(text, start, byte_size(text) - start),
+         [{at, _length}] <- rest |> scan(~r/"from"\s*:/) |> Enum.at(n - 1) do
+      line_at(text, start + at)
+    else
+      _none -> nil
+    end
+  end
+
+  defp scan(text, pattern), do: Regex.scan(pattern, text, return: :index)
+
+  defp json(value), do: value |> ordered() |> Jason.encode!(pretty: true)
+
+  defp ordered(%{} = map) when not is_struct(map) do
+    pairs =
+      map
+      |> Enum.map(fn {key, value} -> {to_string(key), ordered(value)} end)
+      |> Enum.sort_by(fn {key, _value} -> {rank(key), key} end)
+
+    Jason.OrderedObject.new(pairs)
+  end
+
+  defp ordered(list) when is_list(list), do: Enum.map(list, &ordered/1)
+  defp ordered(value), do: value
+
+  defp rank(key), do: Enum.find_index(@first, &(&1 == key)) || length(@first)
+end

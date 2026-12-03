@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     %{id: id, site_id: site} = socket.assigns.workflow
     actor = socket.assigns.context.actor
 
-    assign_async(socket, :history, fn ->
+    MishkaGervaz.Messages.assign_async(socket, :history, fn ->
       case MishkaAutomation.level_history(id, actor: actor, tenant: site, load: [by: [:email]]) do
         {:ok, rows} -> {:ok, %{history: rows}}
         {:error, reason} -> {:error, reason}

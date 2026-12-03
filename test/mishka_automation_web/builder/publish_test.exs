@@ -7,7 +7,9 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
 
   alias MishkaAutomation.Builder.{Publish, RollBack}
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.PublishRail
+  import Phoenix.LiveViewTest
+
+  alias MishkaAutomationWeb.Builder.{Document, PublishRail}
   alias MishkaCmsBuilder.Graph
 
   @draft %{
@@ -120,6 +122,22 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
              )
 
     assert [%{"id" => "wait"}] = draft["steps"]
+  end
+
+  test "the Publish tab is the checks and one button that asks the builder to publish", ctx do
+    {:ok, %{document: graph}} = Document.load(%{id: ctx.workflow.id, actor: ctx.admin})
+
+    html =
+      render_component(PublishRail,
+        id: "publish",
+        session: %{document: graph, resource_id: ctx.workflow.id},
+        current_user: ctx.admin
+      )
+
+    assert html =~ "Before you publish v1"
+    assert html =~ ~s(phx-click="stage_publish")
+    refute html =~ "version-row"
+    refute html =~ "roll-back"
   end
 
   test "the checks read the draft: an outside step with nobody asked is a warning" do

@@ -49,13 +49,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   def read(socket, :activity) do
     %{id: id, site_id: site} = socket.assigns.workflow
     actor = socket.assigns.context.actor
-    assign_async(socket, :activity, fn -> answer(:activity, Page.activity(id, site, actor)) end)
+
+    MishkaGervaz.Messages.assign_async(socket, :activity, fn ->
+      answer(:activity, Page.activity(id, site, actor))
+    end)
   end
 
   def read(socket, :latest) do
     %{id: id, site_id: site} = socket.assigns.workflow
     actor = socket.assigns.context.actor
-    assign_async(socket, :latest, fn -> answer(:latest, Page.latest_runs(id, site, actor, 5)) end)
+
+    MishkaGervaz.Messages.assign_async(socket, :latest, fn ->
+      answer(:latest, Page.latest_runs(id, site, actor, 5))
+    end)
   end
 
   def read(socket, _unknown), do: socket

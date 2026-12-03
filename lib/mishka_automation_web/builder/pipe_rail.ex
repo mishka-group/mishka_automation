@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Builder.PipeRule
+  alias MishkaAutomation.{Defaults, Shapes}
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 
@@ -30,6 +31,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       |> assign(assigns)
       |> assign(:pipe, chosen(assigns.session))
       |> assign(:names, Map.new(graph.containers, &{&1.id, &1.label}))
+      |> keep_rule()
 
     {:ok, new_socket}
   end
@@ -42,6 +44,21 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   end
 
   defp chosen(_session), do: nil
+
+  # The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
+  # from the session does not start it over under the person typing.
+  defp keep_rule(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :rule, nil)
+  defp keep_rule(%{assigns: %{pipe: %{id: id}, rule: %{subject: id}}} = socket), do: socket
+
+  defp keep_rule(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
+    assign(socket, :rule, %{
+      token: session.token,
+      actor: assigns[:current_user],
+      workflow_id: session.resource_id,
+      subject: pipe.id,
+      rule: PipeRule.text(pipe.condition)
+    })
+  end
 
   @impl true
   def handle_event(event, params, socket), do: {:noreply, edit(socket, event, params)}
@@ -135,6 +152,17 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       <div class="px-4 py-3">
         <.card pipe={@pipe} target={@myself} />
       </div>
+
+      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="pipe-rule">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"pipe-rule-#{@pipe.id}"}
+          resource={PipeRule}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@rule}
+        />
+      </div>
     </div>
     """
   end
@@ -145,7 +173,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
   def describe(graph, edge) do
-    data = edge.data || %{}
+    data = Shapes.to_data(edge.data || %{})
     names = Map.new(graph.containers, &{&1.id, &1.label})
 
     %{
@@ -156,6 +184,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       to_name: names[edge.to] || edge.to,
       pill: pill_words(edge, data),
       rule: rule(data["condition"], edge.max_visits),
+      condition: data["condition"],
       cap: edge.max_visits
     }
   end

@@ -107,6 +107,33 @@ defmodule MishkaAutomation.StepTypesTest do
                settings(Http, %{"url" => @public, "method" => "post"})
     end
 
+    test "a header named like an atom the app knows stays a string, and is accepted twice" do
+      known = [:accept, :host, :method]
+      headers = Map.new(known, &{Atom.to_string(&1), "text/plain"})
+
+      assert {:ok, %Http.Settings{headers: first}} =
+               Http.Settings.builder(%{"url" => @public, "headers" => headers})
+
+      assert first == headers
+
+      stored = MishkaAutomation.Shapes.to_data(%{"url" => @public, "headers" => first})
+
+      assert {:ok, %Http.Settings{headers: ^headers}} = Http.Settings.builder(stored)
+
+      [value] =
+        for %{"value" => value} <-
+              MishkaAutomation.Builder.Typed.ops(
+                MishkaAutomation.Builder.StepSetup,
+                "fetch",
+                %{"settings" => %{"url" => @public, "headers" => Jason.encode!(headers)}},
+                %{settings_module: Http.Settings}
+              ),
+            do: value
+
+      assert value["headers"] == headers
+      assert {:ok, %Http.Settings{headers: ^headers}} = Http.Settings.builder(value)
+    end
+
     test "passes the answer on and sends the step's key on a write" do
       Req.Test.stub(Net, fn conn ->
         assert Plug.Conn.get_req_header(conn, "idempotency-key") == ["run-1:step-a:1"]

@@ -35,6 +35,11 @@ defmodule MishkaAutomation.StepTypes.ForEach do
   def label, do: gettext("For each")
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do: %{items: gettext("The list it goes through")}
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Runs the steps after it once for each item of a list.")
 
   @impl Jido.Action

@@ -41,6 +41,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
   made; `problems/2` is what the draft as it stands would not publish with.
 
+  The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
+  shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
+  the pipe's two groups (`splice/4`), and a copied step (paste, duplicate) gets the next free id
+  of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
+  copied from).
+
   The latest run of the workflow is drawn over the canvas (`topics/1`, `overlay/3`, through
   `MishkaAutomationWeb.Builder.Live`).
 
@@ -55,7 +61,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Defaults, Plugins, StepTypes, Workflow}
+  alias MishkaAutomation.{Defaults, Plugins, Shapes, StepTypes, Workflow}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
@@ -114,10 +120,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
       title: workflow.name,
       crumbs: [{gettext("Automation"), @base}, {gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
-      hint:
-        gettext(
-          "Drag a group by its title. Drop steps into a group. A pipe carries the result to the next group."
-        ),
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
@@ -440,7 +442,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp trigger([], kept), do: TriggerPart.of_draft(kept)
 
   defp group(container) do
-    data = plain(field(container, :data))
+    data = stored(field(container, :data))
 
     %{
       "key" => field(container, :id),
@@ -457,7 +459,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp step(node) do
-    data = plain(field(node, :data))
+    data = stored(field(node, :data))
 
     %{
       "id" => field(node, :id),
@@ -473,7 +475,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp pipe(edge) do
-    data = plain(field(edge, :data))
+    data = stored(field(edge, :data))
 
     %{
       "from" => field(edge, :from),
@@ -722,9 +724,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   # Whether the pipes lead from the group `start` to the group `target`.
   defp reaches?(document, start, target) do
-    next = Enum.group_by(document.edges, &field(&1, :from), &field(&1, :to))
-    reaches?(next, [start], target, %{})
+    document.edges
+    |> Enum.group_by(&field(&1, :from), &field(&1, :to))
+    |> leads_to?(start, target)
   end
+
+  @doc """
+  Whether `next` (each group's key to the keys its pipes go to) leads from the group `start` to
+  the group `target`.
+  """
+  @spec leads_to?(%{optional(String.t()) => [String.t()]}, String.t(), String.t()) :: boolean()
+  def leads_to?(next, start, target), do: reaches?(next, [start], target, %{})
 
   defp reaches?(_next, [], _target, _seen), do: false
   defp reaches?(_next, [target | _rest], target, _seen), do: true
@@ -736,6 +746,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   @impl true
+  def new_node(%{copy_of: from} = node, document, _ctx),
+    do: node |> plain() |> Map.put("id", from) |> copy(document)
+
   def new_node(%{type: type} = entry, document, _ctx) do
     case StepTypes.fetch(type) do
       {:ok, _module} ->
@@ -759,6 +772,36 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
+  # A copy of a step (paste, duplicate): the same type and data under the next free id of its
+  # own (`fetch` → `fetch_2`), named "… copy". The trigger is never copied: a workflow has one.
+  defp copy(%{"type" => type} = node, document) when is_binary(type) do
+    case TriggerPart.trigger?(node) do
+      true ->
+        {:error,
+         gettext("A workflow has one trigger. Choose another way to start in the library.")}
+
+      false ->
+        taken =
+          MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+
+        label = gettext("%{name} copy", name: node["label"] || node["id"])
+
+        copied =
+          node
+          |> Map.take(~w(type line icon tone data))
+          |> Map.merge(%{
+            "id" => node["id"] |> copy_base() |> free_name(taken),
+            "label" => String.slice(label, 0, @step_name)
+          })
+
+        {:ok, copied}
+    end
+  end
+
+  defp copy(_node, _document), do: {:error, gettext("This is not a step.")}
+
+  defp copy_base(id), do: String.replace(to_string(id), ~r/_\d+$/, "")
+
   # A step id is the type's last word, then the first free number: `http`, `http_2`. A group's
   # key or a pipe's id is taken too, since every part of the canvas has its own id.
   defp step_id(type, document) do
@@ -775,56 +818,118 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def code(document, ctx) do
-    draft = to_draft(document)
-    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
-    meta = plain(field(document, :meta))["draft"] || %{}
+  defdelegate code(document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-    [
-      "workflow: #{title(ctx, meta)}",
-      "level: #{get_in(meta, ["limits", "level"]) || 2}",
-      "trigger: #{draft["trigger"]["type"]}",
-      "groups:",
-      Enum.map(draft["groups"], &group_code(&1, draft["steps"])),
-      "pipes:",
-      Enum.map(draft["pipes"], &pipe_code(&1, names))
-    ]
-    |> List.flatten()
-    |> Enum.join("\n")
-  end
+  @impl true
+  defdelegate from_code(text, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-  defp title(_ctx, %{"meta" => %{"name" => name}}) when is_binary(name), do: name
-  defp title(%{id: id}, _meta), do: id
+  @impl true
+  defdelegate part_code(target, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
-  defp group_code(group, steps) do
-    [
-      "  - #{group["name"]} (#{group["mode"]})"
-      | for step <- steps, step["group"] == group["key"] do
-          "      - #{step["name"]}: #{step["type"]}, #{step_guard(step)}"
-        end
-    ]
-  end
-
-  defp step_guard(step) do
-    attempts = get_in(step, ["retry", "max_attempts"]) || 3
-    timeout = step["timeout_seconds"] || 300
-    gettext("%{seconds} s, %{attempts} tries", seconds: timeout, attempts: attempts)
-  end
-
-  defp pipe_code(pipe, names) do
-    words = "  - #{names[pipe["from"]]} -> #{names[pipe["to"]]}"
-
-    case pipe["label"] do
-      nil -> words
-      label -> words <> ~s( when "#{label}")
-    end
-  end
+  @impl true
+  defdelegate from_part_code(target, text, document, ctx), to: MishkaAutomationWeb.Builder.Code
 
   @impl true
   defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live
 
   @impl true
   defdelegate overlay(message, overlay, ctx), to: MishkaAutomationWeb.Builder.Live
+
+  @doc """
+  A step put on a pipe A→B, from the library or out of a group, becomes its own group between
+  the two: the pipe goes into the new group and keeps its id, its condition and its words, and a
+  plain pipe goes on from the new group to B. The new group sits halfway between A and B and is
+  named after the step. A loop's pipe is refused: a step for a loop goes into one of the loop's
+  groups. A trigger tile is refused: the workflow has one trigger, in its first group.
+  """
+  @impl true
+  def splice(entry_or_node, edge, document, ctx) do
+    edge = plain(edge)
+
+    cond do
+      is_integer(edge["max_visits"]) or to_string(edge["tone"]) == "loop" ->
+        {:error, gettext("Put the step in a group of the loop instead.")}
+
+      match?(%{trigger: _}, entry_or_node) or entry_or_node == TriggerPart.id() ->
+        {:error,
+         gettext("The trigger stays at the start of the first group. Choose a step to put here.")}
+
+      true ->
+        spliced(entry_or_node, edge, document, ctx)
+    end
+  end
+
+  defp spliced(entry_or_node, edge, document, ctx) do
+    with {:ok, step_ops, step} <- splice_step(entry_or_node, document, ctx) do
+      key = splice_key(step, document)
+      {x, y} = between(document, edge["from"], edge["to"])
+
+      group = %{
+        "kind" => "add_container",
+        "item" => %{
+          "id" => key,
+          "label" => String.slice(step["label"] || key, 0, @group_name),
+          "badge" => mode_label("in_order"),
+          "x" => x,
+          "y" => y,
+          "data" => %{"mode" => "in_order", "rules" => %{}}
+        }
+      }
+
+      ops =
+        [group | Enum.map(step_ops, &Map.put(&1, "container", key))] ++
+          [
+            %{"kind" => "set_edge", "id" => edge["id"], "item" => %{"to" => key}},
+            %{
+              "kind" => "add_edge",
+              "item" => %{"from" => key, "to" => edge["to"], "tone" => "plain"}
+            }
+          ]
+
+      {:ops, ops, gettext(~s(Put "%{step}" on the pipe), step: step["label"] || key)}
+    end
+  end
+
+  defp splice_step(id, document, _ctx) when is_binary(id) do
+    case Enum.find(document.nodes, &(field(&1, :id) == id)) do
+      nil ->
+        {:error, gettext("That is no longer on the canvas.")}
+
+      node ->
+        {:ok, [%{"kind" => "move_node", "id" => id}],
+         %{"id" => id, "label" => field(node, :label)}}
+    end
+  end
+
+  # The builder hands the node a library entry already made (`new_node/3`'s answer); a palette
+  # entry itself is made here.
+  defp splice_step(%{"id" => id, "type" => type} = node, _document, _ctx)
+       when is_binary(id) and is_binary(type),
+       do: {:ok, [%{"kind" => "add_node", "item" => node}], node}
+
+  defp splice_step(entry, document, ctx) do
+    with {:ok, node} <- new_node(entry, document, ctx) do
+      {:ok, [%{"kind" => "add_node", "item" => node}], node}
+    end
+  end
+
+  # A new group's key is its step's id with `_group`, or the first free one after it.
+  defp splice_key(step, document) do
+    taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+
+    step["id"]
+    |> to_string()
+    |> String.slice(0, 16)
+    |> Kernel.<>("_group")
+    |> free_name(MapSet.put(taken, step["id"]))
+  end
+
+  defp between(document, from, to) do
+    places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
+    {ax, ay} = Map.get(places, from, {0, 0})
+    {bx, by} = Map.get(places, to, {ax + 660, ay})
+    Layout.clamp(div(ax + bx, 2), div(ay + by, 2))
+  end
 
   defp item_id(item) do
     case plain(item) do
@@ -843,6 +948,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp text(map, key), do: stringified(map)[key]
+
+  # An item's data as the draft keeps it: text keys all the way down. The graph keeps what an op
+  # put there with the keys it came with, and an op's value may carry atom keys (a header named
+  # `accept` once `:accept` exists), which the step type's check would refuse.
+  defp stored(data), do: data |> plain() |> Shapes.to_data()
 
   defp plain(nil), do: %{}
   defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()

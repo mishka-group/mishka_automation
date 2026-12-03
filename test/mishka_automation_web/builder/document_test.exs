@@ -72,7 +72,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, loaded} = Document.load(ctx(ctx))
     assert %Graph{} = graph = loaded.document
     assert loaded.title == "Publish a post"
-    assert loaded.hint =~ "Drag a group by its title."
 
     assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
              graph.containers
@@ -410,15 +409,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   defp plain_with(plain, id), do: %{plain | nodes: [%{id: id} | plain.nodes]}
 
-  test "the code view lists the groups, their steps and the pipes", ctx do
-    {:ok, %{document: graph}} = Document.load(ctx(ctx))
-    code = Document.code(graph, ctx(ctx))
-
-    assert code =~ "Collect (in_order)"
-    assert code =~ "Fetch the page: http"
-    assert code =~ ~s(Decide -> Collect when "Redo")
-  end
-
   test "a save is a span with its outcome", ctx do
     ref =
       :telemetry_test.attach_event_handlers(self(), [
@@ -432,5 +422,55 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     assert_received {[:mishka_cms, :automation_builder, :save, :stop], ^ref, _measure,
                      %{workflow_id: ^id, outcome: :saved}}
+  end
+
+  test "a header named like an atom the app knows stays text in the draft, with no problem",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    _known = [:accept, :host]
+    settings = %{"url" => "https://example.com", "headers" => %{"accept" => "text/plain"}}
+
+    {:ok, op} =
+      MishkaCmsBuilder.Graph.Op.build(%{
+        "kind" => "set_data",
+        "id" => "fetch",
+        "path" => ["settings"],
+        "value" => settings
+      })
+
+    {:ok, changed} = MishkaCmsBuilder.Graph.Op.apply_to(op, graph)
+
+    for _twice <- 1..2 do
+      fetch = Enum.find(Document.to_draft(changed)["steps"], &(&1["id"] == "fetch"))
+      assert fetch["settings"]["headers"] == %{"accept" => "text/plain"}
+      refute Enum.any?(Document.problems(changed, %{}), &(&1[:node] == "fetch"))
+    end
+  end
+
+  test "a copied step keeps its type and data under the next free id, named a copy", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    plain = Graph.dump(graph)
+    fetch = Enum.find(plain.nodes, &(&1.id == "fetch"))
+
+    assert {:ok, %{"id" => "fetch_2", "label" => "Fetch the page copy", "type" => "http"} = copy} =
+             Document.new_node(Map.put(fetch, :copy_of, "fetch"), plain, %{})
+
+    assert copy["data"]["settings"] == %{"url" => "https://example.com"}
+
+    assert {:ok, %{"id" => "fetch_3"}} =
+             Document.new_node(
+               Map.put(fetch, :copy_of, "fetch_2"),
+               plain_with(plain, "fetch_2"),
+               %{}
+             )
+
+    assert Regex.match?(~r/^[a-z][a-z0-9_]*$/, copy["id"])
+
+    trigger = Enum.find(plain.nodes, &(&1.id == "trigger"))
+
+    assert {:error, sentence} =
+             Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
+
+    assert sentence =~ "one trigger"
   end
 end
