@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.WorkflowRail do
+  @moduledoc """
+  The Workflow tab of the workflow builder's rail (#33): what the rail shows while nothing is
+  chosen on the canvas. It says how the workflow starts (its trigger, with a press that chooses
+  the trigger to set it up), how long one run may take (the workflow's own limit, or the site's
+  when it has none), and how the canvas is used. Choosing a step, a group or a pipe opens its own
+  tab in this one's place.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Builder.{StepRail, TriggerPart}
+  alias MishkaAutomationWeb.Components
+
+  @impl true
+  def update(assigns, socket) do
+    session = assigns.session
+    node = Enum.find(session.document.nodes, &TriggerPart.trigger?/1)
+    trigger = if node, do: TriggerPart.of_node(node), else: %{"type" => "manual"}
+
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign(:trigger, trigger)
+      |> assign(:limit, limit(node && TriggerPart.run_limit(node), session))
+      |> assign(:counts, counts(session.document))
+
+    {:ok, new_socket}
+  end
+
+  defp limit(seconds, _session) when is_integer(seconds),
+    do: %{words: StepRail.duration(seconds), own?: true}
+
+  defp limit(nil, session), do: %{words: StepRail.site_limit(session), own?: false}
+
+  defp counts(graph) do
+    %{
+      groups: length(graph.containers),
+      steps: Enum.count(graph.nodes, &(not TriggerPart.trigger?(&1))),
+      pipes: length(graph.edges)
+    }
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div id={@id} data-testid="workflow-rail" class="flex flex-col">
+      <div class="border-b border-[#f0efea] px-4 py-3.5">
+        <h3 class="m-0 text-[14px] font-bold text-[#17161a]">{gettext("Workflow")}</h3>
+        <p
+          class="m-0 mt-1 text-[11.5px] font-semibold text-[#6f6d68]"
+          data-testid="workflow-rail-counts"
+        >
+          {ngettext("1 group", "%{count} groups", @counts.groups)} · {ngettext(
+            "1 step",
+            "%{count} steps",
+            @counts.steps
+          )} · {ngettext("1 pipe", "%{count} pipes", @counts.pipes)}
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-4 px-4 py-4">
+        <section>
+          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
+            {gettext("Starts")}
+          </h4>
+          <button
+            type="button"
+            data-testid="workflow-rail-trigger"
+            phx-click="select"
+            phx-value-type="node"
+            phx-value-id={TriggerPart.id()}
+            class="flex w-full items-center gap-[9px] rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2.5 text-left hover:bg-[#faf9f6] focus-visible:outline-2 focus-visible:outline-[#6d69e6]"
+          >
+            <span class="grid size-7 flex-none place-items-center rounded-lg bg-[#efeefb] text-[#4a46b8]">
+              <Components.glyph name={TriggerPart.icon(@trigger["type"])} size={15} stroke="1.7" />
+            </span>
+            <span class="block min-w-0 flex-1">
+              <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                {TriggerPart.label(@trigger["type"])}
+              </span>
+              <span class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+                {TriggerPart.line(@trigger)}
+              </span>
+            </span>
+            <span class="flex-none text-[11px] font-bold text-[#4a46b8]">{gettext("Set it up")}</span>
+          </button>
+        </section>
+
+        <section>
+          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
+            {gettext("One run may take")}
+          </h4>
+          <p class="m-0 text-[12.5px] font-semibold text-[#17161a]" data-testid="workflow-rail-limit">
+            {@limit.words}
+          </p>
+          <p class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
+            {if @limit.own?,
+              do: gettext("This workflow's own limit. Change it where the trigger is set up."),
+              else:
+                gettext("The site's limit. Give this workflow its own where the trigger is set up.")}
+          </p>
+        </section>
+
+        <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-[#5c5a54]">
+          <li data-testid="workflow-rail-hint">
+            {gettext("Drag a group by its title. Drop steps from the library into a group.")}
+          </li>
+          <li data-testid="workflow-rail-hint">
+            {gettext(
+              "Draw a pipe from a group's side to the next group. Press a step, a group or a pipe to set it up here."
+            )}
+          </li>
+        </ul>
+      </div>
+    </div>
+    """
+  end
+end

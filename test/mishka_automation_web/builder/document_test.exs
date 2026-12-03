@@ -72,7 +72,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, loaded} = Document.load(ctx(ctx))
     assert %Graph{} = graph = loaded.document
     assert loaded.title == "Publish a post"
-    assert loaded.hint =~ "Drag a group by its title."
 
     assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
              graph.containers
