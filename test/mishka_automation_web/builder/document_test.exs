@@ -453,13 +453,13 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     fetch = Enum.find(plain.nodes, &(&1.id == "fetch"))
 
     assert {:ok, %{"id" => "fetch_2", "label" => "Fetch the page copy", "type" => "http"} = copy} =
-             Document.new_node(%{copy: fetch}, plain, %{})
+             Document.new_node(Map.put(fetch, :copy_of, "fetch"), plain, %{})
 
     assert copy["data"]["settings"] == %{"url" => "https://example.com"}
 
     assert {:ok, %{"id" => "fetch_3"}} =
              Document.new_node(
-               %{copy: %{fetch | id: "fetch_2"}},
+               Map.put(fetch, :copy_of, "fetch_2"),
                plain_with(plain, "fetch_2"),
                %{}
              )
@@ -467,7 +467,10 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert Regex.match?(~r/^[a-z][a-z0-9_]*$/, copy["id"])
 
     trigger = Enum.find(plain.nodes, &(&1.id == "trigger"))
-    assert {:error, sentence} = Document.new_node(%{copy: trigger}, plain, %{})
+
+    assert {:error, sentence} =
+             Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
+
     assert sentence =~ "one trigger"
   end
 end

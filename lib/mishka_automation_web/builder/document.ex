@@ -44,7 +44,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
   shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
   the pipe's two groups (`splice/4`), and a copied step (paste, duplicate) gets the next free id
-  of its own and "copy" in its name (`new_node/3` with `%{copy: node}`).
+  of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
+  copied from).
 
   The latest run of the workflow is drawn over the canvas (`topics/1`, `overlay/3`, through
   `MishkaAutomationWeb.Builder.Live`).
@@ -737,6 +738,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   @impl true
+  def new_node(%{copy_of: from} = node, document, _ctx),
+    do: node |> plain() |> Map.put("id", from) |> copy(document)
+
   def new_node(%{type: type} = entry, document, _ctx) do
     case StepTypes.fetch(type) do
       {:ok, _module} ->
@@ -757,8 +761,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   def new_node(%{trigger: type}, document, _ctx), do: TriggerPart.set(type, document)
-
-  def new_node(%{copy: node}, document, _ctx), do: copy(plain(node), document)
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
