@@ -105,6 +105,22 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:error, [%{line: 1}]} = Code.from_code("[1, 2]", document, %{})
   end
 
+  test "a bare word is said where it stands, and only text cut short ends before it is closed" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    line =
+      text |> String.split("\n") |> Enum.find_index(&(&1 =~ ~s("name": "Collect"))) |> Kernel.+(1)
+
+    word = edit(text, ~s("name": "Collect"), ~s("name": Collect))
+    assert {:error, [%{line: ^line, message: said}]} = Code.from_code(word, document, %{})
+    assert said =~ "not JSON from here on"
+
+    cut = binary_part(text, 0, div(byte_size(text), 2))
+    assert {:error, [%{message: short}]} = Code.from_code(cut, document, %{})
+    assert short =~ "ends before it is closed"
+  end
+
   test "a step type that is not installed names the step, on the line of its id" do
     document = document(@draft)
     text = document |> Code.code(%{}) |> edit(~s("type": "delay"), ~s("type": "nope"))
