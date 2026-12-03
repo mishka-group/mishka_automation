@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   @moduledoc """
   The latest run drawn over the workflow builder's canvas (#33, "Something running"; #76): a dot
   on each step (green done, indigo running, amber waiting for a person, red failed, grey not
-  reached), the live link and the run log line.
+  reached) and the run log line.
 
   The builder follows the topics `topics/1` names, the runs of the workflow's site as
   `MishkaAutomation.Run` broadcasts them, and hands each message to `overlay/3`
@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Builder.Live do
   is ignored. The first message, `:opened`, reads the newest run.
 
   The toolbar's "Hide the latest run" flips the overlay's `shown?` (the builder's
-  `:toggle_overlay`); `toggle_label/1` and `link_label/1` are the words of its two buttons.
+  `:toggle_overlay`); `toggle_label/1` is its words. The run log line at the foot of the canvas
+  (`MishkaAutomationWeb.Builder.RunLog`) says what the latest run is doing, with `line/1`.
 
   ## The Preview's run
 
@@ -256,34 +257,6 @@ defmodule MishkaAutomationWeb.Builder.Live do
     case Ash.load(run, :current_step_name, actor: actor, tenant: run.site_id) do
       {:ok, %{current_step_name: name}} when is_binary(name) -> name
       _unnamed -> id
-    end
-  end
-
-  @doc "The words of the live link: what the latest run is doing now."
-  @spec link_label(map()) :: String.t()
-  def link_label(%{overlay: %{run: %{state: state, step_name: step} = run}}) do
-    case {state, Map.get(run, :waits_for)} do
-      {state, _for} when state in [:queued, :running] ->
-        gettext(~s(Live: running "%{step}"), step: step)
-
-      {:waiting, :person} ->
-        gettext(~s(Live: waits for a person at "%{step}"), step: step)
-
-      {:waiting, _time} ->
-        gettext(~s(Live: waits at "%{step}" until its time comes), step: step)
-
-      {state, _for} ->
-        finished_label(state, step)
-    end
-  end
-
-  def link_label(_state), do: gettext("No run yet · try it in the sandbox to see one here")
-
-  defp finished_label(state, step) do
-    case state do
-      :failed -> gettext(~s(The latest run failed at "%{step}"), step: step)
-      :succeeded -> gettext("The latest run finished well")
-      _stopped -> gettext("The latest run was stopped")
     end
   end
 

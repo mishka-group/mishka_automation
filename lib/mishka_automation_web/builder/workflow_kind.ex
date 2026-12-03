@@ -17,6 +17,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   through the builder's registries (`MishkaCmsCore.Builder.Events`), naming this kind's key,
   `"automation.workflow"`, in the descriptor's `editors`.
 
+  It calls its parts steps, groups and pipes (the History says "Added a step"), and draws the run
+  log line at the foot of the canvas (`MishkaAutomationWeb.Builder.RunLog.foot/1`).
+
   Its pipes are drawn as the design draws them: a pipe leaves a group's side on the line of its
   header, so it stays put when a step is added, and leaves its foot or enters its head in the
   middle; corners are nearly square (2 px), as the design's 3 px lines meet.
@@ -44,6 +47,15 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     edge_colours(plain: "#8a877f", ok: "#1f9d6b", no: "#c8546d", loop: "#e0a23a")
     ports(sides: [:left, :right, :top, :bottom], anchor: :header)
     edge(corner: 2, stub: 16, air: 12, lane: 8)
+
+    words(
+      node: "step",
+      nodes: "steps",
+      container: "group",
+      containers: "groups",
+      edge: "pipe",
+      edges: "pipes"
+    )
   end
 
   chrome do
@@ -53,6 +65,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     narrow_notice(
       "The builder needs a wide screen. On a phone you can read a workflow, run it, pause it and answer its cards."
     )
+
+    footer({MishkaAutomationWeb.Builder.RunLog, :foot})
   end
 
   palette do
@@ -111,10 +125,6 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     action :latest_run,
       label: {MishkaAutomationWeb.Builder.Live, :toggle_label},
       run: :toggle_overlay
-
-    action :live,
-      label: {MishkaAutomationWeb.Builder.Live, :link_label},
-      run: {:drawer, MishkaAutomationWeb.Builder.RunLog}
   end
 
   topbar do

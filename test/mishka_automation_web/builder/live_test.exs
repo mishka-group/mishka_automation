@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert {:ok, %{run: %{state: :running, step_name: "Fetch the page"}, steps: %{}} = overlay} =
              Live.overlay(heard, %{shown?: true}, ctx)
 
-    assert Live.link_label(%{overlay: overlay}) =~ ~s(Live: running "Fetch the page")
+    assert Live.line(overlay.run) =~ ~s(running "Fetch the page")
 
     other = %{heard | payload: %{data: %{run | workflow_id: Ash.UUID.generate()}}}
     assert :ignore = Live.overlay(other, overlay, ctx)
@@ -62,12 +62,12 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert {:ok, %{run: %{waits_for: :time}} = overlay} =
              Live.overlay(heard, %{shown?: true}, ctx)
 
-    label = Live.link_label(%{overlay: overlay})
+    label = Live.line(overlay.run)
     assert label =~ ~s(waits at "Pause a while")
-    refute label =~ "person"
+    refute label =~ "answer"
 
     asking = put_in(overlay, [:run, :waits_for], :person)
-    assert Live.link_label(%{overlay: asking}) =~ ~s(waits for a person at "Pause a while")
+    assert Live.line(asking.run) =~ ~s(waits for an answer at "Pause a while")
   end
 
   test "the workflow kind draws its pipes from the header line, with the design's corners" do
@@ -78,10 +78,9 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert opts[:edge][:corner] == 2
   end
 
-  test "the run log of a workflow that never ran leads to the sandbox, on the workflow's page" do
+  test "the run log at the foot of the canvas leads a workflow that never ran to the sandbox" do
     html =
-      render_component(MishkaAutomationWeb.Builder.RunLog,
-        id: "run-log",
+      render_component(&MishkaAutomationWeb.Builder.RunLog.foot/1,
         overlay: %{shown?: true, run: nil},
         session: %{resource_id: "wf-1"}
       )
@@ -94,7 +93,6 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
 
   test "a workflow that never ran opens with no run", %{ctx: ctx} do
     assert {:ok, %{run: nil, steps: %{}}} = Live.overlay(:opened, %{shown?: true}, ctx)
-    assert Live.link_label(%{overlay: %{run: nil}}) =~ "No run yet"
     assert Live.toggle_label(%{overlay: %{shown?: false}}) == "Show the latest run"
   end
 end
