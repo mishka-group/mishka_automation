@@ -134,6 +134,60 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert Enum.any?(graph.nodes, &(&1.id == "wait"))
     end
 
+    test "a draft of another workflow of the site is never replaced, copied, opened or deleted",
+         %{ctx: ctx} = setup do
+      other =
+        MishkaAutomation.create_workflow!(
+          %{name: "Other", project_id: setup.workflow.project_id, draft: @draft},
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      document = document(@draft)
+
+      {:ok, %{id: theirs}} =
+        DraftsTab.save(%{
+          name: "Theirs",
+          replace: nil,
+          document: document,
+          ctx: %{ctx | id: other.id}
+        })
+
+      changed = document(put_in(@draft, ["steps", Access.at(0), "name"], "Changed"))
+
+      assert {:error, "That draft is gone."} =
+               DraftsTab.save(%{name: "Theirs", replace: theirs, document: changed, ctx: ctx})
+
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, ctx: ctx}}
+      assert {:noreply, _socket} = DraftsTab.handle_event("fork", %{"id" => theirs}, socket)
+      assert_receive {:kind_flash, :error, "That draft is gone."}
+
+      assert {:error, "That draft is gone."} = Snapshot.snapshot({:draft, theirs}, ctx)
+
+      url_state = DraftsTab.url_state(setup.workflow.id)
+      assert url_state.path_params == %{workflow_id: setup.workflow.id}
+
+      named =
+        Ash.get!(MishkaAutomation.WorkflowDraft, theirs,
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      assert {:halt, {:error, "That draft is gone."}} = DraftsTab.deletable(named, url_state)
+      assert :ok = DraftsTab.deletable(named, %{path_params: %{workflow_id: other.id}})
+
+      assert [%{name: "Theirs", draft: draft}] =
+               MishkaAutomation.named_drafts!(other.id, actor: setup.admin, tenant: setup.site.id)
+
+      assert draft == Document.to_draft(document)
+
+      assert [] =
+               MishkaAutomation.named_drafts!(setup.workflow.id,
+                 actor: setup.admin,
+                 tenant: setup.site.id
+               )
+    end
+
     test "a version and the live one are drawn; another workflow's is not", %{ctx: ctx} = setup do
       assert {:error, said} = Snapshot.snapshot(:live, ctx)
       assert said =~ "never been published"

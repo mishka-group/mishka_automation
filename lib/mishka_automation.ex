@@ -108,7 +108,7 @@ defmodule MishkaAutomation do
       define :save_draft_as, action: :save_as
       define :named_drafts, action: :for_workflow, args: [:workflow_id]
       define :replace_named_draft, action: :replace, args: [:draft]
-      define :fork_draft, action: :fork, args: [:draft_id]
+      define :fork_draft, action: :fork, args: [:draft_id, :workflow_id]
       define :discard_draft, action: :destroy
     end
 
