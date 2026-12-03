@@ -22,11 +22,13 @@ defmodule MishkaAutomation.Builder.Publishing do
   and its newest version: "Publish v3" while the draft differs from the live version, else
   "Published"; "v3 draft · v2 live", "v2 live", or "Draft, never published".
 
-  A to-do item still open (`MishkaAutomation.Workflow.ToDo`) refuses a publish with how many and
-  which ("Fix 1 thing first: Try it once in the sandbox."). The draft's own problems are already
-  the document's errors (`MishkaAutomationWeb.Builder.Document.problems/2`), which the builder
-  counts before it asks anything. The to-do list is not one of those errors: its sandbox item is
-  done by the Preview, which the same errors would stop.
+  The builder refuses a publish while the document has an `:error` finding, and counts them
+  ("Fix 2 things first"): the draft's own problems (`MishkaAutomationWeb.Builder.Document.problems/2`)
+  and the open items of its to-do list that the draft itself decides (`findings/2`: someone answers
+  its cards, and every item another extension adds on `"automation:workflow:to_do"`). "Try it once
+  in the sandbox" is left out of the findings, because the same errors stop the Preview that does
+  it; `publish/3` still refuses while it, or any item, is open, with how many and which ("Fix 1
+  thing first: Try it once in the sandbox.").
 
   ## Telemetry
 
@@ -121,6 +123,20 @@ defmodule MishkaAutomation.Builder.Publishing do
            things: Enum.map_join(open, ", ", &Gettext.gettext(MishkaCmsCore.Gettext, &1.label))
          )}
     end
+  end
+
+  @doc """
+  The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
+  findings, read from the draft alone, with no query: every item but the draft's own problems
+  (`steps`, `set_up`, already its findings) and the first try in the sandbox (the Preview does
+  it). `ctx.id` names the workflow for another extension's items.
+  """
+  @spec findings(map(), map()) :: [%{message: String.t(), level: :error}]
+  def findings(draft, ctx) do
+    %{id: ctx[:id], draft: draft, draft_problems: [], tried_in_sandbox: true}
+    |> MishkaAutomation.Workflow.ToDo.items()
+    |> Enum.reject(&(&1.done or &1.key in ~w(steps set_up sandbox)))
+    |> Enum.map(&%{message: Gettext.gettext(MishkaCmsCore.Gettext, &1.label), level: :error})
   end
 
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)

@@ -76,6 +76,28 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert said =~ "Try it once in the sandbox"
     end
 
+    test "the to-do items the draft decides are the builder's errors; the sandbox try is not",
+         %{ctx: ctx} do
+      assert Publishing.findings(@draft, ctx) == []
+
+      asking =
+        Map.update!(@draft, "steps", fn steps ->
+          steps ++
+            [
+              %{
+                "id" => "ask",
+                "group" => "second",
+                "type" => "approval",
+                "name" => "Ask",
+                "settings" => %{"prompt" => "Go?"}
+              }
+            ]
+        end)
+
+      assert [%{level: :error, message: "Someone answers its cards"}] =
+               Publishing.findings(asking, ctx)
+    end
+
     test "done, it makes v1 live and the stage's words follow the draft", %{ctx: ctx} = setup do
       assert Publishing.label(ctx) == "Publish v1"
       assert Publishing.pill(ctx) == "Draft, never published"
