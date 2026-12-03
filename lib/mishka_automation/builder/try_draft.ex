@@ -100,7 +100,9 @@ end
 defmodule MishkaAutomation.Builder.TryDraft.Check do
   @moduledoc """
   The manual create of `MishkaAutomation.Builder.TryDraft`: the workflow read as the actor, the
-  input checked by its draft's input shape. Nothing is written.
+  input checked by its draft's input shape. A draft that does not build has no shape to check by,
+  so its input passes as given: the builder refuses to try such a draft first. Nothing is
+  written.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -141,7 +143,6 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     end
   end
 
-  # A draft that does not build has no shape to check by: the builder refuses to try it first.
   defp checked(workflow, given) do
     case Draft.definition(workflow.draft, workflow.site_id) do
       {:ok, %{inputs: %{} = shape}} -> cast(shape, given)

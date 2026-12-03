@@ -23,10 +23,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
        duplicate must, so a step type switched off for the site, or one another extension keeps
        from them, is not typed in;
     4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
-       the text gives no place goes to the right of the others.
+       the text gives no place goes to the right of the groups that have one, each a column
+       further, at the height of the highest.
 
   Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
-  `"key"` or its pipe's `"from"`, found in the text) and the part of the canvas it names. The
+  `"key"` or its pipe's `"from"` after `"pipes"`, found in the text) and the part of the canvas
+  it names. A part is named by its id or key, or by its place from 1. Each line of the text is
+  read with one fixed pattern, so no pattern is ever made from the text. The
   sentence never repeats the line: the builder's row says "Line 14" beside it. What
   the draft would not publish with (a step not set up yet, a group with no way in) is not a
   finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
@@ -148,7 +151,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     finding(problem["message"], line_of(text, field, nil), nil)
   end
 
-  # A part named by its id or key, or by its place from 1.
   defp part_of(data, list, n, _key) when is_integer(n),
     do: data |> items(list) |> Enum.at(n - 1) |> plain_map()
 
@@ -172,8 +174,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # A step whose type is not installed cannot be drawn, and a step whose settings the text
-  # changed builds them with its step type, as its Setup form does.
   defp installed(data, text, current) do
     before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
@@ -374,8 +374,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # A group the text gives no place goes to the right of the groups that have one, each a column
-  # further, at the height of the highest; the rest keep theirs.
   defp placed(data) do
     groups = items(data, "groups")
 
@@ -613,8 +611,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp finding(message, line, target \\ nil), do: %{message: message, line: line, target: target}
 
-  # The line where `"key": "value"` stands in the text (any value when `value` is nil), or nil.
-  # Each line is read with one fixed pattern, so no pattern is made from the text.
   defp line_of(_text, _key, ""), do: nil
 
   defp line_of(text, key, value) do
@@ -634,7 +630,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # The line of the `n`th pipe's `"from"` after `"pipes"`.
   defp pipe_line(text, n) do
     with [{start, _length}] <- Regex.run(~r/"pipes"\s*:/, text, return: :index),
          rest = binary_part(text, start, byte_size(text) - start),

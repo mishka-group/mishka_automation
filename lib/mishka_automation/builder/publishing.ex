@@ -209,7 +209,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   @doc """
   Where the workflow `ctx.id` stands: the live version's number (`nil` before the first
   publish), the number the next publish takes, and whether the draft differs from the live
-  version. Two reads: the workflow with its live version, and its newest number.
+  version: the draft is the live version while it builds to the very definition the version
+  keeps. Two reads: the workflow with its live version, and its newest number.
   """
   @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
   def stage(%{id: id, actor: actor}) when is_binary(id) do
@@ -249,7 +250,6 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
-  # The draft is the live version while it builds to the very definition the version keeps.
   defp changed?(_workflow, nil), do: true
 
   defp changed?(workflow, %Version{definition: stored}) do

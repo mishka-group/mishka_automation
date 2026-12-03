@@ -218,7 +218,8 @@ defmodule MishkaAutomation.Builder.Typed do
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
   `MishkaAutomation.StepType`, given the defaults' `:site_id` and `:actor`) when it has them, else
-  every field of `settings_module`.
+  every field of `settings_module`. A step type names its fields' words (`labels/0`); the rest
+  keep the words read from the name.
   """
   @spec setup_keys(map()) :: [keyword()]
   def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
@@ -236,7 +237,6 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def setup_keys(_defaults), do: []
 
-  # A step type names its fields' words (`labels/0`); the rest keep the words read from the name.
   defp labelled(keys, type) do
     labels = if function_exported?(type, :labels, 0), do: type.labels(), else: %{}
 

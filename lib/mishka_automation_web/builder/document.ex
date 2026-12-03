@@ -48,9 +48,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
   shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
-  the pipe's two groups (`splice/4`), and a copied step (paste, duplicate) gets the next free id
-  of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
-  copied from).
+  the pipe's two groups (`splice/4`), keyed by the step's id with `_group` (or the first free key
+  after it) and placed at the free place nearest halfway between them, touching no other group
+  (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options). A copied step
+  (paste, duplicate) gets the same type and data under the next free id of its own (`fetch` →
+  `fetch_2`) and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
+  copied from); the trigger is never copied, since a workflow has one. A library entry the
+  builder already made comes to `new_node/3` as it is; a palette entry is made there.
+
+  An item's data is written to the draft with text keys all the way down: an op's value may carry
+  atom keys (a header named `accept` once `:accept` exists), which the step type's check would
+  refuse.
 
   Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
   Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
@@ -812,8 +820,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
-  # A copy of a step (paste, duplicate): the same type and data under the next free id of its
-  # own (`fetch` → `fetch_2`), named "… copy". The trigger is never copied: a workflow has one.
   defp copy(%{"type" => type} = node, document) when is_binary(type) do
     case TriggerPart.trigger?(node) do
       true ->
@@ -950,8 +956,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # The builder hands the node a library entry already made (`new_node/3`'s answer); a palette
-  # entry itself is made here.
   defp splice_step(%{"id" => id, "type" => type} = node, _document, _ctx)
        when is_binary(id) and is_binary(type),
        do: {:ok, [%{"kind" => "add_node", "item" => node}], node}
@@ -962,7 +966,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # A new group's key is its step's id with `_group`, or the first free one after it.
   defp splice_key(step, document) do
     taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
 
@@ -973,8 +976,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> free_name(MapSet.put(taken, step["id"]))
   end
 
-  # The nearest free place to halfway between the pipe's two groups: the new group touches no
-  # other (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options).
   defp between(document, from, to) do
     places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
     {ax, ay} = Map.get(places, from, {0, 0})
@@ -1011,9 +1012,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp text(map, key), do: stringified(map)[key]
 
-  # An item's data as the draft keeps it: text keys all the way down. The graph keeps what an op
-  # put there with the keys it came with, and an op's value may carry atom keys (a header named
-  # `accept` once `:accept` exists), which the step type's check would refuse.
   defp stored(data), do: data |> plain() |> Shapes.to_data()
 
   defp plain(nil), do: %{}

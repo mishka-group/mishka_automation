@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       (`snapshot_use`);
     * **Roll back** (not on the live one): asks why (`MishkaAutomation.Builder.RollBack`), then
       the version is live again as a new version, with that reason, and becomes the draft, which
-      the open editor takes as one undo step.
+      the open editor takes as one undo step; the publish button and the version pill are read
+      again, and the table again with the new version on top.
 
   It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Plugins.BuilderSheetTabs`).
 
@@ -57,9 +58,6 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   defp url_state(id),
     do: UrlNames.decode(%{"workflow" => id}, Routes.builder_path(id), Version, @names)
 
-  # The old version is live again and is the draft: the open editor takes it as one undo step,
-  # the publish button and the version pill are read again, and the table is read again with
-  # the new version on top.
   defp rolled_back(%{assigns: %{session: session, current_user: user}} = socket, record) do
     :telemetry.execute(
       [:mishka_cms, :automation_builder, :published],
@@ -76,7 +74,6 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     assign(socket, rolling: nil, round: socket.assigns.round + 1)
   end
 
-  # The version rolled back to is the live one now, and the workflow's draft.
   defp redraft(session, user, _record) do
     with {:ok, graph, _label} <-
            Snapshot.snapshot(:live, %{id: session.resource_id, actor: user}) do

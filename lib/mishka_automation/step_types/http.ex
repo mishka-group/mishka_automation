@@ -29,7 +29,13 @@ defmodule MishkaAutomation.StepTypes.Http do
   alias MishkaAutomation.StepTypes.Net
 
   defmodule Settings do
-    @moduledoc "The settings of an HTTP step."
+    @moduledoc """
+    The settings of an HTTP step.
+
+    A header's name is text. A draft built as a whole turns the keys of its nested maps into atoms
+    the app already knows (`accept`, `host`), so the same header would pass or not by what else had
+    run; `check/1` turns each name back to text first.
+    """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -69,9 +75,6 @@ defmodule MishkaAutomation.StepTypes.Http do
       end
     end
 
-    # A header's name is text. A draft built as a whole turns the keys of its nested maps into
-    # atoms the app already knows (`accept`, `host`), so the same header would pass or not by
-    # what else had run; each name goes back to text first.
     defp names(%{} = headers),
       do: Map.new(headers, fn {name, value} -> {to_string(name), value} end)
 

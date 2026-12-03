@@ -13,6 +13,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   pipe's card, the same one the Group tab lists for every pipe that leaves a group (`card/1`): its
   name, its condition, a loop's cap, changed here within the app's ceiling, and Remove. Each
   change is one step of the editor's undo history (`MishkaAutomationWeb.Builder.Parts.apply_op/3`).
+  The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
+  from the session does not start it over under the person typing.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -45,8 +47,6 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp chosen(_session), do: nil
 
-  # The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
-  # from the session does not start it over under the person typing.
   defp keep_rule(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :rule, nil)
   defp keep_rule(%{assigns: %{pipe: %{id: id}, rule: %{subject: id}}} = socket), do: socket
 

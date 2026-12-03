@@ -35,6 +35,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
   group, so a loop is capped where the Definition looks for it.
 
+  An in-order group whose failure rule carries on sends a member that failed for good to the next
+  member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
+  leads the last member's failure.
+
   The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
   person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
   from a published version.
@@ -692,7 +696,6 @@ defmodule MishkaAutomation.Workflow.Draft do
          :skip <- rule.chain() do
       links = Enum.map(part.members, &Parts.link/1)
       targets = pipe_targets(group, part, pipes, by_key)
-      # an "If it fails" pipe already leads the last member's failure
       after_last = if targets.error_pipe, do: nil, else: targets.carry_on
       nexts = Enum.map(Enum.drop(links, 1), & &1.entry) ++ [after_last]
 
