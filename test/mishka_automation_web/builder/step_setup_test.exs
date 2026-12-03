@@ -347,10 +347,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     conn = log_in(build_conn_for_host("localhost"), reader)
 
-    assert {:error, {:redirect, %{flash: %{"error" => said}}}} =
+    assert {:error, {:redirect, %{to: to, flash: %{"error" => said}}}} =
              live(conn, Routes.builder_path(workflow.id))
 
-    assert said =~ "editor"
+    assert said =~ "not change it"
+    assert to == Routes.workflow_path(workflow.id)
   end
 
   describe "a group inside a group" do

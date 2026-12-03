@@ -36,10 +36,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
   and says so in a sentence.
 
-  `load/1` opens the editor for whoever may change the draft; a project's viewer or runner is told
-  they can see the workflow but not change it, and reads it on its pages instead. A workflow the
-  actor may not read, of another site or of no project of theirs, and one that is not there, are
-  refused with the same sentence, so the answer does not tell which ids exist.
+  `load/1` opens the editor for whoever may change the draft. A refusal is `{sentence, back}`, the
+  page the builder sends the person to with the sentence: a project's viewer or runner is told
+  they can see the workflow but not change it, and goes to its own page; a workflow the actor may
+  not read, of another site or of no project of theirs, and one that is not there, are refused
+  with the same sentence and the workflows list, so the answer does not tell which ids exist.
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -110,7 +111,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def load(_ctx), do: {:error, closed()}
 
-  defp closed, do: gettext("This workflow is not one you may open here.")
+  defp closed,
+    do: {gettext("This workflow is not one you may open here."), @base <> "/workflows"}
 
   defp editable(workflow, actor) do
     case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
@@ -121,9 +123,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       false ->
         {:error,
-         gettext(
-           "You can see this workflow but not change it. A project editor can open it here."
-         )}
+         {gettext("You can see this workflow but not change it."),
+          MishkaAutomationWeb.Routes.workflow_path(workflow.id)}}
     end
   end
 

@@ -330,12 +330,24 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   end
 
   test "another site's admin opens nothing and saves nothing", ctx do
-    assert {:error, refused} = Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+    assert {:error, {refused, "/admin/dashboard/automation/workflows"} = closed} =
+             Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+
     assert refused =~ "not one you may open"
     refute refused =~ "deleted"
+    assert {:error, ^closed} = Document.load(%{actor: ctx.stranger, id: Ash.UUID.generate()})
 
-    assert {:error, ^refused} =
-             Document.load(%{actor: ctx.stranger, id: Ash.UUID.generate()})
+    viewer = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.workflow.project_id, user_id: viewer.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    assert {:error, {said, back}} = Document.load(%{actor: viewer, id: ctx.workflow.id})
+    assert said =~ "can see this workflow but not change it"
+    assert back == MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id)
 
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
 
