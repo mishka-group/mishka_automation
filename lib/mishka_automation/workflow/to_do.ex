@@ -158,11 +158,25 @@ defmodule MishkaAutomation.Workflow.ToDo do
   defp problem?(%{"warning" => true}), do: false
   defp problem?(_problem), do: true
 
-  defp answered?(draft, steps) do
-    named = Draft.get(draft, ["metadata", "cards", "answered_by"]) not in [nil, []]
-    asking = Enum.filter(steps, &asks?/1)
+  defp answered?(draft, _steps), do: unanswered(draft) == []
 
-    named or Enum.all?(asking, &(get_in(&1, ["settings", "answered_by"]) not in [nil, []]))
+  @doc """
+  The steps of `draft` that ask a person and name no one to answer, in the draft's order, or `[]`
+  when the draft names who answers every card (`metadata.cards.answered_by`). The `answers` item
+  is open while this is not empty; the builder pins it on each of these steps.
+  """
+  @spec unanswered(map()) :: [map()]
+  def unanswered(draft) do
+    case Draft.get(draft, ["metadata", "cards", "answered_by"]) do
+      named when named not in [nil, []] ->
+        []
+
+      _none ->
+        draft
+        |> Draft.get(["steps"])
+        |> List.wrap()
+        |> Enum.filter(&(asks?(&1) and get_in(&1, ["settings", "answered_by"]) in [nil, []]))
+    end
   end
 
   defp asks?(%{"type" => type}) do

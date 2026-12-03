@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   require Ash.Query
 
   alias MishkaAutomation.{Version, Workflow}
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Draft, ToDo}
 
   @impl true
   def create(changeset, opts, %{actor: actor}) do
@@ -124,14 +124,47 @@ defmodule MishkaAutomation.Builder.Publishing do
   findings, read from the draft alone, with no query: every item but the draft's own problems
   (`steps`, `set_up`, already its findings) and the first try in the sandbox (the Preview does
   it). `ctx.id` names the workflow for another extension's items.
+
+  "Someone answers its cards" is one finding per step that asks a person and names no one
+  (`MishkaAutomation.Workflow.ToDo.unanswered/1`), named after the step and pinned on it
+  (`:node`), so pressing it in Checks chooses the step.
   """
-  @spec findings(map(), map()) :: [%{message: String.t(), level: :error}]
+  @spec findings(map(), map()) :: [
+          %{
+            required(:message) => String.t(),
+            required(:level) => :error,
+            optional(:node) => String.t()
+          }
+        ]
   def findings(draft, ctx) do
     %{id: ctx[:id], draft: draft, draft_problems: [], tried_in_sandbox: true}
-    |> MishkaAutomation.Workflow.ToDo.items()
+    |> ToDo.items()
     |> Enum.reject(&(&1.done or &1.key in ~w(steps set_up sandbox)))
-    |> Enum.map(&%{message: Gettext.gettext(MishkaCmsCore.Gettext, &1.label), level: :error})
+    |> Enum.flat_map(&finding(&1, draft))
   end
+
+  defp finding(%{key: "answers"} = item, draft) do
+    case ToDo.unanswered(draft) do
+      [] ->
+        [said(item)]
+
+      steps ->
+        Enum.map(steps, fn step ->
+          message =
+            gettext("%{step}: %{message}",
+              step: step["name"] || step["id"],
+              message: Gettext.gettext(MishkaCmsCore.Gettext, item.label)
+            )
+
+          %{message: message, level: :error, node: step["id"]}
+        end)
+    end
+  end
+
+  defp finding(item, _draft), do: [said(item)]
+
+  defp said(item),
+    do: %{message: Gettext.gettext(MishkaCmsCore.Gettext, item.label), level: :error}
 
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
   @spec label(map()) :: String.t()

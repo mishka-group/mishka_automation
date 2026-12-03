@@ -47,6 +47,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
   copied from).
 
+  Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
+  Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
+  one of the step's own settings ("Call it: URL is required."); a pipe's, named by its place, on
+  the edge at that place; a group's on its container, led by the group's name.
+
   `problems/2` also holds the open to-do items the draft decides
   (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with
   them. Publishing is `publish/3` (`MishkaAutomation.Builder.Publishing`), the Preview a sandbox
@@ -509,10 +514,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     found ++ MishkaAutomation.Builder.Publishing.findings(draft, ctx)
   end
 
-  # A stored problem names its step by id and its pipe by place; the builder pins it on the node
-  # or on the edge at that place, and a group's problem names the group in its sentence.
   defp pinned(problems, document) do
     names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+    steps = Map.new(document.nodes, &{field(&1, :id), field(&1, :label)})
 
     pipes =
       document.edges
@@ -524,11 +528,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
       problem = stringified(problem)
 
       %{message: problem["message"], level: :error}
-      |> pin(problem, %{names: names, pipes: pipes})
+      |> pin(problem, %{names: names, steps: steps, pipes: pipes})
     end)
   end
 
-  defp pin(found, %{"step" => step}, _at) when is_binary(step), do: Map.put(found, :node, step)
+  defp pin(found, %{"step" => step} = problem, %{steps: steps}) when is_binary(step) do
+    found
+    |> Map.put(:node, step)
+    |> named(problem, Map.get(steps, step) || step)
+  end
 
   defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
     do: Map.put(found, :edge, pipes[n])
@@ -542,6 +550,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp pin(found, _problem, _at), do: found
+
+  defp named(found, %{"field" => field}, name) when field not in ~w(steps groups pipes),
+    do:
+      Map.put(found, :message, gettext("%{step}: %{message}", step: name, message: found.message))
+
+  defp named(found, _problem, _name), do: found
 
   @impl true
   def check(op, document, _ctx), do: rule(op, document)

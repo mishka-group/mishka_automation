@@ -84,8 +84,18 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   defp sentence(error), do: Map.get(error, :message, "")
 
-  defp label(field),
-    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
+  @acronyms ~w(url id http json api ai)
+
+  defp label(field) do
+    field
+    |> to_string()
+    |> String.split("_")
+    |> Enum.map_join(" ", &word/1)
+    |> then(&(String.upcase(String.first(&1)) <> String.slice(&1, 1..-1//1)))
+  end
+
+  defp word(word) when word in @acronyms, do: String.upcase(word)
+  defp word(word), do: word
 
   defp path(nil, %{field: field}), do: to_string(field)
   defp path(parent, %{field: field}), do: parent <> "." <> to_string(field)

@@ -244,6 +244,19 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
            )
   end
 
+  test "a step's own setting left out is named after the step and pinned on it", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+    nodes =
+      Enum.map(graph.nodes, fn
+        %{id: "fetch"} = node -> %{node | data: Map.put(node.data, "settings", %{})}
+        node -> node
+      end)
+
+    assert [%{node: "fetch", level: :error, message: "Fetch the page: URL is required."}] =
+             Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
+  end
+
   test "a group stored past the stage's edge opens inside it", ctx do
     draft = put_in(@draft, ["groups", Access.at(0), "x"], -120)
 
