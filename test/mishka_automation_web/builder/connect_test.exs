@@ -164,6 +164,25 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       assert length(session().past) == before + 1
     end
 
+    test "the node the builder already made from a library entry is put in the new group", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
+      [%{id: pipe}] = session().document.edges
+      plain = MishkaCmsBuilder.Graph.dump(session().document)
+      {:ok, node} = Document.new_node(%{type: "delay", label: "Wait"}, plain, %{})
+
+      assert {:ok, _session} = splice(node, pipe)
+
+      %{to: middle} = Enum.find(session().document.edges, &(&1.id == pipe))
+
+      assert [%{id: id, type: "delay"}] =
+               MishkaCmsBuilder.Graph.nodes_of(session().document, middle)
+
+      assert id == node["id"]
+    end
+
     test "a step taken out of a group is moved into the new group", %{
       conn: conn,
       workflow: workflow

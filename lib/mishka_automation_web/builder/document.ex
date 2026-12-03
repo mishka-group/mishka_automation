@@ -901,6 +901,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  # The builder hands the node a library entry already made (`new_node/3`'s answer); a palette
+  # entry itself is made here.
+  defp splice_step(%{"id" => id, "type" => type} = node, _document, _ctx)
+       when is_binary(id) and is_binary(type),
+       do: {:ok, [%{"kind" => "add_node", "item" => node}], node}
+
   defp splice_step(entry, document, ctx) do
     with {:ok, node} <- new_node(entry, document, ctx) do
       {:ok, [%{"kind" => "add_node", "item" => node}], node}
