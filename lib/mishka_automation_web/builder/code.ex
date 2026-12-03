@@ -309,8 +309,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp back_pipe(next, roots) do
     roots
-    |> Enum.reduce_while(MapSet.new(), fn root, done ->
-      case walk(next, root, MapSet.new(), done) do
+    |> Enum.reduce_while(%{}, fn root, done ->
+      case walk(next, root, %{}, done) do
         {:ring, pipe} -> {:halt, {:ring, pipe}}
         {:done, done} -> {:cont, done}
       end
@@ -322,9 +322,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   end
 
   defp walk(next, key, path, done) do
-    case MapSet.member?(done, key) do
+    case Map.has_key?(done, key) do
       true -> {:done, done}
-      false -> walked(next, key, MapSet.put(path, key), done)
+      false -> walked(next, key, Map.put(path, key, true), done)
     end
   end
 
@@ -332,13 +332,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
     next
     |> Map.get(key, [])
     |> Enum.reduce_while({:done, done}, fn {pipe, _n} = found, {:done, done} ->
-      case MapSet.member?(path, pipe["to"]) do
+      case Map.has_key?(path, pipe["to"]) do
         true -> {:halt, {:ring, found}}
         false -> went(walk(next, pipe["to"], path, done))
       end
     end)
     |> case do
-      {:done, done} -> {:done, MapSet.put(done, key)}
+      {:done, done} -> {:done, Map.put(done, key, true)}
       ring -> ring
     end
   end
