@@ -398,7 +398,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   The window the builder's stage opens before it publishes a workflow (`stage publish {:window,
   …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what changed
   (`MishkaAutomation.Builder.PublishNote`). When the form saves, the note goes to the builder
-  (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes.
+  (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
+  starts again with the note that was sent, so a publish the builder refuses leaves the window
+  with what the person typed.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -410,13 +412,14 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   @impl true
   def update(%{saved: record}, socket) do
     KindHost.publish(%{"note" => record.note})
-    {:ok, socket}
+    {:ok, assign(socket, :note, record.note)}
   end
 
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(assigns)
+      |> assign_new(:note, fn -> nil end)
       |> assign_new(:stage, fn ->
         Publishing.stage(%{id: assigns.session.resource_id, actor: assigns.current_user})
       end)
@@ -448,7 +451,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           resource={MishkaAutomation.Builder.PublishNote}
           current_user={@current_user}
           submit={:external}
-          defaults={%{notify: {__MODULE__, @id}}}
+          defaults={%{notify: {__MODULE__, @id}, note: @note}}
         />
       </Frame.frame>
     </div>

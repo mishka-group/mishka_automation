@@ -175,6 +175,30 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert has_element?(view, seconds <> "[value='7']")
   end
 
+  test "a publish the builder refuses keeps the note typed in its window",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+
+    draft =
+      Map.merge(@draft, %{
+        "meta" => %{"name" => "Walk"},
+        "steps" => [Map.put(step, "settings", %{"seconds" => 1})]
+      })
+
+    MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    render_click(view, "stage_publish", %{})
+    assert has_element?(view, "[data-testid=builder-publish-window]")
+
+    view
+    |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "Adds the loop"}})
+    |> render_submit()
+
+    assert has_element?(view, "[data-testid=builder-publish-window]")
+    assert has_element?(view, "[data-testid=builder-publish-window] textarea", "Adds the loop")
+  end
+
   test "a step added from the library is chosen and its Step tab opens", %{
     conn: conn,
     workflow: workflow
