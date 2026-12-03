@@ -116,6 +116,36 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     end
   end
 
+  describe "who is offered Publish" do
+    test "a publisher of the project, not an editor; the kind names the check",
+         %{ctx: ctx} = setup do
+      assert {:ok, {Publishing, :may_publish?}} =
+               MishkaCmsCore.Builder.Kind.Info.stage_may(MishkaAutomationWeb.Builder.WorkflowKind)
+
+      assert Publishing.may_publish?(ctx)
+
+      [editor, publisher] =
+        for role <- [:editor, :publisher] do
+          user =
+            create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+              site_id: setup.site.id
+            )
+
+          MishkaAutomation.add_member!(
+            %{project_id: setup.workflow.project_id, user_id: user.id, role: role},
+            actor: setup.admin,
+            tenant: setup.site.id
+          )
+
+          user
+        end
+
+      refute Publishing.may_publish?(%{ctx | actor: editor})
+      assert Publishing.may_publish?(%{ctx | actor: publisher})
+      refute Publishing.may_publish?(%{ctx | id: Ash.UUID.generate()})
+    end
+  end
+
   describe "named drafts and versions as snapshots" do
     test "save, clash, replace and open a named draft", %{ctx: ctx} do
       document = document(@draft)

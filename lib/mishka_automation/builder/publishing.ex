@@ -166,6 +166,22 @@ defmodule MishkaAutomation.Builder.Publishing do
   defp said(item),
     do: %{message: Gettext.gettext(MishkaCmsCore.Gettext, item.label), level: :error}
 
+  @doc """
+  Whether the editor's actor may publish the workflow `ctx.id` (the stage's `may`): whether
+  `MishkaAutomation.Workflow`'s `:go_live` would let them, the publisher role in its project or
+  more. When not, the builder draws no publish button, so an editor never fills a form that is
+  refused.
+  """
+  @spec may_publish?(map()) :: boolean()
+  def may_publish?(%{id: id, actor: actor}) when is_binary(id) do
+    case workflow(id, actor) do
+      {:ok, workflow} -> Ash.can?({workflow, :go_live}, actor, tenant: workflow.site_id)
+      {:error, _gone} -> false
+    end
+  end
+
+  def may_publish?(_ctx), do: false
+
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
   @spec label(map()) :: String.t()
   def label(ctx) do

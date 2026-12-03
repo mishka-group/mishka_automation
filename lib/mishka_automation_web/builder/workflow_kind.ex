@@ -141,6 +141,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     publish({:window, MishkaAutomationWeb.Builder.FormWindow.Publish})
     label({MishkaAutomation.Builder.Publishing, :label})
     pill({MishkaAutomation.Builder.Publishing, :pill})
+    may({MishkaAutomation.Builder.Publishing, :may_publish?})
   end
 
   preview do
