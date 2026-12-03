@@ -562,6 +562,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
          "The trigger stays at the start of the first group. Choose another way to start in the library's Triggers."
        )}
 
+  defp rule(%{kind: kind, container: container, index: 0}, document)
+       when kind in [:move_node, :add_node] do
+    case Enum.find(document.nodes, &TriggerPart.trigger?(plain(&1))) do
+      %{} = trigger when container == trigger.container ->
+        {:error, gettext("The trigger stays first in its group. Put the step after it.")}
+
+      _elsewhere ->
+        :ok
+    end
+  end
+
   defp rule(%{kind: :remove_container, id: id}, document) do
     {triggers, steps} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
 
