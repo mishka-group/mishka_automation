@@ -257,6 +257,18 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
   end
 
+  test "a group with no steps yet is pinned on the group, not on the pipe that leaves it", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    nodes = Enum.reject(graph.nodes, &(&1.id == "fetch"))
+
+    found =
+      Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
+      |> Enum.filter(&(&1.message =~ "has no steps yet"))
+
+    assert [%{container: "collect"} = problem] = found
+    refute Map.has_key?(problem, :edge)
+  end
+
   test "a group stored past the stage's edge opens inside it", ctx do
     draft = put_in(@draft, ["groups", Access.at(0), "x"], -120)
 

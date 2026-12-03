@@ -129,6 +129,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
     finding(message, line_of(text, "id", id), {:node, id})
   end
 
+  defp located(%{"pipe" => n, "group" => key} = problem, _data, text) when is_integer(n),
+    do: finding(problem["message"], line_of(text, "key", key), {:container, key})
+
   defp located(%{"group" => group} = problem, data, text) do
     item = part_of(data, "groups", group, "key")
     key = item["key"] || to_string(group)

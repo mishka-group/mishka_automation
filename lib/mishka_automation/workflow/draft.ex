@@ -462,7 +462,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
         message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
-        error(:pipes, message, pipe: n)
+        error(:pipes, message, pipe: n, group: empty)
 
       unanswered?(pipe.condition) ->
         error(:pipes, gettext("Say what the value is compared with."), pipe: n)

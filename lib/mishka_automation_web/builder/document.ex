@@ -50,7 +50,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
   Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
   one of the step's own settings ("Call it: URL is required."); a pipe's, named by its place, on
-  the edge at that place; a group's on its container, led by the group's name.
+  the edge at that place, but for a pipe that joins a group with no steps yet, which is the
+  group's ("Group Start has no steps yet." on the group); a group's on its container, led by the
+  group's name.
 
   `problems/2` also holds the open to-do items the draft decides
   (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with
@@ -537,6 +539,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> Map.put(:node, step)
     |> named(problem, Map.get(steps, step) || step)
   end
+
+  defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
+    do: Map.put(found, :container, group)
 
   defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
     do: Map.put(found, :edge, pipes[n])
