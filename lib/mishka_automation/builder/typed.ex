@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Builder.Typed do
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
-    values = Map.get(params, "form", params)
+    values = params |> Map.get("form", params) |> with_picks(state)
     ops = ops(state.static.resource, subject, values, defaults)
 
     if ops != [] do
@@ -52,6 +52,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def changed(params, _state), do: params
 
+  defp with_picks(%{"answered_by" => _sent} = values, _state), do: values
+
+  defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.AskSetup}} = state),
+    do: Map.put(values, "answered_by", Map.get(state.field_values || %{}, :answered_by, []))
+
+  defp with_picks(values, _state), do: values
+
   @doc "The ops a form's typed values make, for its resource."
   @spec ops(module(), String.t(), map(), map()) :: [map()]
   def ops(MishkaAutomation.Builder.StepSetup, id, values, %{settings_module: module} = defaults) do
@@ -65,6 +72,29 @@ defmodule MishkaAutomation.Builder.Typed do
       end
 
     put(id, Map.get(defaults, :path, ["settings"]), settings)
+  end
+
+  def ops(MishkaAutomation.Builder.AskSetup, id, values, %{settings: settings} = defaults) do
+    was = texts(settings)
+
+    rest =
+      case values["settings"] do
+        %{} = typed -> KeyMap.parse_params(typed, %{keys: ask_keys(defaults)})
+        _none -> Map.delete(was, "answered_by")
+      end
+
+    picked =
+      case values do
+        %{"answered_by" => ids} ->
+          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.map(&("user:" <> &1))
+
+        _unsent ->
+          Enum.filter(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
+      end
+
+    named = Enum.reject(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
+
+    put(id, ["settings"], Map.put(rest, "answered_by", Enum.uniq(named ++ picked)))
   end
 
   def ops(MishkaAutomation.Builder.ConditionSetup, id, values, _defaults) do
@@ -168,7 +198,22 @@ defmodule MishkaAutomation.Builder.Typed do
     %{match: settings["match"] || "all", rules: Enum.map(settings["rules"] || [], &texts/1)}
   end
 
+  def setup_values(MishkaAutomation.Builder.AskSetup, settings) do
+    ids =
+      for "user:" <> id <- List.wrap(texts(settings)["answered_by"]), do: id
+
+    %{answered_by: ids}
+  end
+
   def setup_values(_form, _settings), do: %{}
+
+  @doc """
+  The keys of the Setup of a step that asks a person (`MishkaAutomation.Builder.AskSetup`): its
+  `setup_keys/1` but `answered_by`, which the form's people picker holds.
+  """
+  @spec ask_keys(map()) :: [keyword()]
+  def ask_keys(defaults),
+    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] == :answered_by))
 
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
@@ -313,6 +358,113 @@ defmodule MishkaAutomation.Builder.StepSetup do
 
   attributes do
     uuid_primary_key :id
+    attribute :settings, :map, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.AskSetup do
+  @moduledoc """
+  The Setup of a step that asks a person (`MishkaAutomation.StepTypes.Approval`,
+  `MishkaAutomation.StepTypes.Question`): "Who answers its cards", a gervaz search combobox of
+  people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, saved
+  as you type (`MishkaAutomation.Builder.Typed`).
+
+  The picker searches a page of people at a time by email (`people/2`): the people of the
+  workflow's site (`defaults`, `site_id`), the person on the page, and, for a master, the masters.
+  Each one picked is written as `user:<id>` in the step's `answered_by`; a `role:` or
+  `permission:` the draft names (a template's or one written in code) is kept beside them.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :ask_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :answered_by, :relation do
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search_multi
+          load_action :read
+          load &MishkaAutomation.Builder.AskSetup.people/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
+            end
+          end
+        end
+
+        field :settings, :key_map do
+          live_errors true
+          options fn state -> Typed.ask_keys(state.defaults) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What it does") end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  @doc """
+  The people the picker offers, by email: those of the workflow's site (`defaults`, `site_id`)
+  and the person on the page; a master also sees the masters. No site offers no one.
+  """
+  @spec people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def people(query, %{defaults: %{site_id: site_id}, current_user: %{id: me} = user})
+      when is_binary(site_id) do
+    master? = is_nil(Map.get(user, :site_id))
+
+    query
+    |> Ash.Query.filter(site_id == ^site_id or id == ^me or (^master? and is_nil(site_id)))
+    |> Ash.Query.sort(email: :asc, id: :asc)
+  end
+
+  def people(query, _state), do: Ash.Query.filter(query, false)
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:answered_by, :settings]
+      manual Typed.Kept
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :answered_by, {:array, :string}, public?: true
     attribute :settings, :map, public?: true
   end
 end

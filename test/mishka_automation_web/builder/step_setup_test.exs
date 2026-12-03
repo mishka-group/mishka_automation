@@ -107,6 +107,43 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  for type <- ~w(approval question) do
+    test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
+         %{conn: conn, workflow: workflow, site: site} do
+      type = unquote(type)
+      mate = create_user!(site_id: site.id, email: "mate@site.test")
+      stranger = create_user!(site_id: create_site!().id, email: "mate@elsewhere.test")
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      view |> element("#pb-graph-node-#{type}") |> render_click()
+      picker = "[id^=multi-select-step-setup-#{type}][id$=-answered_by]"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "mate"})
+
+      assert render(view) =~ "mate@site.test"
+      refute render(view) =~ "mate@elsewhere.test"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_toggle", %{
+        "filter" => "answered_by",
+        "id" => mate.id,
+        "label" => "mate@site.test"
+      })
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
+      assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
+      refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
+      assert has_element?(view, "#step-setup-#{type}-form", "mate@site.test")
+    end
+  end
+
   test "a step added from the library is chosen and its Step tab opens", %{
     conn: conn,
     workflow: workflow
