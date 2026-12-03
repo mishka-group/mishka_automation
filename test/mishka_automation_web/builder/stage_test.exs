@@ -159,6 +159,11 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert {:ok, %{id: ^id}} =
                DraftsTab.save(%{name: "Before", replace: id, document: document, ctx: ctx})
 
+      long = String.duplicate("n", 61)
+
+      assert {:error, "The name can be at most 60 characters."} =
+               DraftsTab.save(%{name: long, replace: nil, document: document, ctx: ctx})
+
       assert {:ok, graph, "Before"} = Snapshot.snapshot({:draft, id}, ctx)
       assert Enum.map(graph.containers, & &1.id) == ["first", "second"]
       assert Enum.any?(graph.nodes, &(&1.id == "wait"))

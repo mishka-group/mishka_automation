@@ -7,7 +7,8 @@ defmodule MishkaAutomation.WorkflowDraft do
   A named draft of a workflow: the builder's canvas kept under a name beside the one working
   draft (`MishkaAutomation.Workflow`'s `draft`), as the page editor keeps its named drafts. A
   workflow keeps at most 20; writing one more deletes the oldest
-  (`MishkaAutomation.Resources.Changes.KeepTwentyDrafts`). A name is used once per workflow.
+  (`MishkaAutomation.Resources.Changes.KeepTwentyDrafts`). A name is used once per workflow and is
+  at most 60 characters, said as a sentence when it is longer.
 
   Opening one in the builder puts its draft in place of the working draft as one undo step
   (`MishkaAutomationWeb.Builder.Snapshot`); nothing here is ever live.
@@ -211,6 +212,9 @@ defmodule MishkaAutomation.WorkflowDraft do
                 resource: MishkaAutomation.Workflow,
                 message: dgettext_noop("errors", "Workflow not found or not of your site.")}
 
+      validate string_length(:name, max: 60),
+        message: dgettext_noop("errors", "The name can be at most 60 characters.")
+
       change relate_actor(:made_by, allow_nil?: true)
       change Changes.KeepTwentyDrafts
     end
@@ -300,7 +304,7 @@ defmodule MishkaAutomation.WorkflowDraft do
     attribute :name, :string do
       allow_nil? false
       public? true
-      constraints min_length: 1, max_length: 60, trim?: true
+      constraints min_length: 1, trim?: true
     end
 
     attribute :draft, :map do
