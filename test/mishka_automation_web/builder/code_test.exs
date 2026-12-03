@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:error, [%{line: ^line, message: message, target: nil}]} =
              Code.from_code(broken, document, %{})
 
-    assert message =~ "Line #{line}:"
+    refute message =~ "Line"
     assert {:error, [%{line: 1}]} = Code.from_code("[1, 2]", document, %{})
   end
 
@@ -115,6 +115,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     word = edit(text, ~s("name": "Collect"), ~s("name": Collect))
     assert {:error, [%{line: ^line, message: said}]} = Code.from_code(word, document, %{})
     assert said =~ "not JSON from here on"
+    refute said =~ "Line"
 
     cut = binary_part(text, 0, div(byte_size(text), 2))
     assert {:error, [%{message: short}]} = Code.from_code(cut, document, %{})

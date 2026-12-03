@@ -26,7 +26,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
        the text gives no place goes to the right of the others.
 
   Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
-  `"key"` or its pipe's `"from"`, found in the text) and the part of the canvas it names. What
+  `"key"` or its pipe's `"from"`, found in the text) and the part of the canvas it names. The
+  sentence never repeats the line: the builder's row says "Line 14" beside it. What
   the draft would not publish with (a step not set up yet, a group with no way in) is not a
   finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
 
@@ -82,22 +83,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
     message =
       case {token, position >= byte_size(text)} do
         {nil, true} ->
-          gettext(
-            "Line %{line}: the code ends before it is closed. A closing bracket or quote is missing.",
-            line: line
-          )
+          gettext("The code ends before it is closed. A closing bracket or quote is missing.")
 
         {nil, false} ->
-          gettext(
-            "Line %{line}: this is not JSON from here on. A word needs quotes, or a value is missing.",
-            line: line
-          )
+          gettext("This is not JSON from here on. A word needs quotes, or a value is missing.")
 
         {token, _inside} ->
-          gettext("Line %{line}: a comma or a closing bracket is missing before %{token}.",
-            line: line,
-            token: token
-          )
+          gettext("A comma or a closing bracket is missing before %{token}.", token: token)
       end
 
     finding(message, line)
