@@ -164,6 +164,12 @@ defmodule MishkaAutomation.Run do
       primary? true
       accept [:workflow_id, :input, :sandbox, :reason]
 
+      argument :draft, :boolean do
+        default false
+
+        description "Runs the workflow's draft, not its live version: the builder's Preview. Sandbox only."
+      end
+
       validate {TenantIsolation,
                 field: :workflow_id,
                 resource: MishkaAutomation.Workflow,

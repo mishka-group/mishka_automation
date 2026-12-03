@@ -10,7 +10,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   else the site's, `MishkaAutomation.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
-  nothing; a draft starts only in the sandbox. Before anything is written, the checks before a
+  nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
+  sandbox run of a published workflow runs its draft, not its live version, and keeps that draft
+  as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
+  acts outside. Before anything is written, the checks before a
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, "already running", plugins) may
   refuse it with their sentence.
   """
@@ -31,9 +34,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp start(changeset, context) do
     workflow_id = Changeset.get_attribute(changeset, :workflow_id)
     sandbox = Changeset.get_attribute(changeset, :sandbox) == true
+    draft? = Changeset.get_argument(changeset, :draft) == true
 
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
-         {:ok, stored, version_id} <- pinned(workflow, sandbox),
+         {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
          defaults = Defaults.get(workflow.site_id),
@@ -98,18 +102,24 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp found({:error, _error}),
     do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
 
-  defp pinned(%{state: :active, live_version: %{id: id, definition: stored}}, _sandbox),
+  defp pinned(_workflow, false, true),
+    do: {:error, :sandbox, gettext("Only a sandbox run tries the draft.")}
+
+  defp pinned(%{state: state, draft: draft}, true, true) when state in [:draft, :active, :paused],
+    do: {:ok, draft, nil}
+
+  defp pinned(%{state: :active, live_version: %{id: id, definition: stored}}, _sandbox, false),
     do: {:ok, stored, id}
 
-  defp pinned(%{state: :draft, draft: draft}, true), do: {:ok, draft, nil}
+  defp pinned(%{state: :draft, draft: draft}, true, false), do: {:ok, draft, nil}
 
-  defp pinned(%{state: :draft}, false),
+  defp pinned(%{state: :draft}, false, false),
     do: {:error, :workflow_id, gettext("A draft runs only in the sandbox until it is published.")}
 
-  defp pinned(%{state: :paused}, _sandbox),
+  defp pinned(%{state: :paused}, _sandbox, _draft?),
     do: {:error, :workflow_id, gettext("A paused workflow starts nothing. Turn it on first.")}
 
-  defp pinned(_workflow, _sandbox),
+  defp pinned(_workflow, _sandbox, _draft?),
     do: {:error, :workflow_id, gettext("An archived workflow starts nothing.")}
 
   defp built({:ok, definition}), do: {:ok, definition}

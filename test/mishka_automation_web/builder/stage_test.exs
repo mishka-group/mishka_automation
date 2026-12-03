@@ -1,0 +1,248 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.StageTest do
+  @moduledoc """
+  The workflow's side of the builder's stage, history sheet and preview: publishing with its
+  to-do list, the stage's words, named drafts and versions as snapshots, a sandbox try of the
+  draft, and renaming the workflow.
+  """
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.Builder.{Publishing, RenameWorkflow, TryDraft}
+  alias MishkaAutomation.Run
+  alias MishkaAutomation.Test.Engine
+  alias MishkaAutomationWeb.Builder.{Document, DraftsTab, Live, Preview, RunLog, Snapshot}
+  alias MishkaCmsBuilder.Graph
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "first", "name" => "First", "x" => 40, "y" => 40},
+      %{"key" => "second", "name" => "Second", "x" => 400, "y" => 40}
+    ],
+    "steps" => [
+      %{"id" => "wait", "group" => "first", "type" => "test.work", "name" => "Wait"},
+      %{"id" => "rest", "group" => "second", "type" => "test.work", "name" => "Rest"}
+    ],
+    "pipes" => [%{"from" => "first", "to" => "second"}],
+    "metadata" => %{"placed" => true}
+  }
+
+  setup do
+    :ok =
+      MishkaCmsCore.Test.Installer.register!(
+        MishkaAutomation.Test.Plugins.WorkSteps,
+        MishkaAutomation.StepTypes.event()
+      )
+
+    MishkaAutomation.Test.Work.reset()
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{site: site, admin: admin, workflow: workflow, ctx: %{id: workflow.id, actor: admin}}
+  end
+
+  defp tried(%{workflow: workflow, admin: admin, site: site}) do
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true},
+      actor: admin,
+      tenant: site.id
+    )
+  end
+
+  defp change_draft(%{workflow: workflow, admin: admin, site: site}, name) do
+    workflow = Ash.get!(MishkaAutomation.Workflow, workflow.id, actor: admin, tenant: site.id)
+    draft = put_in(@draft, ["steps", Access.at(0), "name"], name)
+    MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
+  end
+
+  defp document(draft) do
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+    Graph.dump(graph)
+  end
+
+  describe "publishing from the stage" do
+    test "an open to-do item refuses with how many and which", %{ctx: ctx} do
+      assert {:error, said} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      assert said =~ "Fix 1 thing first"
+      assert said =~ "Try it once in the sandbox"
+    end
+
+    test "the to-do items the draft decides are the builder's errors; the sandbox try is not",
+         %{ctx: ctx} do
+      assert Publishing.findings(@draft, ctx) == []
+
+      asking =
+        Map.update!(@draft, "steps", fn steps ->
+          steps ++
+            [
+              %{
+                "id" => "ask",
+                "group" => "second",
+                "type" => "approval",
+                "name" => "Ask",
+                "settings" => %{"prompt" => "Go?"}
+              }
+            ]
+        end)
+
+      assert [%{level: :error, message: "Someone answers its cards"}] =
+               Publishing.findings(asking, ctx)
+    end
+
+    test "done, it makes v1 live and the stage's words follow the draft", %{ctx: ctx} = setup do
+      assert Publishing.label(ctx) == "Publish v1"
+      assert Publishing.pill(ctx) == "Draft, never published"
+
+      tried(setup)
+
+      assert {:ok, %{said: said}} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      assert said =~ "v1 is live"
+      assert Publishing.label(ctx) == "Published"
+      assert Publishing.pill(ctx) == "v1 live"
+
+      change_draft(setup, "Wait longer")
+
+      assert Publishing.label(ctx) == "Publish v2"
+      assert Publishing.pill(ctx) == "v2 draft · v1 live"
+    end
+  end
+
+  describe "named drafts and versions as snapshots" do
+    test "save, clash, replace and open a named draft", %{ctx: ctx} do
+      document = document(@draft)
+
+      assert {:ok, %{id: id, name: "Before"}} =
+               DraftsTab.save(%{name: "Before", replace: nil, document: document, ctx: ctx})
+
+      assert {:clash, %{id: ^id}} =
+               DraftsTab.save(%{name: "Before", replace: nil, document: document, ctx: ctx})
+
+      assert {:ok, %{id: ^id}} =
+               DraftsTab.save(%{name: "Before", replace: id, document: document, ctx: ctx})
+
+      assert {:ok, graph, "Before"} = Snapshot.snapshot({:draft, id}, ctx)
+      assert Enum.map(graph.containers, & &1.id) == ["first", "second"]
+      assert Enum.any?(graph.nodes, &(&1.id == "wait"))
+    end
+
+    test "a version and the live one are drawn; another workflow's is not", %{ctx: ctx} = setup do
+      assert {:error, said} = Snapshot.snapshot(:live, ctx)
+      assert said =~ "never been published"
+
+      tried(setup)
+      {:ok, _} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+
+      [version] =
+        MishkaAutomation.list_versions!(setup.workflow.id,
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      assert {:ok, graph, "v1"} = Snapshot.snapshot({:version, version.id}, ctx)
+      assert Enum.map(graph.edges, &{&1.from, &1.to}) == [{"first", "second"}]
+      assert {:ok, _graph, "v1"} = Snapshot.snapshot(:live, ctx)
+
+      assert {:error, _gone} =
+               Snapshot.snapshot({:version, version.id}, %{ctx | id: Ash.UUID.generate()})
+
+      assert {:error, _gone} = Snapshot.snapshot({:draft, Ash.UUID.generate()}, ctx)
+    end
+  end
+
+  describe "the Preview" do
+    test "the try starts a sandbox run of the draft and the canvas follows it", %{ctx: ctx} do
+      assert {:ok, %{topics: topics, said: said}} =
+               Preview.preview(:start, %{"input" => %{}, "reason" => "Check"}, %{}, ctx)
+
+      assert said =~ "Sandbox run #"
+      assert "automation:step_run:" <> _id = Enum.at(topics, 1)
+
+      [run] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
+      assert run.sandbox and is_nil(run.version_id) and run.reason == "Check"
+
+      Engine.drain(scheduled: true)
+      run = Ash.get!(Run, run.id, actor: ctx.actor, tenant: run.site_id)
+
+      heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
+      assert {:ok, overlay} = Live.overlay(heard, %{shown?: true}, ctx)
+
+      assert overlay.steps["wait"] == :done and overlay.steps["rest"] == :done
+      assert overlay.line =~ "It finished well"
+      assert {"Open the run", "/admin/dashboard/automation/runs/" <> _id} = overlay.link
+      assert [{_pipe, true}] = Map.to_list(overlay.walked)
+      assert RunLog.state(overlay) == :ended
+    end
+
+    test "Back to editing cancels the try that has not ended", %{ctx: ctx} do
+      {:ok, _started} = Preview.preview(:start, %{}, %{}, ctx)
+      assert {:ok, %{said: said}} = Preview.preview(:stop, %{}, %{}, ctx)
+      assert said =~ "stopped"
+
+      assert [%{state: :cancelled}] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
+    end
+
+    test "the sample input form checks nothing it does not have and starts nothing", %{ctx: ctx} do
+      assert {:ok, %{input: %{"input" => "x"}}} =
+               TryDraft
+               |> Ash.Changeset.for_create(
+                 :ask,
+                 %{workflow_id: ctx.id, input: %{"input" => "x", "blank" => ""}},
+                 actor: ctx.actor
+               )
+               |> Ash.create()
+
+      assert [] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
+    end
+  end
+
+  test "the workflow kind publishes and previews through these modules" do
+    kind = MishkaAutomationWeb.Builder.WorkflowKind
+
+    assert MishkaCmsCore.Builder.Kind.Info.stage?(kind)
+    assert MishkaCmsCore.Builder.Kind.Info.preview?(kind)
+
+    assert {:ok, {:window, MishkaAutomationWeb.Builder.FormWindow.Publish}} =
+             MishkaCmsCore.Builder.Kind.Info.stage_publish(kind)
+
+    assert {:ok, {:window, MishkaAutomationWeb.Builder.Preview.Window}} =
+             MishkaCmsCore.Builder.Kind.Info.preview_form(kind)
+  end
+
+  test "the run log bar has three states" do
+    assert RunLog.state(%{}) == :none
+    assert RunLog.state(%{run: %{state: :running}}) == :running
+    assert RunLog.state(%{run: %{state: :failed}}) == :ended
+  end
+
+  test "the level link names the level the workflow opened with" do
+    assert Live.level_label(%{session: %{meta: %{level: 1}}}) == "Level 1 · asks every time"
+  end
+
+  test "renaming the workflow writes its name and what it does", %{ctx: ctx} = setup do
+    assert {:ok, %{said: said}} =
+             RenameWorkflow
+             |> Ash.Changeset.for_create(
+               :rename,
+               %{workflow_id: ctx.id, name: "Wait well", description: "Waits twice"},
+               actor: ctx.actor
+             )
+             |> Ash.create()
+
+    assert said =~ "Wait well"
+
+    workflow =
+      Ash.get!(MishkaAutomation.Workflow, ctx.id, actor: setup.admin, tenant: setup.site.id)
+
+    assert workflow.name == "Wait well"
+    assert workflow.draft["meta"]["description"] == "Waits twice"
+  end
+end

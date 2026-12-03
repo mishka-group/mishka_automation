@@ -44,9 +44,14 @@ defmodule MishkaAutomation.Application do
   # (`dashboard:page_parts`).
   @templates_page [MishkaAutomation.Plugins.TemplatesPage, MishkaAutomation.Plugins.SaveTemplate]
 
-  # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
-  # it adds (`builder:node:before_add_container`): only when the builder is installed.
-  @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
+  # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), the keys of the groups
+  # it adds (`builder:node:before_add_container`) and its History sheet's Drafts and Versions tabs
+  # (`builder:sheet:tabs`): only when the builder is installed.
+  @builder [
+    MishkaAutomation.Plugins.BuilderKind,
+    MishkaAutomation.Plugins.BuilderGroupKeys,
+    MishkaAutomation.Plugins.BuilderSheetTabs
+  ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
   @workflow_page [MishkaAutomation.Plugins.WorkflowPage]

@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Version do
     fragments: [
       # Track C
       MishkaAutomation.Resources.Fragments.VersionChanges,
-      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies
+      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
+      MishkaAutomation.Resources.Fragments.VersionTable
     ]
 
   alias MishkaAutomation.Resources.Changes

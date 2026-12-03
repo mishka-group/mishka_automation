@@ -47,6 +47,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
   copied from).
 
+  `problems/2` also holds the open to-do items the draft decides
+  (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with
+  them. Publishing is `publish/3` (`MishkaAutomation.Builder.Publishing`), the Preview a sandbox
+  try of the draft (`preview/4`, `MishkaAutomationWeb.Builder.Preview`), and a named draft, a
+  version or the live version opens through `snapshot/2` (`MishkaAutomationWeb.Builder.Snapshot`).
+
   The latest run of the workflow is drawn over the canvas (`topics/1`, `overlay/3`, through
   `MishkaAutomationWeb.Builder.Live`).
 
@@ -491,12 +497,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def problems(document, _ctx) do
+  def problems(document, ctx) do
     draft = to_draft(document)
 
-    draft
-    |> DraftChange.problems()
-    |> pinned(document)
+    found =
+      draft
+      |> DraftChange.problems()
+      |> pinned(document)
+
+    found ++ MishkaAutomation.Builder.Publishing.findings(draft, ctx)
   end
 
   # A stored problem names its step by id and its pipe by place; the builder pins it on the node
@@ -828,6 +837,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   defdelegate from_part_code(target, text, document, ctx), to: MishkaAutomationWeb.Builder.Code
+
+  @impl true
+  defdelegate snapshot(ref, ctx), to: MishkaAutomationWeb.Builder.Snapshot
+
+  @impl true
+  defdelegate publish(document, params, ctx), to: MishkaAutomation.Builder.Publishing
+
+  @impl true
+  defdelegate preview(phase, params, document, ctx), to: MishkaAutomationWeb.Builder.Preview
 
   @impl true
   defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live

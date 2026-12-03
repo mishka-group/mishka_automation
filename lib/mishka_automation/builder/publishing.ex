@@ -4,17 +4,42 @@
 
 defmodule MishkaAutomation.Builder.Publishing do
   @moduledoc """
-  The manual creates of the builder's Publish form and Roll back form
-  (`MishkaAutomation.Builder.Publish`, `MishkaAutomation.Builder.RollBack`): each reads the
-  workflow as the actor and runs its own action, so every policy and rule stays the workflow's:
-  Publish is `:go_live`, refused while the draft's to-do list has an open item
-  (`MishkaAutomation.Workflow.ToDo`), as on its page; Roll back is `:restore`. The record it gives
-  back names the version that is now live.
+  The manual create of the builder's Roll back form (`MishkaAutomation.Builder.RollBack`): it
+  reads the workflow as the actor and runs `:restore`, so every policy and rule stays the
+  workflow's. The record it gives back names the version that is now live.
+
+  ## The builder's stage
+
+  The workflow builder publishes through the builder's own stage
+  (`MishkaCmsCore.Builder.Kind`'s `stage`): its button, its pill and its gates
+  (`builder:publish:before`, `builder:publish:after`). The stage's window
+  (`MishkaAutomationWeb.Builder.FormWindow.Publish`) asks what changed with
+  `MishkaAutomation.Builder.PublishNote`, then the builder calls `publish/3` with it, which runs
+  `:go_live` as the actor. `label/1` and `pill/1` are the stage's words, read from the workflow
+  and its newest version: "Publish v3" while the draft differs from the live version, else
+  "Published"; "v3 draft · v2 live", "v2 live", or "Draft, never published".
+
+  The builder refuses a publish while the document has an `:error` finding, and counts them
+  ("Fix 2 things first"): the draft's own problems (`MishkaAutomationWeb.Builder.Document.problems/2`)
+  and the open items of its to-do list that the draft itself decides (`findings/2`: someone answers
+  its cards, and every item another extension adds on `"automation:workflow:to_do"`). "Try it once
+  in the sandbox" is left out of the findings, because the same errors stop the Preview that does
+  it; `publish/3` still refuses while it, or any item, is open, with how many and which ("Fix 1
+  thing first: Try it once in the sandbox.").
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :published]` after a publish from the builder's stage,
+      with the measurement `:number` (the version now live) and the metadata `:workflow_id` and
+      `:how` (`:stage`).
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Workflow
+  require Ash.Query
+
+  alias MishkaAutomation.{Version, Workflow}
+  alias MishkaAutomation.Workflow.Draft
 
   @impl true
   def create(changeset, opts, %{actor: actor}) do
@@ -37,9 +62,6 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
-  defp run(:publish, workflow, args, opts),
-    do: MishkaAutomation.go_live(workflow, %{note: args[:note]}, opts)
-
   defp run(:restore, workflow, args, opts),
     do: MishkaAutomation.restore_workflow(workflow, args.version_id, %{note: args[:reason]}, opts)
 
@@ -47,28 +69,169 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   defp said(:restore, number),
     do: gettext("Rolled back: it is live again as v%{n}.", n: number)
+
+  @doc """
+  Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`):
+  `:go_live` as the actor, once its to-do list is done. The builder saved the draft first.
+  """
+  @spec publish(map(), map(), map()) :: {:ok, %{said: String.t()}} | {:error, String.t()}
+  def publish(_document, params, %{id: id, actor: actor}) when is_binary(id) do
+    note = params["note"]
+
+    with {:ok, workflow} <- workflow(id, actor, [:to_do]),
+         :ok <- done(workflow.to_do),
+         {:ok, done} <-
+           MishkaAutomation.go_live(workflow, %{note: note},
+             actor: actor,
+             tenant: workflow.site_id,
+             load: [:live_version]
+           ) do
+      number = done.live_version.number
+
+      :telemetry.execute(
+        [:mishka_cms, :automation_builder, :published],
+        %{number: number},
+        %{workflow_id: id, how: :stage}
+      )
+
+      {:ok, %{said: said(:publish, number)}}
+    else
+      {:error, reason} when is_binary(reason) -> {:error, reason}
+      {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
+    end
+  end
+
+  def publish(_document, _params, _ctx), do: {:error, gettext("This workflow could not be read.")}
+
+  defp done(items) do
+    case Enum.reject(items, & &1.done) do
+      [] ->
+        :ok
+
+      open ->
+        {:error,
+         ngettext(
+           "Fix 1 thing first: %{things}.",
+           "Fix %{count} things first: %{things}.",
+           length(open),
+           things: Enum.map_join(open, ", ", &Gettext.gettext(MishkaCmsCore.Gettext, &1.label))
+         )}
+    end
+  end
+
+  @doc """
+  The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
+  findings, read from the draft alone, with no query: every item but the draft's own problems
+  (`steps`, `set_up`, already its findings) and the first try in the sandbox (the Preview does
+  it). `ctx.id` names the workflow for another extension's items.
+  """
+  @spec findings(map(), map()) :: [%{message: String.t(), level: :error}]
+  def findings(draft, ctx) do
+    %{id: ctx[:id], draft: draft, draft_problems: [], tried_in_sandbox: true}
+    |> MishkaAutomation.Workflow.ToDo.items()
+    |> Enum.reject(&(&1.done or &1.key in ~w(steps set_up sandbox)))
+    |> Enum.map(&%{message: Gettext.gettext(MishkaCmsCore.Gettext, &1.label), level: :error})
+  end
+
+  @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
+  @spec label(map()) :: String.t()
+  def label(ctx) do
+    case stage(ctx) do
+      %{changed?: false} -> gettext("Published")
+      %{next: next} -> gettext("Publish v%{n}", n: next)
+    end
+  end
+
+  @doc ~s(The version pill: "v3 draft · v2 live", "v2 live", or "Draft, never published".)
+  @spec pill(map()) :: String.t()
+  def pill(ctx) do
+    case stage(ctx) do
+      %{live: nil} ->
+        gettext("Draft, never published")
+
+      %{changed?: false, live: live} ->
+        gettext("v%{live} live", live: live)
+
+      %{next: next, live: live} ->
+        gettext("v%{next} draft · v%{live} live", next: next, live: live)
+    end
+  end
+
+  @doc """
+  Where the workflow `ctx.id` stands: the live version's number (`nil` before the first
+  publish), the number the next publish takes, and whether the draft differs from the live
+  version. Two reads: the workflow with its live version, and its newest number.
+  """
+  @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
+  def stage(%{id: id, actor: actor}) when is_binary(id) do
+    case workflow(id, actor, [:live_version]) do
+      {:ok, workflow} ->
+        live = workflow.live_version
+
+        %{
+          live: live && live.number,
+          next: newest(workflow) + 1,
+          changed?: changed?(workflow, live)
+        }
+
+      {:error, _gone} ->
+        %{live: nil, next: 1, changed?: true}
+    end
+  end
+
+  def stage(_ctx), do: %{live: nil, next: 1, changed?: true}
+
+  @doc "The workflow `id` as `actor` reads it, with `load`, in its own site; a refusal is a sentence."
+  @spec workflow(String.t(), map(), list()) :: {:ok, Workflow.t()} | {:error, String.t()}
+  def workflow(id, actor, load \\ []) do
+    case Ash.get(Workflow, id, action: :read_any, actor: actor, load: load) do
+      {:ok, workflow} -> {:ok, workflow}
+      {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
+    end
+  end
+
+  defp newest(workflow) do
+    Version
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.max(:number, tenant: workflow.site_id, authorize?: false)
+    |> case do
+      {:ok, number} when is_integer(number) -> number
+      _none -> 0
+    end
+  end
+
+  # The draft is the live version while it builds to the very definition the version keeps.
+  defp changed?(_workflow, nil), do: true
+
+  defp changed?(workflow, %Version{definition: stored}) do
+    case Draft.definition(workflow.draft, workflow.site_id) do
+      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition) != stored
+      {:error, _problems} -> true
+    end
+  end
 end
 
-defmodule MishkaAutomation.Builder.Publish do
+defmodule MishkaAutomation.Builder.PublishNote do
   @moduledoc """
-  "Publish v{n}" (#33): what changed, at most 160 characters, then the draft becomes the next
-  version, which new runs use at once (`MishkaAutomation.Workflow`'s `:go_live`, once its to-do
-  list is done).
+  What the builder's stage asks before it publishes a workflow (#33, "Publish v{n}"): what
+  changed, at most 160 characters. Saving it writes nothing: its `after_save` hands the note to
+  the window that asked (`MishkaAutomationWeb.Builder.FormWindow.Publish`), which hands it to the
+  builder, which runs its gates and `MishkaAutomation.Builder.Publishing.publish/3`.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{Edits, Publishing}
+  alias MishkaAutomation.Builder.Edits
 
   mishka_gervaz do
     form do
       identity do
-        name :publish_workflow
+        name :publish_note
       end
 
       source do
         actions do
-          create :publish
+          create :ask
           read :read
         end
 
@@ -76,17 +239,20 @@ defmodule MishkaAutomation.Builder.Publish do
       end
 
       fields do
-        field :workflow_id, :hidden
-
         field :note, :textarea do
           required true
           max_length 160
 
           ui do
-            rows 2
             label fn -> dgettext("mishka_gervaz", "What changed") end
             placeholder fn -> dgettext("mishka_gervaz", "Adds the fix loop after the checks") end
-            description fn -> dgettext("mishka_gervaz", "Shown in the list of versions.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Shown in the Versions tab and on the runs of this version."
+              )
+            end
           end
         end
       end
@@ -104,9 +270,9 @@ defmodule MishkaAutomation.Builder.Publish do
   actions do
     defaults [:read]
 
-    create :publish do
-      accept [:workflow_id, :note]
-      manual {Publishing, action: :publish}
+    create :ask do
+      accept [:note]
+      manual MishkaAutomation.Builder.PublishNote.Keep
 
       validate present(:note), message: dgettext_noop("mishka_gervaz", "Say what changed.")
 
@@ -117,11 +283,18 @@ defmodule MishkaAutomation.Builder.Publish do
 
   attributes do
     uuid_primary_key :id
-    attribute :workflow_id, :uuid, public?: true
     attribute :note, :string, public?: true
-    attribute :number, :integer, public?: true
-    attribute :draft, :map, public?: true
-    attribute :said, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.PublishNote.Keep do
+  @moduledoc "The manual create of `MishkaAutomation.Builder.PublishNote`: the note back, nothing written."
+  use Ash.Resource.ManualCreate
+
+  @impl true
+  def create(changeset, _opts, _context) do
+    note = changeset |> Ash.Changeset.get_attribute(:note) |> String.trim()
+    {:ok, struct(changeset.resource, id: Ash.UUID.generate(), note: note)}
   end
 end
 
