@@ -19,6 +19,11 @@ defmodule MishkaAutomationWeb.Builder.Snapshot do
   another site is not found. The workflow's own run limit rides with it, as on load
   (`MishkaAutomationWeb.Builder.Document.with_run_limit/1`), and a draft never placed by the
   builder is tidied into columns.
+
+  The graph carries its name in its `meta` (`"snapshot"`, read by `looked/1`), which a save never
+  writes (`MishkaAutomationWeb.Builder.Document.to_draft/1` keeps only `meta["draft"]`). The rail's
+  forms, which keep their first values while one part is chosen, start again when it changes, so
+  "Look at it" shows the looked-at version's fields and not the draft's.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -37,7 +42,8 @@ defmodule MishkaAutomationWeb.Builder.Snapshot do
     with {:ok, workflow} <- workflow(id, actor),
          {:ok, draft, label} <- found(ref, workflow, actor),
          {:ok, graph} <- drawn(draft, workflow.max_run_seconds) do
-      {:ok, Graph.dump(graph), label}
+      dumped = Graph.dump(graph)
+      {:ok, put_in(dumped, [:meta, "snapshot"], label), label}
     end
   end
 
@@ -102,6 +108,14 @@ defmodule MishkaAutomationWeb.Builder.Snapshot do
       {:error, _errors} -> {:error, gettext("That could not be drawn: two parts share a name.")}
     end
   end
+
+  @doc """
+  The name of the snapshot a builder session's document is (`"v1"`, a named draft's name), or
+  `nil` for the working draft.
+  """
+  @spec looked(map()) :: String.t() | nil
+  def looked(%{document: %{meta: %{"snapshot" => label}}}), do: label
+  def looked(_session), do: nil
 
   defp placed(graph, %{"metadata" => %{"placed" => true}}), do: graph
   defp placed(graph, _draft), do: Layout.tidy(graph)

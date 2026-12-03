@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
           do: DocumentSession.close(token)
     end)
 
-    %{workflow: workflow}
+    %{workflow: workflow, admin: admin}
   end
 
   defp step_line(view, id) do
@@ -142,6 +142,37 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
       assert has_element?(view, "#step-setup-#{type}-form", "mate@site.test")
     end
+  end
+
+  test "looking at an older version shows its step's fields, and leaving shows the draft's again",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    first = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    later = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 7})])
+
+    workflow = MishkaAutomation.save_draft!(workflow, first, opts)
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+
+    {:ok, _} =
+      MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
+        id: workflow.id,
+        actor: admin
+      })
+
+    MishkaAutomation.save_draft!(workflow, later, opts)
+    [version] = MishkaAutomation.list_versions!(workflow.id, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    seconds = "#step-setup-wait-form [name='form[settings][seconds]']"
+    assert has_element?(view, seconds <> "[value='7']")
+
+    render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
+    assert has_element?(view, seconds <> "[value='1']")
+
+    render_hook(view, "snapshot_leave", %{})
+    assert has_element?(view, seconds <> "[value='7']")
   end
 
   test "a step added from the library is chosen and its Step tab opens", %{

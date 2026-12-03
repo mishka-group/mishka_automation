@@ -20,6 +20,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no Rename, Move or
   Remove: a Triggers tile in the library sets another way to start.
 
+  The typed forms keep their first values while the same step is chosen, so a change that comes
+  back from the session does not start them over under the person typing. They start over when
+  another step is chosen, when the trigger becomes another kind, or when the canvas shows another
+  snapshot (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that
+  version's fields.
+
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
   """
@@ -30,7 +36,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{StepType, StepTypes}
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
@@ -60,12 +66,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp selected(_session), do: nil
 
-  # The typed forms keep their first values while the same step is chosen, so a change that
-  # comes back from the session does not start them over under the person typing.
   defp keep_defaults(%{assigns: %{step: nil}} = socket), do: assign(socket, :kept, nil)
 
-  defp keep_defaults(%{assigns: %{step: step, kept: %{key: key}}} = socket) when key != nil do
-    case kept_key(step) do
+  defp keep_defaults(%{assigns: %{step: step, kept: %{key: key}, session: session}} = socket)
+       when key != nil do
+    case kept_key(step, session) do
       ^key -> socket
       _other -> keep_defaults(assign(socket, :kept, nil))
     end
@@ -83,7 +88,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     }
 
     assign(socket, :kept, %{
-      key: kept_key(step),
+      key: kept_key(step, session),
       id: step.id,
       run_limit:
         Map.merge(base, %{
@@ -118,9 +123,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   def duration(seconds), do: ngettext("1 second", "%{count} seconds", seconds)
 
-  # The forms start over when another step is chosen, or when the trigger becomes another kind.
-  defp kept_key(%{type: "trigger"} = step), do: {step.id, TriggerPart.of_node(step)["type"]}
-  defp kept_key(step), do: {step.id, step.type}
+  defp kept_key(%{type: "trigger"} = step, session),
+    do: {step.id, TriggerPart.of_node(step)["type"], Snapshot.looked(session)}
+
+  defp kept_key(step, session), do: {step.id, step.type, Snapshot.looked(session)}
 
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)
