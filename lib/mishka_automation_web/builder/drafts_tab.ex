@@ -192,9 +192,10 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
         JS.push("fork", value: %{id: @record.id}, target: "[data-role=automation-drafts-tab]")
       }
       data-testid="builder-draft-copy"
+      title={gettext("Save as a copy")}
       class="h-7 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
     >
-      {gettext("Save as a copy")}
+      {gettext("Copy")}
     </button>
     """
   end

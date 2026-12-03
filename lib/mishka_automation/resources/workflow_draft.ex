@@ -80,8 +80,8 @@ defmodule MishkaAutomation.WorkflowDraft do
       source do
         actions do
           read {:master_for_workflow, :for_workflow}
-          get {:master_for_workflow, :for_workflow}
-          destroy :destroy
+          get {:read_any, :read}
+          destroy {:master_destroy, :destroy}
         end
 
         preload do
@@ -95,6 +95,10 @@ defmodule MishkaAutomation.WorkflowDraft do
           requires [:id, :name, :updated_at, :made_by]
           label fn -> dgettext("mishka_gervaz", "Draft") end
           render &DraftsTab.name_cell/1
+
+          ui do
+            width "minmax(150px,1fr)"
+          end
         end
       end
 
@@ -187,6 +191,11 @@ defmodule MishkaAutomation.WorkflowDraft do
       prepare build(sort: [updated_at: :desc, id: :desc])
     end
 
+    read :read_any do
+      description "Reads one named draft of any site, by id: the table's row of a master on All sites."
+      multitenancy :bypass
+    end
+
     read :master_for_workflow do
       description "One workflow's named drafts in any site: a master on All sites."
       multitenancy :bypass
@@ -229,6 +238,12 @@ defmodule MishkaAutomation.WorkflowDraft do
     destroy :destroy do
       description "Deletes a named draft."
       primary? true
+    end
+
+    destroy :master_destroy do
+      description "Deletes a named draft of any site: a master on All sites."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
     end
 
     destroy :pruned do

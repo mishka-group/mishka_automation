@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       source do
         actions do
           read {:master_for_workflow, :in_builder}
-          get {:master_for_workflow, :in_builder}
+          get {:read_any, :read}
         end
 
         preload do
@@ -71,6 +71,10 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
           requires [:id, :number, :note, :published_at, :published_by, :live?]
           label fn -> dgettext("mishka_gervaz", "Version") end
           render &VersionsTab.version_cell/1
+
+          ui do
+            width "minmax(150px,1fr)"
+          end
         end
       end
 

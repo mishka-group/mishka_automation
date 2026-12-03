@@ -100,6 +100,27 @@ defmodule MishkaAutomation.WorkflowDraftTest do
     assert [] = MishkaAutomation.named_drafts!(ctx.workflow.id, opts)
   end
 
+  test "a master on All sites reads one draft by id and deletes it with no site", ctx do
+    {:ok, saved} = save(ctx, "Any site")
+    master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+
+    assert {:ok, %{id: id} = found} =
+             Ash.get(WorkflowDraft, saved.id, action: :read_any, actor: master)
+
+    assert id == saved.id
+
+    assert :ok =
+             found
+             |> Ash.Changeset.for_destroy(:master_destroy, %{}, actor: master)
+             |> Ash.destroy()
+
+    assert [] =
+             MishkaAutomation.named_drafts!(ctx.workflow.id,
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+  end
+
   test "the 21st named draft deletes the oldest; 20 are kept", ctx do
     for n <- 1..21, do: {:ok, _} = save(ctx, "Draft #{n}")
 

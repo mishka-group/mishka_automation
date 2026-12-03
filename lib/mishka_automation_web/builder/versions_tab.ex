@@ -9,9 +9,9 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   (`MishkaAutomation.Resources.Fragments.VersionTable`): number, what changed, who and when, the
   Live chip, and three ways to use one.
 
-    * **Look at it**: the builder draws the version on the canvas read-only under a bar
+    * **Look at it** ("Look"): the builder draws the version on the canvas read-only under a bar
       (`snapshot_look` `"version:<id>"`, `MishkaAutomationWeb.Builder.Snapshot`);
-    * **Use it as the draft**: its picture takes the working draft's place, one undo step
+    * **Use it as the draft** ("Use"): its picture takes the working draft's place, one undo step
       (`snapshot_use`);
     * **Roll back** (not on the live one): asks why (`MishkaAutomation.Builder.RollBack`), then
       the version is live again as a new version, with that reason, and becomes the draft, which
@@ -164,8 +164,8 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     ~H"""
     <span class="flex min-w-0 flex-col" data-testid="builder-version-row">
       <span class="flex items-center gap-1.5">
-        <span class="truncate text-[12.5px] font-bold text-[#17161a]">
-          {gettext("v%{n}", n: @record.number)}{@record.note && " · " <> @record.note}
+        <span class="text-[12.5px] font-bold text-[#17161a]">
+          {gettext("v%{n}", n: @record.number)}
         </span>
         <span
           :if={@record.live?}
@@ -174,6 +174,9 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         >
           {gettext("Live")}
         </span>
+      </span>
+      <span :if={@record.note} class="text-[11.5px] font-medium break-words text-[#3a382f]">
+        {@record.note}
       </span>
       <span class="text-[11px] font-medium text-[#6f6d68]">
         {WorkflowParts.email(@record.published_by)} · {WorkflowParts.ago(@record.published_at)}
@@ -192,9 +195,10 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       phx-click="snapshot_look"
       phx-value-ref={"version:" <> @record.id}
       data-testid="builder-version-look"
+      title={gettext("Look at it")}
       class={button()}
     >
-      {gettext("Look at it")}
+      {gettext("Look")}
     </button>
     """
   end
@@ -209,9 +213,10 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       phx-click="snapshot_use"
       phx-value-ref={"version:" <> @record.id}
       data-testid="builder-version-use"
+      title={gettext("Use it as the draft")}
       class={button()}
     >
-      {gettext("Use it as the draft")}
+      {gettext("Use")}
     </button>
     """
   end
