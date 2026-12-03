@@ -14,7 +14,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
     2. `MishkaAutomation.Workflow.Draft.builder/1`, the guarded shape the workflow keeps, whose
        errors name their group, step or pipe;
     3. the rules the canvas itself never breaks: every step type is installed, a step's settings
-       the text changed build with the step type's own settings, and every loop has a cap;
+       the text changed build with the step type's own settings, and every loop has a cap. A ring
+       of pipes none of which has `max_visits` is named on the pipe the text added that closes it,
+       else on the pipe that goes back in the flow's order (groups in their order, pipes in
+       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`;
     4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
        the text gives no place goes to the right of the others.
 
@@ -52,8 +55,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   def from_code(text, document, _ctx) when is_binary(text) do
     with {:ok, data} <- decode(text),
          {:ok, _built} <- shaped(data, text),
-         :ok <- installed(data, text, Document.to_draft(document)),
-         :ok <- capped(data, text) do
+         current = Document.to_draft(document),
+         :ok <- installed(data, text, current),
+         :ok <- capped(data, text, current) do
       graph(data, text)
     end
   end
@@ -227,49 +231,85 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # Every loop needs a cap: a ring of pipes none of which has `max_visits` is refused on the pipe
-  # that closes it.
-  defp capped(data, text) do
-    pipes =
+  defp capped(data, text, current) do
+    uncapped =
       data
       |> items("pipes")
       |> Enum.with_index(1)
-      |> Enum.filter(fn {pipe, _n} -> is_map(pipe) and is_nil(pipe["max_visits"]) end)
+      |> Enum.filter(fn {pipe, _n} -> uncapped?(pipe) end)
 
-    case Enum.find(pipes, fn {pipe, n} -> closes_ring?(pipe, n, pipes) end) do
+    next = Enum.group_by(uncapped, fn {pipe, _n} -> pipe["from"] end)
+    leads = Map.new(next, fn {from, pipes} -> {from, Enum.map(pipes, &elem(&1, 0)["to"])} end)
+    kept = current |> items("pipes") |> MapSet.new(&{&1["from"], &1["to"]})
+
+    added =
+      Enum.find(uncapped, fn {pipe, _n} ->
+        not MapSet.member?(kept, {pipe["from"], pipe["to"]}) and
+          Document.leads_to?(leads, pipe["to"], pipe["from"])
+      end)
+
+    roots = Enum.map(items(data, "groups"), &plain_map(&1)["key"]) ++ Map.keys(next)
+
+    case added || back_pipe(next, roots) do
       nil ->
         :ok
 
       {pipe, n} ->
-        max = loop_ceiling()
-
         message =
           gettext(
             ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 1 to %{max}.),
             n: n,
             to: pipe["to"],
-            max: max
+            max: Defaults.loop_ceiling()
           )
 
         {:error, [finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})]}
     end
   end
 
-  defp closes_ring?(%{"from" => from, "to" => to}, n, pipes) when from != to do
-    next =
-      pipes
-      |> Enum.reject(fn {_pipe, m} -> m == n end)
-      |> Enum.group_by(fn {pipe, _m} -> pipe["from"] end, fn {pipe, _m} -> pipe["to"] end)
+  defp uncapped?(%{"from" => from, "to" => to} = pipe) when from != to,
+    do: is_nil(pipe["max_visits"])
 
-    Document.leads_to?(next, to, from)
+  defp uncapped?(_pipe), do: false
+
+  defp back_pipe(next, roots) do
+    roots
+    |> Enum.reduce_while(MapSet.new(), fn root, done ->
+      case walk(next, root, MapSet.new(), done) do
+        {:ring, pipe} -> {:halt, {:ring, pipe}}
+        {:done, done} -> {:cont, done}
+      end
+    end)
+    |> case do
+      {:ring, pipe} -> pipe
+      _done -> nil
+    end
   end
 
-  defp closes_ring?(_pipe, _n, _pipes), do: false
-
-  defp loop_ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
+  defp walk(next, key, path, done) do
+    case MapSet.member?(done, key) do
+      true -> {:done, done}
+      false -> walked(next, key, MapSet.put(path, key), done)
+    end
   end
+
+  defp walked(next, key, path, done) do
+    next
+    |> Map.get(key, [])
+    |> Enum.reduce_while({:done, done}, fn {pipe, _n} = found, {:done, done} ->
+      case MapSet.member?(path, pipe["to"]) do
+        true -> {:halt, {:ring, found}}
+        false -> went(walk(next, pipe["to"], path, done))
+      end
+    end)
+    |> case do
+      {:done, done} -> {:done, MapSet.put(done, key)}
+      ring -> ring
+    end
+  end
+
+  defp went({:ring, _pipe} = ring), do: {:halt, ring}
+  defp went({:done, _done} = done), do: {:cont, done}
 
   defp graph(data, text) do
     attrs = data |> placed() |> Document.to_graph()

@@ -338,7 +338,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     test "a loop's cap stays under the app's ceiling", %{plain: plain} do
       op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 50}}
       assert {:error, message} = Document.check(op, plain, %{})
-      assert message =~ "at most"
+      assert message =~ "from 1 to"
     end
 
     test "the trigger stays first in its group: no step goes before it", %{plain: plain} do

@@ -182,6 +182,52 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert message =~ "no cap"
   end
 
+  test "the loop with no cap is named on the pipe the text added, not the ring's first" do
+    draft = %{
+      @draft
+      | "groups" =>
+          @draft["groups"] ++ [%{"key" => "last", "name" => "Last", "x" => 760, "y" => 40}],
+        "steps" =>
+          @draft["steps"] ++
+            [%{"id" => "rest", "group" => "last", "type" => "delay", "name" => "Rest"}],
+        "pipes" => [
+          %{"from" => "collect", "to" => "decide"},
+          %{"from" => "decide", "to" => "last"}
+        ],
+        "metadata" => %{"placed" => true, "pipe_ids" => ["p1", "p2"]}
+    }
+
+    document = document(draft)
+    {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
+    data = Map.update!(data, "pipes", &(&1 ++ [%{"from" => "last", "to" => "collect"}]))
+    text = Jason.encode!(data, pretty: true)
+
+    assert {:error, [%{message: message, target: {:edge, "p3"}}]} =
+             Code.from_code(text, document, %{})
+
+    assert message =~ "Pipe 3"
+    assert message =~ "from 1 to #{MishkaAutomation.Defaults.loop_ceiling()}"
+  end
+
+  test "a loop's cap outside its range says the range in a sentence" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    for cap <- [0, 99_999] do
+      assert {:error, [%{message: message, target: {:edge, _loop}}]} =
+               Code.from_code(
+                 edit(text, ~s("max_visits": 2), ~s("max_visits": #{cap})),
+                 document,
+                 %{}
+               )
+
+      assert message =~
+               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Defaults.loop_ceiling()} times."
+
+      refute message =~ "max_visits field"
+    end
+  end
+
   test "a group the text gives no place goes to the right of the others" do
     document = document(@draft)
     {:ok, data} = document |> Code.code(%{}) |> Jason.decode()

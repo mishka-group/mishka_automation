@@ -690,15 +690,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp pipe_rule(item), do: label_rule(item)
 
   defp loop_rule(cap, item) do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    ceiling = min(max, hard)
+    ceiling = Defaults.loop_ceiling()
 
     case cap do
-      cap when cap < 1 ->
-        {:error, gettext("Every loop needs a cap of at least 1.")}
-
-      cap when cap > ceiling ->
-        {:error, gettext("A loop may go round at most %{max} times.", max: ceiling)}
+      cap when cap < 1 or cap > ceiling ->
+        {:error, gettext("A loop goes round from 1 to %{max} times.", max: ceiling)}
 
       _cap ->
         label_rule(item)

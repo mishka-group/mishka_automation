@@ -89,7 +89,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   def edit(socket, _event, _params), do: socket
 
   defp recap(socket, edge, cap) do
-    case cap >= 1 and cap <= ceiling() do
+    case cap >= 1 and cap <= Defaults.loop_ceiling() do
       true ->
         name = (edge.data || %{})["name"]
         label = Document.pipe_label(%{"label" => name, "max_visits" => cap})
@@ -103,13 +103,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         Parts.apply_op(socket, op, nil)
 
       false ->
-        Parts.say(socket, :info, gettext("A loop goes round 1 to %{max} times.", max: ceiling()))
+        Parts.say(
+          socket,
+          :info,
+          gettext("A loop goes round 1 to %{max} times.", max: Defaults.loop_ceiling())
+        )
     end
-  end
-
-  defp ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
   end
 
   @impl true
