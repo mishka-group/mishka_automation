@@ -36,6 +36,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
   and says so in a sentence.
 
+  `load/1` opens the editor for whoever may change the draft; a project's viewer or runner is told
+  they can see the workflow but not change it, and reads it on its pages instead. A workflow the
+  actor may not read, of another site or of no project of theirs, and one that is not there, are
+  refused with the same sentence, so the answer does not tell which ids exist.
+
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
@@ -91,15 +96,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def load(%{id: id, actor: actor}) when is_binary(id) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
       {:ok, workflow} -> editable(workflow, actor)
-      {:error, %Ash.Error.Forbidden{}} -> {:error, :forbidden}
-      {:error, _not_found} -> {:error, :not_found}
+      {:error, _refused_or_gone} -> {:error, closed()}
     end
   end
 
-  def load(_ctx), do: {:error, :not_found}
+  def load(_ctx), do: {:error, closed()}
 
-  # The editor opens for whoever may change the draft; a project's viewer or runner reads the
-  # workflow on its pages instead.
+  defp closed, do: gettext("This workflow is not one you may open here.")
+
   defp editable(workflow, actor) do
     case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
            tenant: workflow.site_id

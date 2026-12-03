@@ -330,7 +330,12 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   end
 
   test "another site's admin opens nothing and saves nothing", ctx do
-    assert {:error, :not_found} = Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+    assert {:error, refused} = Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+    assert refused =~ "not one you may open"
+    refute refused =~ "deleted"
+
+    assert {:error, ^refused} =
+             Document.load(%{actor: ctx.stranger, id: Ash.UUID.generate()})
 
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
 
