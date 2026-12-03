@@ -190,6 +190,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
                pipe["condition"]
 
       assert length(session().past) == before + 1
+
+      assert has_element?(
+               view,
+               "[data-testid=pipe-rail] #group-pipe-#{plain.id}",
+               "steps.wait.output.done == \"yes\""
+             )
     end
   end
 end

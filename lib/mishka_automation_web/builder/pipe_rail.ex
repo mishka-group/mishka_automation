@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.PipeRule
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.{Defaults, Shapes}
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 
@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
   def describe(graph, edge) do
-    data = edge.data || %{}
+    data = Shapes.to_data(edge.data || %{})
     names = Map.new(graph.containers, &{&1.id, &1.label})
 
     %{
