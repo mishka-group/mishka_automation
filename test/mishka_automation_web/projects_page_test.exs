@@ -76,6 +76,16 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert role(ctx, shop, ctx.admin).role == :publisher
   end
 
+  test "New project is offered to a holder of the project area and to a holder of all of Automation",
+       ctx do
+    holder =
+      create_user_with_permissions!(["admin:dashboard:automation:project"], site_id: ctx.site.id)
+
+    for conn <- [log_in(build_conn_for_host(), holder), ctx.admin_conn] do
+      assert has_element?(open(conn), "[data-testid=projects-header-new]")
+    end
+  end
+
   test "Rename changes the name in place", ctx do
     view = open(ctx.admin_conn)
     row_action(view, "project_rename", ctx.project)

@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Plugins.ProjectsPage do
   alias MishkaAutomationWeb.Projects.People
 
   @page "automation.projects"
-  @projects ["admin:dashboard:automation:project", "admin:dashboard:automation:*"]
+  @projects ["admin:dashboard:automation:project"]
 
   @impl true
   def call(%{page: @page, kind: :header_action, parts: parts} = data),
