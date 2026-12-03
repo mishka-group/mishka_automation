@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Plugins.BuilderGroupKeys do
   Gives a group the builder adds to a workflow a key the draft accepts
   (`MishkaAutomation.Workflow.Draft`, lower case letters, digits and `_`, at most 24): a
   `builder:node:before_add_container` plugin, for the workflow builder's sessions only. The
-  builder names a new container `c` and a random id, which a group key may not hold.
+  builder's own ids (`c_` and eight letters and digits) fit and are kept; an id that does not fit
+  is given a key here.
   """
   use MishkaInstaller.Event.Hook,
     event: "builder:node:before_add_container",

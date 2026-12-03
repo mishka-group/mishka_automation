@@ -117,6 +117,27 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       run: {:drawer, MishkaAutomationWeb.Builder.RunLog}
   end
 
+  topbar do
+    action :level,
+      label: {MishkaAutomationWeb.Builder.Live, :level_label},
+      run: {:drawer, MishkaAutomationWeb.Builder.RunLog.Level}
+
+    action :rename,
+      label: "Rename",
+      run: {:window, MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow}
+  end
+
+  stage do
+    publish({:window, MishkaAutomationWeb.Builder.FormWindow.Publish})
+    label({MishkaAutomation.Builder.Publishing, :label})
+    pill({MishkaAutomation.Builder.Publishing, :pill})
+  end
+
+  preview do
+    form({:window, MishkaAutomationWeb.Builder.Preview.Window})
+    label "Try in the sandbox"
+  end
+
   @doc "The kind's key: the section of its sessions and the action of its route."
   @spec key() :: String.t()
   def key, do: "automation.workflow"

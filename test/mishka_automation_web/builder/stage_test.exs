@@ -204,6 +204,19 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     end
   end
 
+  test "the workflow kind publishes and previews through these modules" do
+    kind = MishkaAutomationWeb.Builder.WorkflowKind
+
+    assert MishkaCmsCore.Builder.Kind.Info.stage?(kind)
+    assert MishkaCmsCore.Builder.Kind.Info.preview?(kind)
+
+    assert {:ok, {:window, MishkaAutomationWeb.Builder.FormWindow.Publish}} =
+             MishkaCmsCore.Builder.Kind.Info.stage_publish(kind)
+
+    assert {:ok, {:window, MishkaAutomationWeb.Builder.Preview.Window}} =
+             MishkaCmsCore.Builder.Kind.Info.preview_form(kind)
+  end
+
   test "the run log bar has three states" do
     assert RunLog.state(%{}) == :none
     assert RunLog.state(%{run: %{state: :running}}) == :running
