@@ -44,7 +44,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
   defp read(socket) do
     site_id = socket.assigns.workflow.site_id
-    assign_async(socket, :choices, fn -> {:ok, %{choices: choices(site_id)}} end)
+
+    MishkaGervaz.Messages.assign_async(socket, :choices, fn ->
+      {:ok, %{choices: choices(site_id)}}
+    end)
   end
 
   defp choices(site_id),
