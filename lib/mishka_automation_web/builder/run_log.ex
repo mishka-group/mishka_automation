@@ -5,7 +5,9 @@
 defmodule MishkaAutomationWeb.Builder.RunLog do
   @moduledoc """
   The run log (#33): the latest run of the workflow in one line, `run {id} · {what it is doing}`,
-  with "Open the run"; before the first run, "Try it in the sandbox".
+  with "Open the run"; before the first run, "Try it in the sandbox", which starts the builder's
+  Preview on the canvas (its `preview_toggle`), as the top bar's Preview does. The line carries
+  its whole text as a title, so a narrow window that cuts it still tells it on hover.
 
   `bar/1` is the design's dark line at the foot of the canvas, in three states (no run, running,
   ended), read from the builder's overlay (`MishkaAutomationWeb.Builder.Live`), so it follows the
@@ -27,7 +29,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   def foot(assigns) do
     ~H"""
     <div class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
-      <.bar overlay={@overlay} workflow_id={@session.resource_id} />
+      <.bar overlay={@overlay} />
     </div>
     """
   end
@@ -40,11 +42,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   attr(:id, :string, default: "automation-run-log-bar")
   attr(:overlay, :map, default: %{}, doc: "the builder's overlay of the latest run")
-  attr(:workflow_id, :string, required: true)
 
   @doc "The run log line: no run yet, a run going, or how the latest one ended, with its link."
   def bar(assigns) do
-    assigns = assign(assigns, state: state(assigns.overlay), run: assigns.overlay[:run])
+    run = assigns.overlay[:run]
+    assigns = assign(assigns, state: state(assigns.overlay), run: run, text: text(run))
 
     ~H"""
     <div
@@ -59,11 +61,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
         @state == :ended && "bg-[#1f9d6b]",
         @state == :none && "bg-[#6f6d68]"
       ]} />
-      <span :if={@run} class="min-w-0 flex-1 truncate" data-testid="run-log-line">
-        {gettext("run %{id}", id: String.slice(@run.id, 0, 8))} · {Live.line(@run)}
-      </span>
-      <span :if={is_nil(@run)} class="min-w-0 flex-1 truncate" data-testid="run-log-line">
-        {gettext("no run yet · try it in the sandbox to see one here")}
+      <span class="min-w-0 flex-1 truncate" title={@text} data-testid="run-log-line">
+        {@text}
       </span>
       <a
         :if={@run}
@@ -73,17 +72,25 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       >
         {gettext("Open the run")}
       </a>
-      <a
+      <button
         :if={is_nil(@run)}
+        type="button"
         data-testid="run-log-try"
-        href={Routes.workflow_path(@workflow_id)}
+        phx-click="preview_toggle"
         class="flex-none font-sans text-[12px] font-bold text-[#bdb9ff]"
       >
         {gettext("Try it in the sandbox")}
-      </a>
+      </button>
     </div>
     """
   end
+
+  @doc ~s(The run log's words: "run 0193ab12 · It finished well", or the line before any run.)
+  @spec text(map() | nil) :: String.t()
+  def text(nil), do: gettext("no run yet · try it in the sandbox to see one here")
+
+  def text(run),
+    do: gettext("run %{id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
 end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do
