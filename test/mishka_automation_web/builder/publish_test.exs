@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.PublishTest do
   use MishkaAutomation.DataCase, async: true
 
-  alias MishkaAutomation.Builder.{Publish, RollBack}
+  alias MishkaAutomation.Builder.{PublishNote, RollBack}
   alias MishkaAutomation.Workflow
   import Phoenix.LiveViewTest
 
@@ -56,51 +56,21 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     |> Ash.create(actor: actor)
   end
 
-  test "the Publish form is refused while the draft's to-do list has an open item", ctx do
-    assert {:error, error} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
-
-    assert Exception.message(error) =~ "Finish the open things first, then publish it."
+  test "the stage asks what changed: needed, at most 160 characters, and nothing is written",
+       ctx do
+    assert {:error, _} = make(PublishNote, :ask, %{note: ""}, ctx.admin)
+    assert {:error, _} = make(PublishNote, :ask, %{note: String.duplicate("a", 161)}, ctx.admin)
+    assert {:ok, %{note: "First"}} = make(PublishNote, :ask, %{note: " First "}, ctx.admin)
 
     workflow = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
-    assert workflow.state == :draft and is_nil(workflow.live_version_id)
-  end
-
-  test "the Publish form publishes the draft as the next version, what changed kept", ctx do
-    tried(ctx)
-
-    assert {:ok, %{number: 1, said: said}} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
-
-    assert said =~ "v1 is live"
-
-    workflow =
-      Ash.get!(Workflow, ctx.workflow.id,
-        actor: ctx.admin,
-        tenant: ctx.site.id,
-        load: [:live_version]
-      )
-
-    assert %{number: 1, note: "First"} = workflow.live_version
-  end
-
-  test "what changed is needed, and at most 160 characters", ctx do
-    assert {:error, _} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: ""}, ctx.admin)
-
-    assert {:error, _} =
-             make(
-               Publish,
-               :publish,
-               %{workflow_id: ctx.workflow.id, note: String.duplicate("a", 161)},
-               ctx.admin
-             )
+    assert is_nil(workflow.live_version_id)
   end
 
   test "rolling back asks why and publishes the old version again as a new one", ctx do
     tried(ctx)
-    {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "One"}, ctx.admin)
-    {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "Two"}, ctx.admin)
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    {:ok, workflow} = MishkaAutomation.go_live(ctx.workflow, %{note: "One"}, opts)
+    {:ok, _workflow} = MishkaAutomation.go_live(workflow, %{note: "Two"}, opts)
 
     [_two, one] =
       MishkaAutomation.list_versions!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
