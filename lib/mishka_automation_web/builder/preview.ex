@@ -17,7 +17,10 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   bar's line and "Open the run".
 
   `preview(:stop, …)` ("Back to editing") cancels the actor's sandbox runs of this workflow that
-  have not ended; the dots they drew stay.
+  have not ended; the dots they drew stay. The builder page that called it then reads the latest
+  run again (`{:kind_overlay, :opened}` to itself, `MishkaCmsBuilderWeb.Live.KindHost`), so the run
+  log at the canvas's foot says the run was stopped at once. A run that could not be stopped is
+  said, not hidden.
 
   ## Telemetry
 
@@ -89,13 +92,20 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         {:ok, %{topics: [], said: gettext("Back to editing.")}}
 
       {:ok, runs} ->
-        Enum.each(runs, &MishkaAutomation.cancel_run(&1, %{reason: stopped()}, opts))
-        {:ok, %{topics: [], said: gettext("The sandbox run was stopped. Back to editing.")}}
+        cancelled = Enum.map(runs, &MishkaAutomation.cancel_run(&1, %{reason: stopped()}, opts))
+        send(self(), {:kind_overlay, :opened})
+        said_stopped(Enum.find(cancelled, &match?({:error, _error}, &1)))
 
       {:error, error} ->
         {:error, MishkaGervaz.Errors.format_flash_message(error, Run)}
     end
   end
+
+  defp said_stopped(nil),
+    do: {:ok, %{topics: [], said: gettext("The sandbox run was stopped. Back to editing.")}}
+
+  defp said_stopped({:error, error}),
+    do: {:error, MishkaGervaz.Errors.extract_error_message(error, Run)}
 
   defp stopped, do: gettext("Stopped from the builder's Preview.")
 

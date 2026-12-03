@@ -242,6 +242,11 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert said =~ "stopped"
 
       assert [%{state: :cancelled}] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
+
+      assert_receive {:kind_overlay, :opened}
+      assert {:ok, overlay} = Live.overlay(:opened, %{shown?: true}, ctx)
+      assert RunLog.text(overlay.run) =~ "It was stopped"
+      refute RunLog.text(overlay.run) =~ "waits at"
     end
 
     test "the sample input form checks nothing it does not have and starts nothing", %{ctx: ctx} do
