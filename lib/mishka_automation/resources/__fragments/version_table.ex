@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.VersionTable do
+  @moduledoc """
+  The Versions tab of the workflow builder's History sheet (`MishkaAutomationWeb.Builder.VersionsTab`)
+  over `MishkaAutomation.Version`: one workflow's versions, newest first, each its number, the note
+  it was published with, who and when, and the Live chip (`live?`). Its row actions are the
+  builder's: Look at it (`snapshot_look`), Use it as the draft (`snapshot_use`) and Roll back,
+  which the tab asks why first.
+
+  `:in_builder` reads one workflow's versions a page at a time, and `:master_for_workflow` the same
+  in any site, for a master on All sites.
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Builder.VersionsTab
+
+  actions do
+    read :in_builder do
+      description "One workflow's versions, the newest first, a page at a time: the builder's tab."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      argument :workflow_id, :uuid, allow_nil?: false
+      filter expr(workflow_id == ^arg(:workflow_id))
+      prepare build(sort: [number: :desc])
+    end
+
+    read :master_for_workflow do
+      description "One workflow's versions in any site, the newest first: a master on All sites."
+      multitenancy :bypass
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      argument :workflow_id, :uuid, allow_nil?: false
+      filter expr(workflow_id == ^arg(:workflow_id))
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare build(sort: [number: :desc])
+    end
+  end
+
+  calculations do
+    calculate :live?, :boolean, expr(workflow.live_version_id == id) do
+      public? true
+      description "Whether new runs of its workflow use it."
+    end
+  end
+
+  mishka_gervaz do
+    table do
+      identity do
+        name :builder_versions
+        route "/admin/dashboard/automation/workflows"
+        stream_name :builder_versions
+      end
+
+      source do
+        actions do
+          read {:master_for_workflow, :in_builder}
+          get {:master_for_workflow, :in_builder}
+        end
+
+        preload do
+          always [:live?, :published_by]
+        end
+      end
+
+      columns do
+        column :number do
+          static true
+          requires [:id, :number, :note, :published_at, :published_by, :live?]
+          label fn -> dgettext("mishka_gervaz", "Version") end
+          render &VersionsTab.version_cell/1
+        end
+      end
+
+      filters do
+        filter :workflow, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :workflow_id, value)
+          end
+        end
+      end
+
+      row_actions do
+        action :look do
+          type :event
+          event "look_at_version"
+          render &VersionsTab.look_button/1
+        end
+
+        action :use do
+          type :event
+          event "use_version"
+          render &VersionsTab.use_button/1
+        end
+
+        action :roll_back do
+          type :event
+          event "roll_back_version"
+          render &VersionsTab.roll_back_button/1
+        end
+      end
+
+      pagination do
+        type :numbered
+        page_size 20
+        max_page_size 50
+      end
+
+      url_sync do
+        mode :read_only
+        params [:filters]
+        prefix "bv"
+      end
+
+      empty_state message:
+                    dgettext_noop(
+                      "mishka_gervaz",
+                      "Not published yet. The first publish makes v1."
+                    ),
+                  icon: "document"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The versions could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+end
