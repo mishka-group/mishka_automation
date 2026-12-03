@@ -28,6 +28,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
 
     assert Enum.map(Info.toolbar(WorkflowKind), & &1.name) ==
              [:add_group, :add_pipe, :add_loop, :tidy, :latest_run]
+
+    icons = Enum.map(Info.toolbar(WorkflowKind), & &1.icon)
+    assert Enum.all?(icons, &MishkaCmsBuilderWeb.Live.Panels.known_icon/1)
+    assert icons == Enum.uniq(icons)
   end
 
   test "the kind names its parts in workflow words and draws the run log at the canvas's foot" do

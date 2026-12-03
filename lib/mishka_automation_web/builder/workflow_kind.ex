@@ -110,20 +110,23 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   toolbar do
-    action :add_group, label: "+ Group", run: {:op, :add_container}
+    action :add_group, label: "+ Group", icon: "frames", run: {:op, :add_container}
 
     action :add_pipe,
       label: "+ Condition",
+      icon: "arrow_right",
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddPipe}
 
     action :add_loop,
       label: "+ Loop",
+      icon: "refresh",
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
-    action :tidy, label: "Tidy up", run: :tidy
+    action :tidy, label: "Tidy up", icon: "grid", run: :tidy
 
     action :latest_run,
       label: {MishkaAutomationWeb.Builder.Live, :toggle_label},
+      icon: "clock",
       run: :toggle_overlay
   end
 
