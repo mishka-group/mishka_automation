@@ -29,14 +29,15 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Topics, Workflow}
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.{Run, Topics}
 
   @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
   @spec preview(:start | :stop, map(), map(), map()) ::
           {:ok, %{topics: [String.t()], said: String.t()}} | {:error, String.t()}
   def preview(phase, params, _document, %{id: id, actor: actor} = ctx) when is_binary(id) do
     outcome =
-      with {:ok, workflow} <- workflow(id, actor) do
+      with {:ok, workflow} <- Publishing.workflow(id, actor) do
         run(phase, params, workflow, ctx)
       end
 
@@ -51,13 +52,6 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   def preview(_phase, _params, _document, _ctx),
     do: {:error, gettext("This workflow could not be read.")}
-
-  defp workflow(id, actor) do
-    case Ash.get(Workflow, id, action: :read_any, actor: actor) do
-      {:ok, workflow} -> {:ok, workflow}
-      {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
-    end
-  end
 
   defp run(:start, params, workflow, %{actor: actor}) do
     attrs = %{

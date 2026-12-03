@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   def publish(_document, params, %{id: id, actor: actor}) when is_binary(id) do
     note = params["note"]
 
-    with {:ok, workflow} <- read(id, actor, [:to_do]),
+    with {:ok, workflow} <- workflow(id, actor, [:to_do]),
          :ok <- done(workflow.to_do),
          {:ok, done} <-
            MishkaAutomation.go_live(workflow, %{note: note},
@@ -170,7 +170,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   """
   @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
   def stage(%{id: id, actor: actor}) when is_binary(id) do
-    case read(id, actor, [:live_version]) do
+    case workflow(id, actor, [:live_version]) do
       {:ok, workflow} ->
         live = workflow.live_version
 
@@ -187,7 +187,9 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   def stage(_ctx), do: %{live: nil, next: 1, changed?: true}
 
-  defp read(id, actor, load) do
+  @doc "The workflow `id` as `actor` reads it, with `load`, in its own site; a refusal is a sentence."
+  @spec workflow(String.t(), map(), list()) :: {:ok, Workflow.t()} | {:error, String.t()}
+  def workflow(id, actor, load \\ []) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: load) do
       {:ok, workflow} -> {:ok, workflow}
       {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
@@ -248,10 +250,15 @@ defmodule MishkaAutomation.Builder.PublishNote do
           max_length 160
 
           ui do
-            rows 2
             label fn -> dgettext("mishka_gervaz", "What changed") end
             placeholder fn -> dgettext("mishka_gervaz", "Adds the fix loop after the checks") end
-            description fn -> dgettext("mishka_gervaz", "Shown in the list of versions.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Shown in the Versions tab and on the runs of this version."
+              )
+            end
           end
         end
       end

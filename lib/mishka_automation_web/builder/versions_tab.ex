@@ -94,10 +94,10 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     do: gettext("%{said} The canvas kept your draft.", said: record.said)
 
   @impl true
-  def handle_event("roll_back", %{"id" => id}, socket),
+  def handle_event("ask_why", %{"id" => id}, socket),
     do: {:noreply, assign(socket, :rolling, id)}
 
-  def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :rolling, nil)}
+  def handle_event("not_now", _params, socket), do: {:noreply, assign(socket, :rolling, nil)}
 
   @impl true
   def render(assigns) do
@@ -125,7 +125,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         <div class="flex justify-end gap-2">
           <button
             type="button"
-            phx-click="keep"
+            phx-click="not_now"
             phx-target={@myself}
             class="h-8 rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[11.5px] font-bold"
           >
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       :if={not @record.live?}
       type="button"
       phx-click={
-        JS.push("roll_back", value: %{id: @record.id}, target: "[data-role=automation-versions-tab]")
+        JS.push("ask_why", value: %{id: @record.id}, target: "[data-role=automation-versions-tab]")
       }
       data-testid="builder-version-roll-back"
       class={button()}

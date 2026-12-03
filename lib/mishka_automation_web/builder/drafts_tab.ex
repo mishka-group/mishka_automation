@@ -22,7 +22,8 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Workflow, WorkflowDraft}
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.WorkflowDraft
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -41,17 +42,10 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   def save(%{name: name, replace: replace, document: document, ctx: %{id: id, actor: actor}}) do
     draft = Document.to_draft(document)
 
-    with {:ok, workflow} <- workflow(id, actor),
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
          opts = [actor: actor, tenant: workflow.site_id],
          {:ok, saved} <- written(workflow, {name, replace}, draft, opts) do
       {:ok, %{id: saved.id, name: saved.name}}
-    end
-  end
-
-  defp workflow(id, actor) do
-    case Ash.get(Workflow, id, action: :read_any, actor: actor) do
-      {:ok, workflow} -> {:ok, workflow}
-      {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
     end
   end
 
@@ -100,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     %{ctx: %{actor: actor, id: workflow_id}} = socket.assigns
 
     outcome =
-      with {:ok, workflow} <- workflow(workflow_id, actor) do
+      with {:ok, workflow} <- Publishing.workflow(workflow_id, actor) do
         MishkaAutomation.fork_draft(id, actor: actor, tenant: workflow.site_id)
       end
 
