@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert overlay.steps["wait"] == :done and overlay.steps["rest"] == :done
       assert overlay.line =~ "It finished well"
       assert {"Open the run", "/admin/dashboard/automation/runs/" <> _id} = overlay.link
-      assert [_one_pipe] = overlay.walked
+      assert [{_pipe, true}] = Map.to_list(overlay.walked)
       assert RunLog.state(overlay) == :ended
     end
 

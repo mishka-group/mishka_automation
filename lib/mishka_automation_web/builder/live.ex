@@ -28,8 +28,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
     * `:line`: "Sandbox run #12 · running "Fetch"", then the end sentence ("It finished well in
       4 s", "It failed at "Fetch": …", "It was stopped");
     * `:link`: `{"Open the run", path}`;
-    * `:walked`: the ids of the pipes the run went along, a pipe whose two groups both ran a step,
-      for a run that keeps the draft it ran; the canvas draws the others dulled.
+    * `:walked`: `%{edge_id => true}` for the pipes the run went along, a pipe whose two groups
+      both ran a step, for a run that keeps the draft it ran (the canvas draws the others dulled);
+      `nil` for a run pinned to a version, so no pipe is dulled.
 
   A sandbox run the reader started that fails chooses its failed step on the canvas once, so the
   rail opens on it with its log.
@@ -155,14 +156,15 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
         for edge <- graph.edges,
             MapSet.member?(ran, edge.from) and MapSet.member?(ran, edge.to),
-            do: edge.id
+            into: %{},
+            do: {edge.id, true}
 
       {:error, _errors} ->
-        []
+        nil
     end
   end
 
-  defp walked(_run, _steps), do: []
+  defp walked(_run, _steps), do: nil
 
   # A sandbox run the reader started that failed chooses its failed step, once.
   defp chose_failed(
