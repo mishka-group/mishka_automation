@@ -17,7 +17,11 @@ defmodule MishkaAutomationWeb.Builder.Code do
        the text changed build with the step type's own settings, and every loop has a cap. A ring
        of pipes none of which has `max_visits` is named on the pipe the text added that closes it,
        else on the pipe that goes back in the flow's order (groups in their order, pipes in
-       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`;
+       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`. A step the text
+       adds (or whose type it changes) must be one the person's library offers
+       (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` with the editor's ctx), as a paste or a
+       duplicate must, so a step type switched off for the site, or one another extension keeps
+       from them, is not typed in;
     4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
        the text gives no place goes to the right of the others.
 
@@ -36,8 +40,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.{Defaults, StepTypes}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilderWeb.Live.KindParts
 
   @first ~w(id key name type group from to on label tone meta trigger inputs limits groups steps pipes)
   @air 330
@@ -52,11 +57,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
   """
   @spec from_code(String.t(), map(), map()) ::
           {:ok, map()} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
-  def from_code(text, document, _ctx) when is_binary(text) do
+  def from_code(text, document, ctx) when is_binary(text) do
     with {:ok, data} <- decode(text),
          {:ok, _built} <- shaped(data, text),
          current = Document.to_draft(document),
          :ok <- installed(data, text, current),
+         :ok <- offered(data, text, current, ctx),
          :ok <- capped(data, text, current) do
       graph(data, text)
     end
@@ -189,6 +195,40 @@ defmodule MishkaAutomationWeb.Builder.Code do
       found -> {:error, found}
     end
   end
+
+  defp offered(data, text, current, ctx) do
+    kept = current |> items("steps") |> MapSet.new(&{&1["id"], &1["type"]})
+    types = palette_types(ctx)
+
+    found =
+      for %{"type" => type} = step <- items(data, "steps"),
+          not MapSet.member?(kept, {step["id"], type}),
+          not MapSet.member?(types, to_string(type)),
+          do:
+            finding(
+              gettext(~s(Step "%{name}": a %{type} step cannot be added here.),
+                name: step["name"] || step["id"],
+                type: type
+              ),
+              line_of(text, "id", step["id"]),
+              {:node, step["id"]}
+            )
+
+    case found do
+      [] -> :ok
+      found -> {:error, found}
+    end
+  end
+
+  defp palette_types(%{actor: _actor} = ctx) do
+    for {_tab, _label, entries} <- KindParts.palette(WorkflowKind, ctx),
+        entry <- entries,
+        type = entry.config[:type],
+        into: MapSet.new(),
+        do: to_string(type)
+  end
+
+  defp palette_types(_ctx), do: MapSet.new()
 
   defp step_problem(%{"type" => type} = step, before) do
     name = step["name"] || step["id"]

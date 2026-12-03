@@ -228,6 +228,39 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     end
   end
 
+  test "a step the text adds is one the person's library offers, as a paste would be" do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    ctx = %{actor: admin, site_id: site.id}
+    document = document(@draft)
+    {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
+
+    added =
+      Map.update!(
+        data,
+        "steps",
+        &(&1 ++ [%{"id" => "pause", "group" => "decide", "type" => "delay", "name" => "Pause"}])
+      )
+
+    text = Jason.encode!(added, pretty: true)
+
+    assert {:ok, _document} = Code.from_code(text, document, ctx)
+
+    MishkaAutomation.turn_step_type_off!("delay", "No waiting here",
+      actor: admin,
+      tenant: site.id
+    )
+
+    assert {:error, [%{message: message, target: {:node, "pause"}, line: line}]} =
+             Code.from_code(text, document, ctx)
+
+    assert message =~ "cannot be added here"
+    assert is_integer(line)
+
+    assert {:error, [%{target: {:node, "pause"}}]} = Code.from_code(text, document, %{})
+    assert {:ok, _same} = Code.from_code(Code.code(document, %{}), document, ctx)
+  end
+
   test "a group the text gives no place goes to the right of the others" do
     document = document(@draft)
     {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
