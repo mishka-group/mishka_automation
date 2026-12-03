@@ -70,14 +70,20 @@ defmodule MishkaAutomationWeb.Builder.Code do
     line = line_at(text, position)
 
     message =
-      case token do
-        nil ->
+      case {token, position >= byte_size(text)} do
+        {nil, true} ->
           gettext(
             "Line %{line}: the code ends before it is closed. A closing bracket or quote is missing.",
             line: line
           )
 
-        token ->
+        {nil, false} ->
+          gettext(
+            "Line %{line}: this is not JSON from here on. A word needs quotes, or a value is missing.",
+            line: line
+          )
+
+        {token, _inside} ->
           gettext("Line %{line}: a comma or a closing bracket is missing before %{token}.",
             line: line,
             token: token

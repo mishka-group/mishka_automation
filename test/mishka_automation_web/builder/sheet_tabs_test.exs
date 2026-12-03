@@ -86,4 +86,30 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     assert has_element?(view, "[data-testid=builder-versions-tab]")
     assert render_async(view) =~ "Not published yet"
   end
+
+  test "a roll back from the Versions tab updates the publish button and the pill at once", %{
+    conn: conn,
+    admin: admin,
+    site: site,
+    workflow: workflow
+  } do
+    opts = [actor: admin, tenant: site.id]
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    {:ok, live} = MishkaAutomation.go_live(workflow, %{note: "One"}, opts)
+    {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    assert view |> element("#pb-kind-stage-pill") |> render() =~ "v2 live"
+
+    render_click(view, "open_sheet", %{"tab" => "versions"})
+    render_async(view)
+    view |> element("[data-testid=builder-version-roll-back]") |> render_click()
+
+    view
+    |> form("[data-testid=builder-roll-back-ask] form", %{"form" => %{"reason" => "Two broke it"}})
+    |> render_submit()
+
+    render(view)
+    assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 live"
+  end
 end

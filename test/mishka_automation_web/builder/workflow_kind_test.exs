@@ -26,8 +26,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert Enum.all?(tabs, &is_binary(&1.icon))
     assert [nil, :node, :container, :edge, nil] = Enum.map(tabs, & &1.selection)
 
-    assert Enum.map(Info.toolbar(WorkflowKind), & &1.name) |> Enum.take(4) ==
-             [:add_group, :add_pipe, :add_loop, :tidy]
+    assert Enum.map(Info.toolbar(WorkflowKind), & &1.name) ==
+             [:add_group, :add_pipe, :add_loop, :tidy, :latest_run]
+  end
+
+  test "the kind names its parts in workflow words and draws the run log at the canvas's foot" do
+    words = Info.graph_words!(WorkflowKind)
+    assert {words[:node], words[:container], words[:edge]} == {"step", "group", "pipe"}
+    assert Info.chrome_footer(WorkflowKind) == {:ok, {MishkaAutomationWeb.Builder.RunLog, :foot}}
   end
 
   defp session(run_limit) do

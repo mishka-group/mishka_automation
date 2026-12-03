@@ -341,6 +341,27 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert message =~ "at most"
     end
 
+    test "the trigger stays first in its group: no step goes before it", %{plain: plain} do
+      %{container: start} = Enum.find(plain.nodes, &(&1.id == "trigger"))
+      [step | _rest] = Enum.reject(plain.nodes, &(&1.id == "trigger"))
+
+      assert {:error, message} =
+               Document.check(
+                 %{kind: :move_node, id: step.id, container: start, index: 0},
+                 plain,
+                 %{}
+               )
+
+      assert message =~ "The trigger stays first"
+
+      assert :ok =
+               Document.check(
+                 %{kind: :move_node, id: step.id, container: start, index: 1},
+                 plain,
+                 %{}
+               )
+    end
+
     test "names have #33's lengths", %{plain: plain} do
       long = String.duplicate("a", 25)
 

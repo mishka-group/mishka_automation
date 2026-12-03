@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
   alias Phoenix.LiveView.JS
 
@@ -57,7 +58,8 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     do: UrlNames.decode(%{"workflow" => id}, Routes.builder_path(id), Version, @names)
 
   # The old version is live again and is the draft: the open editor takes it as one undo step,
-  # and the table is read again with the new version on top.
+  # the publish button and the version pill are read again, and the table is read again with
+  # the new version on top.
   defp rolled_back(%{assigns: %{session: session, current_user: user}} = socket, record) do
     :telemetry.execute(
       [:mishka_cms, :automation_builder, :published],
@@ -70,6 +72,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       {:error, reason} -> Parts.say(socket, :error, refusal(record, reason))
     end
 
+    KindHost.refresh_stage()
     assign(socket, rolling: nil, round: socket.assigns.round + 1)
   end
 

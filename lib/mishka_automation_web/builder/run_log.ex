@@ -9,14 +9,28 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   `bar/1` is the design's dark line at the foot of the canvas, in three states (no run, running,
   ended), read from the builder's overlay (`MishkaAutomationWeb.Builder.Live`), so it follows the
-  run as it moves. This module is also the drawer the toolbar's live link opens (a
-  `{:drawer, module}` of `MishkaAutomationWeb.Builder.WorkflowKind`), which draws the same bar.
+  run as it moves. `foot/1` draws it there: the workflow kind's `chrome footer`
+  (`MishkaAutomationWeb.Builder.WorkflowKind`).
   """
-  use Phoenix.LiveComponent
+  use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Builder.Live
   alias MishkaAutomationWeb.Routes
+
+  attr(:session, :map, required: true, doc: "the builder's session of the workflow")
+  attr(:overlay, :map, default: %{}, doc: "the builder's overlay of the latest run")
+  attr(:kind, :atom, default: nil)
+  attr(:current_user, :any, default: nil)
+
+  @doc "The run log line along the foot of the builder's canvas."
+  def foot(assigns) do
+    ~H"""
+    <div class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
+      <.bar overlay={@overlay} workflow_id={@session.resource_id} />
+    </div>
+    """
+  end
 
   @doc "Which of the bar's three states the overlay is in: `:none`, `:running` or `:ended`."
   @spec state(map()) :: :none | :running | :ended
@@ -67,25 +81,6 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       >
         {gettext("Try it in the sandbox")}
       </a>
-    </div>
-    """
-  end
-
-  @impl true
-  def render(assigns) do
-    ~H"""
-    <div id={@id} data-testid="run-log" class="flex flex-col gap-3 p-5">
-      <div class="flex items-center justify-between">
-        <h2 class="m-0 text-[16px] font-semibold text-[#17161a]">{gettext("Run log")}</h2>
-        <button
-          type="button"
-          phx-click="close_window"
-          class="h-8 rounded-[9px] border border-[#ecebe6] px-3 text-[11.5px] font-bold"
-        >
-          {gettext("Close")}
-        </button>
-      </div>
-      <.bar id={"#{@id}-bar"} overlay={@overlay} workflow_id={@session.resource_id} />
     </div>
     """
   end

@@ -83,4 +83,20 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
     assert said =~ "Pause"
     assert_received :kind_close_window
   end
+
+  test "renaming the workflow puts the new name in the title in place, toast kept", ctx do
+    renamed = %{
+      workflow_id: ctx.session.resource_id,
+      name: "Pause first",
+      said: ~s(The workflow is called "Pause first" now.)
+    }
+
+    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}}}
+    {:ok, next} = FormWindow.RenameWorkflow.update(%{saved: renamed}, socket)
+
+    assert_received {:kind_flash, :info, ~s(The workflow is called "Pause first" now.)}
+    assert_received {:kind_retitle, "Pause first"}
+    assert_received :kind_close_window
+    refute next.redirected
+  end
 end
