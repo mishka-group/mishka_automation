@@ -162,6 +162,15 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
                Enum.filter(graph.edges, &(&1.from == middle and &1.to == "decide"))
 
       assert length(session().past) == before + 1
+
+      boxes = MishkaCmsBuilder.Graph.Layout.boxes(graph)
+      new = boxes[middle]
+
+      for %{id: id} <- MishkaCmsBuilder.Graph.top(graph), id != middle, box = boxes[id] do
+        refute new.x < box.x + box.w and box.x < new.x + new.w and new.y < box.y + box.h and
+                 box.y < new.y + new.h,
+               "the new group covers #{id}"
+      end
     end
 
     test "the node the builder already made from a library entry is put in the new group", %{

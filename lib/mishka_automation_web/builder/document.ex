@@ -72,6 +72,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
+  alias MishkaCmsBuilder.Graph.Scene
 
   @group_key ~r/^[a-z][a-z0-9_]*$/
   @step_name 40
@@ -953,11 +954,24 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> free_name(MapSet.put(taken, step["id"]))
   end
 
+  # The nearest free place to halfway between the pipe's two groups: the new group touches no
+  # other (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options).
   defp between(document, from, to) do
     places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
     {ax, ay} = Map.get(places, from, {0, 0})
     {bx, by} = Map.get(places, to, {ax + 660, ay})
-    Layout.clamp(div(ax + bx, 2), div(ay + by, 2))
+    halfway = Layout.clamp(div(ax + bx, 2), div(ay + by, 2))
+
+    case Graph.builder(document) do
+      {:ok, graph} ->
+        options =
+          MishkaAutomationWeb.Builder.WorkflowKind |> Scene.options() |> Keyword.put(:at, halfway)
+
+        Layout.land(graph, %{}, options)
+
+      {:error, _unreadable} ->
+        halfway
+    end
   end
 
   defp item_id(item) do
