@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
     %{id: id, site_id: site} = socket.assigns.workflow
     actor = socket.assigns.context.actor
 
-    assign_async(socket, :counts, fn ->
+    MishkaGervaz.Messages.assign_async(socket, :counts, fn ->
       case Page.run_counts(id, site, actor) do
         {:ok, counts} -> {:ok, %{counts: counts}}
         {:error, reason} -> {:error, reason}
