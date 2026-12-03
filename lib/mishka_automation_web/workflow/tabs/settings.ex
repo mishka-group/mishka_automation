@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     %{project_id: project_id, site_id: site_id} = socket.assigns.workflow
     actor = socket.assigns.context.actor
 
-    assign_async(socket, :choices, fn ->
+    MishkaGervaz.Messages.assign_async(socket, :choices, fn ->
       {:ok, %{choices: choices(project_id, site_id, actor)}}
     end)
   end

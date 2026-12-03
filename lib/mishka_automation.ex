@@ -22,6 +22,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.GroupSetup
+    resource MishkaAutomation.Builder.PipeRule
     resource MishkaAutomation.Builder.Publish
     resource MishkaAutomation.Builder.RollBack
 

@@ -99,24 +99,24 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     })
   end
 
-  # The site's run limit, as the workflow's own field says what empty takes.
-  defp site_limit(session) do
+  @doc "The site's run limit in words, what a workflow's own empty limit takes."
+  @spec site_limit(map()) :: String.t()
+  def site_limit(session) do
     site_id = (session.meta || %{})[:site_id] || session.site_id
-
-    case MishkaAutomation.Defaults.get(site_id).runs.max_seconds do
-      0 ->
-        gettext("no limit")
-
-      seconds when rem(seconds, 86_400) == 0 ->
-        ngettext("1 day", "%{count} days", div(seconds, 86_400))
-
-      seconds when rem(seconds, 3600) == 0 ->
-        ngettext("1 hour", "%{count} hours", div(seconds, 3600))
-
-      seconds ->
-        ngettext("1 second", "%{count} seconds", seconds)
-    end
+    duration(MishkaAutomation.Defaults.get(site_id).runs.max_seconds)
   end
+
+  @doc ~s(A run limit in words: "no limit", "1 day", "3 hours", "90 seconds".)
+  @spec duration(non_neg_integer()) :: String.t()
+  def duration(0), do: gettext("no limit")
+
+  def duration(seconds) when rem(seconds, 86_400) == 0,
+    do: ngettext("1 day", "%{count} days", div(seconds, 86_400))
+
+  def duration(seconds) when rem(seconds, 3600) == 0,
+    do: ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+
+  def duration(seconds), do: ngettext("1 second", "%{count} seconds", seconds)
 
   # The forms start over when another step is chosen, or when the trigger becomes another kind.
   defp kept_key(%{type: "trigger"} = step), do: {step.id, TriggerPart.of_node(step)["type"]}

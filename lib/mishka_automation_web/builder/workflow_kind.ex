@@ -29,13 +29,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     canvas(:graph)
     editing(:single)
     views([:canvas, :outline, :code])
+    code(language: "json", write: true)
     permissions(["admin:dashboard:automation:workflow"])
     document(MishkaAutomationWeb.Builder.Document)
     selection_params(node: "step", container: "group", edge: "pipe")
   end
 
   graph do
-    zoom(min: 60, max: 130, step: 10)
+    zoom(min: 30, max: 150, step: 10)
     container_width(262)
     node_component({MishkaAutomationWeb.Builder.Nodes, :step})
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})
@@ -55,21 +56,43 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   palette do
+    tree(true)
     tab(:steps, label: "Steps", entries: {MishkaAutomationWeb.Builder.Library, :steps})
   end
 
   rail do
-    tab(:step, label: "Step", selection: :node, render: MishkaAutomationWeb.Builder.StepRail)
+    tab(:workflow,
+      label: "Workflow",
+      icon: "sliders",
+      render: MishkaAutomationWeb.Builder.WorkflowRail
+    )
+
+    tab(:step,
+      label: "Step",
+      icon: "box",
+      selection: :node,
+      render: MishkaAutomationWeb.Builder.StepRail
+    )
 
     tab(:group,
       label: "Group",
+      icon: "frames",
       selection: :container,
       render: MishkaAutomationWeb.Builder.GroupRail
     )
 
-    tab(:pipe, label: "Pipe", selection: :edge, render: MishkaAutomationWeb.Builder.PipeRail)
+    tab(:pipe,
+      label: "Pipe",
+      icon: "arrow_right",
+      selection: :edge,
+      render: MishkaAutomationWeb.Builder.PipeRail
+    )
 
-    tab(:publish, label: "Publish", render: MishkaAutomationWeb.Builder.PublishRail)
+    tab(:publish,
+      label: "Publish",
+      icon: "rocket",
+      render: MishkaAutomationWeb.Builder.PublishRail
+    )
   end
 
   toolbar do
@@ -92,13 +115,6 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     action :live,
       label: {MishkaAutomationWeb.Builder.Live, :link_label},
       run: {:drawer, MishkaAutomationWeb.Builder.RunLog}
-  end
-
-  topbar do
-    action :versions,
-      label: "Versions",
-      primary: true,
-      run: {:drawer, MishkaAutomationWeb.Builder.PublishRail}
   end
 
   @doc "The kind's key: the section of its sessions and the action of its route."

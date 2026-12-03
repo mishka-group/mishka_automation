@@ -115,6 +115,13 @@ defmodule MishkaAutomation.StepType do
   @callback setup_keys(context :: map()) :: [keyword()]
 
   @doc """
+  The words of its Setup's fields in the Builder, by the settings field's name:
+  `%{url: gettext("Address"), timeout_ms: gettext("Wait at most (ms)")}`. A field it does not name
+  is labelled from its name. A person never reads a raw key.
+  """
+  @callback labels() :: %{atom() => String.t()}
+
+  @doc """
   The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
   it (rows to add and remove). Its form is saved as it is typed
   (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
@@ -138,7 +145,12 @@ defmodule MishkaAutomation.StepType do
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1, setup_keys: 1, setup_form: 0, preview: 2, output: 0
+  @optional_callbacks check_settings: 1,
+                      setup_keys: 1,
+                      labels: 0,
+                      setup_form: 0,
+                      preview: 2,
+                      output: 0
 
   defmacro __using__(opts) do
     %{

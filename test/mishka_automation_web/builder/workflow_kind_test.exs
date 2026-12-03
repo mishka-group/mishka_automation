@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
+  @moduledoc """
+  The workflow builder as an editor kind: the options the builder reads from it, and the
+  Workflow tab its rail shows while nothing is chosen.
+  """
+  use MishkaAutomation.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias MishkaAutomationWeb.Builder.{WorkflowKind, WorkflowRail}
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsCore.Builder.Kind.Info
+
+  test "the kind reads its JSON code, its Layers tab, its zoom and its rail's icons" do
+    assert Info.editor_code!(WorkflowKind) |> Enum.sort() == [language: "json", write: true]
+    assert Info.tree?(WorkflowKind)
+    assert Keyword.take(Info.graph_zoom!(WorkflowKind), [:min, :max]) == [min: 30, max: 150]
+    assert Info.topbar(WorkflowKind) == []
+
+    tabs = Info.rail(WorkflowKind)
+    assert Enum.map(tabs, & &1.name) == [:workflow, :step, :group, :pipe, :publish]
+    assert Enum.all?(tabs, &is_binary(&1.icon))
+    assert [nil, :node, :container, :edge, nil] = Enum.map(tabs, & &1.selection)
+
+    assert Enum.map(Info.toolbar(WorkflowKind), & &1.name) |> Enum.take(4) ==
+             [:add_group, :add_pipe, :add_loop, :tidy]
+  end
+
+  defp session(run_limit) do
+    trigger = %{
+      id: "trigger",
+      container: "start",
+      type: "trigger",
+      label: "Schedule",
+      data: %{
+        "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        "max_run_seconds" => run_limit
+      }
+    }
+
+    {:ok, graph} =
+      Graph.builder(%{
+        containers: [%{id: "start", label: "Start", x: 40, y: 40}],
+        nodes: [trigger, %{id: "wait", container: "start", type: "delay", label: "Wait"}],
+        edges: []
+      })
+
+    %{document: graph, token: "t", resource_id: nil, meta: %{site_id: nil}, site_id: nil}
+  end
+
+  test "with nothing chosen the rail says how the workflow starts and how long a run may take" do
+    html = render_component(WorkflowRail, id: "workflow-rail", session: session(7200))
+
+    assert html =~ ~s(data-testid="workflow-rail-trigger")
+    assert html =~ "Schedule"
+    assert html =~ "2 hours"
+    assert html =~ "1 group"
+    assert html =~ "1 step"
+    assert length(Regex.scan(~r/data-testid="workflow-rail-hint"/, html)) == 2
+  end
+
+  test "a workflow with no limit of its own shows the site's" do
+    html = render_component(WorkflowRail, id: "workflow-rail", session: session(nil))
+    assert html =~ "limit. Give this workflow its own"
+  end
+end

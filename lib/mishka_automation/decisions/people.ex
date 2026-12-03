@@ -20,11 +20,7 @@ defmodule MishkaAutomation.Decisions.People do
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @areas [
-    "admin:dashboard:automation:decision",
-    "admin:dashboard:automation:workflow",
-    "admin:dashboard:automation:*"
-  ]
+  @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
   @doc "The people of the card `wait`'s site who may answer it, but `except` (an id), by email."
   @spec may_answer(map(), String.t() | nil) :: [map()]

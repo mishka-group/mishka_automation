@@ -1,0 +1,232 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.CodeTest do
+  @moduledoc """
+  The workflow builder's Code view: the draft as JSON, read back through the workflow's guarded
+  shape, with each finding on its line and its part.
+  """
+  use MishkaAutomation.DataCase, async: true
+
+  alias MishkaAutomation.Templates.{CallAfterApproval, CheckAddresses, WatchSite}
+  alias MishkaAutomationWeb.Builder.{Code, Document}
+  alias MishkaCmsBuilder.Graph
+
+  @draft %{
+    "meta" => %{"name" => "Publish a post"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
+      %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40}
+    ],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch the page",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{"id" => "wait", "group" => "decide", "type" => "delay", "name" => "Wait"}
+    ],
+    "pipes" => [
+      %{"from" => "collect", "to" => "decide", "label" => "Go on"},
+      %{
+        "from" => "decide",
+        "to" => "collect",
+        "label" => "Redo",
+        "tone" => "loop",
+        "max_visits" => 2
+      }
+    ],
+    "metadata" => %{"placed" => true}
+  }
+
+  defp document(draft) do
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+    Graph.dump(graph)
+  end
+
+  defp edit(text, from, to), do: String.replace(text, from, to, global: false)
+
+  test "the code read back is the same draft, for the sample and every template" do
+    drafts =
+      for template <- [WatchSite, CallAfterApproval, CheckAddresses] do
+        {:ok, answers} = template.settings() |> then(&(&1 && &1.builder(%{}))) |> answers()
+        template.draft(answers)
+      end
+
+    for draft <- [@draft | drafts] do
+      document = document(draft)
+      text = Code.code(document, %{})
+
+      assert {:ok, read} = Code.from_code(text, document, %{})
+      assert Document.to_draft(read) == Document.to_draft(document)
+      assert Code.code(read, %{}) == text
+    end
+  end
+
+  defp answers(nil), do: {:ok, %{}}
+  defp answers(result), do: result
+
+  test "the code is the draft as JSON, keys in a fixed order, metadata included" do
+    text = Code.code(document(@draft), %{})
+
+    assert {:ok, %{"groups" => [_, _], "metadata" => %{"placed" => true, "pipe_ids" => _}}} =
+             Jason.decode(text)
+
+    assert text =~ ~r/"key": "collect",\s+"name": "Collect"/
+  end
+
+  test "a changed name comes back on the canvas, the rest as it was" do
+    document = document(@draft)
+    text = document |> Code.code(%{}) |> edit(~s("Fetch the page"), ~s("Read the page"))
+
+    assert {:ok, read} = Code.from_code(text, document, %{})
+    assert %{label: "Read the page"} = Enum.find(read.nodes, &(&1.id == "fetch"))
+    assert Enum.map(read.edges, & &1.id) == Enum.map(document.edges, & &1.id)
+    assert Enum.map(read.containers, &{&1.x, &1.y}) == [{40, 40}, {400, 40}]
+  end
+
+  test "text that is not JSON is one finding on the line where reading stopped" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    line =
+      text |> String.split("\n") |> Enum.find_index(&(&1 =~ ~s("name": "Collect"))) |> Kernel.+(1)
+
+    broken = edit(text, ~s("name": "Collect"), ~s("name": "Collect" "oops": 1))
+
+    assert {:error, [%{line: ^line, message: message, target: nil}]} =
+             Code.from_code(broken, document, %{})
+
+    assert message =~ "Line #{line}:"
+    assert {:error, [%{line: 1}]} = Code.from_code("[1, 2]", document, %{})
+  end
+
+  test "a step type that is not installed names the step, on the line of its id" do
+    document = document(@draft)
+    text = document |> Code.code(%{}) |> edit(~s("type": "delay"), ~s("type": "nope"))
+    line = text |> String.split("\n") |> Enum.find_index(&(&1 =~ ~s("id": "wait"))) |> Kernel.+(1)
+
+    assert {:error, [%{message: message, line: ^line, target: {:node, "wait"}}]} =
+             Code.from_code(text, document, %{})
+
+    assert message =~ ~s(Step "Wait")
+    assert message =~ "not installed"
+  end
+
+  test "settings the text changed build with the step type, unchanged ones are not checked again" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    bad =
+      edit(
+        text,
+        ~s("url": "https://example.com"),
+        ~s("method": "FETCH", "url": "https://example.com")
+      )
+
+    assert {:error, [%{message: message, target: {:node, "fetch"}}]} =
+             Code.from_code(bad, document, %{})
+
+    assert message =~ ~s(Step "Fetch the page")
+  end
+
+  test "a shape error names its part and its line" do
+    document = document(@draft)
+    text = document |> Code.code(%{}) |> edit(~s("key": "decide"), ~s("key": "Decide Now"))
+
+    assert {:error, found} = Code.from_code(text, document, %{})
+
+    assert Enum.any?(
+             found,
+             &match?(%{target: {:container, _}, line: line} when is_integer(line), &1)
+           )
+  end
+
+  test "a pipe back to an earlier group without a cap is refused with the loop rule" do
+    draft = %{
+      @draft
+      | "pipes" => [
+          %{"from" => "collect", "to" => "decide"},
+          %{"from" => "decide", "to" => "collect"}
+        ],
+        "metadata" => %{"placed" => true, "pipe_ids" => ["p1", "back"]}
+    }
+
+    document = document(Map.update!(draft, "pipes", fn [first | _] -> [first] end))
+    text = Code.code(document(draft), %{})
+
+    assert {:error, [%{message: message, target: {:edge, edge}}]} =
+             Code.from_code(text, document, %{})
+
+    assert edge in ["p1", "back"]
+    assert message =~ "no cap"
+  end
+
+  test "a group the text gives no place goes to the right of the others" do
+    document = document(@draft)
+    {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
+
+    data =
+      Map.update!(data, "groups", &(&1 ++ [%{"key" => "after", "name" => "After"}]))
+
+    assert {:ok, read} = Code.from_code(Jason.encode!(data), document, %{})
+    assert %{x: x, y: 40} = Enum.find(read.containers, &(&1.id == "after"))
+    assert x > 400
+  end
+
+  describe "one part's code" do
+    test "a step's code changes only that step, in the fewest ops" do
+      document = document(@draft)
+      assert {:ok, text} = Code.part_code({:node, "fetch"}, document, %{})
+      refute text =~ ~s("group")
+
+      changed =
+        text
+        |> edit(~s("Fetch the page"), ~s("Fetch it"))
+        |> Jason.decode!()
+        |> Map.put("timeout_seconds", 60)
+        |> Jason.encode!()
+
+      assert {:ok, ops} = Code.from_part_code({:node, "fetch"}, changed, document, %{})
+
+      assert [
+               %{"kind" => "rename", "id" => "fetch", "label" => "Fetch it"},
+               %{"kind" => "set_data", "path" => ["timeout_seconds"], "value" => 60}
+             ] = ops
+    end
+
+    test "a step keeps its id and its type" do
+      document = document(@draft)
+      {:ok, text} = Code.part_code({:node, "fetch"}, document, %{})
+
+      assert {:error, [%{message: message}]} =
+               Code.from_part_code(
+                 {:node, "fetch"},
+                 edit(text, ~s("fetch"), ~s("other")),
+                 document,
+                 %{}
+               )
+
+      assert message =~ "id"
+    end
+
+    test "a pipe's code sets the edge and its data" do
+      document = document(@draft)
+      [_first, %{id: loop}] = document.edges
+      {:ok, text} = Code.part_code({:edge, loop}, document, %{})
+      changed = edit(text, ~s("max_visits": 2), ~s("max_visits": 3))
+
+      assert {:ok,
+              [%{"kind" => "set_edge", "item" => %{"max_visits" => 3, "label" => "Redo, max 3"}}]} =
+               Code.from_part_code({:edge, loop}, changed, document, %{})
+    end
+
+    test "a part that is not there has no code" do
+      assert :none = Code.part_code({:node, "gone"}, document(@draft), %{})
+    end
+  end
+end

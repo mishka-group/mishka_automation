@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -128,5 +129,83 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert_reply(view, %{ok: false})
     assert render(view) =~ "For the same group, add a loop."
     assert session().document.edges == edges
+  end
+
+  describe "a step put on a pipe" do
+    defp splice(entry_or_node, edge_id) do
+      %{document: graph} = session()
+      document = MishkaCmsBuilder.Graph.dump(graph)
+      edge = Enum.find(document.edges, &(&1.id == edge_id))
+
+      with {:ops, ops, label} <-
+             Document.splice(entry_or_node, edge, document, %{id: nil, actor: nil}) do
+        DocumentSession.apply_ops(session().token, ops, label, [])
+      end
+    end
+
+    test "a library step becomes its own group between the two, the pipe keeping its id", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
+      [%{id: pipe}] = session().document.edges
+      before = length(session().past)
+
+      assert {:ok, _session} = splice(%{type: "delay", label: "Wait"}, pipe)
+
+      graph = session().document
+      assert %{from: "collect", to: middle} = Enum.find(graph.edges, &(&1.id == pipe))
+      assert middle not in ["collect", "decide"]
+      assert [%{type: "delay"}] = MishkaCmsBuilder.Graph.nodes_of(graph, middle)
+
+      assert [%{tone: :plain}] =
+               Enum.filter(graph.edges, &(&1.from == middle and &1.to == "decide"))
+
+      assert length(session().past) == before + 1
+    end
+
+    test "the node the builder already made from a library entry is put in the new group", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
+      [%{id: pipe}] = session().document.edges
+      plain = MishkaCmsBuilder.Graph.dump(session().document)
+      {:ok, node} = Document.new_node(%{type: "delay", label: "Wait"}, plain, %{})
+
+      assert {:ok, _session} = splice(node, pipe)
+
+      %{to: middle} = Enum.find(session().document.edges, &(&1.id == pipe))
+
+      assert [%{id: id, type: "delay"}] =
+               MishkaCmsBuilder.Graph.nodes_of(session().document, middle)
+
+      assert id == node["id"]
+    end
+
+    test "a step taken out of a group is moved into the new group", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
+      [%{id: pipe}] = session().document.edges
+
+      assert {:ok, _session} = splice("wait", pipe)
+
+      graph = session().document
+      %{to: middle} = Enum.find(graph.edges, &(&1.id == pipe))
+      assert [%{id: "wait"}] = MishkaCmsBuilder.Graph.nodes_of(graph, middle)
+    end
+
+    test "a loop's pipe and the trigger are refused in a sentence" do
+      document = %{containers: [], nodes: [], edges: []}
+      loop = %{id: "back", from: "b", to: "a", max_visits: 2, tone: :loop}
+      plain = %{id: "p1", from: "a", to: "b", tone: :plain}
+
+      assert {:error, "Put the step in a group of the loop instead."} =
+               Document.splice(%{type: "delay"}, loop, document, %{})
+
+      assert {:error, _sentence} = Document.splice(%{trigger: "schedule"}, plain, document, %{})
+    end
   end
 end

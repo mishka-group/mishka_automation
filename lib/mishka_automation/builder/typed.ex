@@ -177,16 +177,28 @@ defmodule MishkaAutomation.Builder.Typed do
   """
   @spec setup_keys(map()) :: [keyword()]
   def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
-    case function_exported?(type, :setup_keys, 1) do
-      true -> type.setup_keys(Map.take(defaults, [:site_id, :actor]))
-      false -> setup_keys(Map.delete(defaults, :step_type))
-    end
+    keys =
+      case function_exported?(type, :setup_keys, 1) do
+        true -> type.setup_keys(Map.take(defaults, [:site_id, :actor]))
+        false -> setup_keys(Map.delete(defaults, :step_type))
+      end
+
+    labelled(keys, type)
   end
 
   def setup_keys(%{settings_module: module}) when is_atom(module) and not is_nil(module),
     do: GuardedKeys.keys(module)
 
   def setup_keys(_defaults), do: []
+
+  # A step type names its fields' words (`labels/0`); the rest keep the words read from the name.
+  defp labelled(keys, type) do
+    labels = if function_exported?(type, :labels, 0), do: type.labels(), else: %{}
+
+    Enum.map(keys, fn key ->
+      Keyword.update(key, :label, nil, &Map.get(labels, key[:name], &1))
+    end)
+  end
 
   # A group goes inside the group chosen, or back on the canvas when none is.
   defp nest(id, %{"parent" => typed}, defaults) do
