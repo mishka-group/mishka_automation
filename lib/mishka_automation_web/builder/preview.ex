@@ -1,0 +1,192 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.Preview do
+  @moduledoc """
+  The workflow builder's Preview (`MishkaCmsCore.Builder.Kind.Document`'s `preview/4`): a sandbox
+  run of the draft, drawn live on the canvas.
+
+  The builder saves the draft, refuses while it has errors, then opens the kind's `preview form`
+  (`MishkaAutomationWeb.Builder.Preview.Window`: the sample input and why, with the sandbox
+  stated), runs `builder:preview:document`, and calls `preview(:start, params, …)`, which starts
+  `MishkaAutomation.Run`'s `:start` with `sandbox: true` and `draft: true` as the actor: the run
+  keeps the draft it ran, and every outside action is only written down. It answers the run's
+  topics (`MishkaAutomation.Topics.run/1`), which the builder follows; each message goes to
+  `MishkaAutomationWeb.Builder.Live.overlay/3`, which draws the step dots, the pipes walked, the
+  bar's line and "Open the run".
+
+  `preview(:stop, …)` ("Back to editing") cancels the actor's sandbox runs of this workflow that
+  have not ended; the dots they drew stay.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :preview]` when a preview starts or stops, with the
+      measurement `:count` (1) and the metadata `:workflow_id`, `:phase` (`:start` or `:stop`)
+      and `:outcome` (`:ok` or `:refused`).
+  """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Run, Topics, Workflow}
+
+  @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
+  @spec preview(:start | :stop, map(), map(), map()) ::
+          {:ok, %{topics: [String.t()], said: String.t()}} | {:error, String.t()}
+  def preview(phase, params, _document, %{id: id, actor: actor} = ctx) when is_binary(id) do
+    outcome =
+      with {:ok, workflow} <- workflow(id, actor) do
+        run(phase, params, workflow, ctx)
+      end
+
+    :telemetry.execute([:mishka_cms, :automation_builder, :preview], %{count: 1}, %{
+      workflow_id: id,
+      phase: phase,
+      outcome: if(match?({:ok, _}, outcome), do: :ok, else: :refused)
+    })
+
+    outcome
+  end
+
+  def preview(_phase, _params, _document, _ctx),
+    do: {:error, gettext("This workflow could not be read.")}
+
+  defp workflow(id, actor) do
+    case Ash.get(Workflow, id, action: :read_any, actor: actor) do
+      {:ok, workflow} -> {:ok, workflow}
+      {:error, _refused} -> {:error, gettext("This workflow could not be read.")}
+    end
+  end
+
+  defp run(:start, params, workflow, %{actor: actor}) do
+    attrs = %{
+      workflow_id: workflow.id,
+      input: param(params, :input) || %{},
+      reason: param(params, :reason),
+      sandbox: true,
+      draft: true
+    }
+
+    case MishkaAutomation.start_run(attrs, actor: actor, tenant: workflow.site_id) do
+      {:ok, run} ->
+        {:ok,
+         %{
+           topics: Topics.run(run.id),
+           said: gettext("Sandbox run #%{n} started.", n: run.number)
+         }}
+
+      {:error, error} ->
+        {:error, MishkaGervaz.Errors.format_flash_message(error, Run)}
+    end
+  end
+
+  defp run(:stop, _params, workflow, %{actor: actor}) do
+    opts = [actor: actor, tenant: workflow.site_id]
+
+    Run
+    |> Ash.Query.filter(
+      workflow_id == ^workflow.id and sandbox == true and started_by_id == ^actor.id and
+        state in [:queued, :running, :waiting]
+    )
+    |> Ash.read(opts)
+    |> case do
+      {:ok, []} ->
+        {:ok, %{topics: [], said: gettext("Back to editing.")}}
+
+      {:ok, runs} ->
+        Enum.each(runs, &MishkaAutomation.cancel_run(&1, %{reason: stopped()}, opts))
+        {:ok, %{topics: [], said: gettext("The sandbox run was stopped. Back to editing.")}}
+
+      {:error, error} ->
+        {:error, MishkaGervaz.Errors.format_flash_message(error, Run)}
+    end
+  end
+
+  defp stopped, do: gettext("Stopped from the builder's Preview.")
+
+  defp param(params, key), do: Map.get(params, key) || Map.get(params, Atom.to_string(key))
+
+  @doc """
+  What the Preview's form opens with for the workflow the builder has open: its id and the names
+  of its draft's input (its input shape's fields, or `input`).
+  """
+  @spec defaults(map()) :: map()
+  def defaults(%{resource_id: id, document: document}) do
+    names =
+      case get_in(document.meta, ["draft", "inputs"]) do
+        %{"fields" => [_ | _] = fields} -> Enum.map(fields, & &1["name"])
+        _none -> ["input"]
+      end
+
+    %{workflow_id: id, input_names: names}
+  end
+end
+
+defmodule MishkaAutomationWeb.Builder.Preview.Window do
+  @moduledoc """
+  The window the workflow builder's Preview opens first (`preview form {:window, …}`): "Try the
+  draft in the sandbox", the Gervaz form of `MishkaAutomation.Builder.TryDraft` (sample input,
+  why), the sandbox stated in its head. When the form saves, its input and reason go to the
+  builder (`MishkaCmsBuilderWeb.Live.KindHost.preview/1`), which starts the preview.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaAutomationWeb.Builder.Preview
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @impl true
+  def update(%{saved: record}, socket) do
+    KindHost.preview(%{
+      "input" => record.input,
+      "reason" => record.reason
+    })
+
+    {:ok, socket}
+  end
+
+  def update(assigns, socket), do: {:ok, assign(socket, assigns)}
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        form_id: "#{assigns.id}-try",
+        defaults:
+          assigns.session |> Preview.defaults() |> Map.put(:notify, {__MODULE__, assigns.id})
+      )
+
+    ~H"""
+    <div data-testid="builder-preview-window">
+      <Frame.frame
+        id={"#{@id}-frame"}
+        icon="play"
+        title={gettext("Try the draft in the sandbox")}
+        sub={
+          gettext(
+            "It runs the draft as it is now. Every outside action is only written down: nothing is published, sent or paid."
+          )
+        }
+        form_id={@form_id}
+        button={gettext("Start the try")}
+        note={
+          gettext(
+            "The canvas shows each step as it runs. Nothing can be changed until you go back to editing."
+          )
+        }
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={MishkaAutomation.Builder.TryDraft}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@defaults}
+        />
+      </Frame.frame>
+    </div>
+    """
+  end
+end

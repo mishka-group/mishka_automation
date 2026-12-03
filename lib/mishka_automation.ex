@@ -25,6 +25,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.GroupSetup
     resource MishkaAutomation.Builder.Publish
     resource MishkaAutomation.Builder.RollBack
+    resource MishkaAutomation.Builder.PublishNote
+    resource MishkaAutomation.Builder.TryDraft
+    resource MishkaAutomation.Builder.RenameWorkflow
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
