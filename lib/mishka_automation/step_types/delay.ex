@@ -32,6 +32,11 @@ defmodule MishkaAutomation.StepTypes.Delay do
   def label, do: gettext("Wait")
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do: %{seconds: gettext("Wait for (seconds)")}
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Waits for a while, then goes on.")
 
   @impl Jido.Action

@@ -92,6 +92,18 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
   def label, do: gettext("Check a web address")
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do: %{
+      url: gettext("Address"),
+      url_from: gettext("Address from an earlier step"),
+      expect_status: gettext("Expected status codes"),
+      max_latency_ms: gettext("Slowest answer allowed (ms)"),
+      contains: gettext("The page contains"),
+      timeout_ms: gettext("Wait at most (ms)")
+    }
+
+  @impl MishkaAutomation.StepType
   def summary,
     do: gettext("Asks a web address once, and goes on as healthy or unhealthy.")
 

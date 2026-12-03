@@ -106,6 +106,19 @@ defmodule MishkaAutomation.StepTypes.Http do
   def label, do: gettext("Call a web address")
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do: %{
+      method: gettext("Method"),
+      connection: gettext("Connection"),
+      url: gettext("Address"),
+      headers: gettext("Headers"),
+      body: gettext("Body"),
+      timeout_ms: gettext("Wait at most (ms)"),
+      expect_status: gettext("Expected status codes")
+    }
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Sends one HTTP request and passes the answer to the next step.")
 
   @doc false
