@@ -212,7 +212,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         </div>
       </div>
 
-      <div class="px-4 py-3" data-testid="group-setup">
+      <div class="px-4 py-3 [&_form>div>div+div]:mt-4" data-testid="group-setup">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={"group-setup-#{@group.id}"}
