@@ -138,12 +138,10 @@ defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
   end
 
   test "an unset On timeout opens on its default, and a chosen one is kept" do
-    alias MishkaAutomation.Builder.Typed
-
     assert {:ok, %{settings: %{"on_timeout" => "reject"}}} =
-             Typed.setup_defaults("question", %{"prompt" => "Why?"})
+             MishkaAutomation.Builder.Typed.setup_defaults("question", %{"prompt" => "Why?"})
 
     assert {:ok, %{settings: %{"on_timeout" => "fail"}}} =
-             Typed.setup_defaults("question", %{on_timeout: "fail"})
+             MishkaAutomation.Builder.Typed.setup_defaults("question", %{on_timeout: "fail"})
   end
 end
