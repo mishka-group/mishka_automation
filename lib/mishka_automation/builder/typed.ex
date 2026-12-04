@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
     if ops != [] do
       outcome =
-        DocumentSession.apply_ops(token, ops, gettext("Changed the setup"),
+        DocumentSession.apply_ops(token, ops, label(),
           actor: defaults[:actor],
           params: %{"id" => defaults[:workflow_id]}
         )
@@ -55,6 +55,29 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def changed(params, _state), do: params
+
+  @doc "The History's words for a change these forms make, one undo step each."
+  @spec label() :: String.t()
+  def label, do: gettext("Changed the setup")
+
+  @doc "A short mark of an item's `data`, so a rail can tell later whether it changed."
+  @spec mark(map() | nil) :: non_neg_integer()
+  def mark(data), do: :erlang.phash2(data || %{})
+
+  @doc """
+  How an item's `data` stands against the `mark` its rail's forms opened with: `:same`;
+  `:typed`, changed by one of these forms (the session's newest step is theirs, `label/0`), so the
+  form keeps what is being typed; or `:moved`, changed from anywhere else (the code drawer, undo,
+  redo, a step of the History, a plugin), so the form opens again on the new values.
+  """
+  @spec edited(map(), non_neg_integer(), map() | nil) :: :same | :typed | :moved
+  def edited(session, mark, data) do
+    case {mark(data) == mark, Map.get(session, :last_entry)} do
+      {true, _entry} -> :same
+      {false, %{label: label}} -> if label == label(), do: :typed, else: :moved
+      {false, _undone} -> :moved
+    end
+  end
 
   defp with_picks(%{"answered_by" => _sent} = values, _state), do: values
 
