@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     assert [%{node: "one"}, %{node: "two"}] = ruled(found, "step_setting")
     assert [%{container: "later", fixes: [%{fix: "remove"}]}] = ruled(found, "empty_group")
-    assert length(found) >= 3
+    assert [_, _, _ | _] = found
   end
 
   test "every finding names its rule, group, detail and suggestion", ctx do

@@ -362,7 +362,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp check_edges(edges, by_id) do
     {_seen, errors} =
       edges
-      |> Enum.with_index(1)
+      |> Stream.with_index(1)
       |> Enum.reduce({MapSet.new(), []}, &check_next_edge(&1, &2, by_id))
 
     errors |> Enum.reverse() |> listed()
@@ -382,7 +382,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp check_next_edge({edge, n}, {seen, errors}, by_id) do
     case check_edge(edge, n, by_id[edge.from], Map.has_key?(by_id, edge.to), seen) do
       :ok -> {MapSet.put(seen, {edge.from, edge.on}), errors}
-      error -> {seen, Enum.reverse(found(error)) ++ errors}
+      error -> {seen, Enum.reverse(found(error), errors)}
     end
   end
 
