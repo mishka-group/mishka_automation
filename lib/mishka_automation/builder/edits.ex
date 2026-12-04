@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Builder.Edits do
   |---|---|---|
   | `MishkaAutomation.Builder.Rename` | `:rename` | `:rename` of the step or the group (`of`) |
   | `MishkaAutomation.Builder.MoveStep` | `:move` | `:move_node` to the end of the group |
-  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, green with its condition, or a loop with its cap (`rounds`) |
+  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
   (the group it starts on), `name` (the current name), and the choices `groups` and `steps`
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Builder.Edits do
 
   def made(:add_pipe, args) do
     %{
-      op: %{"kind" => "add_edge", "item" => pipe(args, "ok", nil)},
+      op: %{"kind" => "add_edge", "item" => pipe(args, "condition", nil)},
       said: gettext(~s(The pipe "%{name}" was added to the draft.), name: args.name),
       select: {:container, args.from}
     }
@@ -84,23 +84,31 @@ defmodule MishkaAutomation.Builder.Edits do
     }
   end
 
-  defp pipe(args, tone, cap) do
+  # A pipe of the kind `kind` (`MishkaAutomation.PipeKinds`): "+ Condition" a `condition` pipe
+  # (`always` when it was given no condition), "+ Loop" a `loop` with its cap; drawn in its
+  # kind's tone.
+  defp pipe(args, kind, cap) do
+    condition = condition(args)
+    kind = if kind == "condition" and is_nil(condition), do: "always", else: kind
+    {:ok, module} = MishkaAutomation.Plugins.fetch(:pipe_kinds, kind)
+
     label =
-      MishkaAutomationWeb.Builder.Document.pipe_label(%{
-        "label" => args.name,
-        "max_visits" => cap
-      })
+      MishkaAutomationWeb.Builder.Document.pipe_words(
+        %{"label" => args.name, "max_visits" => cap, "condition" => condition, "kind" => kind},
+        %{}
+      )
 
     %{
       "from" => args.from,
       "to" => args.to,
       "label" => label,
-      "tone" => tone,
+      "tone" => module.tone(),
       "max_visits" => cap,
       "data" => %{
+        "kind" => kind,
         "name" => args.name,
         "at_cap" => cap && "pipe",
-        "condition" => condition(args)
+        "condition" => condition
       }
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)

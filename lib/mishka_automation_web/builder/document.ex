@@ -14,7 +14,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
-  | a pipe (`from`, `to`, `on`, `label`, `tone`, `max_visits`) | an edge (its kept `id`, the same) | `condition`, `at_cap` |
+  | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap` |
+
+  A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
+  words on its badge ("If approved"); a stored pipe that names no kind is read from what it holds
+  (`MishkaAutomation.PipeKinds.read_kind/2`). `convert/5` makes a pipe another kind as one undo
+  step, from the Pipe tab (`MishkaAutomation.Builder.PipeSetup`), its "When" line
+  (`MishkaAutomation.Builder.PipeRule`) and the right-press menu
+  (`MishkaAutomation.Plugins.PipeMenu`).
 
   A pipe keeps its edge's id for the whole session and across a save: the draft's `metadata` holds
   the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A
@@ -82,13 +89,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
     * `[:mishka_cms, :automation_builder, :save, :start | :stop | :exception]`, a span around one
       save, with the metadata `:workflow_id` and, on `:stop`, `:outcome` (`:saved` or `:refused`)
       and `:problems` (how many the saved draft has).
+    * `[:mishka_cms, :automation_builder, :pipe_kind, :changed]`, `%{count: 1}`, when `convert/5`
+      makes a pipe another kind, with `:from`, `:to` and `:workflow_id`.
   """
 
   @behaviour MishkaCmsCore.Builder.Kind.Document
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Defaults, Plugins, Shapes, StepTypes, Workflow}
+  alias MishkaAutomation.{Defaults, PipeKinds, Plugins, Shapes, StepType, StepTypes, Workflow}
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
@@ -197,10 +206,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
     taken = MapSet.new([TriggerPart.id() | Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))])
     pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
 
+    places =
+      Map.new(groups, fn group ->
+        key = text(group, "key")
+        last = steps |> Enum.filter(&(&1["group"] == key)) |> List.last()
+        {key, place(text(group, "mode"), last && last["type"])}
+      end)
+
     %{
       containers: Enum.map(groups, &container(&1, keys)),
       nodes: [trigger | Enum.map(steps, &step_node/1)],
-      edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken),
+      edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
       meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
     }
   end
@@ -208,7 +224,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A pipe keeps the id it had on the canvas: a save writes the ids, in the pipes' order, into the
   # draft's `metadata` (`"pipe_ids"`). A pipe with no kept id, or one already taken, is `p<n>` by
   # its place.
-  defp edges(pipes, kept, taken) do
+  defp edges(pipes, kept, taken, places) do
     kept = if is_list(kept), do: kept, else: []
 
     {edges, _taken} =
@@ -216,7 +232,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> Enum.with_index(1)
       |> Enum.map_reduce(taken, fn {pipe, n}, taken ->
         id = pipe_id(Enum.at(kept, n - 1), n, taken)
-        {edge(pipe, id), MapSet.put(taken, id)}
+        {edge(pipe, id, places), MapSet.put(taken, id)}
       end)
 
     edges
@@ -351,23 +367,295 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  defp edge(pipe, id) do
+  # A pipe opens with its kind (read from what it holds when it names none), drawn in its kind's
+  # tone, its words its name or else its kind's badge.
+  defp edge(pipe, id, places) do
     pipe = stringified(pipe)
+    place = Map.get(places, pipe["from"], place(nil, nil))
+    kind = PipeKinds.read_kind(pipe, place.failures)
+    pipe = Map.put(pipe, "kind", kind)
 
     %{
       id: id,
       from: pipe["from"],
       to: pipe["to"],
       on: pipe["on"],
-      label: pipe_label(pipe),
-      tone: pipe["tone"] || "plain",
+      label: pipe_words(pipe, labelled(place)),
+      tone: kind_tone(kind, pipe["tone"]),
       max_visits: pipe["max_visits"],
       data: %{
+        "kind" => kind,
         "name" => pipe["label"],
         "condition" => pipe["condition"],
         "at_cap" => pipe["at_cap"]
       }
     }
+  end
+
+  # What a pipe leaving a group can follow: the outcomes of the group's last step (with `error`)
+  # in order; a together or for-each group ends on its join, whose outcome is `ok`; a group
+  # with no step yet has none.
+  defp place(_mode, nil), do: %{outcomes: [], failures: ["error"]}
+
+  defp place(mode, type) when mode in [nil, "in_order"] do
+    case StepTypes.fetch(type) do
+      {:ok, module} ->
+        info = StepType.info(module)
+        %{outcomes: info.outcomes ++ ["error"], failures: StepType.failures(info)}
+
+      :error ->
+        %{outcomes: ["error"], failures: ["error"]}
+    end
+  end
+
+  defp place(_mode, _type), do: %{outcomes: ["ok", "error"], failures: ["error"]}
+
+  defp labelled(place),
+    do: Map.put(place, :labels, Map.new(place.outcomes, &{&1, PipeKinds.words(&1)}))
+
+  defp kind_tone(kind, stored) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, module} -> module.tone()
+      :error -> stored || "plain"
+    end
+  end
+
+  @doc """
+  The words on a pipe's badge (`pipe` as the draft keeps it, its `kind` set): its name, a loop's
+  name or "Go back" with its cap ("Redo, max 2"); a pipe with no name shows its kind's badge
+  ("If approved", `status == "ok"`), or nothing for an `always` pipe.
+  """
+  @spec pipe_words(map(), map()) :: String.t() | nil
+  def pipe_words(%{"max_visits" => cap} = pipe, _ctx) when is_integer(cap), do: pipe_label(pipe)
+  def pipe_words(%{"label" => name}, _ctx) when is_binary(name) and name != "", do: name
+
+  def pipe_words(pipe, ctx) do
+    case Plugins.fetch(:pipe_kinds, pipe["kind"] || "always") do
+      {:ok, module} -> module.badge(pipe, ctx)
+      :error -> nil
+    end
+  end
+
+  @doc """
+  What the pipe kinds know about the edge `id` of `document` where it stands
+  (`MishkaAutomation.PipeKind`'s ctx): whether it goes back (`back?`: to its own group, or to a
+  group that leads to the one it leaves, loops left out), the outcomes and failures of the last
+  step of the group it leaves, their words, the document, and `extra` (`site_id`, `actor`).
+  """
+  @spec pipe_ctx(map(), String.t(), map()) :: map()
+  def pipe_ctx(document, id, extra \\ %{}) do
+    edge = Enum.find(document.edges, &(field(&1, :id) == id)) || %{}
+    from = field(edge, :from)
+
+    document
+    |> place_of(from)
+    |> labelled()
+    |> Map.merge(%{
+      back?: back?(document, edge),
+      document: document,
+      step_ids: Enum.map(document.nodes, &field(&1, :id))
+    })
+    |> Map.merge(extra)
+  end
+
+  defp place_of(document, from) do
+    mode =
+      Enum.find_value(document.containers, fn container ->
+        if field(container, :id) == from, do: stored(field(container, :data))["mode"]
+      end)
+
+    last =
+      document.nodes
+      |> Enum.filter(&(field(&1, :container) == from and not TriggerPart.trigger?(plain(&1))))
+      |> List.last()
+
+    place(mode, last && field(last, :type))
+  end
+
+  defp back?(_document, edge) when edge == %{}, do: false
+
+  defp back?(document, edge) do
+    {from, to} = {field(edge, :from), field(edge, :to)}
+
+    forward =
+      Enum.reject(document.edges, &(field(&1, :id) == field(edge, :id) or loop?(&1)))
+
+    from == to or
+      forward |> Enum.group_by(&field(&1, :from), &field(&1, :to)) |> leads_to?(to, from)
+  end
+
+  defp loop?(edge) do
+    is_integer(field(edge, :max_visits)) or stored(field(edge, :data))["kind"] == "loop" or
+      to_string(field(edge, :tone)) == "loop"
+  end
+
+  @doc """
+  The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
+  `condition`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
+  """
+  @spec pipe_of(map(), String.t()) :: map() | nil
+  def pipe_of(document, id) do
+    case Enum.find(document.edges, &(field(&1, :id) == id)) do
+      nil ->
+        nil
+
+      edge ->
+        data = stored(field(edge, :data))
+
+        %{
+          "from" => field(edge, :from),
+          "to" => field(edge, :to),
+          "on" => field(edge, :on),
+          "max_visits" => field(edge, :max_visits),
+          "label" => data["name"],
+          "condition" => data["condition"],
+          "at_cap" => data["at_cap"],
+          "kind" => data["kind"] || "always"
+        }
+    end
+  end
+
+  @doc """
+  The pipe kinds the edge `id` may be made where it stands (`offered?/2` of each, the core's and
+  the extensions' on `automation:pipe_kinds`), its own kind among them.
+  """
+  @spec pipe_kinds(map(), String.t(), map()) :: [module()]
+  def pipe_kinds(document, id, extra \\ %{}) do
+    pipe = pipe_of(document, id) || %{}
+    ctx = pipe_ctx(document, id, extra)
+
+    Enum.filter(Plugins.all(:pipe_kinds), &(&1.key() == pipe["kind"] or &1.offered?(pipe, ctx)))
+  end
+
+  @doc """
+  Makes the edge `id` of `document` a pipe of the kind `key`, with the kind's `params` (an
+  outcome as `on`, a `condition`, `max_visits`, `at_cap`) and, when `params` holds it, its
+  `name`: the ops of one undo step (one `set_edge` for what the canvas draws, then the kind, its
+  condition, `at_cap` and name in the edge's data) and the History's words, or the sentence the
+  kind refuses with.
+  """
+  @spec convert(map(), String.t(), String.t(), map(), map()) ::
+          {:ops, [map()], String.t()} | {:error, String.t()}
+  def convert(document, id, key, params, extra \\ %{}) do
+    with {:ok, pipe} <- found_pipe(document, id),
+         {:ok, kind} <- found_kind(key),
+         ctx = pipe_ctx(document, id, extra),
+         :ok <- offered(kind, pipe, ctx),
+         {:ok, fields} <- kind.apply(pipe, params, ctx),
+         {:ok, name} <- pipe_name(params, pipe) do
+      next =
+        Map.merge(pipe, %{
+          "kind" => key,
+          "label" => name,
+          "on" => fields[:on],
+          "condition" => fields[:condition],
+          "max_visits" => fields[:max_visits],
+          "at_cap" => fields[:at_cap]
+        })
+
+      changed(pipe["kind"], key, extra)
+      {:ops, edge_ops(id, next, kind, ctx), made_words(pipe["kind"], kind)}
+    end
+  end
+
+  defp found_pipe(document, id) do
+    case pipe_of(document, id) do
+      nil -> {:error, gettext("That pipe is no longer on the canvas.")}
+      pipe -> {:ok, pipe}
+    end
+  end
+
+  defp found_kind(key) do
+    case Plugins.fetch(:pipe_kinds, key) do
+      {:ok, kind} -> {:ok, kind}
+      :error -> {:error, gettext("This kind of pipe is not installed.")}
+    end
+  end
+
+  defp offered(kind, pipe, ctx) do
+    cond do
+      kind.key() == pipe["kind"] or kind.offered?(pipe, ctx) ->
+        :ok
+
+      ctx.back? ->
+        {:error,
+         gettext("This pipe goes back to an earlier group, so it stays a loop with its cap.")}
+
+      kind.key() == "loop" ->
+        {:error, gettext("Only a pipe that goes back to an earlier group is a loop.")}
+
+      true ->
+        {:error,
+         gettext(~s(The step before this pipe has no outcome for "%{kind}".), kind: kind.label())}
+    end
+  end
+
+  defp pipe_name(%{"name" => name}, _pipe) when is_binary(name) do
+    case String.trim(name) do
+      "" -> {:ok, nil}
+      name -> with :ok <- at_most(name, @pipe_name), do: {:ok, name}
+    end
+  end
+
+  defp pipe_name(_params, pipe), do: {:ok, pipe["label"]}
+
+  defp edge_ops(id, next, kind, ctx) do
+    [
+      %{
+        "kind" => "set_edge",
+        "id" => id,
+        "item" => %{
+          "on" => next["on"],
+          "tone" => kind.tone(),
+          "max_visits" => next["max_visits"],
+          "label" => pipe_words(next, ctx)
+        }
+      }
+      | for(
+          {path, value} <- [
+            {"kind", next["kind"]},
+            {"condition", next["condition"]},
+            {"at_cap", next["at_cap"]},
+            {"name", next["label"]}
+          ],
+          do: %{"kind" => "set_data", "id" => id, "path" => [path], "value" => value}
+        )
+    ]
+  end
+
+  @doc ~s(The words of the right-press menu's item that makes a pipe of `kind`: "Make it the failure path".)
+  @spec make_words(module()) :: String.t()
+  def make_words(kind) do
+    case kind.key() do
+      "always" -> gettext("Make it always")
+      "condition" -> gettext("Make it a condition")
+      "success" -> gettext("Make it the success path")
+      "failure" -> gettext("Make it the failure path")
+      "loop" -> gettext("Make it a loop")
+      _other -> gettext("Make it: %{kind}", kind: kind.label())
+    end
+  end
+
+  defp made_words(was, kind) do
+    case {was == kind.key(), kind.key()} do
+      {true, _key} -> gettext("Changed the pipe")
+      {false, "always"} -> gettext("Made it always")
+      {false, "condition"} -> gettext("Made it a condition")
+      {false, "success"} -> gettext("Made it the success path")
+      {false, "failure"} -> gettext("Made it the failure path")
+      {false, "loop"} -> gettext("Made it a loop")
+      {false, _other} -> gettext("Made it: %{kind}", kind: kind.label())
+    end
+  end
+
+  defp changed(same, same, _extra), do: :ok
+
+  defp changed(from, to, extra) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_builder, :pipe_kind, :changed],
+      %{count: 1},
+      %{from: from, to: to, workflow_id: extra[:workflow_id]}
+    )
   end
 
   @doc """
@@ -509,6 +797,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "to" => field(edge, :to),
       "on" => field(edge, :on),
       "label" => data["name"],
+      "kind" => data["kind"] || "always",
       "tone" => edge |> field(:tone) |> to_string(),
       "max_visits" => field(edge, :max_visits),
       "at_cap" => data["at_cap"],
@@ -587,7 +876,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp rule(%{kind: kind, item: item}, document) when kind in [:add_edge, :set_edge] do
     pipe = plain(item)
 
-    with :ok <- ends_rule(pipe, document), do: pipe_rule(pipe)
+    with :ok <- ends_rule(pipe, document),
+         :ok <- kind_rule(pipe),
+         do: pipe_rule(pipe)
   end
 
   defp rule(_op, _document), do: :ok
@@ -659,6 +950,22 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp top_group?(document, id),
     do: Enum.any?(document.containers, &(field(&1, :id) == id and is_nil(field(&1, :parent))))
 
+  # A pipe's kind is one installed on `automation:pipe_kinds`.
+  defp kind_rule(%{"data" => %{} = data}) do
+    case stringified(data) do
+      %{"kind" => kind} when is_binary(kind) ->
+        case Plugins.fetch(:pipe_kinds, kind) do
+          {:ok, _kind} -> :ok
+          :error -> {:error, gettext("This kind of pipe is not installed.")}
+        end
+
+      _no_kind ->
+        :ok
+    end
+  end
+
+  defp kind_rule(_pipe), do: :ok
+
   defp pipe_rule(%{"from" => same, "to" => same} = item) when is_binary(same) do
     case item["max_visits"] do
       nil -> {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
@@ -715,7 +1022,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
       true ->
-        {:ok, %{"from" => from, "to" => to, "tone" => "plain"}}
+        {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
     end
   end
 
@@ -886,7 +1193,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
             %{"kind" => "set_edge", "id" => edge["id"], "item" => %{"to" => key}},
             %{
               "kind" => "add_edge",
-              "item" => %{"from" => key, "to" => edge["to"], "tone" => "plain"}
+              "item" => %{
+                "from" => key,
+                "to" => edge["to"],
+                "tone" => "plain",
+                "data" => %{"kind" => "always"}
+              }
             }
           ]
 

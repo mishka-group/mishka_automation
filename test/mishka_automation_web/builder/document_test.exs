@@ -217,7 +217,15 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       graph
       | edges:
           tl(graph.edges) ++
-            [%Graph.Edge{id: "e7", from: "collect", to: "decide", tone: :ok, data: %{}}]
+            [
+              %Graph.Edge{
+                id: "e7",
+                from: "collect",
+                to: "decide",
+                tone: :ok,
+                data: %{"kind" => "condition"}
+              }
+            ]
     }
 
     assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))

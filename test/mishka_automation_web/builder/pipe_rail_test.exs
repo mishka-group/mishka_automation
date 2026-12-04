@@ -104,28 +104,87 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id) <> "?pipe=#{loop.id}")
 
-    assert has_element?(view, "[data-testid=pipe-rail]")
-    assert has_element?(view, "[data-testid=group-pipe-cap]", "2")
+    assert has_element?(view, "[data-testid=pipe-setup][data-kind=loop]")
+
+    assert has_element?(
+             view,
+             "[data-testid=pipe-setup] input[name='form[max_visits]'][value='2']"
+           )
   end
 
-  test "a loop's cap is changed and the pipe removed from its tab, each one undo step", %{
-    conn: conn,
-    workflow: workflow
-  } do
+  defp setup_form(view), do: view |> element("[data-testid=pipe-setup] form") |> render()
+
+  defp pick(view, values) do
+    view
+    |> form("[data-testid=pipe-setup] form", %{"form" => values})
+    |> render_change()
+  end
+
+  test "a loop offers only the loop; its cap is changed and the pipe removed, each one undo step",
+       %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     loop = edge("call", "pause")
     choose(view, loop.id)
     before = length(session().past)
 
-    view |> element("[data-testid=pipe-rail] button[aria-label='More rounds']") |> render_click()
+    refute setup_form(view) =~ "Failure path"
+    pick(view, %{"kind" => "loop", "max_visits" => "3", "at_cap" => "pipe", "name" => "Redo"})
 
     assert edge("call", "pause").max_visits == 3
     assert edge("call", "pause").label == "Redo, max 3"
 
-    view |> element("[data-testid=pipe-rail] button", "Remove") |> render_click()
+    view |> element("[data-testid=pipe-rail-remove]") |> render_click()
 
     refute edge("call", "pause")
     assert length(session().past) == before + 2
+  end
+
+  test "a pipe is made the failure path, the success path and always, one undo step each", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge("pause", "call")
+    choose(view, plain.id)
+    before = length(session().past)
+
+    assert setup_form(view) =~ "Failure path"
+    refute setup_form(view) =~ "value=\"loop\""
+
+    pick(view, %{"kind" => "failure", "name" => ""})
+    failed = edge("pause", "call")
+    assert {failed.on, failed.tone, failed.label} == {"error", :no, "If it fails"}
+    assert has_element?(view, "[data-testid=pipe-setup][data-kind=failure]")
+    refute has_element?(view, "[data-testid=pipe-rule]")
+    assert hd(session().past).label == "Made it the failure path"
+
+    pick(view, %{"kind" => "success", "name" => ""})
+    assert {edge("pause", "call").tone, edge("pause", "call").label} == {:ok, "If it works"}
+
+    pick(view, %{"kind" => "always", "name" => ""})
+    assert {edge("pause", "call").tone, edge("pause", "call").label} == {:plain, nil}
+    assert length(session().past) == before + 3
+
+    {:ok, _session} = DocumentSession.undo(session().token)
+    assert edge("pause", "call").tone == :ok
+  end
+
+  test "the right-press menu on a line makes the pipe another kind", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge("pause", "call")
+
+    view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
+    assert_reply(view, %{items: items})
+    assert "Make it the failure path" in Enum.map(items, & &1.label)
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("ctx", %{"action" => "pipe_kind:failure", "type" => "edge", "id" => plain.id})
+
+    assert edge("pause", "call").tone == :no
   end
 
   describe "the pipe's rule as a line" do
@@ -191,11 +250,16 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
       assert length(session().past) == before + 1
 
-      assert has_element?(
-               view,
-               "[data-testid=pipe-rail] #group-pipe-#{plain.id}",
-               "steps.wait.output.done == \"yes\""
-             )
+      saved = edge("pause", "call")
+      assert {saved.tone, saved.data["kind"]} == {:ok, "condition"}
+      assert saved.label =~ "steps.wait.output.done"
+
+      view
+      |> form("#pipe-rule-#{plain.id}-form", %{"form" => %{"rule" => ""}})
+      |> render_change()
+
+      assert {edge("pause", "call").tone, edge("pause", "call").data["kind"]} ==
+               {:plain, "always"}
     end
   end
 end

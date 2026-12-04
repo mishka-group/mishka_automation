@@ -9,18 +9,25 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   address names it (`?pipe=<id>`, `MishkaAutomationWeb.Builder.WorkflowKind`'s
   `selection_params`).
 
-  Its head says which group the pipe leaves and which it goes to, each one choosable. Then the
-  pipe's card, the same one the Group tab lists for every pipe that leaves a group (`card/1`): its
-  name, its condition, a loop's cap, changed here within the app's ceiling, and Remove. Each
-  change is one step of the editor's undo history (`MishkaAutomationWeb.Builder.Parts.apply_op/3`).
-  The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
-  from the session does not start it over under the person typing.
+  Its head says which group the pipe leaves and which it goes to, each one choosable. Then what
+  the pipe is (`MishkaAutomation.Builder.PipeSetup`, a gervaz form): a switch of the kinds it may
+  be where it stands (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`), the kind's own fields
+  and the name on the pipe; for an `always` or a `condition` pipe the "When" line
+  (`MishkaAutomation.Builder.PipeRule`), typing which makes it a condition and clearing which
+  makes it always; then Remove. Each change is one step of the editor's undo history.
+
+  The kind's form is drawn again when the pipe's kind, outcome or cap changes (an undo, the right
+  press menu), and not while its name is typed. The rule's form keeps its first line while the
+  same pipe is chosen, so a save that comes back from the session does not start it over under
+  the person typing.
+
+  `card/1` is a pipe's card the Group tab lists for every pipe that leaves a group.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.PipeRule
-  alias MishkaAutomation.{Defaults, Shapes}
+  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
+  alias MishkaAutomation.{Defaults, PipeKinds, Shapes}
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 
@@ -34,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       |> assign(:pipe, chosen(assigns.session))
       |> assign(:names, Map.new(graph.containers, &{&1.id, &1.label}))
       |> keep_rule()
+      |> setup()
 
     {:ok, new_socket}
   end
@@ -59,6 +67,49 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       rule: PipeRule.text(pipe.condition)
     })
   end
+
+  # The kind's form: its values and choices, and the id it is drawn under, which follows what the
+  # pipe is (not its name), so a change from elsewhere draws it again.
+  defp setup(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :setup, nil)
+
+  defp setup(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
+    graph = session.document
+    extra = %{actor: assigns[:current_user], site_id: session.site_id}
+    kinds = Document.pipe_kinds(graph, pipe.id, extra)
+    ctx = Document.pipe_ctx(graph, pipe.id, extra)
+    stored = Document.pipe_of(graph, pipe.id)
+
+    defaults = %{
+      token: session.token,
+      actor: assigns[:current_user],
+      workflow_id: session.resource_id,
+      subject: pipe.id,
+      kind: stored["kind"],
+      on: stored["on"],
+      max_visits: stored["max_visits"],
+      at_cap: stored["at_cap"] || "pipe",
+      name: stored["label"],
+      kinds: Enum.map(kinds, &%{label: &1.label(), value: &1.key(), description: &1.summary()}),
+      outcomes: %{
+        "success" => worded(PipeKinds.good(ctx), ctx),
+        "failure" => worded(PipeKinds.failing(ctx), ctx)
+      },
+      settings_modules:
+        for(kind <- kinds, kind.settings(), into: %{}, do: {kind.key(), kind.settings()})
+    }
+
+    form_id =
+      [pipe.id, stored["kind"], stored["on"], stored["max_visits"], stored["at_cap"]]
+      |> Enum.map_join("-", &to_string/1)
+
+    assign(socket, :setup, %{
+      defaults: defaults,
+      id: "pipe-setup-" <> form_id,
+      kind: stored["kind"]
+    })
+  end
+
+  defp worded(outcomes, ctx), do: Enum.map(outcomes, &{PipeKinds.words(&1, ctx.labels), &1})
 
   @impl true
   def handle_event(event, params, socket), do: {:noreply, edit(socket, event, params)}
@@ -148,11 +199,22 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         </div>
       </div>
 
-      <div class="px-4 py-3">
-        <.card pipe={@pipe} target={@myself} />
+      <div class="px-4 py-3" data-testid="pipe-setup" data-kind={@setup.kind}>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@setup.id}
+          resource={PipeSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@setup.defaults}
+        />
       </div>
 
-      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="pipe-rule">
+      <div
+        :if={@setup.kind in ["always", "condition"]}
+        class="border-t border-[#f0efea] px-4 py-3"
+        data-testid="pipe-rule"
+      >
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={"pipe-rule-#{@pipe.id}"}
@@ -161,6 +223,19 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           submit={:external}
           defaults={@rule}
         />
+      </div>
+
+      <div class="border-t border-[#f0efea] px-4 py-3">
+        <button
+          type="button"
+          data-testid="pipe-rail-remove"
+          phx-click="remove_pipe"
+          phx-value-id={@pipe.id}
+          phx-target={@myself}
+          class="h-8 rounded-[9px] border border-[#f0d5dc] bg-[#fdf4f6] px-3 text-[12px] font-semibold text-[#a23a52] hover:bg-[#fbeef1]"
+        >
+          {gettext("Remove the pipe")}
+        </button>
       </div>
     </div>
     """
@@ -192,6 +267,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     do: gettext("%{name} (loop)", name: name)
 
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
+  defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Always")
 
   defp rule(%{"value" => value, "is" => "empty"}, cap), do: with_cap("#{value} is empty", cap)
