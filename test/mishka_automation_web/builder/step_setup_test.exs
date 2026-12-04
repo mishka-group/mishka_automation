@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     [version] = MishkaAutomation.list_versions!(workflow.id, opts)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
-    seconds = "#step-setup-wait-form [name='form[settings][seconds]']"
+    seconds = "[data-testid=step-setup] [name='form[settings][seconds]']"
     assert has_element?(view, seconds <> "[value='7']")
 
     render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
@@ -173,6 +173,65 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     render_hook(view, "snapshot_leave", %{})
     assert has_element?(view, seconds <> "[value='7']")
+  end
+
+  test "looking at an older version shows who answered then, offers no change, and leaving shows the draft's",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    mate = create_user!(site_id: site.id, email: "mate@site.test")
+
+    ask = fn answered_by ->
+      %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?", "answered_by" => answered_by}
+      }
+    end
+
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    first = Map.put(named, "steps", [ask.(["role:publisher"])])
+    later = Map.put(named, "steps", [ask.(["user:" <> mate.id])])
+
+    workflow = MishkaAutomation.save_draft!(workflow, first, opts)
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+
+    {:ok, _} =
+      MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
+        id: workflow.id,
+        actor: admin
+      })
+
+    MishkaAutomation.save_draft!(workflow, later, opts)
+    [version] = MishkaAutomation.list_versions!(workflow.id, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "ask"))
+    setup = "[data-testid=step-setup]"
+    picker = setup <> " [id^=multi-select-][id$=-answered_by]"
+    assert has_element?(view, setup, "mate@site.test")
+
+    other = create_user!(site_id: site.id, email: "other@site.test")
+
+    view
+    |> element(picker)
+    |> render_hook("relation_toggle", %{
+      "filter" => "answered_by",
+      "id" => other.id,
+      "label" => "other@site.test"
+    })
+
+    assert has_element?(view, setup, "other@site.test")
+
+    render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
+    refute has_element?(view, setup, "mate@site.test")
+    refute has_element?(view, setup, "other@site.test")
+    refute has_element?(view, picker <> " input:not([disabled])")
+
+    render_hook(view, "snapshot_leave", %{})
+    assert has_element?(view, setup, "mate@site.test")
+    assert has_element?(view, setup, "other@site.test")
+    assert has_element?(view, picker)
   end
 
   test "a publish the builder refuses keeps the note typed in its window",

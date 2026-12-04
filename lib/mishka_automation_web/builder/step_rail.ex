@@ -82,6 +82,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     base = %{
       token: session.token,
       actor: user,
+      looked: Snapshot.looked(session),
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
       subject: step.id
@@ -146,6 +147,15 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       :error -> %{form: Typed.setup_form(nil), settings_module: nil, settings: settings}
     end
   end
+
+  @doc """
+  The id of a typed form of the step `id`: `<prefix>-<id>` on the draft, another one while a
+  snapshot is looked at (`looked`), so the snapshot's values draw in a form of their own and
+  nothing picked on the draft's form lingers in it.
+  """
+  @spec form_id(String.t(), String.t(), String.t() | nil) :: String.t()
+  def form_id(prefix, id, nil), do: "#{prefix}-#{id}"
+  def form_id(prefix, id, looked), do: "#{prefix}-#{id}-look-#{:erlang.phash2(looked)}"
 
   @impl true
   def handle_event("chip", %{"chip" => chip}, socket),
@@ -375,7 +385,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
-          id={"step-setup-#{@step.id}"}
+          id={form_id("step-setup", @step.id, @kept.setup.looked)}
           resource={@kept.setup.form}
           current_user={@current_user}
           submit={:external}
@@ -387,7 +397,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <Guard.level_box level={@level} info={@info} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"step-guard-#{@step.id}"}
+          id={form_id("step-guard", @step.id, @kept.guard.looked)}
           resource={MishkaAutomation.Builder.StepGuard}
           current_user={@current_user}
           submit={:external}

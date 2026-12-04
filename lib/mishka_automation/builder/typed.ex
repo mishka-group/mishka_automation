@@ -26,9 +26,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   The forms' `on_validate` hook: the ops the typed values ask for, made in the session. Returns the
-  params unchanged, so gervaz still checks what was typed.
+  params unchanged, so gervaz still checks what was typed. A form opened on a snapshot the
+  builder only shows (`defaults`, `looked`, `MishkaAutomationWeb.Builder.Snapshot.looked/1`)
+  makes nothing: the draft is not what is on the canvas then.
   """
   @spec changed(map(), map()) :: map()
+  def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
+
   def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
     values = params |> Map.get("form", params) |> with_picks(state)
     ops = ops(state.static.resource, subject, values, defaults)
@@ -372,13 +376,15 @@ defmodule MishkaAutomation.Builder.AskSetup do
   The picker searches a page of people at a time by email (`people/2`): the people of the
   workflow's site (`defaults`, `site_id`), the person on the page, and, for a master, the masters.
   Each one picked is written as `user:<id>` in the step's `answered_by`; a `role:` or
-  `permission:` the draft names (a template's or one written in code) is kept beside them.
+  `permission:` the draft names (a template's or one written in code) is kept beside them. While
+  the builder looks at a snapshot (`looking?/1`) the form shows its values and offers no change.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias MishkaAutomation.Builder.AskSetup
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -400,11 +406,12 @@ defmodule MishkaAutomation.Builder.AskSetup do
       fields do
         field :answered_by, :relation do
           resource MishkaCmsCore.Accounts.User
+          readonly &AskSetup.looking?/1
           display_field &WorkflowParts.email/1
           search_field :email
           mode :search_multi
           load_action :read
-          load &MishkaAutomation.Builder.AskSetup.people/2
+          load &AskSetup.people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
@@ -419,6 +426,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
         field :settings, :key_map do
           live_errors true
+          readonly &AskSetup.looking?/1
           options fn state -> Typed.ask_keys(state.defaults) end
 
           ui do
@@ -452,6 +460,11 @@ defmodule MishkaAutomation.Builder.AskSetup do
   end
 
   def people(query, _state), do: Ash.Query.filter(query, false)
+
+  @doc "Whether the form shows a snapshot the builder only looks at: then nothing in it changes."
+  @spec looking?(map()) :: boolean()
+  def looking?(%{defaults: %{looked: looked}}) when is_binary(looked), do: true
+  def looking?(_state), do: false
 
   actions do
     defaults [:read]
