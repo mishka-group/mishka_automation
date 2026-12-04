@@ -234,6 +234,32 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert has_element?(view, picker)
   end
 
+  test "the run log keeps the latest run when the kept copy and the panes come back on mount",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    short = String.slice(run.id, 0, 8)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    assert has_element?(view, "[data-testid=run-log-line]", short)
+
+    token =
+      MishkaCmsBuilder.Graph.Clipboard.sign(
+        MishkaAutomation.TestEndpoint,
+        {"wait", %{containers: [], nodes: [], edges: []}},
+        %{user_id: admin.id, kind: "automation.workflow"}
+      )
+
+    render_hook(view, "clip_restore", %{"token" => token})
+    render_hook(view, "panes", %{"left_hidden" => true, "rail_width" => 300})
+
+    assert has_element?(view, "[data-testid=run-log-line]", short)
+  end
+
   test "a publish the builder refuses keeps the note typed in its window",
        %{conn: conn, workflow: workflow, site: site, admin: admin} do
     step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
