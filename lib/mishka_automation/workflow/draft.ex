@@ -484,20 +484,21 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.flat_map(&found/1)
   end
 
-  # A pipe's kind is a registered one, and the fields that kind is made of are there: a loop has
-  # its rounds, a condition its rule, a success or failure path the outcome it follows.
+  # A pipe's kind is a registered one, and the fields that kind is made of are there: a condition
+  # its rule, a success or failure path the outcome it follows. A loop's rounds and an outcome the
+  # step before never ends with are the loop rules' and the Definition's own errors.
   defp kind_error(%{kind: kind} = pipe, n) do
     case Plugins.fetch(:pipe_kinds, kind) do
-      {:ok, _module} -> fields_error(kind, pipe, n)
-      :error -> pipe_kind_error(gettext("There is no pipe kind %{kind}.", kind: kind), n)
+      {:ok, _module} ->
+        fields_error(kind, pipe, n)
+
+      :error ->
+        pipe_kind_error(gettext(~s(This pipe's kind "%{kind}" is not installed.), kind: kind), n)
     end
   end
 
-  defp fields_error("loop", %{max_visits: nil}, n),
-    do: pipe_kind_error(gettext("A loop says how many rounds it goes."), n)
-
   defp fields_error("condition", %{condition: nil}, n),
-    do: pipe_kind_error(gettext("A condition pipe says what it checks."), n)
+    do: pipe_kind_error(gettext("This pipe is a condition with nothing written in When."), n)
 
   defp fields_error(kind, %{on: on}, n) when kind in ["success", "failure"] and on in [nil, ""],
     do: pipe_kind_error(gettext("Say which outcome this path follows."), n)

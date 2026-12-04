@@ -241,10 +241,10 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert [1, 3] == errors |> Enum.map(& &1[:group]) |> Enum.uniq()
     end
 
-    test "an unknown pipe kind and a loop kind with no rounds are its kind's findings" do
+    test "an unknown pipe kind and a condition with nothing in When are its kind's findings" do
       pipes = [
         %{"from" => "write", "to" => "later", "kind" => "otherwise"},
-        %{"from" => "later", "to" => "write", "kind" => "loop"}
+        %{"from" => "write", "to" => "later", "kind" => "condition"}
       ]
 
       steps = [http("s", "write"), http("t", "later")]

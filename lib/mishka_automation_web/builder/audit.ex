@@ -601,9 +601,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     {:ops, ops, label}
   end
 
-  defp fixed(rule, "always", found, document, _ctx) when rule in ["pipe_rule", "pipe_kind"] do
+  defp fixed(rule, "always", found, document, ctx) when rule in ["pipe_rule", "pipe_kind"] do
     at = places(document)
-    ops = Enum.flat_map(found, &always_ops(at.edges[&1.edge]))
+    ops = Enum.flat_map(found, &always_ops(document, at.edges[&1.edge], ctx))
 
     label =
       ngettext("Fixed: made a pipe always", "Fixed: made %{count} pipes always", length(found))
@@ -647,25 +647,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # A loop keeps its cap and only loses the half rule; any other pipe becomes a plain one.
-  defp always_ops(%{} = edge) do
+  # Any pipe becomes an `always` one through the pipe kinds (`Document.convert/5`); a loop, which
+  # stays a loop with its cap, only loses the half-written rule.
+  defp always_ops(document, %{} = edge, ctx) do
     id = field(edge, :id)
-    clear = %{kind: :set_data, id: id, path: ["condition"], value: nil}
 
-    case field(edge, :max_visits) do
-      cap when is_integer(cap) ->
-        [clear, %{kind: :set_data, id: id, path: ["kind"], value: "loop"}]
+    case Document.convert(document, id, "always", %{}, fix_extra(ctx)) do
+      {:ops, ops, _words} ->
+        ops
 
-      _none ->
+      {:error, _loop} ->
         [
-          clear,
-          %{kind: :set_edge, id: id, item: %{"tone" => "plain", "on" => nil}},
-          %{kind: :set_data, id: id, path: ["kind"], value: "always"}
+          %{kind: :set_data, id: id, path: ["condition"], value: nil},
+          %{kind: :set_data, id: id, path: ["kind"], value: "loop"}
         ]
     end
   end
 
-  defp always_ops(_gone), do: []
+  defp always_ops(_document, _gone, _ctx), do: []
+
+  defp fix_extra(ctx), do: %{actor: ctx[:actor], workflow_id: ctx[:id]}
 
   @doc """
   The field "Add an answer field" puts in a question's empty form: one required line of text,
