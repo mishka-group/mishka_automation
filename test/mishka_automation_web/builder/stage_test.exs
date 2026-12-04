@@ -123,10 +123,12 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
                )
 
       assert Live.stage_state(ctx) == :changes
+      assert Live.stage_label(ctx) == "Publish v1"
 
       tried(setup)
       {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
       assert Live.stage_state(ctx) == :live
+      assert Live.stage_label(ctx) == "v1 is live"
 
       workflow =
         Ash.get!(MishkaAutomation.Workflow, ctx.id, actor: setup.admin, tenant: setup.site.id)

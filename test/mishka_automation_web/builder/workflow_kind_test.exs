@@ -50,9 +50,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
              {:ok, {MishkaAutomationWeb.Builder.Live, :stage_state}}
   end
 
-  test "pipes are 3 px with ringed ends; the panels open as the page editor's" do
+  test "pipes are 3 px with ringed ends and tinted badges; the panels open as the page editor's" do
     assert Info.graph_edge!(WorkflowKind)[:width] == 3
     assert Info.graph_edge!(WorkflowKind)[:ends] == :dots
+
+    tones = Info.edge_tones(WorkflowKind)
+    assert Map.keys(tones) |> Enum.sort() == [:loop, :no, :ok, :plain]
+    assert tones.no == %{line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"}
+    assert Enum.all?(tones, fn {_tone, colours} -> colours.fill != "#ffffff" end)
 
     assert Info.chrome_left_width!(WorkflowKind) == 320
     assert {:ok, note} = Info.chrome_assistant_note(WorkflowKind)

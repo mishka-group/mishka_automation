@@ -332,6 +332,18 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
+  @doc """
+  The words of the top bar's Publish button (the kind's `stage label`): "v3 is live" while the
+  draft is the live version, else `MishkaAutomation.Builder.Publishing.label/1` ("Publish v4").
+  """
+  @spec stage_label(map()) :: String.t()
+  def stage_label(ctx) do
+    case Publishing.stage(ctx) do
+      %{changed?: false, live: live} when is_integer(live) -> gettext("v%{n} is live", n: live)
+      _changes -> Publishing.label(ctx)
+    end
+  end
+
   defp blocked?(ctx) do
     case document(ctx) do
       {:ok, document} -> document |> Document.problems(ctx) |> Enum.any?(&(&1[:level] == :error))

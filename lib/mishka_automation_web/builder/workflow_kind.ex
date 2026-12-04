@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   the rail has no Publish tab of its own.
 
   Its pipes are drawn as the design draws them: 3 px lines with no arrowhead, the two ports they
-  join ringed in the pipe's colour; a pipe leaves a group's side on
+  join ringed in the pipe's colour, and a badge tinted by its tone; a pipe leaves a group's side on
   the line of its header, so it stays put when a step is added, and leaves its foot or enters its
   head in the middle; corners are nearly square (2 px), as the design's lines meet.
   """
@@ -52,7 +52,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     node_component({MishkaAutomationWeb.Builder.Nodes, :step})
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})
     edge_label_component({MishkaAutomationWeb.Builder.Nodes, :pipe_label})
-    edge_colours(plain: "#8a877f", ok: "#1f9d6b", no: "#c8546d", loop: "#e0a23a")
+
+    edge_colours(
+      plain: [line: "#8a877f", fill: "#f2f1ec", border: "#ecebe6", ink: "#5c5a54"],
+      ok: [line: "#1f9d6b", fill: "#f3f8f4", border: "#bfe0cd", ink: "#177a53"],
+      no: [line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"],
+      loop: [line: "#e0a23a", fill: "#fdf8ea", border: "#f0e1b8", ink: "#7a5200"]
+    )
 
     ports(sides: [:left, :right, :top, :bottom], anchor: :header)
     edge(corner: 2, stub: 16, air: 12, lane: 8, width: 3, ends: :dots)
@@ -149,7 +155,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
 
   stage do
     publish({:window, MishkaAutomationWeb.Builder.FormWindow.Publish})
-    label({MishkaAutomation.Builder.Publishing, :label})
+    label({MishkaAutomationWeb.Builder.Live, :stage_label})
     pill({MishkaAutomation.Builder.Publishing, :pill})
     may({MishkaAutomation.Builder.Publishing, :may_publish?})
     state({MishkaAutomationWeb.Builder.Live, :stage_state})
