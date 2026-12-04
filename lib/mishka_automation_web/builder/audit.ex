@@ -38,7 +38,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   A fix is offered only when one small change a person can undo clears its finding (an op or a
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
-  Inspector. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
+  the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
+  "Someone answers its cards" Who answers. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -210,6 +212,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp described(found, "step_setting", problem, at) do
     found
+    |> focus(problem)
     |> Map.merge(%{
       group: steps_group(),
       detail: gettext("A run cannot start this step until it is set."),
@@ -301,6 +304,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp described(found, "answers", _problem, _at),
     do:
       Map.merge(found, %{
+        field: "answered_by",
         group: people_group(),
         detail: gettext("Only the people it names may answer its card."),
         suggestion: gettext("Name a person or a role in Who answers."),
@@ -320,6 +324,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     do: gettext("What the pipe holds does not fit the kind of pipe it is.")
 
   defp with_fixes(found, fixes), do: Map.put(found, :fixes, fixes)
+
+  # The Setup's gervaz field a row press puts the cursor in: a person step's prompt is the first
+  # box of its settings (`MishkaAutomation.Builder.AskSetup`).
+  defp focus(found, %{"field" => "prompt"}), do: Map.put(found, :field, "settings")
+  defp focus(found, _problem), do: found
 
   defp default_fix(%{"step" => step, "field" => key}, at) when is_binary(step) do
     case setting_default(node_type(at, step), key) do

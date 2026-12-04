@@ -127,7 +127,8 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
   (`MishkaAutomation.Workflow.ToDo.unanswered/1`), pinned on it (`:node`, which the Audit's row
-  names), under "People", with the fix "Make me the answerer". Another extension's item is
+  names), under "People", with the fix "Make me the answerer"; its row press puts the cursor in
+  Who answers (`field`). Another extension's item is
   listed under its own `group` with its own `rule` (its key when it names none), so a
   `builder:audit:fixes` plugin can offer a fix for it.
   """
@@ -165,6 +166,7 @@ defmodule MishkaAutomation.Builder.Publishing do
     Map.merge(found, %{
       rule: "answers",
       level: :error,
+      field: "answered_by",
       group: gettext("People"),
       detail:
         gettext(
