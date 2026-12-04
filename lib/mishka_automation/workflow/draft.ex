@@ -230,19 +230,42 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc false
   def check(attrs) do
-    with {:ok, groups} <- build_list(Map.get(attrs, :groups), &Group.builder/1, :group),
-         {:ok, steps} <- build_list(Map.get(attrs, :steps), &Step.builder/1, :step),
-         {:ok, pipes} <- build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe),
-         :ok <- unique_keys(groups),
-         by_key = Map.new(groups, &{&1.key, &1}),
-         :ok <- check_groups(groups, steps),
-         :ok <- check_nesting(groups, by_key, Map.get(attrs, :limits)),
-         :ok <- check_steps(steps, by_key),
-         :ok <- check_pipes(pipes, by_key, steps) do
-      checked = Map.merge(attrs, %{groups: groups, steps: steps, pipes: pipes})
-      {:ok, checked}
+    with {:ok, built} <- build_parts(attrs),
+         :ok <- unique_keys(built.groups) do
+      %{groups: groups, steps: steps, pipes: pipes} = built
+      by_key = Map.new(groups, &{&1.key, &1})
+
+      [
+        check_groups(groups, steps),
+        check_nesting(groups, by_key, Map.get(attrs, :limits)),
+        check_steps(steps, by_key),
+        check_pipes(pipes, by_key, steps)
+      ]
+      |> Enum.concat()
+      |> checked(Map.merge(attrs, built))
     end
   end
+
+  defp checked([], built), do: {:ok, built}
+  defp checked(errors, _built), do: {:error, errors}
+
+  # Groups, steps and pipes are built side by side, so a bad item of each is said at once; the
+  # rules that compare them only run once all three built.
+  defp build_parts(attrs) do
+    built = [
+      groups: build_list(Map.get(attrs, :groups), &Group.builder/1, :group),
+      steps: build_list(Map.get(attrs, :steps), &Step.builder/1, :step),
+      pipes: build_list(Map.get(attrs, :pipes), &Pipe.builder/1, :pipe)
+    ]
+
+    case Enum.flat_map(built, &failed/1) do
+      [] -> {:ok, Map.new(built, fn {key, {:ok, items}} -> {key, items} end)}
+      errors -> {:error, errors}
+    end
+  end
+
+  defp failed({_key, {:error, errors}}), do: errors
+  defp failed(_built), do: []
 
   @doc """
   Builds the groups or the pipes a `MishkaAutomation.Workflow.Definition` keeps beside its steps
@@ -255,13 +278,21 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp build_list(nil, _build, _key), do: {:ok, []}
 
   defp build_list(items, build, key) when is_list(items) do
-    case Shapes.build_each(items, &build_item(&1, build, key)) do
-      {:ok, built} -> {:ok, built}
-      {:error, n, errors} -> {:error, Enum.map(errors, &Map.put_new(&1, key, n))}
+    case Shapes.build_all(items, &build_item(&1, build, key)) do
+      {:ok, built} ->
+        {:ok, built}
+
+      {:error, failed} ->
+        errors =
+          Enum.flat_map(failed, fn {n, errors} -> Enum.map(errors, &placed(&1, key, n)) end)
+
+        {:error, errors}
     end
   end
 
   defp build_list(_items, _build, key), do: error(key, gettext("This part must be a list."))
+
+  defp placed(error, key, n), do: Map.put_new(error, key, n)
 
   defp build_item(raw, build, _key) when is_map(raw), do: build.(raw)
   defp build_item(_raw, _build, key), do: error(key, gettext("Each item must be a map."))
@@ -281,13 +312,16 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp check_groups(groups, steps) do
     ceilings = Defaults.get().ceilings
 
-    Enum.find_value(groups, :ok, fn group ->
+    Enum.flat_map(groups, fn group ->
       members = Enum.filter(steps, &(&1.group == group.key))
 
-      group_error(Plugins.fetch(:group_modes, group.mode), group, members) ||
-        rule_error(group) || ceiling_error(group, ceilings)
+      found(group_error(Plugins.fetch(:group_modes, group.mode), group, members)) ++
+        rule_errors(group) ++ ceiling_errors(group, ceilings)
     end)
   end
+
+  defp found({:error, errors}), do: errors
+  defp found(_none), do: []
 
   # A group inside a group names a parent that exists, never comes back to itself, sits no
   # deeper than `max_depth`, and has no pipes of its own: its result goes back to its parent.
@@ -295,7 +329,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     defaults = Defaults.get()
     asked = limits_value(limits, :max_depth) || defaults.groups.max_depth
     max = min(asked, defaults.ceilings.max_depth)
-    Enum.find_value(groups, :ok, &nesting_error(&1, by_key, max))
+    Enum.flat_map(groups, &found(nesting_error(&1, by_key, max)))
   end
 
   defp limits_value(%{} = limits, key),
@@ -353,32 +387,29 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp deeper(depth) when is_integer(depth), do: depth + 1
   defp deeper(other), do: other
 
-  defp rule_error(%{rules: %{} = rules} = group) do
-    Enum.find_value(
+  defp rule_errors(%{rules: %{} = rules} = group) do
+    Enum.flat_map(
       [join_rules: rules.join, failure_rules: rules.on_failure, fallbacks: retry_then(rules)],
-      fn
-        {_kind, nil} ->
-          nil
-
-        {kind, key} ->
-          case Plugins.fetch(kind, key) do
-            {:ok, _module} ->
-              nil
-
-            :error ->
-              error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
-          end
-      end
+      &found(rule_error(&1, group))
     )
   end
 
-  defp rule_error(_group), do: nil
+  defp rule_errors(_group), do: []
+
+  defp rule_error({_kind, nil}, _group), do: nil
+
+  defp rule_error({kind, key}, group) do
+    case Plugins.fetch(kind, key) do
+      {:ok, _module} -> nil
+      :error -> error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
+    end
+  end
 
   defp retry_then(%{retry: %{then: then}}), do: then
   defp retry_then(_rules), do: nil
 
-  defp ceiling_error(%{rules: %{} = rules} = group, ceilings) do
-    Enum.find_value([:max_parallel, :max_items], fn key ->
+  defp ceiling_errors(%{rules: %{} = rules} = group, ceilings) do
+    Enum.flat_map([:max_parallel, :max_items], fn key ->
       value = Map.get(rules, key)
       max = Map.fetch!(ceilings, key)
 
@@ -391,11 +422,14 @@ defmodule MishkaAutomation.Workflow.Draft do
           ),
           group: group.key
         )
+        |> found()
+      else
+        []
       end
     end)
   end
 
-  defp ceiling_error(_group, _ceilings), do: nil
+  defp ceiling_errors(_group, _ceilings), do: []
 
   defp group_error(:error, group, _members),
     do:
@@ -412,7 +446,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp check_steps(steps, by_key), do: Enum.find_value(steps, :ok, &step_error(&1, by_key))
+  defp check_steps(steps, by_key), do: Enum.flat_map(steps, &found(step_error(&1, by_key)))
 
   defp step_error(%{id: id} = step, by_key) do
     cond do
@@ -437,14 +471,41 @@ defmodule MishkaAutomation.Workflow.Draft do
     filled = steps |> Enum.map(& &1.group) |> MapSet.new()
 
     pipes
-    |> Stream.with_index(1)
-    |> Enum.find_value(:ok, fn {pipe, n} -> pipe_error(pipe, n, by_key, filled) end)
+    |> Enum.with_index(1)
+    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, filled) end)
   end
 
-  defp pipe_error(pipe, n, by_key, filled),
-    do:
-      loop_error(pipe, n, Defaults.loop_ceiling()) || child_error(pipe, n, by_key) ||
-        joins_error(pipe, n, by_key, filled)
+  defp pipe_errors(pipe, n, by_key, filled) do
+    [
+      kind_error(pipe, n),
+      loop_error(pipe, n, Defaults.loop_ceiling()),
+      child_error(pipe, n, by_key) || joins_error(pipe, n, by_key, filled)
+    ]
+    |> Enum.flat_map(&found/1)
+  end
+
+  # A pipe's kind is a registered one, and the fields that kind is made of are there: a condition
+  # its rule, a success or failure path the outcome it follows. A loop's rounds and an outcome the
+  # step before never ends with are the loop rules' and the Definition's own errors.
+  defp kind_error(%{kind: kind} = pipe, n) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, _module} ->
+        fields_error(kind, pipe, n)
+
+      :error ->
+        pipe_kind_error(gettext(~s(This pipe's kind "%{kind}" is not installed.), kind: kind), n)
+    end
+  end
+
+  defp fields_error("condition", %{condition: nil}, n),
+    do: pipe_kind_error(gettext("This pipe is a condition with nothing written in When."), n)
+
+  defp fields_error(kind, %{on: on}, n) when kind in ["success", "failure"] and on in [nil, ""],
+    do: pipe_kind_error(gettext("Say which outcome this path follows."), n)
+
+  defp fields_error(_kind, _pipe, _n), do: nil
+
+  defp pipe_kind_error(message, n), do: error(:pipes, message, pipe: n, rule: "pipe_kind")
 
   defp child_error(pipe, n, by_key) do
     if child?(by_key[pipe.from]) or child?(by_key[pipe.to]) do
@@ -457,7 +518,11 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp loop_error(%{max_visits: visits}, n, max)
        when is_integer(visits) and (visits < 1 or visits > max),
-       do: error(:pipes, gettext("A loop goes round from 1 to %{max} times.", max: max), pipe: n)
+       do:
+         error(:pipes, gettext("A loop goes round from 1 to %{max} times.", max: max),
+           pipe: n,
+           rule: "loop_cap"
+         )
 
   defp loop_error(_pipe, _n, _max), do: nil
 
@@ -468,15 +533,16 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       pipe.from == pipe.to and is_nil(pipe.max_visits) ->
         error(:pipes, gettext("A pipe goes to another group. For the same group, add a loop."),
-          pipe: n
+          pipe: n,
+          rule: "loop_cap"
         )
 
       empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
         message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
-        error(:pipes, message, pipe: n, group: empty)
+        error(:pipes, message, pipe: n, group: empty, rule: "empty_group")
 
       unanswered?(pipe.condition) ->
-        error(:pipes, gettext("Say what the value is compared with."), pipe: n)
+        error(:pipes, gettext("Say what the value is compared with."), pipe: n, rule: "pipe_rule")
 
       true ->
         nil
@@ -512,13 +578,42 @@ defmodule MishkaAutomation.Workflow.Draft do
   """
   @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil) do
-    with {:ok, attrs} <- compile(draft, site_id) do
-      case Definition.builder(attrs) do
-        {:ok, definition} -> {:ok, definition}
-        {:error, errors} -> {:error, Enum.map(errors, &locate(&1, attrs))}
-      end
+    case compile(draft, site_id) do
+      {:ok, attrs} -> built(Definition.builder(attrs), attrs)
+      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors)}
     end
   end
+
+  defp built({:ok, definition}, _attrs), do: {:ok, definition}
+  defp built({:error, errors}, attrs), do: {:error, Enum.map(errors, &locate(&1, attrs))}
+
+  # A draft that does not build still says every step that is not set up, so a bad pipe never
+  # hides them: each step it holds is built as the Definition would (its type and settings). A
+  # draft keeps steps that are not set up yet, so `builder/1` never asks this.
+  defp settings_errors(draft, errors) do
+    named = MapSet.new(errors, & &1[:step])
+
+    draft
+    |> raw_steps()
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(&Shapes.to_data/1)
+    |> Enum.reject(&MapSet.member?(named, &1["id"]))
+    |> Enum.flat_map(&step_errors/1)
+  end
+
+  defp raw_steps(%__MODULE__{steps: steps}), do: steps
+  defp raw_steps(%{"steps" => steps}) when is_list(steps), do: steps
+  defp raw_steps(%{steps: steps}) when is_list(steps), do: steps
+  defp raw_steps(_draft), do: []
+
+  defp step_errors(%{"id" => id} = step) when is_binary(id) do
+    case Definition.build_step(step) do
+      {:ok, _built} -> []
+      {:error, errors} -> Enum.map(errors, &Map.merge(&1, %{step: id, group: step["group"]}))
+    end
+  end
+
+  defp step_errors(_step), do: []
 
   @doc """
   What may surprise a person in a draft that builds, without stopping it from being published:

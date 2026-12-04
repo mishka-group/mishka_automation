@@ -48,7 +48,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Plugins.BuilderKind,
     MishkaAutomation.Plugins.BuilderGroupKeys,
     MishkaAutomation.Plugins.BuilderSheetTabs,
-    MishkaAutomation.Plugins.PipeMenu
+    MishkaAutomation.Plugins.PipeMenu,
+    MishkaAutomation.Plugins.BuilderAuditInsights
   ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
@@ -62,7 +63,8 @@ defmodule MishkaAutomation.Application do
   left out of it never registers, so the event it listens on never reaches it. The builder's (the
   workflow builder, a kind of mishka_cms_builder on `builder:kinds`, the keys of the groups it adds
   on `builder:node:before_add_container`, its History sheet's Drafts and Versions tabs on
-  `builder:sheet:tabs`, and its pipe menu on `builder:context:actions`) are left out when mishka_cms_builder is not installed.
+  `builder:sheet:tabs`, its pipe menu on `builder:context:actions`, and its Audit's card on
+  `builder:audit:insights`) are left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
   def plugins,

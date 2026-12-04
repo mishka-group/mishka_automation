@@ -39,6 +39,27 @@ defmodule MishkaAutomation.Shapes do
   defp in_order(error), do: error
 
   @doc """
+  Builds every item with `build`, in order, and goes on past one that fails, so a person reads
+  every bad item at once: the built items, or each failed item's place in the list from 1 with
+  its errors, in order.
+  """
+  @spec build_all(list(), (term() -> {:ok, item} | {:error, [map()]})) ::
+          {:ok, [item]} | {:error, [{pos_integer(), [map()]}]}
+        when item: term()
+  def build_all(items, build) do
+    {built, failed} =
+      items
+      |> Enum.with_index(1)
+      |> Enum.map(fn {item, n} -> {n, build.(item)} end)
+      |> Enum.split_with(&match?({_n, {:ok, _one}}, &1))
+
+    case failed do
+      [] -> {:ok, Enum.map(built, fn {_n, {:ok, one}} -> one end)}
+      failed -> {:error, Enum.map(failed, fn {n, {:error, errors}} -> {n, errors} end)}
+    end
+  end
+
+  @doc """
   A value as plain data for a JSON column: structs become maps, keys become strings, at every
   depth; everything else is kept.
   """
