@@ -90,8 +90,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     choose(view, plain.id)
 
     assert has_element?(view, "[data-testid=pipe-rail]")
-    assert has_element?(view, "[data-testid=pipe-rail-name]", "Pause")
-    assert has_element?(view, "[data-testid=pipe-rail-name]", "Call")
+    assert has_element?(view, "[data-testid=pipe-rail-from]", "Pause")
+    assert has_element?(view, "[data-testid=pipe-rail-to]", "Call")
     assert_patch(view) =~ "pipe=#{plain.id}"
   end
 

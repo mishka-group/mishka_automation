@@ -95,8 +95,8 @@ end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @moduledoc """
-  What the top bar's Level link opens (#33): the workflow's autonomy level in a line
-  (`MishkaAutomationWeb.Builder.Live.level_label/1`) and the way to its Trust tab on One workflow,
+  What the top bar's Level chip opens (#33): the workflow's autonomy level in a line
+  (`MishkaAutomationWeb.Builder.Live.level_title/1`) and the way to its Trust tab on One workflow,
   where it is lowered and its history kept.
   """
   use Phoenix.LiveComponent
@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     <div id={@id} data-testid="builder-level" class="flex flex-col gap-3 p-5">
       <div class="flex items-center justify-between gap-3">
         <h2 class="m-0 text-[16px] font-semibold text-[#17161a]">
-          {Live.level_label(%{session: @session})}
+          {Live.level_title(%{session: @session})}
         </h2>
         <button
           type="button"

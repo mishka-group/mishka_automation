@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
   defp step_line(view, id) do
     view
-    |> element("[data-testid=automation-step][data-step='#{id}']")
+    |> element("#pb-graph-node-#{id} [data-testid=automation-step][data-step='#{id}']")
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
@@ -295,7 +295,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> element("#pb-graph")
     |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
 
-    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-name]", "Wait")
+    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-type]", "Wait")
 
     assert has_element?(
              view,

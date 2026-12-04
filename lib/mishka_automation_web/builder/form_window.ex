@@ -397,13 +397,17 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   @moduledoc """
   The window the builder's stage opens before it publishes a workflow (`stage publish {:window,
   …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what changed
-  (`MishkaAutomation.Builder.PublishNote`). When the form saves, the note goes to the builder
+  (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
+  finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
   starts again with the note that was sent, so a publish the builder refuses leaves the window
-  with what the person typed.
+  with what the person typed. The workflow's stage and its runs in flight are read once, when
+  the window opens.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
@@ -416,16 +420,50 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   end
 
   def update(assigns, socket) do
+    ctx = %{id: assigns.session.resource_id, actor: assigns.current_user}
+
     new_socket =
       socket
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
-      |> assign_new(:stage, fn ->
-        Publishing.stage(%{id: assigns.session.resource_id, actor: assigns.current_user})
-      end)
+      |> assign_new(:stage, fn -> Publishing.stage(ctx) end)
+      |> assign_new(:running, fn -> in_flight(ctx) end)
 
     {:ok, new_socket}
   end
+
+  defp in_flight(%{id: id, actor: actor}) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
+         {:ok, count} <-
+           MishkaAutomation.Run
+           |> Ash.Query.filter(
+             workflow_id == ^id and sandbox == false and state in [:queued, :running, :waiting]
+           )
+           |> Ash.count(actor: actor, tenant: workflow.site_id) do
+      count
+    else
+      _unread -> 0
+    end
+  end
+
+  @doc """
+  Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
+  published: "No run is in flight. New runs use v3 at once.", or how many finish on the live
+  version.
+  """
+  @spec flight(non_neg_integer(), map()) :: String.t()
+  def flight(0, %{next: next}),
+    do: gettext("No run is in flight. New runs use v%{n} at once.", n: next)
+
+  def flight(running, %{live: live, next: next}),
+    do:
+      ngettext(
+        "One run is in flight. It finishes on v%{live}. New runs use v%{next}.",
+        "%{count} runs are in flight. They finish on v%{live}. New runs use v%{next}.",
+        running,
+        live: live || 0,
+        next: next
+      )
 
   @impl true
   def render(assigns) do
@@ -439,11 +477,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         title={gettext("Publish v%{n}", n: @stage.next)}
         sub={
           gettext(
-            "The draft becomes the next version. New runs use it at once; runs in flight finish on the old one."
+            "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
           )
         }
         form_id={@form_id}
         button={gettext("Publish v%{n}", n: @stage.next)}
+        note={flight(@running, @stage)}
+        data-flight={@running}
       >
         <.live_component
           module={MishkaGervaz.Form.Web.Live}

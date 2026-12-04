@@ -20,9 +20,17 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   It calls its parts steps, groups and pipes (the History says "Added a step"), and draws the run
   log line at the foot of the canvas (`MishkaAutomationWeb.Builder.RunLog.foot/1`).
 
-  Its pipes are drawn as the design draws them: a pipe leaves a group's side on the line of its
-  header, so it stays put when a step is added, and leaves its foot or enters its head in the
-  middle; corners are nearly square (2 px), as the design's 3 px lines meet.
+  Its top bar: a press on the title renames the workflow, the Level is a chip on the status line
+  tinted by the level (`MishkaAutomationWeb.Builder.Live.level_tone/1`), the title has the
+  project's chip (and the site's for a master), and Publish takes one of three looks
+  (`MishkaAutomationWeb.Builder.Live.stage_state/1`): something to publish, blocked by a finding,
+  or the live version. The publish window says what a publish does and which runs are in flight;
+  the rail has no Publish tab of its own.
+
+  Its pipes are drawn as the design draws them: 3 px lines with no arrowhead, the two ports they
+  join ringed in the pipe's colour, and a badge tinted by its tone; a pipe leaves a group's side on
+  the line of its header, so it stays put when a step is added, and leaves its foot or enters its
+  head in the middle; corners are nearly square (2 px), as the design's lines meet.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -44,9 +52,16 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     node_component({MishkaAutomationWeb.Builder.Nodes, :step})
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})
     edge_label_component({MishkaAutomationWeb.Builder.Nodes, :pipe_label})
-    edge_colours(plain: "#8a877f", ok: "#1f9d6b", no: "#c8546d", loop: "#e0a23a")
+
+    edge_colours(
+      plain: [line: "#8a877f", fill: "#f2f1ec", border: "#ecebe6", ink: "#5c5a54"],
+      ok: [line: "#1f9d6b", fill: "#f3f8f4", border: "#bfe0cd", ink: "#177a53"],
+      no: [line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"],
+      loop: [line: "#e0a23a", fill: "#fdf8ea", border: "#f0e1b8", ink: "#7a5200"]
+    )
+
     ports(sides: [:left, :right, :top, :bottom], anchor: :header)
-    edge(corner: 2, stub: 16, air: 12, lane: 8)
+    edge(corner: 2, stub: 16, air: 12, lane: 8, width: 3, ends: :dots)
 
     words(
       node: "step",
@@ -59,8 +74,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   chrome do
-    left_width(292)
+    left_width(320)
     window(width: 620, radius: 20)
+    assistant_note("It will build or change a workflow from a sentence, and explain a run.")
 
     narrow_notice(
       "The builder needs a wide screen. On a phone you can read a workflow, run it, pause it and answer its cards."
@@ -101,12 +117,6 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       selection: :edge,
       render: MishkaAutomationWeb.Builder.PipeRail
     )
-
-    tab(:publish,
-      label: "Publish",
-      icon: "rocket",
-      render: MishkaAutomationWeb.Builder.PublishRail
-    )
   end
 
   toolbar do
@@ -133,18 +143,22 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   topbar do
     action :level,
       label: {MishkaAutomationWeb.Builder.Live, :level_label},
+      place: :status,
+      tone: {MishkaAutomationWeb.Builder.Live, :level_tone},
       run: {:drawer, MishkaAutomationWeb.Builder.RunLog.Level}
 
     action :rename,
       label: "Rename",
+      place: :title,
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow}
   end
 
   stage do
     publish({:window, MishkaAutomationWeb.Builder.FormWindow.Publish})
-    label({MishkaAutomation.Builder.Publishing, :label})
+    label({MishkaAutomationWeb.Builder.Live, :stage_label})
     pill({MishkaAutomation.Builder.Publishing, :pill})
     may({MishkaAutomation.Builder.Publishing, :may_publish?})
+    state({MishkaAutomationWeb.Builder.Live, :stage_state})
   end
 
   preview do

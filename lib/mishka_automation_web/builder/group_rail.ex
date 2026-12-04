@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @moduledoc """
   The Group tab of the workflow builder's rail (#33, G10), opened when a group is chosen.
 
-  Its head names the group and its steps, with Rename and Remove the group (asked first; a group
+  The Inspector's head names the group; the tab says how many steps it has, with Rename and Remove the group (asked first; a group
   with steps is not removed). Then how its steps run and its rules for the whole group
   (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
   plugins), what an empty rule takes from the workflow and the app
@@ -17,13 +17,16 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   The form keeps what it was started with while its own changes are typed and saved. A group
   nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live document,
   so "Inside group" names the group it is in now, and so does another snapshot on the canvas
-  (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that version's rules.
+  (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that version's rules,
+  and a change of its rules from anywhere but the form (the code drawer, undo and redo, a step of
+  the History; `MishkaAutomation.Builder.Typed.edited/3`), so the form shows them as they are.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Builder.Parts
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{Defaults, Plugins}
   alias MishkaAutomation.Workflow.GroupRules
   alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
@@ -60,14 +63,31 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
          %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
            socket
        ) do
-    case kept.parent == group.parent and kept.parents == parents(session.document, group) and
-           kept.looked == Snapshot.looked(session) do
-      true -> socket
-      false -> socket |> assign(:kept, nil) |> keep_defaults()
+    placed? =
+      kept.parent == group.parent and kept.parents == parents(session.document, group) and
+        kept.looked == Snapshot.looked(session)
+
+    case {placed?, Typed.edited(session, kept.mark, group.data)} do
+      {true, :same} ->
+        socket
+
+      {true, :typed} ->
+        assign(socket, :kept, %{kept | mark: Typed.mark(group.data)})
+
+      {false, edited} when edited != :moved ->
+        socket |> assign(:kept, nil) |> keep_defaults(kept.round)
+
+      {_placed?, :moved} ->
+        socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
     end
   end
 
-  defp keep_defaults(%{assigns: %{group: group, session: session, current_user: user}} = socket) do
+  defp keep_defaults(socket), do: keep_defaults(socket, 0)
+
+  defp keep_defaults(
+         %{assigns: %{group: group, session: session, current_user: user}} = socket,
+         round
+       ) do
     data = group.data || %{}
     rules = data["rules"] || %{}
     retry = rules["retry"] || %{}
@@ -78,6 +98,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         actor: user,
         workflow_id: session.resource_id,
         subject: group.id,
+        mark: Typed.mark(group.data),
+        round: round,
         mode: data["mode"] || "in_order",
         parent: group.parent,
         parents: parents(session.document, group),
@@ -95,6 +117,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
     assign(socket, :kept, defaults)
   end
+
+  defp group_form_id(id, 0), do: "group-setup-#{id}"
+  defp group_form_id(id, round), do: "group-setup-#{id}-r#{round}"
 
   # The groups this one may go inside: any but itself and the groups inside it.
   defp parents(graph, group) do
@@ -160,10 +185,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
     ~H"""
     <div id={@id} data-testid="group-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3.5">
-        <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="group-rail-name">
-          {gettext(~s(Group "%{name}"), name: @group.label)}
-        </h3>
+      <div class="border-b border-[#f0efea] px-4 py-3">
         <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
           {ngettext(
             "1 step · a group is one stage of the pipeline",
@@ -220,7 +242,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       <div class="px-4 py-3 [&_form>div>div+div]:mt-4" data-testid="group-setup">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"group-setup-#{@group.id}"}
+          id={group_form_id(@group.id, @kept.round)}
           resource={MishkaAutomation.Builder.GroupSetup}
           current_user={@current_user}
           submit={:external}

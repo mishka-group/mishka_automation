@@ -19,12 +19,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert Info.editor_code!(WorkflowKind) |> Enum.sort() == [language: "json", write: true]
     assert Info.tree?(WorkflowKind)
     assert Keyword.take(Info.graph_zoom!(WorkflowKind), [:min, :max]) == [min: 30, max: 150]
-    assert Enum.map(Info.topbar(WorkflowKind), & &1.name) == [:level, :rename]
-
     tabs = Info.rail(WorkflowKind)
-    assert Enum.map(tabs, & &1.name) == [:workflow, :step, :group, :pipe, :publish]
+    assert Enum.map(tabs, & &1.name) == [:workflow, :step, :group, :pipe]
     assert Enum.all?(tabs, &is_binary(&1.icon))
-    assert [nil, :node, :container, :edge, nil] = Enum.map(tabs, & &1.selection)
+    assert [nil, :node, :container, :edge] = Enum.map(tabs, & &1.selection)
 
     assert Enum.map(Info.toolbar(WorkflowKind), & &1.name) ==
              [:add_group, :add_pipe, :add_loop, :tidy, :latest_run]
@@ -38,6 +36,32 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     words = Info.graph_words!(WorkflowKind)
     assert {words[:node], words[:container], words[:edge]} == {"step", "group", "pipe"}
     assert Info.chrome_footer(WorkflowKind) == {:ok, {MishkaAutomationWeb.Builder.RunLog, :foot}}
+  end
+
+  test "the top bar: the title renames, the level is a tinted chip, the button has three looks" do
+    assert [%{name: :rename}] = Info.topbar_at(WorkflowKind, :title)
+
+    assert [%{name: :level, tone: {MishkaAutomationWeb.Builder.Live, :level_tone}}] =
+             Info.topbar_at(WorkflowKind, :status)
+
+    assert Info.topbar_at(WorkflowKind, :bar) == []
+
+    assert Info.stage_state(WorkflowKind) ==
+             {:ok, {MishkaAutomationWeb.Builder.Live, :stage_state}}
+  end
+
+  test "pipes are 3 px with ringed ends and tinted badges; the panels open as the page editor's" do
+    assert Info.graph_edge!(WorkflowKind)[:width] == 3
+    assert Info.graph_edge!(WorkflowKind)[:ends] == :dots
+
+    tones = Info.edge_tones(WorkflowKind)
+    assert Map.keys(tones) |> Enum.sort() == [:loop, :no, :ok, :plain]
+    assert tones.no == %{line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"}
+    assert Enum.all?(tones, fn {_tone, colours} -> colours.fill != "#ffffff" end)
+
+    assert Info.chrome_left_width!(WorkflowKind) == 320
+    assert {:ok, note} = Info.chrome_assistant_note(WorkflowKind)
+    assert note =~ "workflow"
   end
 
   defp session(run_limit) do

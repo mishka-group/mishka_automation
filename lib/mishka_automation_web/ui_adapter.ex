@@ -430,7 +430,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   @doc """
-  One choice as the design's row of plain cards, all in one row (two to a row on a phone): each
+  One choice as the design's row of plain cards, all in one row where the form is wider than 36rem
+  and two to a row in a narrower place (a phone, the editor's 320 px Inspector): each
   its label over its note, the chosen one with the indigo border on a faint indigo ground, and a
   closed one greyed. Unlike `choice_cards/1` there is no radio ring. The design draws a
   workflow's level so. The radios are the stock ones, so the form reads them as it reads the
@@ -440,48 +441,50 @@ defmodule MishkaAutomationWeb.UIAdapter do
     assigns = choice_assigns(assigns)
 
     ~H"""
-    <div
-      id={@id}
-      role="radiogroup"
-      aria-labelledby={@label_id}
-      data-role="gervaz-segmented-control"
-      class="grid grid-cols-2 gap-2 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
-    >
-      <label
-        :for={{option, index} <- Enum.with_index(@options)}
-        data-value={option.value}
-        class={[
-          "relative block rounded-[13px] border border-[#e2e0d9] px-[11px] py-2.5 transition-colors",
-          "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
-          if(@disabled or option.disabled,
-            do: "cursor-not-allowed bg-[#f7f6f3]",
-            else: "cursor-pointer bg-white hover:bg-[#faf9f6]"
-          )
-        ]}
+    <div class="@container">
+      <div
+        id={@id}
+        role="radiogroup"
+        aria-labelledby={@label_id}
+        data-role="gervaz-segmented-control"
+        class="grid grid-cols-2 gap-2 @xl:grid-flow-col @xl:auto-cols-fr @xl:grid-cols-none"
       >
-        <input
-          type="radio"
-          id={"#{@id}-#{index}"}
-          name={@name}
-          value={option.value}
-          checked={option.value == @value}
-          disabled={@disabled or option.disabled}
-          class="peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
-        />
-        <span class={[
-          "block text-[13.5px] leading-[17px] font-semibold",
-          if(@disabled or option.disabled, do: "text-[#a8a5a0]", else: "text-[#17161a]")
-        ]}>
-          {option.label}
-        </span>
-        <span
-          :if={option.description}
-          data-role="gervaz-choice-description"
-          class="mt-0.5 block text-[11px] leading-[15px] font-medium text-[#6f6d68]"
+        <label
+          :for={{option, index} <- Enum.with_index(@options)}
+          data-value={option.value}
+          class={[
+            "relative block rounded-[13px] border border-[#e2e0d9] px-[11px] py-2.5 transition-colors",
+            "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
+            if(@disabled or option.disabled,
+              do: "cursor-not-allowed bg-[#f7f6f3]",
+              else: "cursor-pointer bg-white hover:bg-[#faf9f6]"
+            )
+          ]}
         >
-          {option.description}
-        </span>
-      </label>
+          <input
+            type="radio"
+            id={"#{@id}-#{index}"}
+            name={@name}
+            value={option.value}
+            checked={option.value == @value}
+            disabled={@disabled or option.disabled}
+            class="peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
+          />
+          <span class={[
+            "block text-[13.5px] leading-[17px] font-semibold",
+            if(@disabled or option.disabled, do: "text-[#a8a5a0]", else: "text-[#17161a]")
+          ]}>
+            {option.label}
+          </span>
+          <span
+            :if={option.description}
+            data-role="gervaz-choice-description"
+            class="mt-0.5 block text-[11px] leading-[15px] font-medium text-[#6f6d68]"
+          >
+            {option.description}
+          </span>
+        </label>
+      </div>
     </div>
     """
   end

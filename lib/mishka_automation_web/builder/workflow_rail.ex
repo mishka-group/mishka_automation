@@ -49,10 +49,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   def render(assigns) do
     ~H"""
     <div id={@id} data-testid="workflow-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3.5">
-        <h3 class="m-0 text-[14px] font-bold text-[#17161a]">{gettext("Workflow")}</h3>
+      <div class="border-b border-[#f0efea] px-4 py-3">
         <p
-          class="m-0 mt-1 text-[11.5px] font-semibold text-[#6f6d68]"
+          class="m-0 text-[11.5px] font-semibold text-[#6f6d68]"
           data-testid="workflow-rail-counts"
         >
           {ngettext("1 group", "%{count} groups", @counts.groups)} · {ngettext(
