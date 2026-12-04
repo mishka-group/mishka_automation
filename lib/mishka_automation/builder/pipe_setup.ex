@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
         end
 
         field :on, :select do
-          options fn state -> PipeSetup.outcomes(state) end
+          options &PipeSetup.outcomes/1
           visible fn state -> PipeSetup.outcomes(state) != [] end
 
           ui do
@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
         field :settings, :key_map do
           live_errors true
-          options fn state -> PipeSetup.settings_keys(state) end
+          options &PipeSetup.settings_keys/1
           visible fn state -> PipeSetup.settings_keys(state) != [] end
 
           ui do
