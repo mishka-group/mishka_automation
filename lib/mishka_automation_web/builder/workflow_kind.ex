@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   chrome do
-    library_width(292)
+    left_width(292)
     window(width: 620, radius: 20)
 
     narrow_notice(
