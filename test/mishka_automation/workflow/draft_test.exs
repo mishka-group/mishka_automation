@@ -313,6 +313,25 @@ defmodule MishkaAutomation.Workflow.DraftTest do
                  )
                )
     end
+
+    test "a pipe's condition with keys a condition does not have says to set When again" do
+      pipes = [
+        %{"from" => "write", "to" => "send", "condition" => %{"field" => "x", "op" => "eq"}}
+      ]
+
+      groups = [group("write"), group("send")]
+
+      problems =
+        Changes.Draft.problems(draft(groups, [http("a", "write"), http("b", "send")], pipes))
+
+      assert [_ | _] = problems
+
+      for problem <- problems do
+        assert %{"pipe" => 1, "message" => message} = problem
+        assert message =~ "set When again"
+        refute message =~ ~s("op")
+      end
+    end
   end
 
   test "a draft survives a dump and builder round trip, and of/1 gives it back" do
