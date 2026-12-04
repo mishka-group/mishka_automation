@@ -214,11 +214,36 @@ defmodule MishkaAutomation.PipeKindsTest do
   end
 
   describe "a pipe on the canvas" do
+    test "an approval's paths read If approved and If rejected or expired; a question's If rejected" do
+      ctx = Document.pipe_ctx(Graph.dump(graph()), "redo")
+
+      assert {ctx.labels["approved"], ctx.labels["rejected"]} ==
+               {"If approved", "If rejected or expired"}
+
+      question = %{
+        "id" => "approve",
+        "group" => "ask",
+        "type" => "question",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Why?", "answered_by" => ["role:owner"]}
+      }
+
+      steps = [question | tl(@draft["steps"])]
+      {:ok, asked} = %{@draft | "steps" => steps} |> Document.to_graph() |> Graph.builder()
+      ctx = Document.pipe_ctx(Graph.dump(asked), "redo")
+
+      assert {ctx.labels["rejected"], ctx.labels["timed_out"]} ==
+               {"If rejected", "If it times out"}
+    end
+
     test "a stored pipe without a kind is read from what it holds, in its kind's tone" do
       [go, redo, back] = graph().edges
 
       assert {go.data["kind"], go.tone, go.label} == {"always", :plain, nil}
-      assert {redo.data["kind"], redo.tone, redo.label} == {"failure", :no, "If rejected"}
+
+      assert {redo.data["kind"], redo.tone, redo.label} ==
+               {"failure", :no, "If rejected or expired"}
+
       assert {back.data["kind"], back.tone, back.label} == {"loop", :loop, "Go back, max 2"}
     end
 
@@ -257,7 +282,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       edge = Graph.get(failed, "go")
 
       assert {edge.on, edge.tone, edge.label, edge.data["kind"]} ==
-               {"rejected", :no, "If rejected", "failure"}
+               {"rejected", :no, "If rejected or expired", "failure"}
 
       edge = failed |> applied(Document.convert(failed, "go", "success", %{})) |> Graph.get("go")
       assert {edge.on, edge.tone, edge.label} == {"approved", :ok, "If approved"}
