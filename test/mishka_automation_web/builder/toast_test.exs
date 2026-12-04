@@ -93,13 +93,16 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
       said: ~s(The workflow is called "Pause first" now.)
     }
 
-    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}}}
+    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, session: ctx.session}}
     {:ok, next} = FormWindow.RenameWorkflow.update(%{saved: renamed}, socket)
 
     assert_received {:kind_flash, :info, ~s(The workflow is called "Pause first" now.)}
     assert_received {:kind_retitle, "Pause first"}
     assert_received :kind_close_window
     refute next.redirected
+
+    {:ok, session} = DocumentSession.fetch(ctx.session.token)
+    assert [%{label: "Renamed to Pause first", index: nil}] = DocumentSession.entries(session)
   end
 
   test "a window's button is not pressable until its form is drawn" do

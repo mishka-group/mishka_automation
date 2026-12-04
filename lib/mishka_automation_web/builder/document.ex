@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
-  words on its badge ("If approved"); a stored pipe that names no kind is read from what it holds
+  words on its badge ("If approved"; an approval's failure path "If rejected or expired", since a
+  card nobody answers in time ends as rejected); a stored pipe that names no kind is read from what it holds
   (`MishkaAutomation.PipeKinds.read_kind/2`). `convert/5` makes a pipe another kind as one undo
   step, from the Pipe tab (`MishkaAutomation.Builder.PipeSetup`), its "When" line
   (`MishkaAutomation.Builder.PipeRule`) and the right-press menu
@@ -411,7 +412,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case StepTypes.fetch(type) do
       {:ok, module} ->
         info = StepType.info(module)
-        %{outcomes: info.outcomes ++ ["error"], failures: StepType.failures(info)}
+
+        %{
+          outcomes: info.outcomes ++ ["error"],
+          failures: StepType.failures(info),
+          expires?:
+            info.waits and "rejected" in info.outcomes and "timed_out" not in info.outcomes
+        }
 
       :error ->
         %{outcomes: ["error"], failures: ["error"]}
@@ -420,8 +427,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp place(_mode, _type), do: %{outcomes: ["ok", "error"], failures: ["error"]}
 
+  # A step that waits on a card with no outcome of its own for an expiry (an approval) ends an
+  # expired card as `rejected`, so its failure path reads "If rejected or expired".
   defp labelled(place),
-    do: Map.put(place, :labels, Map.new(place.outcomes, &{&1, PipeKinds.words(&1)}))
+    do: Map.put(place, :labels, Map.new(place.outcomes, &{&1, outcome_words(&1, place)}))
+
+  defp outcome_words("rejected", %{expires?: true}), do: gettext("If rejected or expired")
+  defp outcome_words(outcome, _place), do: PipeKinds.words(outcome)
 
   defp kind_tone(kind, stored) do
     case Plugins.fetch(:pipe_kinds, kind) do

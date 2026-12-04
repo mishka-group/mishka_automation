@@ -223,6 +223,24 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(Audit.findings(lone, ctx(ctx)), "empty_group")
   end
 
+  test "a question's prompt and its answerers name the Setup field a row press focuses", ctx do
+    question = %{
+      "id" => "ask",
+      "group" => "decide",
+      "type" => "question",
+      "name" => "Ask",
+      "settings" => %{"form" => %{"fields" => [Audit.answer_field()]}}
+    }
+
+    found = [question] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{message: "Prompt is required.", field: "settings"}] =
+             found |> ruled("step_setting") |> Enum.filter(&(&1[:node] == "ask"))
+
+    assert [%{node: "ask", message: "Someone answers its cards", field: "answered_by"}] =
+             ruled(found, "answers")
+  end
+
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 
