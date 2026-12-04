@@ -134,8 +134,8 @@ defmodule MishkaAutomation.Workflow.NestedGroupsTest do
         [step("s", "a"), step("t", "b")]
       )
 
-    assert {:error, [%{group: _} = error]} = Draft.compile(cycle)
-    assert error.message =~ "itself"
+    assert {:error, [_ | _] = errors} = Draft.compile(cycle)
+    assert Enum.all?(errors, &(is_binary(&1.group) and &1.message =~ "itself"))
 
     deep =
       draft(

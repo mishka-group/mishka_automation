@@ -218,6 +218,44 @@ defmodule MishkaAutomation.Workflow.DraftTest do
     end
   end
 
+  describe "every problem at once (E-06)" do
+    test "two unset steps and a pipe into a group with no step are all named" do
+      one = put_in(http("one", "write"), ["settings", "url"], "nope")
+      two = put_in(http("two", "write"), ["settings", "url"], "nope")
+      pipes = [%{"from" => "write", "to" => "later"}]
+
+      assert {:error, errors} =
+               Draft.definition(draft([group("write"), group("later")], [one, two], pipes))
+
+      assert Enum.any?(errors, &(&1[:step] == "one"))
+      assert Enum.any?(errors, &(&1[:step] == "two"))
+      assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
+    end
+
+    test "a bad item of each list is named, not only the first" do
+      bad = %{"key" => "Bad Key", "name" => "x"}
+
+      assert {:error, errors} =
+               Draft.compile(draft([bad, group("write"), bad], [http("s", "write")]))
+
+      assert [1, 3] == errors |> Enum.map(& &1[:group]) |> Enum.uniq()
+    end
+
+    test "an unknown pipe kind and a loop kind with no rounds are its kind's findings" do
+      pipes = [
+        %{"from" => "write", "to" => "later", "kind" => "otherwise"},
+        %{"from" => "later", "to" => "write", "kind" => "loop"}
+      ]
+
+      steps = [http("s", "write"), http("t", "later")]
+
+      assert {:error, errors} =
+               Draft.compile(draft([group("write"), group("later")], steps, pipes))
+
+      assert [1, 2] == errors |> Enum.filter(&(&1[:rule] == "pipe_kind")) |> Enum.map(& &1.pipe)
+    end
+  end
+
   describe "definition/1 names the group, step or pipe of a Definition error" do
     test "a person's step keeps its id and gains its group" do
       bad = put_in(http("fetch", "write"), ["settings", "url"], "nope")
