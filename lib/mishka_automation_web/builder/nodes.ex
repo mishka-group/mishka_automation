@@ -14,13 +14,17 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
-    * `pipe_label/1`: the words on a pipe, after a diamond: `label_text/1`, which the builder's
-      router and layout also read to make room for the pill (`MishkaCmsBuilder.Graph.Scene.options/1`).
+    * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
+      kind's badge, which the builder's router and layout also read to make room for the pill,
+      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always ▾" on a chosen pipe with none.
   """
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Design.Icons
 
   attr(:node, :map, required: true)
   attr(:selected?, :boolean, default: false)
@@ -137,13 +141,35 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:edge, :map, required: true)
   attr(:selected?, :boolean, default: false)
 
-  @doc "The words on a pipe (`label_text/1`), after a diamond."
+  @doc """
+  The words on a pipe (`label_text/1`) after its mark: the diamond, or for a loop and an
+  extension's kind the kind's icon. A chosen pipe with no words (an `always` pipe) shows a quiet
+  "Always ▾", so its badge is there to press.
+  """
   def pipe_label(assigns) do
-    assigns = assign(assigns, :text, label_text(assigns.edge))
+    kind = (Map.get(assigns.edge, :data) || %{})["kind"] || "always"
+    text = label_text(assigns.edge)
+
+    assigns =
+      assign(assigns,
+        text: text,
+        ghost?: text in [nil, ""] and assigns.selected?,
+        icon: kind_icon(kind)
+      )
 
     ~H"""
-    <span class="inline-flex items-center gap-1.5">
+    <span
+      :if={@ghost?}
+      data-testid="pipe-ghost"
+      class="inline-flex items-center gap-1 opacity-70"
+    >
+      {gettext("Always")}
+      <Components.glyph name="chevd" size={11} stroke="2.2" />
+    </span>
+    <span :if={not @ghost?} class="inline-flex items-center gap-1.5" data-testid="pipe-words">
+      <Components.glyph :if={@icon} name={@icon} size={11} stroke="2.2" />
       <svg
+        :if={is_nil(@icon)}
         width="11"
         height="11"
         viewBox="0 0 24 24"
@@ -155,6 +181,20 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       {@text}
     </span>
     """
+  end
+
+  @diamond ~w(always condition success failure)
+
+  defp kind_icon(kind) when kind in @diamond, do: nil
+
+  defp kind_icon(kind) do
+    with {:ok, module} <- Plugins.fetch(:pipe_kinds, kind),
+         icon when is_binary(icon) <- module.icon(),
+         path when is_binary(path) <- Icons.path(icon) do
+      icon
+    else
+      _none -> nil
+    end
   end
 
   @doc """
