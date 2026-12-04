@@ -9,13 +9,15 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   the failure path", "Make it always"), for the workflow kind only and on an `:edge` only. Its
   `run` makes the pressed pipe that kind as one undo step
   (`MishkaAutomationWeb.Builder.Document.convert/5`), or says the kind's sentence when the pipe
-  cannot be it where it stands. A loop is made with "Add a loop" and stays one, so the menu
-  offers no loop.
+  cannot be it where it stands. The item of the kind the pipe already is changes nothing and says
+  so, with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no
+  loop.
 
   An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1`, which
   reads the pressed item's key (`pipe_kind:<key>`) from the payload's `action`.
   """
   use MishkaInstaller.Event.Hook, event: "builder:context:actions", initial: %{priority: 50}
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
@@ -82,12 +84,23 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   defp make(%{target: {:edge, id}, document: document} = payload, key) do
     ctx = Map.get(payload, :ctx) || %{}
 
-    Document.convert(document, id, key, %{}, %{
-      actor: ctx[:actor],
-      site_id: ctx[:site_id],
-      workflow_id: ctx[:id]
-    })
+    case Document.pipe_of(document, id) do
+      %{"kind" => ^key} ->
+        {:error, already(key)}
+
+      _other ->
+        Document.convert(document, id, key, %{}, %{
+          actor: ctx[:actor],
+          site_id: ctx[:site_id],
+          workflow_id: ctx[:id]
+        })
+    end
   end
 
   defp make(_payload, _key), do: :none
+
+  defp already(key) do
+    {:ok, kind} = Plugins.fetch(:pipe_kinds, key)
+    gettext(~s(This pipe is "%{kind}" already.), kind: kind.label())
+  end
 end

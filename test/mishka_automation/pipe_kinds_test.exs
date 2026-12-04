@@ -323,6 +323,15 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       assert :none = PipeMenu.failure(%{target: {:node, "wait"}, document: document, ctx: %{}})
     end
+
+    test "the item of the kind the pipe already is changes nothing and says so" do
+      document = Graph.dump(graph())
+      payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
+
+      assert %{"kind" => kind} = Document.pipe_of(document, "go")
+      assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
+      assert said =~ "already"
+    end
   end
 
   test "an extension's kind is offered in the switch and the menu, draws its badge and compiles" do
