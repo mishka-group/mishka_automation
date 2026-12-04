@@ -424,6 +424,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
   @impl true
@@ -517,17 +518,25 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
   "Rename the workflow" (#33), opened from the builder's title: its name and what it does
   (`MishkaAutomation.Builder.RenameWorkflow`). Once it is saved the window closes, the top bar and
   the browser tab read the new name (`MishkaCmsBuilderWeb.Live.KindHost.retitle/2`) and the
-  sentence that says so stays as a toast; the page is not opened again.
+  sentence that says so stays as a toast; the page is not opened again. The History list gets a
+  "Renamed to …" row (`MishkaCmsBuilder.DocumentSession.note/3`), which undo passes over, since the
+  rename is written to the workflow at once.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
   @impl true
   def update(%{saved: record}, socket) do
+    DocumentSession.note(
+      socket.assigns.session.token,
+      gettext("Renamed to %{name}", name: record.name)
+    )
+
     KindHost.flash(:info, record.said)
     KindHost.retitle(record.name)
     KindHost.close_window()
