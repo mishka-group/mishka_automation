@@ -17,13 +17,16 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   The form keeps what it was started with while its own changes are typed and saved. A group
   nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live document,
   so "Inside group" names the group it is in now, and so does another snapshot on the canvas
-  (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that version's rules.
+  (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that version's rules,
+  and a change of its rules from anywhere but the form (the code drawer, undo and redo, a step of
+  the History; `MishkaAutomation.Builder.Typed.edited/3`), so the form shows them as they are.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Builder.Parts
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{Defaults, Plugins}
   alias MishkaAutomation.Workflow.GroupRules
   alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
@@ -60,14 +63,31 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
          %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
            socket
        ) do
-    case kept.parent == group.parent and kept.parents == parents(session.document, group) and
-           kept.looked == Snapshot.looked(session) do
-      true -> socket
-      false -> socket |> assign(:kept, nil) |> keep_defaults()
+    placed? =
+      kept.parent == group.parent and kept.parents == parents(session.document, group) and
+        kept.looked == Snapshot.looked(session)
+
+    case {placed?, Typed.edited(session, kept.mark, group.data)} do
+      {true, :same} ->
+        socket
+
+      {true, :typed} ->
+        assign(socket, :kept, %{kept | mark: Typed.mark(group.data)})
+
+      {false, edited} when edited != :moved ->
+        socket |> assign(:kept, nil) |> keep_defaults(kept.round)
+
+      {_placed?, :moved} ->
+        socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
     end
   end
 
-  defp keep_defaults(%{assigns: %{group: group, session: session, current_user: user}} = socket) do
+  defp keep_defaults(socket), do: keep_defaults(socket, 0)
+
+  defp keep_defaults(
+         %{assigns: %{group: group, session: session, current_user: user}} = socket,
+         round
+       ) do
     data = group.data || %{}
     rules = data["rules"] || %{}
     retry = rules["retry"] || %{}
@@ -78,6 +98,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         actor: user,
         workflow_id: session.resource_id,
         subject: group.id,
+        mark: Typed.mark(group.data),
+        round: round,
         mode: data["mode"] || "in_order",
         parent: group.parent,
         parents: parents(session.document, group),
@@ -95,6 +117,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
     assign(socket, :kept, defaults)
   end
+
+  defp group_form_id(id, 0), do: "group-setup-#{id}"
+  defp group_form_id(id, round), do: "group-setup-#{id}-r#{round}"
 
   # The groups this one may go inside: any but itself and the groups inside it.
   defp parents(graph, group) do
@@ -220,7 +245,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       <div class="px-4 py-3 [&_form>div>div+div]:mt-4" data-testid="group-setup">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"group-setup-#{@group.id}"}
+          id={group_form_id(@group.id, @kept.round)}
           resource={MishkaAutomation.Builder.GroupSetup}
           current_user={@current_user}
           submit={:external}

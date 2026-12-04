@@ -22,9 +22,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   The typed forms keep their first values while the same step is chosen, so a change that comes
   back from the session does not start them over under the person typing. They start over when
-  another step is chosen, when the trigger becomes another kind, or when the canvas shows another
+  another step is chosen, when the trigger becomes another kind, when the canvas shows another
   snapshot (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that
-  version's fields.
+  version's fields, and when the step's data is changed from anywhere but these forms: the code
+  drawer, undo and redo, a step of the History (`MishkaAutomation.Builder.Typed.edited/3`). The
+  forms then open again under a new id with the step's values as they are now.
 
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
@@ -68,15 +70,24 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp keep_defaults(%{assigns: %{step: nil}} = socket), do: assign(socket, :kept, nil)
 
-  defp keep_defaults(%{assigns: %{step: step, kept: %{key: key}, session: session}} = socket)
+  defp keep_defaults(
+         %{assigns: %{step: step, kept: %{key: key} = kept, session: session}} = socket
+       )
        when key != nil do
-    case kept_key(step, session) do
-      ^key -> socket
+    case {kept_key(step, session), Typed.edited(session, kept.mark, step.data)} do
+      {^key, :same} -> socket
+      {^key, :typed} -> assign(socket, :kept, %{kept | mark: Typed.mark(step.data)})
+      {^key, :moved} -> socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
       _other -> keep_defaults(assign(socket, :kept, nil))
     end
   end
 
-  defp keep_defaults(%{assigns: %{step: step, session: session, current_user: user}} = socket) do
+  defp keep_defaults(socket), do: keep_defaults(socket, 0)
+
+  defp keep_defaults(
+         %{assigns: %{step: step, session: session, current_user: user}} = socket,
+         round
+       ) do
     data = step.data || %{}
 
     base = %{
@@ -90,17 +101,20 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     assign(socket, :kept, %{
       key: kept_key(step, session),
+      mark: Typed.mark(step.data),
+      round: round,
       id: step.id,
       run_limit:
         Map.merge(base, %{
           max_run_seconds: TriggerPart.run_limit(step),
           site_limit: site_limit(session)
         }),
-      setup: Map.merge(base, setup(step, data)),
+      setup: base |> Map.merge(setup(step, data)) |> Map.put(:round, round),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
-          attempts: get_in(data, ["retry", "max_attempts"]) || 3
+          attempts: get_in(data, ["retry", "max_attempts"]) || 3,
+          round: round
         })
     })
   end
@@ -151,11 +165,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @doc """
   The id of a typed form of the step `id`: `<prefix>-<id>` on the draft, another one while a
   snapshot is looked at (`looked`), so the snapshot's values draw in a form of their own and
-  nothing picked on the draft's form lingers in it.
+  nothing picked on the draft's form lingers in it, and another for each time the step's data was
+  changed outside the form (`round`), so the form opens again on the new values.
   """
-  @spec form_id(String.t(), String.t(), String.t() | nil) :: String.t()
-  def form_id(prefix, id, nil), do: "#{prefix}-#{id}"
-  def form_id(prefix, id, looked), do: "#{prefix}-#{id}-look-#{:erlang.phash2(looked)}"
+  @spec form_id(String.t(), String.t(), String.t() | nil, non_neg_integer()) :: String.t()
+  def form_id(prefix, id, looked, round \\ 0)
+  def form_id(prefix, id, nil, round), do: again("#{prefix}-#{id}", round)
+
+  def form_id(prefix, id, looked, round),
+    do: again("#{prefix}-#{id}-look-#{:erlang.phash2(looked)}", round)
+
+  defp again(id, 0), do: id
+  defp again(id, round), do: "#{id}-r#{round}"
 
   @impl true
   def handle_event("chip", %{"chip" => chip}, socket),
@@ -256,7 +277,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
-          id={"trigger-setup-#{@trigger["type"]}"}
+          id={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
           resource={MishkaAutomation.Builder.StepSetup}
           current_user={@current_user}
           submit={:external}
@@ -267,7 +288,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       <div class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id="trigger-run-limit"
+          id={again("trigger-run-limit", @kept.round)}
           resource={MishkaAutomation.Builder.RunLimit}
           current_user={@current_user}
           submit={:external}
@@ -385,7 +406,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-setup", @step.id, @kept.setup.looked)}
+          id={form_id("step-setup", @step.id, @kept.setup.looked, @kept.round)}
           resource={@kept.setup.form}
           current_user={@current_user}
           submit={:external}
@@ -397,7 +418,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <Guard.level_box level={@level} info={@info} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-guard", @step.id, @kept.guard.looked)}
+          id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
           resource={MishkaAutomation.Builder.StepGuard}
           current_user={@current_user}
           submit={:external}

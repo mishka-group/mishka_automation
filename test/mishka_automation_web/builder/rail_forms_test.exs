@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.RailFormsTest do
+  @moduledoc """
+  The typed forms of the Inspector follow the draft: a change made outside them (the code drawer,
+  undo, redo) shows at once, while what a person types into them is kept as they type.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Builder.Code
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "wait",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 5}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow, admin: admin}
+  end
+
+  defp seconds?(view, value) do
+    has_element?(
+      view,
+      "[id^=step-setup-wait][id$=-form] [name='form[settings][seconds]'][value='#{value}']"
+    )
+  end
+
+  defp step_code(view, workflow, seconds) do
+    {:ok, session} = find_session(workflow.id)
+    document = session.document_module.dump(session.document)
+    {:ok, text} = Code.part_code({:node, "wait"}, document, %{})
+    changed = String.replace(text, ~r/"seconds": \d+/, ~s("seconds": #{seconds}))
+
+    render_hook(view, "part_code_apply", %{
+      "part_type" => "node",
+      "part_id" => "wait",
+      "text" => changed
+    })
+  end
+
+  defp find_session(id) do
+    EditorSessionState.tokens()
+    |> Enum.map(&DocumentSession.fetch/1)
+    |> Enum.find(&match?({:ok, %{resource_id: ^id}}, &1))
+  end
+
+  test "the code drawer's change shows in the Setup at once, and undo and redo bring theirs back",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    assert seconds?(view, 5)
+
+    step_code(view, workflow, 7)
+    assert seconds?(view, 7)
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert seconds?(view, 5)
+
+    render_hook(view, "shortcut", %{"key" => "redo"})
+    assert seconds?(view, 7)
+  end
+
+  test "what is typed in the Setup stays in the same form as it is saved",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+
+    view
+    |> form("#step-setup-wait-form", %{"form" => %{"settings" => %{"seconds" => "9"}}})
+    |> render_change()
+
+    assert has_element?(view, "#step-setup-wait-form [name='form[settings][seconds]'][value='9']")
+  end
+end
