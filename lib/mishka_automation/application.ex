@@ -47,7 +47,8 @@ defmodule MishkaAutomation.Application do
   @builder [
     MishkaAutomation.Plugins.BuilderKind,
     MishkaAutomation.Plugins.BuilderGroupKeys,
-    MishkaAutomation.Plugins.BuilderSheetTabs
+    MishkaAutomation.Plugins.BuilderSheetTabs,
+    MishkaAutomation.Plugins.BuilderAuditInsights
   ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
@@ -60,8 +61,8 @@ defmodule MishkaAutomation.Application do
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
   left out of it never registers, so the event it listens on never reaches it. The builder's (the
   workflow builder, a kind of mishka_cms_builder on `builder:kinds`, the keys of the groups it adds
-  on `builder:node:before_add_container`, and its History sheet's Drafts and Versions tabs on
-  `builder:sheet:tabs`) are left out when mishka_cms_builder is not installed.
+  on `builder:node:before_add_container`, its History sheet's Drafts and Versions tabs on
+  `builder:sheet:tabs`, and its Audit's card on `builder:audit:insights`) are left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
   def plugins,
