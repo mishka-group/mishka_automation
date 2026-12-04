@@ -252,7 +252,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
            )
   end
 
-  test "a step's own setting left out is named after the step and pinned on it", ctx do
+  test "a step's own setting left out is pinned on it, its sentence left to the row that names it",
+       ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
 
     nodes =
@@ -261,7 +262,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
         node -> node
       end)
 
-    assert [%{node: "fetch", rule: "step_setting", message: "Fetch the page: URL is required."}] =
+    assert [%{node: "fetch", rule: "step_setting", message: "URL is required."}] =
              graph
              |> Map.put(:nodes, nodes)
              |> Graph.dump()
@@ -344,7 +345,9 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     }
 
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
-    assert Enum.any?(problems, &(&1[:node] == "fetch"))
+
+    assert %{message: "Fetch the page: URL is required."} =
+             Enum.find(problems, &(&1[:node] == "fetch"))
 
     reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
     assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}

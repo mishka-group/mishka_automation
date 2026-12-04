@@ -69,11 +69,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   refuse.
 
   Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
-  Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
-  one of the step's own settings ("Call it: URL is required."); a pipe's, named by its place, on
-  the edge at that place, but for a pipe that joins a group with no steps yet, which is the
-  group's ("Group Start has no steps yet." on the group); a group's on its container, led by the
-  group's name.
+  Checks chooses it: a step's on its node; a pipe's, named by its place, on the edge at that
+  place, but for a pipe that joins a group with no steps yet, which is the group's; a group's on
+  its container. The Audit's row names the part, so its sentence does not ("URL is required.");
+  `save/2`'s problems, read away from the canvas, lead with the step's or group's name ("Call it:
+  URL is required.", `MishkaAutomationWeb.Builder.Audit.pinned/2`).
 
   `problems/2` also holds the open to-do items the draft decides
   (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with

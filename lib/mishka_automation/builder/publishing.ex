@@ -126,8 +126,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   the sandbox (a note of the Audit). `ctx.id` names the workflow for another extension's items.
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
-  (`MishkaAutomation.Workflow.ToDo.unanswered/1`), named after the step and pinned on it
-  (`:node`), under "People", with the fix "Make me the answerer". Another extension's item is
+  (`MishkaAutomation.Workflow.ToDo.unanswered/1`), pinned on it (`:node`, which the Audit's row
+  names), under "People", with the fix "Make me the answerer". Another extension's item is
   listed under its own `group` with its own `rule` (its key when it names none), so a
   `builder:audit:fixes` plugin can offer a fix for it.
   """
@@ -145,15 +145,7 @@ defmodule MishkaAutomation.Builder.Publishing do
         [answers(item, %{message: translated(item.label)})]
 
       steps ->
-        Enum.map(steps, fn step ->
-          message =
-            gettext("%{step}: %{message}",
-              step: step["name"] || step["id"],
-              message: translated(item.label)
-            )
-
-          answers(item, %{message: message, node: step["id"]})
-        end)
+        Enum.map(steps, &answers(item, %{message: translated(item.label), node: &1["id"]}))
     end
   end
 

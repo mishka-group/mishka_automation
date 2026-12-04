@@ -125,6 +125,20 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [_, _, _ | _] = found
   end
 
+  test "a finding's sentence leaves the part's name to the row that shows it", ctx do
+    groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
+    fetch = Map.put(unset("one", "collect"), "name", "Fetch it")
+    doc = [fetch, asking("ask", "decide")] |> with_steps(groups) |> document()
+    names = Map.new(doc.nodes ++ doc.containers, &{&1.id, &1.label})
+
+    pinned = doc |> Audit.findings(ctx(ctx)) |> Enum.filter(&(&1[:node] || &1[:container]))
+
+    assert [_, _, _ | _] = pinned
+
+    for finding <- pinned,
+        do: refute(finding.message =~ names[finding[:node] || finding[:container]])
+  end
+
   test "every finding names its rule, group, detail and suggestion", ctx do
     draft = with_steps([unset("one", "collect"), asking("ask", "decide")])
 
@@ -173,7 +187,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 
     assert [
-             %{node: "a", group: "People", message: "Approve: Someone answers its cards"},
+             %{node: "a", group: "People", message: "Someone answers its cards"},
              %{node: "b"}
            ] =
              ruled(Audit.findings(doc, ctx(ctx)), "answers")

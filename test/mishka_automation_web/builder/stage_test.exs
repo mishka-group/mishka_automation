@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
             ]
         end)
 
-      assert [%{level: :error, message: "Ask: Someone answers its cards", node: "ask"}] =
+      assert [%{level: :error, message: "Someone answers its cards", node: "ask"}] =
                Publishing.findings(asking, ctx)
     end
 
