@@ -139,6 +139,42 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         do: refute(finding.message =~ names[finding[:node] || finding[:container]])
   end
 
+  test "a step's card and the Audit agree on whether it is set up", ctx do
+    asking = %{"prompt" => "Why?", "answered_by" => ["role:publisher"]}
+
+    steps =
+      for(settings <- [%{"seconds" => nil}, %{}, %{"seconds" => 5}], do: {"delay", settings}) ++
+        [
+          {"question", Map.put(asking, "form", %{"fields" => []})},
+          {"question",
+           Map.put(
+             asking,
+             "form",
+             Audit.answer_field() |> List.wrap() |> then(&%{"fields" => &1})
+           )}
+        ]
+
+    for {type, settings} <- steps do
+      wait = %{
+        "id" => "wait",
+        "group" => "collect",
+        "type" => type,
+        "name" => "Wait",
+        "settings" => settings
+      }
+
+      flagged? =
+        [wait]
+        |> with_steps()
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> Enum.any?(&(&1[:node] == "wait" and &1.level == :error))
+
+      assert MishkaAutomationWeb.Builder.Library.set_up?(wait) == not flagged?,
+             "#{inspect(settings)}: the card says set up #{not flagged?}"
+    end
+  end
+
   test "every finding names its rule, group, detail and suggestion", ctx do
     draft = with_steps([unset("one", "collect"), asking("ask", "decide")])
 
