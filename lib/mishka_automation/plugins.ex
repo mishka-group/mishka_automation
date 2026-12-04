@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
-  The kinds of group rule (and the builder's step families and the connection kinds) another
-  extension may add, each a behaviour found the way step types are (`MishkaAutomation.StepTypes`):
+  The kinds of group rule (and the builder's step families, pipe kinds and the connection kinds)
+  another extension may add, each a behaviour found the way step types are (`MishkaAutomation.StepTypes`):
   the core's modules first, then every module a plugin hands back on the kind's mishka_installer
   event; a module that does not implement the behaviour is dropped, and when two have one key the
   first one wins. Nothing is cached, so turning a plugin off removes its modules at once.
@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Plugins do
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Templates.Core.templates/0` |
+  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop` |
 
   A plugin adds its modules to the list it is handed:
 
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.{CardClass, CardClasses}
   alias MishkaAutomation.{ConnectionKind, ConnectionKinds}
   alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
-  alias MishkaAutomation.{JoinRule, JoinRules, StepFamilies, StepFamily}
+  alias MishkaAutomation.{JoinRule, JoinRules, PipeKind, PipeKinds, StepFamilies, StepFamily}
   alias MishkaAutomation.{Template, Templates, TriggerType, TriggerTypes}
 
   @kinds %{
@@ -110,6 +111,17 @@ defmodule MishkaAutomation.Plugins do
       event: "automation:templates",
       behaviour: Template,
       core: Templates.Core.templates()
+    },
+    pipe_kinds: %{
+      event: "automation:pipe_kinds",
+      behaviour: PipeKind,
+      core: [
+        PipeKinds.Always,
+        PipeKinds.Condition,
+        PipeKinds.Success,
+        PipeKinds.Failure,
+        PipeKinds.Loop
+      ]
     }
   }
 
@@ -124,6 +136,7 @@ defmodule MishkaAutomation.Plugins do
           | :connection_kinds
           | :trigger_types
           | :templates
+          | :pipe_kinds
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{
