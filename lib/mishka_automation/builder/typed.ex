@@ -207,16 +207,34 @@ defmodule MishkaAutomation.Builder.Typed do
   def setup_defaults(key, settings) do
     with {:ok, module} <- MishkaAutomation.StepTypes.fetch(key) do
       form = setup_form(module)
+      settings_module = module.__step_type__().settings
+      settings = chosen(settings, settings_module)
 
       defaults =
         Map.merge(setup_values(form, settings), %{
           step_type: module,
           form: form,
-          settings_module: module.__step_type__().settings,
+          settings_module: settings_module,
           settings: settings
         })
 
       {:ok, defaults}
+    end
+  end
+
+  # A choice left out of the settings is its default (a guarded `default`, which `GuardedKeys`
+  # gives as the key's placeholder), so its select opens on it rather than on "Choose".
+  defp chosen(settings, nil), do: settings
+
+  defp chosen(settings, settings_module) do
+    texts = texts(settings)
+
+    for %{type: :select, name: name, placeholder: default, options: options} <-
+          Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
+        default in options,
+        texts[to_string(name)] in [nil, ""],
+        reduce: texts do
+      acc -> Map.put(acc, to_string(name), default)
     end
   end
 
