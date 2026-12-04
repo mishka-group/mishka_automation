@@ -11,7 +11,10 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
       amber dot, from the draft's real problems (`MishkaAutomationWeb.Builder.Document.problems/2`);
     * whether a run is in flight, which finishes on the old version;
     * **Publish v{n}**: the same press as the top bar's publish button (the builder's
-      `stage_publish`), which asks what changed and makes the draft the next version.
+      `stage_publish`), which asks what changed and makes the draft the next version. Someone who
+      may not publish (`MishkaAutomation.Builder.Publishing.may_publish?/1`, a project editor)
+      sees the checks with no button: a line says a project publisher publishes it, and "Save a
+      named draft" (`draft_save_as`) keeps their work instead.
 
   The versions, with "Look at it", "Use it as the draft" and "Roll back", are a tab of the
   History sheet. The workflow, its versions and its runs in flight are read when the tab opens,
@@ -22,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
 
   require Ash.Query
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, Version, Workflow}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
@@ -50,9 +54,10 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
          opts = [actor: actor, tenant: workflow.site_id],
          {:ok, versions} <- MishkaAutomation.list_versions(id, opts),
          {:ok, running} <- in_flight(id, opts) do
-      %{id: id, workflow: workflow, versions: versions, running: running}
+      may? = Publishing.may_publish?(%{id: id, actor: actor})
+      %{id: id, workflow: workflow, versions: versions, running: running, may?: may?}
     else
-      _refused -> %{id: id, workflow: nil, versions: [], running: 0}
+      _refused -> %{id: id, workflow: nil, versions: [], running: 0, may?: false}
     end
   end
 
@@ -118,6 +123,7 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
       </p>
 
       <button
+        :if={@read.may?}
         type="button"
         phx-click="stage_publish"
         data-testid="publish-submit"
@@ -126,6 +132,22 @@ defmodule MishkaAutomationWeb.Builder.PublishRail do
         class="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] text-[13px] font-bold text-white disabled:opacity-50"
       >
         {gettext("Publish v%{n}", n: @next)}
+      </button>
+      <p
+        :if={!@read.may?}
+        class="mt-3 mb-0 text-[12px] font-semibold text-[#5c5a54]"
+        data-testid="publish-not-yours"
+      >
+        {gettext("A project publisher publishes it. Your changes stay in the draft.")}
+      </p>
+      <button
+        :if={!@read.may?}
+        type="button"
+        phx-click="draft_save_as"
+        data-testid="publish-save-draft"
+        class="mt-2 inline-flex h-10 w-full items-center justify-center rounded-[11px] border border-[#ecebe6] bg-white text-[13px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
+      >
+        {gettext("Save a named draft")}
       </button>
       <p class="mt-2 mb-0 text-[11px] font-medium text-[#6f6d68]">
         {gettext(

@@ -110,6 +110,31 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     refute html =~ "roll-back"
   end
 
+  test "a project editor sees the checks but no Publish, and may save a named draft", ctx do
+    {:ok, %{document: graph}} = Document.load(%{id: ctx.workflow.id, actor: ctx.admin})
+
+    editor =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.workflow.project_id, user_id: editor.id, role: :editor},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    html =
+      render_component(PublishRail,
+        id: "publish",
+        session: %{document: graph, resource_id: ctx.workflow.id},
+        current_user: editor
+      )
+
+    assert html =~ "Before you publish v1"
+    refute html =~ ~s(phx-click="stage_publish")
+    assert html =~ "A project publisher publishes it"
+    assert html =~ ~s(phx-click="draft_save_as")
+  end
+
   test "the checks read the draft: an outside step with nobody asked is a warning" do
     {:ok, graph} =
       Graph.builder(%{
