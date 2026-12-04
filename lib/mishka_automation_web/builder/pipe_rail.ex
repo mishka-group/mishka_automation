@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   address names it (`?pipe=<id>`, `MishkaAutomationWeb.Builder.WorkflowKind`'s
   `selection_params`).
 
-  Its head says which group the pipe leaves and which it goes to, each one choosable. Then what
+  The Inspector's head names the pipe; the tab opens the group it leaves and the one it goes to. Then what
   the pipe is (`MishkaAutomation.Builder.PipeSetup`, a gervaz form): a switch of the kinds it may
   be where it stands (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`), the kind's own fields
   and the name on the pipe; for an `always` or a `condition` pipe the "When" line
@@ -174,13 +174,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   def render(assigns) do
     ~H"""
     <div id={@id} data-testid="pipe-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3.5">
-        <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="pipe-rail-name">
-          {gettext(~s(Pipe from "%{from}" to "%{to}"),
-            from: @names[@pipe.from] || @pipe.from,
-            to: @names[@pipe.to] || @pipe.to
-          )}
-        </h3>
+      <div class="border-b border-[#f0efea] px-4 py-3">
         <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
           {gettext("A pipe carries the result to the next group.")}
         </p>

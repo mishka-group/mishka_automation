@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @moduledoc """
   The Step tab of the workflow builder's rail (#33), opened when a step is chosen on the canvas.
 
-  Its head names the step, its type and its group, with Rename, Move to another group and Remove
-  the step (which asks first). Its chips:
+  The Inspector's head names the step; under it the tab says its type and its group, with Rename,
+  Move to another group and Remove the step (which asks first). Its chips:
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
       (`MishkaAutomation.Builder.StepSetup`), saved as you type;
@@ -38,8 +38,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{StepType, StepTypes}
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @impl true
@@ -232,34 +231,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(%{step: %{type: "trigger"}} = assigns) do
     trigger = TriggerPart.of_node(assigns.step)
     group = Graph.get(assigns.session.document, assigns.step.container)
-    {tile, ink} = Library.colours("trigger")
-
-    assigns =
-      assign(assigns,
-        trigger: trigger,
-        group: group,
-        tile: tile,
-        ink: ink,
-        icon: TriggerPart.icon(trigger["type"])
-      )
+    assigns = assign(assigns, trigger: trigger, group: group)
 
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
-      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3.5">
-        <span
-          class="grid size-9 flex-none place-items-center rounded-[10px]"
-          style={"background:#{@tile};color:#{@ink}"}
-        >
-          <Components.glyph name={@icon} size={17} />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="step-rail-name">
-            {@step.label}
-          </h3>
-          <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
-            {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
-          </p>
-        </div>
+      <div class="border-b border-[#f0efea] px-4 py-3">
+        <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
+          {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
+        </p>
       </div>
 
       <div class="px-4 py-3" data-testid="trigger-setup">
@@ -302,30 +281,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(assigns) do
     info = info(assigns.step.type)
     group = Graph.get(assigns.session.document, assigns.step.container)
-    {tile, ink} = Library.colours(assigns.step.tone || "action")
 
     assigns =
       assign(assigns,
         info: info,
         group: group,
-        tile: tile,
-        ink: ink,
         level: assigns.session.meta[:level] || 2
       )
 
     ~H"""
     <div id={@id} data-testid="step-rail" class="flex flex-col">
-      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3.5">
-        <span
-          class="grid size-9 flex-none place-items-center rounded-[10px]"
-          style={"background:#{@tile};color:#{@ink}"}
-        >
-          <Components.glyph name={@step.icon || "bolt"} size={17} />
-        </span>
+      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3">
         <div class="min-w-0 flex-1">
-          <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="step-rail-name">
-            {@step.label}
-          </h3>
           <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
             <MishkaAutomationWeb.StepType.Parts.type_link
               :if={@step.type != "trigger"}

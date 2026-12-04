@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @moduledoc """
   The Group tab of the workflow builder's rail (#33, G10), opened when a group is chosen.
 
-  Its head names the group and its steps, with Rename and Remove the group (asked first; a group
+  The Inspector's head names the group; the tab says how many steps it has, with Rename and Remove the group (asked first; a group
   with steps is not removed). Then how its steps run and its rules for the whole group
   (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
   plugins), what an empty rule takes from the workflow and the app
@@ -185,10 +185,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
     ~H"""
     <div id={@id} data-testid="group-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3.5">
-        <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="group-rail-name">
-          {gettext(~s(Group "%{name}"), name: @group.label)}
-        </h3>
+      <div class="border-b border-[#f0efea] px-4 py-3">
         <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
           {ngettext(
             "1 step · a group is one stage of the pipeline",
