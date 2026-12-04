@@ -86,7 +86,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                 {TriggerPart.line(@trigger)}
               </span>
             </span>
-            <span class="flex-none text-[11px] font-bold text-[#4a46b8]">{gettext("Set it up")}</span>
+            <span
+              data-testid="workflow-rail-trigger-action"
+              class="flex-none text-[11px] font-bold text-[#4a46b8]"
+            >
+              {(TriggerPart.set_up?(@trigger) && gettext("Edit")) || gettext("Set it up")}
+            </span>
           </button>
         </section>
 
