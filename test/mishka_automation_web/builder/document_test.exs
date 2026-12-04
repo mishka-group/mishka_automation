@@ -475,6 +475,14 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       op = %{kind: :add_edge, item: %{"from" => "inner", "to" => "decide"}}
       assert {:error, ^inside} = Document.check(op, plain, %{})
     end
+
+    test "between two groups a pipe already joins that way, it is refused", %{plain: plain} do
+      [%{"from" => from, "to" => to}] =
+        plain.edges |> Enum.map(&Map.new(&1, fn {k, v} -> {to_string(k), v} end))
+
+      assert {:error, said} = Document.new_edge(from, to, plain, %{})
+      assert said =~ "already have a pipe"
+    end
   end
 
   test "a library entry makes a step with a free id", ctx do

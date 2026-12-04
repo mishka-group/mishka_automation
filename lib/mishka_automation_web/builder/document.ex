@@ -1016,8 +1016,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
   is a plain pipe. Back to a group the run has already passed (one `from` is reached from), it
   would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
-  with the two groups filled in. A line to its own group, or to or from a group inside a group,
-  is refused with the rule's sentence.
+  with the two groups filled in. A line to its own group, to or from a group inside a group, or
+  between two groups a pipe already joins that way, is refused with the rule's sentence.
   """
   @impl true
   def new_edge(from, to, document, _ctx) do
@@ -1027,6 +1027,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       not (top_group?(document, from) and top_group?(document, to)) ->
         {:error, ends_refusal()}
+
+      Enum.any?(document.edges, &(field(&1, :from) == from and field(&1, :to) == to)) ->
+        {:error, gettext("These groups already have a pipe. Choose it to change what it does.")}
 
       reaches?(document, to, from) ->
         {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
