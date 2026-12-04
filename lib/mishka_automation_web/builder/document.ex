@@ -69,11 +69,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   refuse.
 
   Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
-  Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
-  one of the step's own settings ("Call it: URL is required."); a pipe's, named by its place, on
-  the edge at that place, but for a pipe that joins a group with no steps yet, which is the
-  group's ("Group Start has no steps yet." on the group); a group's on its container, led by the
-  group's name.
+  Checks chooses it: a step's on its node; a pipe's, named by its place, on the edge at that
+  place, but for a pipe that joins a group with no steps yet, which is the group's; a group's on
+  its container. The Audit's row names the part, so its sentence does not ("URL is required.");
+  `save/2`'s problems, read away from the canvas, lead with the step's or group's name ("Call it:
+  URL is required.", `MishkaAutomationWeb.Builder.Audit.pinned/2`).
 
   `problems/2` also holds the open to-do items the draft decides
   (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with
@@ -1016,8 +1016,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
   is a plain pipe. Back to a group the run has already passed (one `from` is reached from), it
   would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
-  with the two groups filled in. A line to its own group, or to or from a group inside a group,
-  is refused with the rule's sentence.
+  with the two groups filled in. A line to its own group, to or from a group inside a group, or
+  between two groups a pipe already joins that way, is refused with the rule's sentence.
   """
   @impl true
   def new_edge(from, to, document, _ctx) do
@@ -1027,6 +1027,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       not (top_group?(document, from) and top_group?(document, to)) ->
         {:error, ends_refusal()}
+
+      Enum.any?(document.edges, &(field(&1, :from) == from and field(&1, :to) == to)) ->
+        {:error, gettext("These groups already have a pipe. Choose it to change what it does.")}
 
       reaches?(document, to, from) ->
         {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}

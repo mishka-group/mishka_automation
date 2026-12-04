@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
             ]
         end)
 
-      assert [%{level: :error, message: "Ask: Someone answers its cards", node: "ask"}] =
+      assert [%{level: :error, message: "Someone answers its cards", node: "ask"}] =
                Publishing.findings(asking, ctx)
     end
 
@@ -185,6 +185,14 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       refute Publishing.may_publish?(%{ctx | actor: editor})
       assert Publishing.may_publish?(%{ctx | actor: publisher})
       refute Publishing.may_publish?(%{ctx | id: Ash.UUID.generate()})
+    end
+
+    test "an editor's dulled Publish says a project publisher publishes it", %{ctx: ctx} do
+      assert %{locked: "A project publisher publishes it."} =
+               MishkaCmsBuilderWeb.Live.KindPublish.stage(
+                 MishkaAutomationWeb.Builder.WorkflowKind,
+                 ctx
+               )
     end
   end
 

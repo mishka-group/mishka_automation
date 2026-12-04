@@ -214,6 +214,27 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert {:error, _} = PipeRule.read(~s(other.x == "1"), ["fetch"])
     end
 
+    test "a condition typed on and on is one History row", %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      plain = edge("pause", "call")
+      choose(view, plain.id)
+      before = length(session().past)
+
+      for line <- [~s(steps.wait.output.done == "y"), ~s(steps.wait.output.done == "yes")] do
+        view
+        |> form("#pipe-rule-#{plain.id}-form", %{"form" => %{"rule" => line}})
+        |> render_change()
+      end
+
+      assert length(session().past) == before + 1
+
+      assert %{"condition" => %{"compared_with" => "yes"}} =
+               session().document
+               |> MishkaAutomationWeb.Builder.Document.to_draft()
+               |> Map.fetch!("pipes")
+               |> Enum.find(&(&1["from"] == "pause"))
+    end
+
     test "typed in the Pipe tab, a rule naming a missing step is refused and a valid one saved",
          %{
            conn: conn,

@@ -123,11 +123,11 @@ defmodule MishkaAutomation.Builder.Publishing do
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
   findings (`MishkaAutomationWeb.Builder.Audit`), read from the draft alone, with no query: every
   item but the draft's own problems (`steps`, `set_up`, already its findings) and the first try in
-  the sandbox (a note of the Audit). `ctx.id` names the workflow for another extension's items.
+  the sandbox (a warning of the Audit). `ctx.id` names the workflow for another extension's items.
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
-  (`MishkaAutomation.Workflow.ToDo.unanswered/1`), named after the step and pinned on it
-  (`:node`), under "People", with the fix "Make me the answerer". Another extension's item is
+  (`MishkaAutomation.Workflow.ToDo.unanswered/1`), pinned on it (`:node`, which the Audit's row
+  names), under "People", with the fix "Make me the answerer". Another extension's item is
   listed under its own `group` with its own `rule` (its key when it names none), so a
   `builder:audit:fixes` plugin can offer a fix for it.
   """
@@ -145,15 +145,7 @@ defmodule MishkaAutomation.Builder.Publishing do
         [answers(item, %{message: translated(item.label)})]
 
       steps ->
-        Enum.map(steps, fn step ->
-          message =
-            gettext("%{step}: %{message}",
-              step: step["name"] || step["id"],
-              message: translated(item.label)
-            )
-
-          answers(item, %{message: message, node: step["id"]})
-        end)
+        Enum.map(steps, &answers(item, %{message: translated(item.label), node: &1["id"]}))
     end
   end
 
@@ -188,8 +180,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   @doc """
   Whether the editor's actor may publish the workflow `ctx.id` (the stage's `may`): whether
   `MishkaAutomation.Workflow`'s `:go_live` would let them, the publisher role in its project or
-  more. When not, the builder draws no publish button, so an editor never fills a form that is
-  refused.
+  more. When not, the builder dulls the publish button and draws none of its publish entries, so an
+  editor never fills a form that is refused; `locked/1` is what the dulled button says.
   """
   @spec may_publish?(map()) :: boolean()
   def may_publish?(%{id: id, actor: actor}) when is_binary(id) do
@@ -200,6 +192,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   def may_publish?(_ctx), do: false
+
+  @doc ~s(The stage's `locked`: what the dulled publish button says to an editor `may_publish?/1` refuses.)
+  @spec locked(map()) :: String.t()
+  def locked(_ctx), do: gettext("A project publisher publishes it.")
 
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
   @spec label(map()) :: String.t()

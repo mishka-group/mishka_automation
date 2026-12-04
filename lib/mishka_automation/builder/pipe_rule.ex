@@ -126,7 +126,8 @@ defmodule MishkaAutomation.Builder.PipeRule do
            Document.convert(graph, edge.id, kind, %{"condition" => condition}, extra) do
       DocumentSession.apply_ops(token, ops, gettext("Changed the pipe's condition"),
         actor: defaults[:actor],
-        params: %{"id" => defaults[:workflow_id]}
+        params: %{"id" => defaults[:workflow_id]},
+        field: "condition"
       )
     end
   end

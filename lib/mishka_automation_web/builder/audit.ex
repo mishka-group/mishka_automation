@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
-  | `sandbox`: never tried in the sandbox | note | Before you publish | "Try it now" (the Preview window) |
+  | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
   "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     found =
       draft
       |> problems()
-      |> pinned(document)
+      |> pinned(document, false)
       |> Enum.reject(&(&1.rule == "empty_group"))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
@@ -109,10 +109,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   keys, as `save/2` hands them back) as findings pinned to the step, group or pipe of `document`
   each names, with their rule, group, detail, suggestion and fixes. A problem that names no rule
   (one stored on the workflow) gets the one its place says.
+
+  A step's or a group's problem is led by its name ("Fetch the page: URL is required."), since
+  `save/2`'s list is read away from the canvas. The Audit's own findings (`findings/2`) leave the
+  lead out: its row already names the part.
   """
   @spec pinned([map()], map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
-  def pinned(problems, document) do
-    at = places(document)
+  def pinned(problems, document), do: pinned(problems, document, true)
+
+  defp pinned(problems, document, lead?) do
+    at = document |> places() |> Map.put(:lead?, lead?)
 
     Enum.map(problems, fn problem ->
       problem = stringified(problem)
@@ -171,10 +177,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp refined(rule, _problem, _at), do: rule
 
-  defp pin(found, %{"step" => step} = problem, %{steps: steps}) when is_binary(step) do
+  defp pin(found, %{"step" => step} = problem, %{steps: steps} = at) when is_binary(step) do
     found
     |> Map.put(:node, step)
-    |> named(problem, Map.get(steps, step) || step)
+    |> named(problem, Map.get(steps, step) || step, at)
   end
 
   defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
@@ -183,21 +189,24 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
     do: Map.put(found, :edge, pipes[n])
 
-  defp pin(found, %{"group" => group}, %{names: names}) when is_binary(group) do
-    name = Map.get(names, group, group)
-
+  defp pin(found, %{"group" => group}, %{names: names} = at) when is_binary(group) do
     found
     |> Map.put(:container, group)
-    |> Map.put(:message, gettext("%{group}: %{message}", group: name, message: found.message))
+    |> led(Map.get(names, group, group), at)
   end
 
   defp pin(found, _problem, _at), do: found
 
-  defp named(found, %{"field" => field}, name) when field not in ~w(steps groups pipes),
-    do:
-      Map.put(found, :message, gettext("%{step}: %{message}", step: name, message: found.message))
+  defp named(found, %{"field" => field}, name, at) when field not in ~w(steps groups pipes),
+    do: led(found, name, at)
 
-  defp named(found, _problem, _name), do: found
+  defp named(found, _problem, _name, _at), do: found
+
+  defp led(found, name, %{lead?: true}),
+    do:
+      Map.put(found, :message, gettext("%{part}: %{message}", part: name, message: found.message))
+
+  defp led(found, _name, _at), do: found
 
   defp described(found, "step_setting", problem, at) do
     found
@@ -346,7 +355,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         level: :error,
         group: groups_group(),
         container: id,
-        message: gettext("%{group} has no steps", group: field(container, :label) || id),
+        message: gettext("No steps yet"),
         detail: gettext("A run that comes into this group finds nothing to do."),
         suggestion: gettext("Add a step from the Library, or remove the group."),
         fixes: remove_group_fix(id == first)
@@ -376,8 +385,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             level: :warning,
             group: people_group(),
             node: field(node, :id),
-            message:
-              gettext("%{step} reaches outside with nobody asked", step: field(node, :label)),
+            message: gettext("Reaches outside with nobody asked"),
             detail:
               gettext(
                 "It changes something outside this app, and no step asks a person before it runs."
@@ -407,7 +415,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         level: :note,
         group: groups_group(),
         container: id,
-        message: gettext("A run ends after %{group}", group: field(container, :label) || id),
+        message: gettext("A run ends here"),
         detail: gettext("No pipe leaves this group, so the run is done once it is."),
         suggestion: gettext("Draw a pipe out of it if the run should go on."),
         fixes: []
@@ -424,10 +432,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp sandbox(_ctx), do: []
 
+  # A warning, not an error: it does not stop the stage's button (the Preview it asks for refuses
+  # the same errors), but `MishkaAutomation.Builder.Publishing.publish/3` waits for it, so the bar
+  # never reads "Ready" and the Audit never "Ready to publish" while it is due.
   defp untried,
     do: %{
       rule: "sandbox",
-      level: :note,
+      level: :warning,
       group: publish_group(),
       message: gettext("Never tried in the sandbox"),
       detail:
@@ -438,34 +449,39 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: [%{fix: "try", label: gettext("Try it now")}]
     }
 
-  # The four rows the Publish rail showed (#33), as passed rows or as notes that point below.
+  # The four rows the Publish rail showed (#33), as passed rows or as notes that point below: a
+  # passed row says what holds, a note what does not yet.
   defp checklist(found) do
     [
       {"ready_steps", gettext("Every step has what it needs"),
+       gettext("Some steps still need something"),
        gettext("Settings, connections and inputs are set."),
        &(&1.level == :error and &1.group in [steps_group(), people_group()])},
       {"ready_groups", gettext("Every group has a way in and a way out"),
+       gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),
        &(&1.level == :error and
            &1.rule in ~w(empty_group unreached pipe_rule pipe_kind group pipe draft))},
-      {"ready_loops", gettext("Every loop has a cap"),
+      {"ready_loops", gettext("Every loop has a cap"), gettext("A loop has no cap yet"),
        gettext("No run goes round a loop forever."), &(&1.rule == "loop_cap")},
       {"ready_people", gettext("No outside action without a person"),
+       gettext("An outside action runs with nobody asked"),
        gettext("Every step that reaches outside sits behind a person's answer."),
        &(&1.rule == "outside_unasked")}
     ]
-    |> Enum.map(fn {rule, message, passed, holds?} ->
+    |> Enum.map(fn {rule, holds, held_back, passed, holds?} ->
       checked(
-        %{rule: rule, message: message, group: publish_group(), fixes: []},
-        passed,
+        %{rule: rule, group: publish_group(), fixes: []},
+        {holds, held_back, passed},
         Enum.count(found, holds?)
       )
     end)
   end
 
-  defp checked(row, passed, 0), do: Map.merge(row, %{level: :ok, detail: passed})
+  defp checked(row, {holds, _held_back, passed}, 0),
+    do: Map.merge(row, %{level: :ok, message: holds, detail: passed})
 
-  defp checked(row, _passed, count) do
+  defp checked(row, {_holds, held_back, _passed}, count) do
     detail =
       ngettext(
         "One finding below holds it back.",
@@ -473,7 +489,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         count
       )
 
-    Map.merge(row, %{level: :note, detail: detail})
+    Map.merge(row, %{level: :note, message: held_back, detail: detail})
   end
 
   @doc """

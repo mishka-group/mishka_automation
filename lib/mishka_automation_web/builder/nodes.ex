@@ -30,14 +30,19 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
 
-  @doc "A step: its tile, its name, its small line and its dot."
+  @doc """
+  A step: its tile, its name, its small line and its dot. What it shows is held as `face`, never
+  written back over `node`: the canvas hands `node` with its earlier value as the change to compare
+  against, and that value's line is the stored one, so a face put in its place would look unchanged
+  when it comes back to that line (an undo) and stay as it was drawn.
+  """
   def step(assigns) do
-    node = face(assigns.node)
-    {tile, ink} = Library.colours(node.tone || "action")
+    face = face(assigns.node)
+    {tile, ink} = Library.colours(face.tone || "action")
 
     assigns =
       assign(assigns,
-        node: node,
+        face: face,
         tile: tile,
         ink: ink,
         dot: dot(assigns.overlay, assigns.node.id)
@@ -46,7 +51,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     ~H"""
     <span
       data-testid="automation-step"
-      data-step={@node.id}
+      data-step={@face.id}
       class={[
         "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
         @selected? && "bg-[#faf9ff]"
@@ -56,12 +61,12 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         class="grid size-7 flex-none place-items-center rounded-lg"
         style={"background:#{@tile};color:#{@ink}"}
       >
-        <Components.glyph name={@node.icon || "bolt"} size={15} stroke="1.7" />
+        <Components.glyph name={@face.icon || "bolt"} size={15} stroke="1.7" />
       </span>
       <span class="block min-w-0 flex-1">
-        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@node.label}</span>
-        <span :if={@node.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
-          {@node.line}
+        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@face.label}</span>
+        <span :if={@face.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+          {@face.line}
         </span>
       </span>
       <span

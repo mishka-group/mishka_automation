@@ -64,14 +64,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert note =~ "workflow"
   end
 
-  defp session(run_limit) do
+  defp session(run_limit, settings \\ %{"cron" => "0 9 * * 1"}) do
     trigger = %{
       id: "trigger",
       container: "start",
       type: "trigger",
       label: "Schedule",
       data: %{
-        "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        "trigger" => %{"type" => "schedule", "settings" => settings},
         "max_run_seconds" => run_limit
       }
     }
@@ -95,6 +95,20 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert html =~ "1 group"
     assert html =~ "1 step"
     assert length(Regex.scan(~r/data-testid="workflow-rail-hint"/, html)) == 2
+  end
+
+  test "the trigger's row offers Edit once it is set up, Set it up before" do
+    action = fn session ->
+      WorkflowRail
+      |> render_component(id: "workflow-rail", session: session)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=workflow-rail-trigger-action]")
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    assert action.(session(nil)) == "Edit"
+    assert action.(session(nil, %{})) == "Set it up"
   end
 
   test "a workflow with no limit of its own shows the site's" do

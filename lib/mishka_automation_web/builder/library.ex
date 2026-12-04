@@ -147,8 +147,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   @doc """
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
-  `"settings"`, `"retry"`): `new · not set up yet` while its settings do not build with its step
-  type's settings module, then its type and how often it is tried again when it fails
+  `"settings"`, `"retry"`): `new · not set up yet` while its settings are not all it needs
+  (`set_up?/1`), then its type and how often it is tried again when it fails
   (`http · 2 retries`).
   """
   @spec line(map()) :: String.t()
@@ -162,16 +162,12 @@ defmodule MishkaAutomationWeb.Builder.Library do
     end
   end
 
-  # A step type that is not installed shows its type; the draft's problems say the rest.
-  defp set_up?(%{"type" => type} = step) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> builds?(module.__step_type__().settings, step["settings"] || %{})
-      :error -> true
-    end
-  end
-
-  defp builds?(nil, _settings), do: true
-
-  defp builds?(settings_module, settings),
-    do: match?({:ok, _built}, settings_module.builder(settings))
+  @doc """
+  Whether `step` (as the draft holds it) is set up: the check the Audit's draft makes of its
+  settings (`MishkaAutomation.Workflow.Definition.settings_ok?/2`). A step type that is not
+  installed counts as set up; the draft's problems say the rest.
+  """
+  @spec set_up?(map()) :: boolean()
+  def set_up?(%{"type" => type} = step),
+    do: MishkaAutomation.Workflow.Definition.settings_ok?(type, step["settings"] || %{})
 end

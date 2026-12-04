@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
   """
   use MishkaAutomation.DataCase, async: true
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias MishkaAutomation.Builder.Edits
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Document.Graph, as: GraphDocument
@@ -98,5 +100,27 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
     assert_received {:kind_retitle, "Pause first"}
     assert_received :kind_close_window
     refute next.redirected
+  end
+
+  test "a window's button is not pressable until its form is drawn" do
+    html =
+      render_component(&FormWindow.Frame.frame/1,
+        id: "rename",
+        icon: "edit",
+        title: "Rename",
+        sub: "Its name",
+        form_id: "rename-workflow",
+        button: "Rename",
+        inner_block: [%{inner_block: fn _changed, _arg -> "" end}]
+      )
+
+    button =
+      html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=builder-window-save]")
+
+    classes = button |> LazyHTML.attribute("class") |> hd()
+
+    assert classes =~ "pointer-events-none"
+    assert classes =~ "group-has-[form]/window:pointer-events-auto"
+    assert html =~ "group/window"
   end
 end

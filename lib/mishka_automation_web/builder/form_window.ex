@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
@@ -167,7 +168,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       ]}
     >
       <div class={[
-        "w-full bg-white",
+        "group/window w-full bg-white",
         @close &&
           "max-h-[calc(100vh-64px)] max-w-[620px] overflow-y-auto rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
@@ -222,6 +223,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             data-testid="builder-form-save"
             class={[
               "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+              Frame.until_ready(),
               Tailwind.working_class()
             ]}
           >
@@ -348,7 +350,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   @doc "The window."
   def frame(assigns) do
     ~H"""
-    <div id={@id} class="w-full bg-white" {@rest}>
+    <div id={@id} class="group/window w-full bg-white" {@rest}>
       <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
         <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
           <Components.glyph name={@icon} size={19} />
@@ -382,6 +384,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           data-testid="builder-window-save"
           class={[
             "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            until_ready(),
             Tailwind.working_class()
           ]}
         >
@@ -391,6 +394,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
     </div>
     """
   end
+
+  @doc """
+  The classes of a window's button that sends its Gervaz form from outside it: dulled and not
+  pressable until the form is drawn (the window, `group/window`, holds a `<form>`), so a press made
+  while the form still loads is never lost.
+  """
+  @spec until_ready() :: String.t()
+  def until_ready,
+    do:
+      "pointer-events-none opacity-60 group-has-[form]/window:pointer-events-auto group-has-[form]/window:opacity-100"
 end
 
 defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do

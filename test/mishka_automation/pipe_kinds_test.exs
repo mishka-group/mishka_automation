@@ -135,6 +135,13 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert PipeKinds.Condition.badge(%{"condition" => short}, %{}) == ~s(input.ok == "1")
     end
 
+    test "a condition not written the way a condition is has the badge of none" do
+      wrong = %{"field" => "steps.approve.output.decision", "op" => "eq"}
+
+      assert PipeKinds.Condition.badge(%{"condition" => wrong}, %{}) == "No condition yet"
+      assert PipeKinds.Condition.badge(%{"condition" => %{}}, %{}) == "No condition yet"
+    end
+
     test "a loop keeps its cap within the ceiling and what it does when its rounds are used up" do
       assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKinds.Loop.apply(%{}, %{}, %{})
 
@@ -315,6 +322,15 @@ defmodule MishkaAutomation.PipeKindsTest do
                PipeMenu.failure(%{target: {:edge, "go"}, document: document, ctx: %{}})
 
       assert :none = PipeMenu.failure(%{target: {:node, "wait"}, document: document, ctx: %{}})
+    end
+
+    test "the item of the kind the pipe already is changes nothing and says so" do
+      document = Graph.dump(graph())
+      payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
+
+      assert %{"kind" => kind} = Document.pipe_of(document, "go")
+      assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
+      assert said =~ "already"
     end
   end
 

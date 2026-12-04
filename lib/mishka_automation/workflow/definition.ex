@@ -291,6 +291,24 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   def build_step(_raw), do: error(:steps, gettext("A step must be a map."))
 
+  @doc """
+  Whether `settings` are all a step of `type` needs: they build with its settings module and pass
+  its own check, as `build_step/1` asks. A type that is not installed answers `true`; the draft's
+  problems say the rest. The step's card (`MishkaAutomationWeb.Builder.Library.line/1`) reads it,
+  so the card and the Audit never disagree.
+  """
+  @spec settings_ok?(String.t(), map() | nil) :: boolean()
+  def settings_ok?(type, settings) do
+    case StepTypes.fetch(type) do
+      {:ok, module} ->
+        step = %{id: nil, settings: settings}
+        match?({:ok, _built}, build_settings(module.__step_type__().settings, module, step))
+
+      :error ->
+        true
+    end
+  end
+
   defp step_type(step) do
     case StepTypes.fetch(step.type) do
       {:ok, module} ->

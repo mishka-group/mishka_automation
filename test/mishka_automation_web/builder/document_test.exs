@@ -252,7 +252,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
            )
   end
 
-  test "a step's own setting left out is named after the step and pinned on it", ctx do
+  test "a step's own setting left out is pinned on it, its sentence left to the row that names it",
+       ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
 
     nodes =
@@ -261,7 +262,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
         node -> node
       end)
 
-    assert [%{node: "fetch", rule: "step_setting", message: "Fetch the page: URL is required."}] =
+    assert [%{node: "fetch", rule: "step_setting", message: "URL is required."}] =
              graph
              |> Map.put(:nodes, nodes)
              |> Graph.dump()
@@ -344,7 +345,9 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     }
 
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
-    assert Enum.any?(problems, &(&1[:node] == "fetch"))
+
+    assert %{message: "Fetch the page: URL is required."} =
+             Enum.find(problems, &(&1[:node] == "fetch"))
 
     reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
     assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}
@@ -471,6 +474,14 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       op = %{kind: :add_edge, item: %{"from" => "inner", "to" => "decide"}}
       assert {:error, ^inside} = Document.check(op, plain, %{})
+    end
+
+    test "between two groups a pipe already joins that way, it is refused", %{plain: plain} do
+      [%{"from" => from, "to" => to}] =
+        plain.edges |> Enum.map(&Map.new(&1, fn {k, v} -> {to_string(k), v} end))
+
+      assert {:error, said} = Document.new_edge(from, to, plain, %{})
+      assert said =~ "already have a pipe"
     end
   end
 

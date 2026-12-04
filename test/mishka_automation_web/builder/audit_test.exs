@@ -125,6 +125,56 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [_, _, _ | _] = found
   end
 
+  test "a finding's sentence leaves the part's name to the row that shows it", ctx do
+    groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
+    fetch = Map.put(unset("one", "collect"), "name", "Fetch it")
+    doc = [fetch, asking("ask", "decide")] |> with_steps(groups) |> document()
+    names = Map.new(doc.nodes ++ doc.containers, &{&1.id, &1.label})
+
+    pinned = doc |> Audit.findings(ctx(ctx)) |> Enum.filter(&(&1[:node] || &1[:container]))
+
+    assert [_, _, _ | _] = pinned
+
+    for finding <- pinned,
+        do: refute(finding.message =~ names[finding[:node] || finding[:container]])
+  end
+
+  test "a step's card and the Audit agree on whether it is set up", ctx do
+    asking = %{"prompt" => "Why?", "answered_by" => ["role:publisher"]}
+
+    steps =
+      for(settings <- [%{"seconds" => nil}, %{}, %{"seconds" => 5}], do: {"delay", settings}) ++
+        [
+          {"question", Map.put(asking, "form", %{"fields" => []})},
+          {"question",
+           Map.put(
+             asking,
+             "form",
+             Audit.answer_field() |> List.wrap() |> then(&%{"fields" => &1})
+           )}
+        ]
+
+    for {type, settings} <- steps do
+      wait = %{
+        "id" => "wait",
+        "group" => "collect",
+        "type" => type,
+        "name" => "Wait",
+        "settings" => settings
+      }
+
+      flagged? =
+        [wait]
+        |> with_steps()
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> Enum.any?(&(&1[:node] == "wait" and &1.level == :error))
+
+      assert MishkaAutomationWeb.Builder.Library.set_up?(wait) == not flagged?,
+             "#{inspect(settings)}: the card says set up #{not flagged?}"
+    end
+  end
+
   test "every finding names its rule, group, detail and suggestion", ctx do
     draft = with_steps([unset("one", "collect"), asking("ask", "decide")])
 
@@ -146,11 +196,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert problems(found) == []
   end
 
-  test "a failing check names how many findings below hold it back", ctx do
+  test "a failing check says what does not hold yet and how many findings below hold it back",
+       ctx do
     found = [unset("one", "collect")] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
 
-    assert [%{level: :note, detail: detail}] = ruled(found, "ready_steps")
+    assert [%{level: :note, message: message, detail: detail}] = ruled(found, "ready_steps")
     assert detail =~ "One finding"
+    assert message == "Some steps still need something"
+
+    assert [%{level: :ok, message: "Every loop has a cap"}] = ruled(found, "ready_loops")
   end
 
   test "Remove the group clears an empty group, and the first group offers none", ctx do
@@ -173,7 +227,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 
     assert [
-             %{node: "a", group: "People", message: "Approve: Someone answers its cards"},
+             %{node: "a", group: "People", message: "Someone answers its cards"},
              %{node: "b"}
            ] =
              ruled(Audit.findings(doc, ctx(ctx)), "answers")
@@ -275,11 +329,12 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
   end
 
-  test "a workflow never tried in the sandbox has a note whose fix opens the Preview", ctx do
+  test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
+       ctx do
     ctx = Map.put(ctx(ctx), :id, ctx.workflow.id)
     found = @draft |> document() |> Audit.findings(ctx)
 
-    assert [%{level: :note, fixes: [%{fix: "try"}]}] = ruled(found, "sandbox")
+    assert [%{level: :warning, fixes: [%{fix: "try"}]}] = ruled(found, "sandbox")
 
     assert {:window, MishkaAutomationWeb.Builder.Preview.Window} =
              Audit.fix("sandbox", "try", [], document(@draft), ctx)

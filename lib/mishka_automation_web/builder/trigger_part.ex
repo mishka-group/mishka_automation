@@ -170,4 +170,13 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   end
 
   def settings_module(_trigger), do: nil
+
+  @doc "Whether `trigger` is set up: it takes no settings, or its settings build with its module."
+  @spec set_up?(map()) :: boolean()
+  def set_up?(trigger) do
+    case settings_module(trigger) do
+      nil -> true
+      module -> match?({:ok, _built}, module.builder(trigger["settings"] || %{}))
+    end
+  end
 end

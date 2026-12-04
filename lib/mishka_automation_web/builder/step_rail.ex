@@ -15,6 +15,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
     * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
+  A step that is not set up yet opens on its Setup when it is chosen, whatever chip was open for the
+  step before, so an Audit row's press lands where its settings are.
+
   When the trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
   starts on ("Starts as"): the settings of its kind, and the workflow's own time limit for a run
   (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no Rename, Move or
@@ -38,7 +41,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{StepType, StepTypes}
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Snapshot, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @impl true
@@ -81,7 +84,21 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     end
   end
 
-  defp keep_defaults(socket), do: keep_defaults(socket, 0)
+  defp keep_defaults(socket), do: socket |> keep_defaults(0) |> opened_on()
+
+  # Another step chosen that is not set up yet (as an Audit row's press chooses it) opens on its
+  # Setup, where the settings it misses and who answers it are.
+  defp opened_on(%{assigns: %{step: %{type: type, data: data}}} = socket)
+       when is_binary(type) and type != "trigger" do
+    step = %{"type" => type, "settings" => (data || %{})["settings"] || %{}}
+
+    case Library.set_up?(step) do
+      true -> socket
+      false -> assign(socket, :chip, "setup")
+    end
+  end
+
+  defp opened_on(socket), do: socket
 
   defp keep_defaults(
          %{assigns: %{step: step, session: session, current_user: user}} = socket,
