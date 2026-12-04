@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     actor = socket.assigns.context.actor
     shown = socket.assigns.shown
 
-    assign_async(socket, :versions, fn ->
+    MishkaGervaz.Messages.assign_async(socket, :versions, fn ->
       case versions(id, site, actor, shown) do
         {:ok, found} -> {:ok, %{versions: found}}
         {:error, reason} -> {:error, reason}

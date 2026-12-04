@@ -549,7 +549,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     case connected?(socket) do
       true ->
         user = socket.assigns.current_user
-        start_async(socket, :choices, fn -> choices(user) end)
+        MishkaGervaz.Messages.start_async(socket, :choices, fn -> choices(user) end)
 
       false ->
         socket
