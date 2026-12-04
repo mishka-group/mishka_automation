@@ -324,7 +324,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     doc = [hd(@draft["steps"]), ask] |> with_steps() |> document()
 
-    assert [%{node: "ask", fixes: [%{fix: "add_field"}]}] =
+    assert [%{node: "ask", field: "form_fields", fixes: [%{fix: "add_field"}]}] =
              ruled(Audit.findings(doc, ctx(ctx)), "question_form")
 
     assert {:ops, ops, _label} =

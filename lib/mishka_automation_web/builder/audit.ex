@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
   Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
   the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
-  "Someone answers its cards" Who answers. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  "Someone answers its cards" Who answers, a question with no field its Form. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -230,6 +230,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
     found
     |> Map.merge(%{
+      field: "form_fields",
       group: steps_group(),
       detail:
         gettext(
