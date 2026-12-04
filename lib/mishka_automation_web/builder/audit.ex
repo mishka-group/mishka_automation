@@ -446,34 +446,39 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: [%{fix: "try", label: gettext("Try it now")}]
     }
 
-  # The four rows the Publish rail showed (#33), as passed rows or as notes that point below.
+  # The four rows the Publish rail showed (#33), as passed rows or as notes that point below: a
+  # passed row says what holds, a note what does not yet.
   defp checklist(found) do
     [
       {"ready_steps", gettext("Every step has what it needs"),
+       gettext("Some steps still need something"),
        gettext("Settings, connections and inputs are set."),
        &(&1.level == :error and &1.group in [steps_group(), people_group()])},
       {"ready_groups", gettext("Every group has a way in and a way out"),
+       gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),
        &(&1.level == :error and
            &1.rule in ~w(empty_group unreached pipe_rule pipe_kind group pipe draft))},
-      {"ready_loops", gettext("Every loop has a cap"),
+      {"ready_loops", gettext("Every loop has a cap"), gettext("A loop has no cap yet"),
        gettext("No run goes round a loop forever."), &(&1.rule == "loop_cap")},
       {"ready_people", gettext("No outside action without a person"),
+       gettext("An outside action runs with nobody asked"),
        gettext("Every step that reaches outside sits behind a person's answer."),
        &(&1.rule == "outside_unasked")}
     ]
-    |> Enum.map(fn {rule, message, passed, holds?} ->
+    |> Enum.map(fn {rule, holds, held_back, passed, holds?} ->
       checked(
-        %{rule: rule, message: message, group: publish_group(), fixes: []},
-        passed,
+        %{rule: rule, group: publish_group(), fixes: []},
+        {holds, held_back, passed},
         Enum.count(found, holds?)
       )
     end)
   end
 
-  defp checked(row, passed, 0), do: Map.merge(row, %{level: :ok, detail: passed})
+  defp checked(row, {holds, _held_back, passed}, 0),
+    do: Map.merge(row, %{level: :ok, message: holds, detail: passed})
 
-  defp checked(row, _passed, count) do
+  defp checked(row, {_holds, held_back, _passed}, count) do
     detail =
       ngettext(
         "One finding below holds it back.",
@@ -481,7 +486,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         count
       )
 
-    Map.merge(row, %{level: :note, detail: detail})
+    Map.merge(row, %{level: :note, message: held_back, detail: detail})
   end
 
   @doc """

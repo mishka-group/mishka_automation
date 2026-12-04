@@ -160,11 +160,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert problems(found) == []
   end
 
-  test "a failing check names how many findings below hold it back", ctx do
+  test "a failing check says what does not hold yet and how many findings below hold it back",
+       ctx do
     found = [unset("one", "collect")] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
 
-    assert [%{level: :note, detail: detail}] = ruled(found, "ready_steps")
+    assert [%{level: :note, message: message, detail: detail}] = ruled(found, "ready_steps")
     assert detail =~ "One finding"
+    assert message == "Some steps still need something"
+
+    assert [%{level: :ok, message: "Every loop has a cap"}] = ruled(found, "ready_loops")
   end
 
   test "Remove the group clears an empty group, and the first group offers none", ctx do
