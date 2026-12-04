@@ -20,6 +20,7 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     kind: :check,
     effect: :none,
     outcomes: ["healthy", "unhealthy"],
+    failures: ["unhealthy"],
     settings: MishkaAutomation.StepTypes.HealthCheck.Settings
 
   alias MishkaAutomation.StepTypes.Net
