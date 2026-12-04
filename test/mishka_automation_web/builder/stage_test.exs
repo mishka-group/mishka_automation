@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
             ]
         end)
 
-      assert [%{level: :error, message: "Someone answers its cards"}] =
+      assert [%{level: :error, message: "Ask: Someone answers its cards", node: "ask"}] =
                Publishing.findings(asking, ctx)
     end
 
@@ -116,6 +116,36 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     end
   end
 
+  describe "who is offered Publish" do
+    test "a publisher of the project, not an editor; the kind names the check",
+         %{ctx: ctx} = setup do
+      assert {:ok, {Publishing, :may_publish?}} =
+               MishkaCmsCore.Builder.Kind.Info.stage_may(MishkaAutomationWeb.Builder.WorkflowKind)
+
+      assert Publishing.may_publish?(ctx)
+
+      [editor, publisher] =
+        for role <- [:editor, :publisher] do
+          user =
+            create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+              site_id: setup.site.id
+            )
+
+          MishkaAutomation.add_member!(
+            %{project_id: setup.workflow.project_id, user_id: user.id, role: role},
+            actor: setup.admin,
+            tenant: setup.site.id
+          )
+
+          user
+        end
+
+      refute Publishing.may_publish?(%{ctx | actor: editor})
+      assert Publishing.may_publish?(%{ctx | actor: publisher})
+      refute Publishing.may_publish?(%{ctx | id: Ash.UUID.generate()})
+    end
+  end
+
   describe "named drafts and versions as snapshots" do
     test "save, clash, replace and open a named draft", %{ctx: ctx} do
       document = document(@draft)
@@ -129,9 +159,68 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert {:ok, %{id: ^id}} =
                DraftsTab.save(%{name: "Before", replace: id, document: document, ctx: ctx})
 
+      long = String.duplicate("n", 61)
+
+      assert {:error, "The name can be at most 60 characters."} =
+               DraftsTab.save(%{name: long, replace: nil, document: document, ctx: ctx})
+
       assert {:ok, graph, "Before"} = Snapshot.snapshot({:draft, id}, ctx)
       assert Enum.map(graph.containers, & &1.id) == ["first", "second"]
       assert Enum.any?(graph.nodes, &(&1.id == "wait"))
+    end
+
+    test "a draft of another workflow of the site is never replaced, copied, opened or deleted",
+         %{ctx: ctx} = setup do
+      other =
+        MishkaAutomation.create_workflow!(
+          %{name: "Other", project_id: setup.workflow.project_id, draft: @draft},
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      document = document(@draft)
+
+      {:ok, %{id: theirs}} =
+        DraftsTab.save(%{
+          name: "Theirs",
+          replace: nil,
+          document: document,
+          ctx: %{ctx | id: other.id}
+        })
+
+      changed = document(put_in(@draft, ["steps", Access.at(0), "name"], "Changed"))
+
+      assert {:error, "That draft is gone."} =
+               DraftsTab.save(%{name: "Theirs", replace: theirs, document: changed, ctx: ctx})
+
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, ctx: ctx}}
+      assert {:noreply, _socket} = DraftsTab.handle_event("fork", %{"id" => theirs}, socket)
+      assert_receive {:kind_flash, :error, "That draft is gone."}
+
+      assert {:error, "That draft is gone."} = Snapshot.snapshot({:draft, theirs}, ctx)
+
+      url_state = DraftsTab.url_state(setup.workflow.id)
+      assert url_state.path_params == %{workflow_id: setup.workflow.id}
+
+      named =
+        Ash.get!(MishkaAutomation.WorkflowDraft, theirs,
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      assert {:halt, {:error, "That draft is gone."}} = DraftsTab.deletable(named, url_state)
+      assert :ok = DraftsTab.deletable(named, %{path_params: %{workflow_id: other.id}})
+
+      assert [%{name: "Theirs", draft: draft}] =
+               MishkaAutomation.named_drafts!(other.id, actor: setup.admin, tenant: setup.site.id)
+
+      assert draft == Document.to_draft(document)
+
+      assert [] =
+               MishkaAutomation.named_drafts!(setup.workflow.id,
+                 actor: setup.admin,
+                 tenant: setup.site.id
+               )
     end
 
     test "a version and the live one are drawn; another workflow's is not", %{ctx: ctx} = setup do
@@ -188,6 +277,11 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert said =~ "stopped"
 
       assert [%{state: :cancelled}] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
+
+      assert_receive {:kind_overlay, :opened}
+      assert {:ok, overlay} = Live.overlay(:opened, %{shown?: true}, ctx)
+      assert RunLog.text(overlay.run) =~ "It was stopped"
+      refute RunLog.text(overlay.run) =~ "waits at"
     end
 
     test "the sample input form checks nothing it does not have and starts nothing", %{ctx: ctx} do

@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:error, [%{line: ^line, message: message, target: nil}]} =
              Code.from_code(broken, document, %{})
 
-    assert message =~ "Line #{line}:"
+    refute message =~ "Line"
     assert {:error, [%{line: 1}]} = Code.from_code("[1, 2]", document, %{})
   end
 
@@ -115,6 +115,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     word = edit(text, ~s("name": "Collect"), ~s("name": Collect))
     assert {:error, [%{line: ^line, message: said}]} = Code.from_code(word, document, %{})
     assert said =~ "not JSON from here on"
+    refute said =~ "Line"
 
     cut = binary_part(text, 0, div(byte_size(text), 2))
     assert {:error, [%{message: short}]} = Code.from_code(cut, document, %{})
@@ -180,6 +181,85 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
 
     assert edge in ["p1", "back"]
     assert message =~ "no cap"
+  end
+
+  test "the loop with no cap is named on the pipe the text added, not the ring's first" do
+    draft = %{
+      @draft
+      | "groups" =>
+          @draft["groups"] ++ [%{"key" => "last", "name" => "Last", "x" => 760, "y" => 40}],
+        "steps" =>
+          @draft["steps"] ++
+            [%{"id" => "rest", "group" => "last", "type" => "delay", "name" => "Rest"}],
+        "pipes" => [
+          %{"from" => "collect", "to" => "decide"},
+          %{"from" => "decide", "to" => "last"}
+        ],
+        "metadata" => %{"placed" => true, "pipe_ids" => ["p1", "p2"]}
+    }
+
+    document = document(draft)
+    {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
+    data = Map.update!(data, "pipes", &(&1 ++ [%{"from" => "last", "to" => "collect"}]))
+    text = Jason.encode!(data, pretty: true)
+
+    assert {:error, [%{message: message, target: {:edge, "p3"}}]} =
+             Code.from_code(text, document, %{})
+
+    assert message =~ "Pipe 3"
+    assert message =~ "from 1 to #{MishkaAutomation.Defaults.loop_ceiling()}"
+  end
+
+  test "a loop's cap outside its range says the range in a sentence" do
+    document = document(@draft)
+    text = Code.code(document, %{})
+
+    for cap <- [0, 99_999] do
+      assert {:error, [%{message: message, target: {:edge, _loop}}]} =
+               Code.from_code(
+                 edit(text, ~s("max_visits": 2), ~s("max_visits": #{cap})),
+                 document,
+                 %{}
+               )
+
+      assert message =~
+               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Defaults.loop_ceiling()} times."
+
+      refute message =~ "max_visits field"
+    end
+  end
+
+  test "a step the text adds is one the person's library offers, as a paste would be" do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    ctx = %{actor: admin, site_id: site.id}
+    document = document(@draft)
+    {:ok, data} = document |> Code.code(%{}) |> Jason.decode()
+
+    added =
+      Map.update!(
+        data,
+        "steps",
+        &(&1 ++ [%{"id" => "pause", "group" => "decide", "type" => "delay", "name" => "Pause"}])
+      )
+
+    text = Jason.encode!(added, pretty: true)
+
+    assert {:ok, _document} = Code.from_code(text, document, ctx)
+
+    MishkaAutomation.turn_step_type_off!("delay", "No waiting here",
+      actor: admin,
+      tenant: site.id
+    )
+
+    assert {:error, [%{message: message, target: {:node, "pause"}, line: line}]} =
+             Code.from_code(text, document, ctx)
+
+    assert message =~ "cannot be added here"
+    assert is_integer(line)
+
+    assert {:error, [%{target: {:node, "pause"}}]} = Code.from_code(text, document, %{})
+    assert {:ok, _same} = Code.from_code(Code.code(document, %{}), document, ctx)
   end
 
   test "a group the text gives no place goes to the right of the others" do

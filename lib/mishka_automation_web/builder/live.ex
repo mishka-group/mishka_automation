@@ -142,8 +142,6 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   defp seconds(_run), do: nil
 
-  # The pipes a run that keeps its draft went along: both ends ran a step. A run pinned to a
-  # version keeps no draft of its own, and draws none.
   defp walked(%{definition: %{} = stored}, steps) do
     case Definition.builder(stored) do
       {:ok, definition} ->
@@ -167,7 +165,6 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   defp walked(_run, _steps), do: nil
 
-  # A sandbox run the reader started that failed chooses its failed step, once.
   defp chose_failed(
          %{run: %{state: :failed, sandbox: true, step: step, id: id}} = overlay,
          %{started_by_id: by},

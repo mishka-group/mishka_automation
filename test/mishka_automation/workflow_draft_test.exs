@@ -87,9 +87,56 @@ defmodule MishkaAutomation.WorkflowDraftTest do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
 
     assert {:ok, %{name: "Before the loop copy", draft: @draft}} =
-             MishkaAutomation.fork_draft(saved.id, opts)
+             MishkaAutomation.fork_draft(saved.id, ctx.workflow.id, opts)
 
-    assert {:ok, %{name: "Before the loop copy 2"}} = MishkaAutomation.fork_draft(saved.id, opts)
+    assert {:ok, %{name: "Before the loop copy 2"}} =
+             MishkaAutomation.fork_draft(saved.id, ctx.workflow.id, opts)
+  end
+
+  test "a copy is made only from the named workflow's drafts, and only where the actor edits",
+       ctx do
+    other_project =
+      MishkaAutomation.create_project!(%{name: "Other"}, actor: ctx.admin, tenant: ctx.site.id)
+
+    other =
+      MishkaAutomation.create_workflow!(
+        %{name: "Other", project_id: other_project.id, draft: @draft},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    {:ok, theirs} =
+      MishkaAutomation.save_draft_as(%{workflow_id: other.id, name: "Theirs", draft: @draft},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    editor = member(ctx, :editor)
+
+    MishkaAutomation.add_member!(
+      %{project_id: other_project.id, user_id: editor.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    opts = [actor: editor, tenant: ctx.site.id]
+
+    assert {:error, error} = MishkaAutomation.fork_draft(theirs.id, ctx.workflow.id, opts)
+    assert Exception.message(error) =~ "That draft is gone."
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.fork_draft(theirs.id, other.id, opts)
+
+    assert ["Theirs"] =
+             other.id
+             |> MishkaAutomation.named_drafts!(actor: ctx.admin, tenant: ctx.site.id)
+             |> Enum.map(& &1.name)
+
+    assert [] =
+             MishkaAutomation.named_drafts!(ctx.workflow.id,
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
   end
 
   test "a draft is deleted", ctx do

@@ -36,6 +36,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
   and says so in a sentence.
 
+  `load/1` opens the editor for whoever may change the draft. A refusal is `{sentence, back}`, the
+  page the builder sends the person to with the sentence: a project's viewer or runner is told
+  they can see the workflow but not change it, and goes to its own page; a workflow the actor may
+  not read, of another site or of no project of theirs, and one that is not there, are refused
+  with the same sentence and the workflows list, so the answer does not tell which ids exist.
+
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
@@ -43,9 +49,24 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
   shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
-  the pipe's two groups (`splice/4`), and a copied step (paste, duplicate) gets the next free id
-  of its own and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
-  copied from).
+  the pipe's two groups (`splice/4`), keyed by the step's id with `_group` (or the first free key
+  after it) and placed at the free place nearest halfway between them, touching no other group
+  (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options). A copied step
+  (paste, duplicate) gets the same type and data under the next free id of its own (`fetch` →
+  `fetch_2`) and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
+  copied from); the trigger is never copied, since a workflow has one. A library entry the
+  builder already made comes to `new_node/3` as it is; a palette entry is made there.
+
+  An item's data is written to the draft with text keys all the way down: an op's value may carry
+  atom keys (a header named `accept` once `:accept` exists), which the step type's check would
+  refuse.
+
+  Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
+  Checks chooses it: a step's on its node, its sentence led by the step's name when it is about
+  one of the step's own settings ("Call it: URL is required."); a pipe's, named by its place, on
+  the edge at that place, but for a pipe that joins a group with no steps yet, which is the
+  group's ("Group Start has no steps yet." on the group); a group's on its container, led by the
+  group's name.
 
   `problems/2` also holds the open to-do items the draft decides
   (`MishkaAutomation.Builder.Publishing.findings/2`), so the builder's stage stops a publish with
@@ -84,15 +105,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def load(%{id: id, actor: actor}) when is_binary(id) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
       {:ok, workflow} -> editable(workflow, actor)
-      {:error, %Ash.Error.Forbidden{}} -> {:error, :forbidden}
-      {:error, _not_found} -> {:error, :not_found}
+      {:error, _refused_or_gone} -> {:error, closed()}
     end
   end
 
-  def load(_ctx), do: {:error, :not_found}
+  def load(_ctx), do: {:error, closed()}
 
-  # The editor opens for whoever may change the draft; a project's viewer or runner reads the
-  # workflow on its pages instead.
+  defp closed,
+    do: {gettext("This workflow is not one you may open here."), @base <> "/workflows"}
+
   defp editable(workflow, actor) do
     case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
            tenant: workflow.site_id
@@ -102,9 +123,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       false ->
         {:error,
-         gettext(
-           "You can see this workflow but not change it. A project editor can open it here."
-         )}
+         {gettext("You can see this workflow but not change it."),
+          MishkaAutomationWeb.Routes.workflow_path(workflow.id)}}
     end
   end
 
@@ -509,10 +529,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     found ++ MishkaAutomation.Builder.Publishing.findings(draft, ctx)
   end
 
-  # A stored problem names its step by id and its pipe by place; the builder pins it on the node
-  # or on the edge at that place, and a group's problem names the group in its sentence.
   defp pinned(problems, document) do
     names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
+    steps = Map.new(document.nodes, &{field(&1, :id), field(&1, :label)})
 
     pipes =
       document.edges
@@ -524,11 +543,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
       problem = stringified(problem)
 
       %{message: problem["message"], level: :error}
-      |> pin(problem, %{names: names, pipes: pipes})
+      |> pin(problem, %{names: names, steps: steps, pipes: pipes})
     end)
   end
 
-  defp pin(found, %{"step" => step}, _at) when is_binary(step), do: Map.put(found, :node, step)
+  defp pin(found, %{"step" => step} = problem, %{steps: steps}) when is_binary(step) do
+    found
+    |> Map.put(:node, step)
+    |> named(problem, Map.get(steps, step) || step)
+  end
+
+  defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
+    do: Map.put(found, :container, group)
 
   defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
     do: Map.put(found, :edge, pipes[n])
@@ -542,6 +568,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp pin(found, _problem, _at), do: found
+
+  defp named(found, %{"field" => field}, name) when field not in ~w(steps groups pipes),
+    do:
+      Map.put(found, :message, gettext("%{step}: %{message}", step: name, message: found.message))
+
+  defp named(found, _problem, _name), do: found
 
   @impl true
   def check(op, document, _ctx), do: rule(op, document)
@@ -690,15 +722,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp pipe_rule(item), do: label_rule(item)
 
   defp loop_rule(cap, item) do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    ceiling = min(max, hard)
+    ceiling = Defaults.loop_ceiling()
 
     case cap do
-      cap when cap < 1 ->
-        {:error, gettext("Every loop needs a cap of at least 1.")}
-
-      cap when cap > ceiling ->
-        {:error, gettext("A loop may go round at most %{max} times.", max: ceiling)}
+      cap when cap < 1 or cap > ceiling ->
+        {:error, gettext("A loop goes round from 1 to %{max} times.", max: ceiling)}
 
       _cap ->
         label_rule(item)
@@ -793,8 +821,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
-  # A copy of a step (paste, duplicate): the same type and data under the next free id of its
-  # own (`fetch` → `fetch_2`), named "… copy". The trigger is never copied: a workflow has one.
   defp copy(%{"type" => type} = node, document) when is_binary(type) do
     case TriggerPart.trigger?(node) do
       true ->
@@ -931,8 +957,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # The builder hands the node a library entry already made (`new_node/3`'s answer); a palette
-  # entry itself is made here.
   defp splice_step(%{"id" => id, "type" => type} = node, _document, _ctx)
        when is_binary(id) and is_binary(type),
        do: {:ok, [%{"kind" => "add_node", "item" => node}], node}
@@ -943,7 +967,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # A new group's key is its step's id with `_group`, or the first free one after it.
   defp splice_key(step, document) do
     taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
 
@@ -954,8 +977,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> free_name(MapSet.put(taken, step["id"]))
   end
 
-  # The nearest free place to halfway between the pipe's two groups: the new group touches no
-  # other (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options).
   defp between(document, from, to) do
     places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
     {ax, ay} = Map.get(places, from, {0, 0})
@@ -992,9 +1013,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp text(map, key), do: stringified(map)[key]
 
-  # An item's data as the draft keeps it: text keys all the way down. The graph keeps what an op
-  # put there with the keys it came with, and an op's value may carry atom keys (a header named
-  # `accept` once `:accept` exists), which the step type's check would refuse.
   defp stored(data), do: data |> plain() |> Shapes.to_data()
 
   defp plain(nil), do: %{}

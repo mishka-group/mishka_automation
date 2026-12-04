@@ -13,6 +13,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   pipe's card, the same one the Group tab lists for every pipe that leaves a group (`card/1`): its
   name, its condition, a loop's cap, changed here within the app's ceiling, and Remove. Each
   change is one step of the editor's undo history (`MishkaAutomationWeb.Builder.Parts.apply_op/3`).
+  The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
+  from the session does not start it over under the person typing.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -45,8 +47,6 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp chosen(_session), do: nil
 
-  # The rule's form keeps its first line while the same pipe is chosen, so a save that comes back
-  # from the session does not start it over under the person typing.
   defp keep_rule(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :rule, nil)
   defp keep_rule(%{assigns: %{pipe: %{id: id}, rule: %{subject: id}}} = socket), do: socket
 
@@ -89,7 +89,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   def edit(socket, _event, _params), do: socket
 
   defp recap(socket, edge, cap) do
-    case cap >= 1 and cap <= ceiling() do
+    case cap >= 1 and cap <= Defaults.loop_ceiling() do
       true ->
         name = (edge.data || %{})["name"]
         label = Document.pipe_label(%{"label" => name, "max_visits" => cap})
@@ -103,13 +103,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         Parts.apply_op(socket, op, nil)
 
       false ->
-        Parts.say(socket, :info, gettext("A loop goes round 1 to %{max} times.", max: ceiling()))
+        Parts.say(
+          socket,
+          :info,
+          gettext("A loop goes round 1 to %{max} times.", max: Defaults.loop_ceiling())
+        )
     end
-  end
-
-  defp ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
   end
 
   @impl true

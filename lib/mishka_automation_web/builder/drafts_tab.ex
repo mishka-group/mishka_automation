@@ -31,12 +31,18 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
   alias Phoenix.LiveView.JS
 
-  @names [prefix: "wd", filters: [:workflow]]
+  require Ash.Query
+
+  @names [prefix: "wd"]
 
   @doc """
   Saves the builder's draft as the named draft `name` (the drafts tab's `run`): over the draft
   `replace` when it is given, else as a new one, or `{:clash, …}` when the workflow already has a
   draft of that name.
+
+  `replace` must be one of the open workflow's drafts: any other id, of another workflow of the
+  same site too, answers "That draft is gone." and nothing is written. Save as a copy (`fork`)
+  is held the same way by `MishkaAutomation.Resources.Changes.ForkDraft`.
   """
   @spec save(map()) :: {:ok, map()} | {:clash, map()} | {:error, String.t()}
   def save(%{name: name, replace: replace, document: document, ctx: %{id: id, actor: actor}}) do
@@ -49,10 +55,13 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     end
   end
 
-  defp written(_workflow, {_name, replace}, draft, opts) when is_binary(replace) do
+  defp written(workflow, {_name, replace}, draft, opts) when is_binary(replace) do
     case Ash.get(WorkflowDraft, replace, opts) do
-      {:ok, named} -> named |> MishkaAutomation.replace_named_draft(draft, opts) |> said()
-      {:error, error} -> said({:error, error})
+      {:ok, %WorkflowDraft{workflow_id: id} = named} when id == workflow.id ->
+        named |> MishkaAutomation.replace_named_draft(draft, opts) |> said()
+
+      _gone ->
+        {:error, gone()}
     end
   end
 
@@ -70,10 +79,12 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     end
   end
 
+  defp gone, do: gettext("That draft is gone.")
+
   defp said({:ok, saved}), do: {:ok, saved}
 
   defp said({:error, error}),
-    do: {:error, MishkaGervaz.Errors.format_flash_message(error, WorkflowDraft)}
+    do: {:error, MishkaGervaz.Errors.extract_error_message(error, WorkflowDraft)}
 
   @impl true
   def update(assigns, socket) do
@@ -85,8 +96,14 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     {:ok, new_socket}
   end
 
-  defp url_state(id) do
-    UrlNames.decode(%{"workflow" => id}, Routes.builder_path(id), WorkflowDraft, @names)
+  @doc """
+  The drafts table's url state for the workflow `id`: its address is the builder's, so its
+  `path_params` carry the open workflow's `:workflow_id`, which `scoped/2` and `deletable/2` hold
+  the table to.
+  """
+  @spec url_state(String.t()) :: map()
+  def url_state(id) do
+    UrlNames.decode(%{}, Routes.builder_path(id), WorkflowDraft, @names)
   end
 
   @impl true
@@ -95,7 +112,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
 
     outcome =
       with {:ok, workflow} <- Publishing.workflow(workflow_id, actor) do
-        MishkaAutomation.fork_draft(id, actor: actor, tenant: workflow.site_id)
+        MishkaAutomation.fork_draft(id, workflow.id, actor: actor, tenant: workflow.site_id)
       end
 
     case outcome do
@@ -106,10 +123,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
         )
 
       {:error, error} ->
-        KindHost.flash(
-          :error,
-          MishkaGervaz.Errors.format_flash_message(error, WorkflowDraft)
-        )
+        KindHost.flash(:error, MishkaGervaz.Errors.extract_error_message(error, WorkflowDraft))
     end
 
     {:noreply, socket}
@@ -142,6 +156,28 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
       />
     </div>
     """
+  end
+
+  @doc """
+  The drafts table's `on_load`: only the open workflow's drafts, the `:workflow_id` of the
+  builder's address the table was given (never a value the page sends).
+  """
+  @spec scoped(Ash.Query.t(), map()) :: {:cont, Ash.Query.t()}
+  def scoped(query, %{path_params: %{workflow_id: id}}),
+    do: {:cont, Ash.Query.set_argument(query, :workflow_id, id)}
+
+  def scoped(query, _state), do: {:cont, Ash.Query.filter(query, false)}
+
+  @doc """
+  The drafts table's `before_delete`: only a draft of the open workflow is deleted. Any other id,
+  of another workflow of the same site too, answers "That draft is gone." and nothing is deleted.
+  """
+  @spec deletable(struct() | nil, map()) :: :ok | {:halt, {:error, String.t()}}
+  def deletable(%WorkflowDraft{workflow_id: id}, %{path_params: %{workflow_id: id}}), do: :ok
+
+  def deletable(_draft, _state) do
+    KindHost.flash(:error, gone())
+    {:halt, {:error, gone()}}
   end
 
   @doc "A draft's row: its name, then who wrote it last and when."

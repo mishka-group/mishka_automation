@@ -13,6 +13,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   (`MishkaAutomation.Workflow.GroupRules.resolve/3`), and the pipes that leave it: each one's
   condition, the group it goes to, and a loop's cap, which is changed here within the app's
   ceiling. "+ Add a condition and a pipe" and "+ Add a loop" open their forms on this group.
+
+  The form keeps what it was started with while its own changes are typed and saved. A group
+  nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live document,
+  so "Inside group" names the group it is in now, and so does another snapshot on the canvas
+  (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that version's rules.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -21,7 +26,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   alias MishkaAutomation.{Defaults, Plugins}
   alias MishkaAutomation.Workflow.GroupRules
-  alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail}
+  alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
 
   @impl true
@@ -50,14 +55,13 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   defp chosen(_session), do: nil
 
   defp keep_defaults(%{assigns: %{group: nil}} = socket), do: assign(socket, :kept, nil)
-  # The form keeps what it was started with while its own changes are typed and saved, but a
-  # group nested or taken out elsewhere (a drag on the canvas, undo) starts it again on the live
-  # document, so "Inside group" names the group it is in now.
+
   defp keep_defaults(
          %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
            socket
        ) do
-    case kept.parent == group.parent and kept.parents == parents(session.document, group) do
+    case kept.parent == group.parent and kept.parents == parents(session.document, group) and
+           kept.looked == Snapshot.looked(session) do
       true -> socket
       false -> socket |> assign(:kept, nil) |> keep_defaults()
     end
@@ -77,6 +81,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         mode: data["mode"] || "in_order",
         parent: group.parent,
         parents: parents(session.document, group),
+        looked: Snapshot.looked(session),
         items: rules["items"],
         on_failure: rules["on_failure"],
         join: rules["join"],

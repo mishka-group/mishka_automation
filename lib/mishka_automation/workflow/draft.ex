@@ -35,6 +35,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
   group, so a loop is capped where the Definition looks for it.
 
+  An in-order group whose failure rule carries on sends a member that failed for good to the next
+  member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
+  leads the last member's failure.
+
   The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
   person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
   from a published version.
@@ -179,9 +183,9 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
 
       field :max_visits, integer(),
-        derives: "validate(optional=[integer, min_len=1, max_len=100])",
+        derives: "validate(optional=[integer])",
         doc:
-          "How many times a run may take it; every loop needs it. The app's loop ceiling (5 unless the config says) is checked when it is published."
+          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
       field :at_cap, String.t(),
         default: "pipe",
@@ -432,7 +436,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp pipe_error(pipe, n, by_key, filled),
     do:
-      loop_error(pipe, n, loop_ceiling()) || child_error(pipe, n, by_key) ||
+      loop_error(pipe, n, Defaults.loop_ceiling()) || child_error(pipe, n, by_key) ||
         joins_error(pipe, n, by_key, filled)
 
   defp child_error(pipe, n, by_key) do
@@ -444,8 +448,9 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp loop_error(%{max_visits: visits}, n, max) when is_integer(visits) and visits > max,
-    do: error(:pipes, gettext("A loop may go round at most %{max} times.", max: max), pipe: n)
+  defp loop_error(%{max_visits: visits}, n, max)
+       when is_integer(visits) and (visits < 1 or visits > max),
+       do: error(:pipes, gettext("A loop goes round from 1 to %{max} times.", max: max), pipe: n)
 
   defp loop_error(_pipe, _n, _max), do: nil
 
@@ -461,7 +466,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
         message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
-        error(:pipes, message, pipe: n)
+        error(:pipes, message, pipe: n, group: empty)
 
       unanswered?(pipe.condition) ->
         error(:pipes, gettext("Say what the value is compared with."), pipe: n)
@@ -473,11 +478,6 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp child?(%{parent: parent}) when is_binary(parent), do: true
   defp child?(_group), do: false
-
-  defp loop_ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
-  end
 
   defp unanswered?(%{is: "empty"}), do: false
   defp unanswered?(%{compared_with: with}) when with in [nil, ""], do: true
@@ -696,7 +696,6 @@ defmodule MishkaAutomation.Workflow.Draft do
          :skip <- rule.chain() do
       links = Enum.map(part.members, &Parts.link/1)
       targets = pipe_targets(group, part, pipes, by_key)
-      # an "If it fails" pipe already leads the last member's failure
       after_last = if targets.error_pipe, do: nil, else: targets.carry_on
       nexts = Enum.map(Enum.drop(links, 1), & &1.entry) ++ [after_last]
 

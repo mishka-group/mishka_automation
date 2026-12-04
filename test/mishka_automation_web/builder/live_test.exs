@@ -78,17 +78,22 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert opts[:edge][:corner] == 2
   end
 
-  test "the run log at the foot of the canvas leads a workflow that never ran to the sandbox" do
+  test "the run log at the foot of the canvas starts the Preview for a workflow that never ran" do
     html =
       render_component(&MishkaAutomationWeb.Builder.RunLog.foot/1,
         overlay: %{shown?: true, run: nil},
         session: %{resource_id: "wf-1"}
       )
 
-    link = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=run-log-try]")
+    doc = LazyHTML.from_fragment(html)
+    link = LazyHTML.query(doc, "[data-testid=run-log-try]")
 
-    assert LazyHTML.attribute(link, "href") == ["/admin/dashboard/automation/workflows/wf-1"]
+    assert LazyHTML.attribute(link, "phx-click") == ["preview_toggle"]
+    assert LazyHTML.attribute(link, "href") == []
     assert LazyHTML.text(link) =~ "Try it"
+
+    line = LazyHTML.query(doc, "[data-testid=run-log-line]")
+    assert LazyHTML.attribute(line, "title") == [String.trim(LazyHTML.text(line))]
   end
 
   test "a workflow that never ran opens with no run", %{ctx: ctx} do

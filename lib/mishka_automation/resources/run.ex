@@ -49,17 +49,11 @@ defmodule MishkaAutomation.Run do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunAdmin,
-      # Track 0
       MishkaAutomation.Resources.Fragments.RunNumber,
-      # Track H
       MishkaAutomation.Resources.Fragments.SiteSwitch,
-      # Track X
       MishkaAutomation.Resources.Fragments.RunJournal,
-      # Track A
       MishkaAutomation.Resources.Fragments.RunsAdmin,
-      # Track B
       MishkaAutomation.Resources.Fragments.RunPage,
-      # Track E
       MishkaAutomation.Resources.Fragments.RunTriggerStart
     ]
 
@@ -83,7 +77,6 @@ defmodule MishkaAutomation.Run do
       reference :workflow, on_delete: :delete
       reference :version, on_delete: :nilify
       reference :started_by, on_delete: :nilify
-      # Track B
       reference :stopped_by, on_delete: :nilify
       reference :restarted_from, on_delete: :nilify
     end

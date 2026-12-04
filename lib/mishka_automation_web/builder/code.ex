@@ -14,12 +14,23 @@ defmodule MishkaAutomationWeb.Builder.Code do
     2. `MishkaAutomation.Workflow.Draft.builder/1`, the guarded shape the workflow keeps, whose
        errors name their group, step or pipe;
     3. the rules the canvas itself never breaks: every step type is installed, a step's settings
-       the text changed build with the step type's own settings, and every loop has a cap;
+       the text changed build with the step type's own settings, and every loop has a cap. A ring
+       of pipes none of which has `max_visits` is named on the pipe the text added that closes it,
+       else on the pipe that goes back in the flow's order (groups in their order, pipes in
+       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`. A step the text
+       adds (or whose type it changes) must be one the person's library offers
+       (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` with the editor's ctx), as a paste or a
+       duplicate must, so a step type switched off for the site, or one another extension keeps
+       from them, is not typed in;
     4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
-       the text gives no place goes to the right of the others.
+       the text gives no place goes to the right of the groups that have one, each a column
+       further, at the height of the highest.
 
   Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
-  `"key"` or its pipe's `"from"`, found in the text) and the part of the canvas it names. What
+  `"key"` or its pipe's `"from"` after `"pipes"`, found in the text) and the part of the canvas
+  it names. A part is named by its id or key, or by its place from 1. Each line of the text is
+  read with one fixed pattern, so no pattern is ever made from the text. The
+  sentence never repeats the line: the builder's row says "Line 14" beside it. What
   the draft would not publish with (a step not set up yet, a group with no way in) is not a
   finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
 
@@ -33,8 +44,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.{Defaults, StepTypes}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilderWeb.Live.KindParts
 
   @first ~w(id key name type group from to on label tone meta trigger inputs limits groups steps pipes)
   @air 330
@@ -49,11 +61,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
   """
   @spec from_code(String.t(), map(), map()) ::
           {:ok, map()} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
-  def from_code(text, document, _ctx) when is_binary(text) do
+  def from_code(text, document, ctx) when is_binary(text) do
     with {:ok, data} <- decode(text),
          {:ok, _built} <- shaped(data, text),
-         :ok <- installed(data, text, Document.to_draft(document)),
-         :ok <- capped(data, text) do
+         current = Document.to_draft(document),
+         :ok <- installed(data, text, current),
+         :ok <- offered(data, text, current, ctx),
+         :ok <- capped(data, text, current) do
       graph(data, text)
     end
   end
@@ -72,22 +86,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
     message =
       case {token, position >= byte_size(text)} do
         {nil, true} ->
-          gettext(
-            "Line %{line}: the code ends before it is closed. A closing bracket or quote is missing.",
-            line: line
-          )
+          gettext("The code ends before it is closed. A closing bracket or quote is missing.")
 
         {nil, false} ->
-          gettext(
-            "Line %{line}: this is not JSON from here on. A word needs quotes, or a value is missing.",
-            line: line
-          )
+          gettext("This is not JSON from here on. A word needs quotes, or a value is missing.")
 
         {token, _inside} ->
-          gettext("Line %{line}: a comma or a closing bracket is missing before %{token}.",
-            line: line,
-            token: token
-          )
+          gettext("A comma or a closing bracket is missing before %{token}.", token: token)
       end
 
     finding(message, line)
@@ -125,6 +130,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
     finding(message, line_of(text, "id", id), {:node, id})
   end
 
+  defp located(%{"pipe" => n, "group" => key} = problem, _data, text) when is_integer(n),
+    do: finding(problem["message"], line_of(text, "key", key), {:container, key})
+
   defp located(%{"group" => group} = problem, data, text) do
     item = part_of(data, "groups", group, "key")
     key = item["key"] || to_string(group)
@@ -143,7 +151,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     finding(problem["message"], line_of(text, field, nil), nil)
   end
 
-  # A part named by its id or key, or by its place from 1.
   defp part_of(data, list, n, _key) when is_integer(n),
     do: data |> items(list) |> Enum.at(n - 1) |> plain_map()
 
@@ -167,8 +174,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # A step whose type is not installed cannot be drawn, and a step whose settings the text
-  # changed builds them with its step type, as its Setup form does.
   defp installed(data, text, current) do
     before = Map.new(current["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
@@ -182,6 +187,40 @@ defmodule MishkaAutomationWeb.Builder.Code do
       found -> {:error, found}
     end
   end
+
+  defp offered(data, text, current, ctx) do
+    kept = current |> items("steps") |> MapSet.new(&{&1["id"], &1["type"]})
+    types = palette_types(ctx)
+
+    found =
+      for %{"type" => type} = step <- items(data, "steps"),
+          not MapSet.member?(kept, {step["id"], type}),
+          not MapSet.member?(types, to_string(type)),
+          do:
+            finding(
+              gettext(~s(Step "%{name}": a %{type} step cannot be added here.),
+                name: step["name"] || step["id"],
+                type: type
+              ),
+              line_of(text, "id", step["id"]),
+              {:node, step["id"]}
+            )
+
+    case found do
+      [] -> :ok
+      found -> {:error, found}
+    end
+  end
+
+  defp palette_types(%{actor: _actor} = ctx) do
+    for {_tab, _label, entries} <- KindParts.palette(WorkflowKind, ctx),
+        entry <- entries,
+        type = entry.config[:type],
+        into: MapSet.new(),
+        do: to_string(type)
+  end
+
+  defp palette_types(_ctx), do: MapSet.new()
 
   defp step_problem(%{"type" => type} = step, before) do
     name = step["name"] || step["id"]
@@ -227,49 +266,85 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # Every loop needs a cap: a ring of pipes none of which has `max_visits` is refused on the pipe
-  # that closes it.
-  defp capped(data, text) do
-    pipes =
+  defp capped(data, text, current) do
+    uncapped =
       data
       |> items("pipes")
       |> Enum.with_index(1)
-      |> Enum.filter(fn {pipe, _n} -> is_map(pipe) and is_nil(pipe["max_visits"]) end)
+      |> Enum.filter(fn {pipe, _n} -> uncapped?(pipe) end)
 
-    case Enum.find(pipes, fn {pipe, n} -> closes_ring?(pipe, n, pipes) end) do
+    next = Enum.group_by(uncapped, fn {pipe, _n} -> pipe["from"] end)
+    leads = Map.new(next, fn {from, pipes} -> {from, Enum.map(pipes, &elem(&1, 0)["to"])} end)
+    kept = current |> items("pipes") |> MapSet.new(&{&1["from"], &1["to"]})
+
+    added =
+      Enum.find(uncapped, fn {pipe, _n} ->
+        not MapSet.member?(kept, {pipe["from"], pipe["to"]}) and
+          Document.leads_to?(leads, pipe["to"], pipe["from"])
+      end)
+
+    roots = Enum.map(items(data, "groups"), &plain_map(&1)["key"]) ++ Map.keys(next)
+
+    case added || back_pipe(next, roots) do
       nil ->
         :ok
 
       {pipe, n} ->
-        max = loop_ceiling()
-
         message =
           gettext(
             ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 1 to %{max}.),
             n: n,
             to: pipe["to"],
-            max: max
+            max: Defaults.loop_ceiling()
           )
 
         {:error, [finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})]}
     end
   end
 
-  defp closes_ring?(%{"from" => from, "to" => to}, n, pipes) when from != to do
-    next =
-      pipes
-      |> Enum.reject(fn {_pipe, m} -> m == n end)
-      |> Enum.group_by(fn {pipe, _m} -> pipe["from"] end, fn {pipe, _m} -> pipe["to"] end)
+  defp uncapped?(%{"from" => from, "to" => to} = pipe) when from != to,
+    do: is_nil(pipe["max_visits"])
 
-    Document.leads_to?(next, to, from)
+  defp uncapped?(_pipe), do: false
+
+  defp back_pipe(next, roots) do
+    roots
+    |> Enum.reduce_while(%{}, fn root, done ->
+      case walk(next, root, %{}, done) do
+        {:ring, pipe} -> {:halt, {:ring, pipe}}
+        {:done, done} -> {:cont, done}
+      end
+    end)
+    |> case do
+      {:ring, pipe} -> pipe
+      _done -> nil
+    end
   end
 
-  defp closes_ring?(_pipe, _n, _pipes), do: false
-
-  defp loop_ceiling do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
-    min(max, hard)
+  defp walk(next, key, path, done) do
+    case Map.has_key?(done, key) do
+      true -> {:done, done}
+      false -> walked(next, key, Map.put(path, key, true), done)
+    end
   end
+
+  defp walked(next, key, path, done) do
+    next
+    |> Map.get(key, [])
+    |> Enum.reduce_while({:done, done}, fn {pipe, _n} = found, {:done, done} ->
+      case Map.has_key?(path, pipe["to"]) do
+        true -> {:halt, {:ring, found}}
+        false -> went(walk(next, pipe["to"], path, done))
+      end
+    end)
+    |> case do
+      {:done, done} -> {:done, Map.put(done, key, true)}
+      ring -> ring
+    end
+  end
+
+  defp went({:ring, _pipe} = ring), do: {:halt, ring}
+  defp went({:done, _done} = done), do: {:cont, done}
 
   defp graph(data, text) do
     attrs = data |> placed() |> Document.to_graph()
@@ -299,8 +374,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # A group the text gives no place goes to the right of the groups that have one, each a column
-  # further, at the height of the highest; the rest keep theirs.
   defp placed(data) do
     groups = items(data, "groups")
 
@@ -538,8 +611,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp finding(message, line, target \\ nil), do: %{message: message, line: line, target: target}
 
-  # The line where `"key": "value"` stands in the text (any value when `value` is nil), or nil.
-  # Each line is read with one fixed pattern, so no pattern is made from the text.
   defp line_of(_text, _key, ""), do: nil
 
   defp line_of(text, key, value) do
@@ -559,7 +630,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  # The line of the `n`th pipe's `"from"` after `"pipes"`.
   defp pipe_line(text, n) do
     with [{start, _length}] <- Regex.run(~r/"pipes"\s*:/, text, return: :index),
          rest = binary_part(text, start, byte_size(text) - start),

@@ -48,6 +48,10 @@ defmodule MishkaAutomation.StepTypes.Approval do
   def label, do: gettext("Ask for approval")
 
   @impl MishkaAutomation.StepType
+  @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."
+  def setup_form, do: MishkaAutomation.Builder.AskSetup
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Stops until a person approves or rejects.")
 
   @impl MishkaAutomation.StepType

@@ -39,6 +39,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       design draws a toggle as a card holding its label and note, a level as a row of plain cards,
       and a pick of people as chips. The stock ones are a bare switch under a label, a segmented
       bar and a column of checkboxes.
+    * `multi_select/1` when read-only: the picks as plain chips; the stock picker keeps its search
+      box and its remove buttons even when it is disabled.
     * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
@@ -519,6 +521,44 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def checkbox(assigns), do: super(assigns)
+
+  @doc """
+  A `:relation` field's search-and-pick list (`mode :search_multi`) made read-only (`disabled`,
+  the field's `readonly`): its picks as plain chips, with no search box, no remove and no hidden
+  value, so a form that only shows something, such as a snapshot the builder looks at, offers no
+  change. An enabled one is the stock picker.
+  """
+  def multi_select(%{disabled: true} = assigns) do
+    picked =
+      Map.new(assigns[:selected_options] || [], fn {label, value} -> {to_string(value), label} end)
+
+    assigns =
+      assigns
+      |> assign(:picked, Enum.map(assigns[:selected] || [], &Map.get(picked, to_string(&1), &1)))
+      |> assign_new(:table_id, fn -> nil end)
+      |> assign_new(:filter_name, fn -> assigns[:name] end)
+
+    ~H"""
+    <div
+      id={"multi-select-#{@table_id}-#{@filter_name}"}
+      data-role="gervaz-multi-selected"
+      data-readonly="true"
+      class="flex flex-wrap gap-[6px] py-1"
+    >
+      <span :if={@picked == []} class="text-[12px] font-medium text-[#6f6d68]">
+        {gettext("No one picked")}
+      </span>
+      <span
+        :for={label <- @picked}
+        class="inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#f7f6f3] px-[9px] py-[3px] text-[11px] font-semibold text-[#5c5a54]"
+      >
+        {label}
+      </span>
+    </div>
+    """
+  end
+
+  def multi_select(assigns), do: super(assigns)
 
   # The assigns a one-of-many control reads, with the stock defaults.
   defp choice_assigns(assigns) do
