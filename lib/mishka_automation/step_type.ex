@@ -148,10 +148,18 @@ defmodule MishkaAutomation.StepType do
   """
   @callback output() :: module()
 
+  @doc """
+  The settings a new step of this type starts with in the Builder, with string keys, so a step
+  dropped on the canvas is as close to ready as it can be: a question starts with one answer
+  field. Without it a new step starts with no settings.
+  """
+  @callback seed() :: map()
+
   @doc false
   @callback __step_type__() :: map()
 
-  @optional_callbacks check_settings: 1,
+  @optional_callbacks seed: 0,
+                      check_settings: 1,
                       setup_keys: 1,
                       labels: 0,
                       setup_form: 0,
@@ -278,6 +286,15 @@ defmodule MishkaAutomation.StepType do
   @spec failures(info() | map()) :: [String.t()]
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
+
+  @doc "The settings a new step of the type `module` starts with: its `seed/0`, else none."
+  @spec seed(module()) :: map()
+  def seed(module) do
+    case function_exported?(module, :seed, 0) do
+      true -> module.seed()
+      false -> %{}
+    end
+  end
 
   @doc "Everything about one step type, with its label and description in the current locale."
   @spec info(module()) :: info()

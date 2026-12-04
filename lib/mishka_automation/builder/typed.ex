@@ -121,7 +121,12 @@ defmodule MishkaAutomation.Builder.Typed do
 
     named = Enum.reject(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
 
-    put(id, ["settings"], Map.put(rest, "answered_by", Enum.uniq(named ++ picked)))
+    settings =
+      rest
+      |> Map.put("answered_by", Enum.uniq(named ++ picked))
+      |> with_form(values, was)
+
+    put(id, ["settings"], settings)
   end
 
   def ops(MishkaAutomation.Builder.ConditionSetup, id, values, _defaults) do
@@ -226,21 +231,23 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def setup_values(MishkaAutomation.Builder.AskSetup, settings) do
-    ids =
-      for "user:" <> id <- List.wrap(texts(settings)["answered_by"]), do: id
+    settings = texts(settings)
+    ids = for "user:" <> id <- List.wrap(settings["answered_by"]), do: id
+    fields = settings |> Map.get("form") |> form_fields()
 
-    %{answered_by: ids}
+    %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
   end
 
   def setup_values(_form, _settings), do: %{}
 
   @doc """
   The keys of the Setup of a step that asks a person (`MishkaAutomation.Builder.AskSetup`): its
-  `setup_keys/1` but `answered_by`, which the form's people picker holds.
+  `setup_keys/1` but `answered_by`, which the form's people picker holds, and `form`, which a
+  question builds field by field (`form_fields`) and an approval never has.
   """
   @spec ask_keys(map()) :: [keyword()]
   def ask_keys(defaults),
-    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] == :answered_by))
+    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] in [:answered_by, :form]))
 
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
@@ -270,6 +277,54 @@ defmodule MishkaAutomation.Builder.Typed do
     Enum.map(keys, fn key ->
       Keyword.update(key, :label, nil, &Map.get(labels, key[:name], &1))
     end)
+  end
+
+  # A question's form from the rows of its field builder, each with a name; a step that sends no
+  # rows (an approval) keeps the form it had.
+  defp with_form(settings, %{"form_fields" => rows}, _was) do
+    fields =
+      rows
+      |> rows()
+      |> Enum.map(&form_field/1)
+      |> Enum.reject(&is_nil/1)
+
+    Map.put(settings, "form", %{"fields" => fields})
+  end
+
+  defp with_form(settings, _values, %{"form" => form}) when not is_nil(form),
+    do: Map.put(settings, "form", form)
+
+  defp with_form(settings, _values, _was), do: settings
+
+  defp form_field(%{} = row) do
+    case blank(row["name"]) do
+      nil ->
+        nil
+
+      name ->
+        %{
+          "name" => String.trim(name),
+          "label" => blank(row["label"]) || String.trim(name),
+          "type" => blank(row["type"]) || "string",
+          "required" => row["required"] in [true, "true", "on"]
+        }
+    end
+  end
+
+  defp form_field(_row), do: nil
+
+  defp form_fields(%{} = form), do: form |> texts() |> Map.get("fields") |> List.wrap()
+  defp form_fields(_none), do: []
+
+  defp form_row(%{} = field) do
+    field = texts(field)
+
+    %{
+      "name" => field["name"],
+      "label" => field["label"],
+      "type" => field["type"] || "string",
+      "required" => field["required"] == true
+    }
   end
 
   # A group goes inside the group chosen, or back on the canvas when none is.
@@ -393,8 +448,10 @@ defmodule MishkaAutomation.Builder.AskSetup do
   @moduledoc """
   The Setup of a step that asks a person (`MishkaAutomation.StepTypes.Approval`,
   `MishkaAutomation.StepTypes.Question`): "Who answers its cards", a gervaz search combobox of
-  people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, saved
-  as you type (`MishkaAutomation.Builder.Typed`).
+  people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, and
+  for a question the form a person fills in, built field by field (a name, a label, a type and
+  whether it is required; added and removed row by row, as a Choose a path step's rules are),
+  saved as you type (`MishkaAutomation.Builder.Typed`).
 
   The picker searches a page of people at a time by email (`people/2`): the people of the
   workflow's site (`defaults`, `site_id`), the person on the page, and, for a master, the masters.
@@ -456,6 +513,63 @@ defmodule MishkaAutomation.Builder.AskSetup do
             label fn -> dgettext("mishka_gervaz", "What it does") end
           end
         end
+
+        field :form_fields, :nested do
+          visible &AskSetup.question?/1
+          readonly &AskSetup.looking?/1
+
+          row_label fn _field, index ->
+            dgettext("mishka_gervaz", "Field %{n}", n: index + 1)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The form a person fills in") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a field") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The answer is the run's output under each field's name: small letters, digits and _."
+              )
+            end
+          end
+
+          nested_field :name, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Name") end
+              placeholder "answer"
+            end
+          end
+
+          nested_field :label, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Label") end
+            end
+          end
+
+          nested_field :type, :select do
+            options [
+              {dgettext_noop("mishka_gervaz", "Short text"), "string"},
+              {dgettext_noop("mishka_gervaz", "Long text"), "text"},
+              {dgettext_noop("mishka_gervaz", "Whole number"), "integer"},
+              {dgettext_noop("mishka_gervaz", "Number"), "float"},
+              {dgettext_noop("mishka_gervaz", "Yes or no"), "boolean"},
+              {dgettext_noop("mishka_gervaz", "Date"), "date"},
+              {dgettext_noop("mishka_gervaz", "Date and time"), "datetime"}
+            ]
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Type") end
+            end
+          end
+
+          nested_field :required, :checkbox do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Required") end
+            end
+          end
+        end
       end
 
       hooks do
@@ -484,6 +598,11 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
   def people(query, _state), do: Ash.Query.filter(query, false)
 
+  @doc "Whether the form is a question's, which builds its form field by field."
+  @spec question?(map()) :: boolean()
+  def question?(%{defaults: %{step_type: MishkaAutomation.StepTypes.Question}}), do: true
+  def question?(_state), do: false
+
   @doc "Whether the form shows a snapshot the builder only looks at: then nothing in it changes."
   @spec looking?(map()) :: boolean()
   def looking?(%{defaults: %{looked: looked}}) when is_binary(looked), do: true
@@ -493,7 +612,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
     defaults [:read]
 
     create :keep do
-      accept [:answered_by, :settings]
+      accept [:answered_by, :settings, :form_fields]
       manual Typed.Kept
     end
   end
@@ -502,6 +621,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
     uuid_primary_key :id
     attribute :answered_by, {:array, :string}, public?: true
     attribute :settings, :map, public?: true
+    attribute :form_fields, {:array, :map}, public?: true, default: []
   end
 end
 

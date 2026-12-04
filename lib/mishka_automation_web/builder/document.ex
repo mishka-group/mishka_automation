@@ -755,16 +755,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def new_node(%{type: type} = entry, document, _ctx) do
     case StepTypes.fetch(type) do
-      {:ok, _module} ->
+      {:ok, module} ->
+        settings = MishkaAutomation.StepType.seed(module)
+
         {:ok,
          %{
            "id" => step_id(type, document),
            "type" => type,
            "label" => entry[:label] || type,
-           "line" => Library.line(%{"type" => type, "settings" => %{}}),
+           "line" => Library.line(%{"type" => type, "settings" => settings}),
            "icon" => Library.icon(type),
            "tone" => Library.tone(type),
-           "data" => %{"settings" => %{}, "retry" => %{}}
+           "data" => %{"settings" => settings, "retry" => %{}}
          }}
 
       :error ->
