@@ -172,8 +172,13 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 
-    assert [%{node: "a", group: "People"}, %{node: "b"}] =
+    assert [
+             %{node: "a", group: "People", message: "Approve: Someone answers its cards"},
+             %{node: "b"}
+           ] =
              ruled(Audit.findings(doc, ctx(ctx)), "answers")
+
+    refute Enum.any?(Audit.findings(doc, ctx(ctx)), &(&1.message =~ "Answered by"))
 
     assert {:ops, ops, "Fixed: you answer the cards of 2 steps"} =
              Audit.fix("answers", "me", [{:node, "a"}, {:node, "b"}], doc, ctx(ctx))

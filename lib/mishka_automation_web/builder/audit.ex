@@ -70,13 +70,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.reject(&(&1.rule == "empty_group"))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
+    to_do = Publishing.findings(draft, ctx)
+
     own =
-      found ++
+      unasked(found, to_do) ++
         empty_groups(document) ++
-        Publishing.findings(draft, ctx) ++
-        outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
+        to_do ++ outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
 
     checklist(own) ++ own
+  end
+
+  # A step that asks a person and names nobody is one finding, "Someone answers its cards" with
+  # its fix, not that one and its setting's own "Answered by is required." too.
+  defp unasked(found, to_do) do
+    asked = for %{rule: "answers", node: node} <- to_do, into: MapSet.new(), do: node
+    Enum.reject(found, &(&1.rule == "answers" and MapSet.member?(asked, &1[:node])))
   end
 
   # The draft's problems with the rule each error names (`Draft`'s and `Definition`'s errors carry
@@ -140,6 +148,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp rule(%{"rule" => rule} = problem, at) when is_binary(rule), do: refined(rule, problem, at)
   defp rule(%{"warning" => true}, _at), do: "retry_permanent"
+
+  defp rule(%{"step" => step, "field" => "answered_by"}, _at) when is_binary(step),
+    do: "answers"
 
   defp rule(%{"step" => step, "field" => field}, _at)
        when is_binary(step) and field not in ~w(steps groups pipes),
@@ -277,6 +288,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     })
   end
+
+  defp described(found, "answers", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: people_group(),
+        detail: gettext("Only the people it names may answer its card."),
+        suggestion: gettext("Name a person or a role in Who answers."),
+        fixes: []
+      })
 
   defp described(found, rule, _problem, _at) when rule in ["step", "step_check", "no_steps"],
     do: Map.merge(found, %{group: steps_group(), fixes: []})
