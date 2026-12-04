@@ -9,8 +9,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
   alias MishkaAutomation.Workflow
   import Phoenix.LiveViewTest
 
-  alias MishkaAutomationWeb.Builder.{Document, PublishRail}
-  alias MishkaCmsBuilder.Graph
+  alias MishkaAutomationWeb.Builder.FormWindow
 
   @draft %{
     "trigger" => %{"type" => "manual"},
@@ -94,64 +93,40 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     assert [%{"id" => "wait"}] = draft["steps"]
   end
 
-  test "the Publish tab is the checks and one button that asks the builder to publish", ctx do
-    {:ok, %{document: graph}} = Document.load(%{id: ctx.workflow.id, actor: ctx.admin})
+  test "the publish window says what a publish does and whether a run is in flight", ctx do
+    html = publish_window(ctx)
+    assert html =~ "Publish v1"
+    assert html =~ "No run is in flight. New runs use v1 at once."
+    assert html =~ "never edited after it is published"
 
-    html =
-      render_component(PublishRail,
-        id: "publish",
-        session: %{document: graph, resource_id: ctx.workflow.id},
-        current_user: ctx.admin
+    tried(ctx)
+
+    {:ok, _live} =
+      MishkaAutomation.go_live(ctx.workflow, %{note: "One"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
       )
 
-    assert html =~ "Before you publish v1"
-    assert html =~ ~s(phx-click="stage_publish")
-    refute html =~ "version-row"
-    refute html =~ "roll-back"
-  end
-
-  test "a project editor sees the checks but no Publish, and may save a named draft", ctx do
-    {:ok, %{document: graph}} = Document.load(%{id: ctx.workflow.id, actor: ctx.admin})
-
-    editor =
-      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
-
-    MishkaAutomation.add_member!(
-      %{project_id: ctx.workflow.project_id, user_id: editor.id, role: :editor},
+    MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id},
       actor: ctx.admin,
       tenant: ctx.site.id
     )
 
-    html =
-      render_component(PublishRail,
-        id: "publish",
-        session: %{document: graph, resource_id: ctx.workflow.id},
-        current_user: editor
-      )
-
-    assert html =~ "Before you publish v1"
-    refute html =~ ~s(phx-click="stage_publish")
-    assert html =~ "A project publisher publishes it"
-    assert html =~ ~s(phx-click="draft_save_as")
+    assert publish_window(ctx) =~ "One run is in flight. It finishes on v1. New runs use v2."
   end
 
-  test "the checks read the draft: an outside step with nobody asked is a warning" do
-    {:ok, graph} =
-      Graph.builder(%{
-        containers: [%{id: "work", label: "Work"}],
-        nodes: [%{id: "fetch", container: "work", type: "http", label: "Fetch"}]
-      })
+  test "the in-flight line counts the runs that finish on the live version" do
+    assert FormWindow.Publish.flight(0, %{live: nil, next: 1}) =~ "New runs use v1 at once"
 
-    refute Enum.find(PublishRail.checks(graph, []), &(&1.title =~ "outside action")).ok?
+    assert FormWindow.Publish.flight(3, %{live: 2, next: 3}) ==
+             "3 runs are in flight. They finish on v2. New runs use v3."
+  end
 
-    person = %Graph.Node{id: "ok", container: "work", type: "approval", label: "Ok"}
-
-    assert Enum.find(
-             PublishRail.checks(%{graph | nodes: graph.nodes ++ [person]}, []),
-             &(&1.title =~ "outside action")
-           ).ok?
-
-    assert %{ok?: false, sub: "Set the address."} =
-             hd(PublishRail.checks(graph, [%{message: "Set the address.", node: "fetch"}]))
+  defp publish_window(ctx) do
+    render_component(FormWindow.Publish,
+      id: "publish",
+      session: %{resource_id: ctx.workflow.id},
+      current_user: ctx.admin
+    )
   end
 end
