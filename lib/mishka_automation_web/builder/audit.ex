@@ -4,41 +4,120 @@
 
 defmodule MishkaAutomationWeb.Builder.Audit do
   @moduledoc """
-  The workflow editor's Audit (`MishkaAutomationWeb.Builder.WorkflowKind`): the findings its
-  document's `problems/2` answers (`MishkaAutomationWeb.Builder.Document`), in the shape the
-  builder's Audit panel reads.
+  The workflow editor's Audit (`MishkaAutomationWeb.Builder.WorkflowKind`): every finding about
+  the open draft at once, each with the kind of finding it is (`rule`), the heading it sits under
+  (`group`), why it matters (`detail`), what to do (`suggestion`), the part it is about (`node`,
+  `container` or `edge`) and the fixes that clear it (`fixes`), in the shape of
+  `t:MishkaCmsCore.Builder.Kind.Document.problem/0`. The builder's Audit panel draws them; its
+  Fix buttons call `fix/5` through the document (`MishkaAutomationWeb.Builder.Document`).
+
+  ## Rules
+
+  | Rule | Level | Group | Fix |
+  |---|---|---|---|
+  | `step_setting`: a setting a step needs is empty or wrong | error | Steps | "Fill the default" when the setting has one |
+  | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
+  | `step_check`: the step type refuses its settings | error | Steps | — |
+  | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
+  | `no_steps`: the workflow has no step | error | Steps | — |
+  | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
+  | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
+  | `empty_group`: a group has no steps | error | Groups and pipes | "Remove the group" (never the first) |
+  | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
+  | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
+  | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
+  | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
+  | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
+  | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
+  | `sandbox`: never tried in the sandbox | note | Before you publish | "Try it now" (the Preview window) |
+  | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
+
+  "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
+  `:note` saying how many findings below hold them back: every step has what it needs, every
+  group has a way in and out, every loop has a cap, and no outside action goes without a person.
+
+  A fix is offered only when one small change a person can undo clears its finding (an op or a
+  few, one History row); a finding with none is chosen by its row, and the person fixes it in the
+  Inspector. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  findings of its own on `builder:audit:checks`.
+
+  The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
+  every one it can judge, not only the first. The `sandbox` row reads whether the workflow was
+  tried: one query when the editor has a workflow open (`ctx.id`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.{Defaults, StepTypes}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
 
   @doc """
-  Every finding of the workflow `document` (the builder's plain maps): what the draft's own check
-  refuses, pinned to the step, group or pipe it is about, then what stops a publish
-  (`MishkaAutomation.Builder.Publishing.findings/2`). Each is a
-  `MishkaCmsCore.Builder.Kind.Document` problem.
+  Every finding of the workflow `document` (the builder's plain maps): the four "Before you
+  publish" rows, the draft's own problems pinned to the step, group or pipe each is about, what
+  the Audit reads from the graph, and the open to-do items that stop a publish
+  (`MishkaAutomation.Builder.Publishing.findings/2`).
   """
-  @spec findings(map(), map()) :: [map()]
+  @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(document, ctx) do
     draft = Document.to_draft(document)
 
     found =
       draft
-      |> DraftChange.problems()
+      |> problems()
       |> pinned(document)
+      |> Enum.reject(&(&1.rule == "empty_group"))
+      |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
-    found ++ MishkaAutomation.Builder.Publishing.findings(draft, ctx)
+    own =
+      found ++
+        empty_groups(document) ++
+        Publishing.findings(draft, ctx) ++
+        outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
+
+    checklist(own) ++ own
+  end
+
+  # The draft's problems with the rule each error names (`Draft`'s and `Definition`'s errors carry
+  # it where they can); its warnings when it builds.
+  defp problems(draft) do
+    case Draft.definition(draft) do
+      {:ok, _definition} -> draft |> Draft.warnings() |> Enum.map(&warning/1)
+      {:error, errors} -> Enum.flat_map(errors, &listed/1)
+    end
+  end
+
+  defp warning(found),
+    do: found |> stringified() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
+
+  defp listed(error) do
+    rule = error[:rule]
+    Enum.map(DraftChange.listed([error]), &Map.put(&1, "rule", rule))
   end
 
   @doc """
   The draft's own problems (`MishkaAutomation.Resources.Changes.Draft.problems/1`, string or atom
-  keys) as findings pinned to the step, group or pipe of `document` each names, an `:error` each.
+  keys, as `save/2` hands them back) as findings pinned to the step, group or pipe of `document`
+  each names, with their rule, group, detail, suggestion and fixes. A problem that names no rule
+  (one stored on the workflow) gets the one its place says.
   """
-  @spec pinned([map()], map()) :: [map()]
+  @spec pinned([map()], map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def pinned(problems, document) do
-    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
-    steps = Map.new(document.nodes, &{field(&1, :id), field(&1, :label)})
+    at = places(document)
+
+    Enum.map(problems, fn problem ->
+      problem = stringified(problem)
+      rule = rule(problem, at)
+
+      %{message: problem["message"], level: level(problem), rule: rule}
+      |> pin(problem, at)
+      |> described(rule, problem, at)
+    end)
+  end
+
+  defp places(document) do
+    nodes = Map.new(document.nodes, &{field(&1, :id), &1})
 
     pipes =
       document.edges
@@ -46,13 +125,40 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.with_index(1)
       |> Map.new(fn {id, n} -> {n, id} end)
 
-    Enum.map(problems, fn problem ->
-      problem = stringified(problem)
-
-      %{message: problem["message"], level: :error}
-      |> pin(problem, %{names: names, steps: steps, pipes: pipes})
-    end)
+    %{
+      names: Map.new(document.containers, &{field(&1, :id), field(&1, :label)}),
+      nodes: nodes,
+      steps: Map.new(nodes, fn {id, node} -> {id, field(node, :label)} end),
+      pipes: pipes,
+      edges: Map.new(document.edges, &{field(&1, :id), &1}),
+      document: document
+    }
   end
+
+  defp level(%{"warning" => true}), do: :warning
+  defp level(_problem), do: :error
+
+  defp rule(%{"rule" => rule} = problem, at) when is_binary(rule), do: refined(rule, problem, at)
+  defp rule(%{"warning" => true}, _at), do: "retry_permanent"
+
+  defp rule(%{"step" => step, "field" => field}, _at)
+       when is_binary(step) and field not in ~w(steps groups pipes),
+       do: "step_setting"
+
+  defp rule(%{"step" => _step}, _at), do: "step"
+  defp rule(%{"pipe" => _pipe}, _at), do: "pipe"
+  defp rule(%{"group" => _group}, _at), do: "group"
+  defp rule(%{"field" => "steps"}, _at), do: "no_steps"
+  defp rule(_problem, _at), do: "draft"
+
+  defp refined("step_check", %{"step" => step}, at) do
+    case node_type(at, step) do
+      "question" -> "question_form"
+      _other -> "step_check"
+    end
+  end
+
+  defp refined(rule, _problem, _at), do: rule
 
   defp pin(found, %{"step" => step} = problem, %{steps: steps}) when is_binary(step) do
     found
@@ -82,7 +188,551 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp named(found, _problem, _name), do: found
 
+  defp described(found, "step_setting", problem, at) do
+    found
+    |> Map.merge(%{
+      group: steps_group(),
+      detail: gettext("A run cannot start this step until it is set."),
+      suggestion: gettext("Open the step and fill it in its setup.")
+    })
+    |> with_fixes(default_fix(problem, at))
+  end
+
+  defp described(found, "question_form", _problem, at) do
+    fixes =
+      case form_fields(at, found[:node]) do
+        [] -> [%{fix: "add_field", label: gettext("Add an answer field")}]
+        _fields -> []
+      end
+
+    found
+    |> Map.merge(%{
+      group: steps_group(),
+      detail:
+        gettext(
+          "A person answers a question through its form, and the run reads the answer from it."
+        ),
+      suggestion: gettext("Give its Form at least one field, and say what a timeout does.")
+    })
+    |> with_fixes(fixes)
+  end
+
+  defp described(found, "step_type", _problem, _at) do
+    found
+    |> Map.merge(%{
+      group: steps_group(),
+      detail: gettext("No installed extension runs this kind of step, so a run would stop here."),
+      suggestion: gettext("Install the extension it comes from, or remove the step.")
+    })
+    |> with_fixes([%{fix: "remove", label: gettext("Remove the step")}])
+  end
+
+  defp described(found, "unreached", problem, at) do
+    group = problem["group"] || node_group(at, found[:node])
+
+    found
+    |> then(&if(group, do: Map.put(&1, :container, group), else: &1))
+    |> Map.merge(%{
+      group: groups_group(),
+      detail: gettext("No pipe leads into its group, so a run never gets here."),
+      suggestion: gettext("Draw a pipe into its group, or remove what is not needed.")
+    })
+    |> with_fixes(connect_fix(at.document, group))
+  end
+
+  defp described(found, "loop_cap", _problem, _at) do
+    fixes =
+      case found[:edge] do
+        nil -> []
+        _edge -> [%{fix: "cap", label: gettext("Cap it at %{n}", n: loop_cap())}]
+      end
+
+    found
+    |> Map.merge(%{
+      group: groups_group(),
+      detail:
+        gettext("A loop goes round from 1 to %{max} times, so no run goes round forever.",
+          max: Defaults.loop_ceiling()
+        ),
+      suggestion: gettext("Give the loop a cap in the pipe's Inspector.")
+    })
+    |> with_fixes(fixes)
+  end
+
+  defp described(found, rule, _problem, _at) when rule in ["pipe_rule", "pipe_kind"] do
+    found
+    |> Map.merge(%{
+      group: groups_group(),
+      detail: pipe_detail(rule),
+      suggestion: gettext("Finish it in the pipe's Inspector, or make it always.")
+    })
+    |> with_fixes(always_fix(found))
+  end
+
+  defp described(found, "retry_permanent", _problem, _at) do
+    Map.merge(found, %{
+      group: groups_group(),
+      detail: gettext("A retry runs the whole group again, this step and its effect included."),
+      suggestion: gettext("Move the step to a group of its own, or turn the retry off."),
+      fixes: []
+    })
+  end
+
+  defp described(found, rule, _problem, _at) when rule in ["step", "step_check", "no_steps"],
+    do: Map.merge(found, %{group: steps_group(), fixes: []})
+
+  defp described(found, _rule, _problem, _at),
+    do: Map.merge(found, %{group: groups_group(), fixes: []})
+
+  defp pipe_detail("pipe_rule"),
+    do: gettext("Half a rule cannot be checked, so a run cannot tell which way to go.")
+
+  defp pipe_detail("pipe_kind"),
+    do: gettext("What the pipe holds does not fit the kind of pipe it is.")
+
+  defp with_fixes(found, fixes), do: Map.put(found, :fixes, fixes)
+
+  defp default_fix(%{"step" => step, "field" => key}, at) when is_binary(step) do
+    case setting_default(node_type(at, step), key) do
+      nil -> []
+      _default -> [%{fix: "default", label: gettext("Fill the default")}]
+    end
+  end
+
+  defp default_fix(_problem, _at), do: []
+
+  defp always_fix(%{edge: edge}) when is_binary(edge),
+    do: [%{fix: "always", label: gettext("Make it always")}]
+
+  defp always_fix(_found), do: []
+
+  defp connect_fix(_document, nil), do: []
+
+  defp connect_fix(document, group) do
+    case before(document, group) do
+      nil -> []
+      _from -> [%{fix: "connect", label: gettext("Connect it")}]
+    end
+  end
+
+  defp empty_groups(document) do
+    first = first_group(document)
+
+    for container <- document.containers,
+        id = field(container, :id),
+        empty?(document, id) do
+      %{
+        rule: "empty_group",
+        level: :error,
+        group: groups_group(),
+        container: id,
+        message: gettext("%{group} has no steps", group: field(container, :label) || id),
+        detail: gettext("A run that comes into this group finds nothing to do."),
+        suggestion: gettext("Add a step from the Library, or remove the group."),
+        fixes: remove_group_fix(id == first)
+      }
+    end
+  end
+
+  defp remove_group_fix(true), do: []
+  defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
+
+  defp empty?(document, id) do
+    not Enum.any?(document.nodes, &(field(&1, :container) == id and not trigger?(&1))) and
+      not Enum.any?(document.containers, &(field(&1, :parent) == id))
+  end
+
+  defp outside_unasked(document) do
+    steps = Enum.reject(document.nodes, &trigger?/1)
+
+    case Enum.any?(steps, &(info(field(&1, :type), :kind) == :human)) do
+      true ->
+        []
+
+      false ->
+        for node <- steps, info(field(node, :type), :effect) in [:outside, :permanent] do
+          %{
+            rule: "outside_unasked",
+            level: :warning,
+            group: people_group(),
+            node: field(node, :id),
+            message:
+              gettext("%{step} reaches outside with nobody asked", step: field(node, :label)),
+            detail:
+              gettext(
+                "It changes something outside this app, and no step asks a person before it runs."
+              ),
+            suggestion: gettext("Add an approval before it, if a person should say yes first."),
+            fixes: []
+          }
+        end
+    end
+  end
+
+  # A top-level group no pipe leaves, in a workflow of more than one group: a run ends there. An
+  # empty or otherwise flagged group is already a finding of its own.
+  defp ways_out(document, found) do
+    tops = Enum.filter(document.containers, &(field(&1, :parent) in [nil, ""]))
+    flagged = MapSet.new(found, & &1[:container])
+    leaving = MapSet.new(document.edges, &field(&1, :from))
+
+    for container <- tops,
+        match?([_, _ | _], tops),
+        id = field(container, :id),
+        not MapSet.member?(leaving, id),
+        not MapSet.member?(flagged, id),
+        not empty?(document, id) do
+      %{
+        rule: "no_way_out",
+        level: :note,
+        group: groups_group(),
+        container: id,
+        message: gettext("A run ends after %{group}", group: field(container, :label) || id),
+        detail: gettext("No pipe leaves this group, so the run is done once it is."),
+        suggestion: gettext("Draw a pipe out of it if the run should go on."),
+        fixes: []
+      }
+    end
+  end
+
+  defp sandbox(%{id: id, actor: actor}) when is_binary(id) do
+    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+      {:ok, %{tried_in_sandbox: false}} -> [untried()]
+      _tried_or_unread -> []
+    end
+  end
+
+  defp sandbox(_ctx), do: []
+
+  defp untried,
+    do: %{
+      rule: "sandbox",
+      level: :note,
+      group: publish_group(),
+      message: gettext("Never tried in the sandbox"),
+      detail:
+        gettext(
+          "It is published once it has run in the sandbox, where outside actions are only written down."
+        ),
+      suggestion: gettext("Try it in the sandbox from the top bar."),
+      fixes: [%{fix: "try", label: gettext("Try it now")}]
+    }
+
+  # The four rows the Publish rail showed (#33), as passed rows or as notes that point below.
+  defp checklist(found) do
+    [
+      {"ready_steps", gettext("Every step has what it needs"),
+       gettext("Settings, connections and inputs are set."),
+       &(&1.level == :error and &1.group in [steps_group(), people_group()])},
+      {"ready_groups", gettext("Every group has a way in and a way out"),
+       gettext("Every group has steps and a pipe that leads into it."),
+       &(&1.level == :error and
+           &1.rule in ~w(empty_group unreached pipe_rule pipe_kind group pipe draft))},
+      {"ready_loops", gettext("Every loop has a cap"),
+       gettext("No run goes round a loop forever."), &(&1.rule == "loop_cap")},
+      {"ready_people", gettext("No outside action without a person"),
+       gettext("Every step that reaches outside sits behind a person's answer."),
+       &(&1.rule == "outside_unasked")}
+    ]
+    |> Enum.map(fn {rule, message, passed, holds?} ->
+      checked(
+        %{rule: rule, message: message, group: publish_group(), fixes: []},
+        passed,
+        Enum.count(found, holds?)
+      )
+    end)
+  end
+
+  defp checked(row, passed, 0), do: Map.merge(row, %{level: :ok, detail: passed})
+
+  defp checked(row, _passed, count) do
+    detail =
+      ngettext(
+        "One finding below holds it back.",
+        "%{count} findings below hold it back.",
+        count
+      )
+
+    Map.merge(row, %{level: :note, detail: detail})
+  end
+
+  @doc """
+  Runs the fix `fix` of the finding kind `rule` on `targets` (`fix/5` of
+  `MishkaCmsCore.Builder.Kind.Document`): the ops that clear it, as one History row, for every
+  target whose finding still stands and still offers that fix; a sentence when none does, or when
+  the fix is not one this Audit offers. "Try it now" opens the Preview window.
+  """
+  @spec fix(String.t(), String.t(), [MishkaCmsCore.Builder.Kind.Document.target()], map(), map()) ::
+          {:ops, [map()], String.t()} | {:window, module()} | {:error, String.t()}
+  def fix("sandbox", "try", _targets, _document, _ctx),
+    do: {:window, MishkaAutomationWeb.Builder.Preview.Window}
+
+  def fix(rule, fix, targets, document, ctx) do
+    standing =
+      document
+      |> findings(ctx)
+      |> Enum.filter(&(&1.rule == rule and target(&1) in targets and offers?(&1, fix)))
+
+    case standing do
+      [] -> {:error, gettext("This is fixed already.")}
+      found -> fixed(rule, fix, found, document, ctx)
+    end
+  end
+
+  defp offers?(found, fix), do: Enum.any?(found[:fixes] || [], &(&1.fix == fix))
+
+  defp fixed("empty_group", "remove", found, _document, _ctx) do
+    ops = Enum.map(found, &%{kind: :remove_container, id: &1.container})
+
+    label =
+      ngettext(
+        "Fixed: removed an empty group",
+        "Fixed: removed %{count} empty groups",
+        length(ops)
+      )
+
+    {:ops, ops, label}
+  end
+
+  defp fixed("answers", "me", found, _document, %{actor: %{id: id}}) when is_binary(id) do
+    ops =
+      Enum.map(
+        found,
+        &%{
+          kind: :set_data,
+          id: &1.node,
+          path: ["settings", "answered_by"],
+          value: ["user:" <> id]
+        }
+      )
+
+    label =
+      ngettext(
+        "Fixed: you answer its cards",
+        "Fixed: you answer the cards of %{count} steps",
+        length(ops)
+      )
+
+    {:ops, ops, label}
+  end
+
+  defp fixed("answers", "me", _found, _document, _ctx),
+    do: {:error, gettext("Sign in again to be named the answerer.")}
+
+  defp fixed("step_setting", "default", found, document, _ctx) do
+    at = places(document)
+
+    ops =
+      found
+      |> Enum.flat_map(&defaults_of(at, &1.node))
+      |> Enum.uniq()
+      |> Enum.map(fn {node, key, default} ->
+        %{kind: :set_data, id: node, path: ["settings", key], value: default}
+      end)
+
+    label = ngettext("Fixed: filled a default", "Fixed: filled %{count} defaults", length(ops))
+    {:ops, ops, label}
+  end
+
+  defp fixed("question_form", "add_field", found, document, _ctx) do
+    at = places(document)
+
+    ops =
+      Enum.map(found, fn finding ->
+        form = Map.put(form_of(at, finding.node), "fields", [answer_field()])
+        %{kind: :set_data, id: finding.node, path: ["settings", "form"], value: form}
+      end)
+
+    label =
+      ngettext(
+        "Fixed: added an answer field",
+        "Fixed: added %{count} answer fields",
+        length(ops)
+      )
+
+    {:ops, ops, label}
+  end
+
+  defp fixed("step_type", "remove", found, _document, _ctx) do
+    ops = Enum.map(found, &%{kind: :remove_node, id: &1.node})
+    label = ngettext("Fixed: removed a step", "Fixed: removed %{count} steps", length(ops))
+    {:ops, ops, label}
+  end
+
+  defp fixed("loop_cap", "cap", found, _document, _ctx) do
+    cap = loop_cap()
+
+    ops =
+      Enum.flat_map(found, fn %{edge: edge} ->
+        [
+          %{kind: :set_edge, id: edge, item: %{"max_visits" => cap, "tone" => "loop"}},
+          %{kind: :set_data, id: edge, path: ["kind"], value: "loop"}
+        ]
+      end)
+
+    label =
+      ngettext(
+        "Fixed: capped a loop at %{n}",
+        "Fixed: capped %{count} loops at %{n}",
+        length(found),
+        n: cap
+      )
+
+    {:ops, ops, label}
+  end
+
+  defp fixed(rule, "always", found, document, _ctx) when rule in ["pipe_rule", "pipe_kind"] do
+    at = places(document)
+    ops = Enum.flat_map(found, &always_ops(at.edges[&1.edge]))
+
+    label =
+      ngettext("Fixed: made a pipe always", "Fixed: made %{count} pipes always", length(found))
+
+    {:ops, ops, label}
+  end
+
+  defp fixed("unreached", "connect", found, document, ctx) do
+    found
+    |> Enum.map(& &1.container)
+    |> Enum.uniq()
+    |> Enum.reduce_while([], fn group, ops ->
+      case connect_op(document, group, ctx) do
+        {:ok, op} -> {:cont, [op | ops]}
+        {:error, sentence} -> {:halt, sentence}
+      end
+    end)
+    |> connected()
+  end
+
+  defp fixed(_rule, _fix, _found, _document, _ctx),
+    do: {:error, gettext("This fix is not offered here.")}
+
+  defp connected(sentence) when is_binary(sentence), do: {:error, sentence}
+
+  defp connected(ops) do
+    label = ngettext("Fixed: connected a group", "Fixed: connected %{count} groups", length(ops))
+    {:ops, Enum.reverse(ops), label}
+  end
+
+  defp connect_op(document, group, ctx) do
+    with from when is_binary(from) <- before(document, group),
+         {:ok, item} <- Document.new_edge(from, group, document, ctx) do
+      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => "always"})}}
+    else
+      {:error, sentence} ->
+        {:error, sentence}
+
+      _loop_or_none ->
+        {:error, gettext("Draw this pipe on the canvas: it goes back to an earlier group.")}
+    end
+  end
+
+  # A loop keeps its cap and only loses the half rule; any other pipe becomes a plain one.
+  defp always_ops(%{} = edge) do
+    id = field(edge, :id)
+    clear = %{kind: :set_data, id: id, path: ["condition"], value: nil}
+
+    case field(edge, :max_visits) do
+      cap when is_integer(cap) ->
+        [clear, %{kind: :set_data, id: id, path: ["kind"], value: "loop"}]
+
+      _none ->
+        [
+          clear,
+          %{kind: :set_edge, id: id, item: %{"tone" => "plain", "on" => nil}},
+          %{kind: :set_data, id: id, path: ["kind"], value: "always"}
+        ]
+    end
+  end
+
+  defp always_ops(_gone), do: []
+
+  @doc """
+  The field "Add an answer field" puts in a question's empty form: one required line of text,
+  `answer`, which later steps read as `steps.<id>.output.answer`.
+  """
+  @spec answer_field() :: map()
+  def answer_field,
+    do: %{"name" => "answer", "label" => gettext("Answer"), "type" => "text", "required" => true}
+
+  defp loop_cap, do: min(Defaults.get().loops.default, Defaults.loop_ceiling())
+
+  defp defaults_of(at, node) do
+    settings = get_in(stringified(field(at.nodes[node], :data) || %{}), ["settings"]) || %{}
+
+    for {key, default} <- type_defaults(node_type(at, node)),
+        settings[key] in [nil, ""],
+        do: {node, key, default}
+  end
+
+  defp setting_default(type, key), do: type |> type_defaults() |> Map.get(key)
+
+  defp type_defaults(type) do
+    with {:ok, module} <- StepTypes.fetch(type),
+         settings when is_atom(settings) and not is_nil(settings) <-
+           module.__step_type__().settings do
+      settings.__struct__()
+      |> Map.from_struct()
+      |> Map.reject(fn {_key, value} -> is_nil(value) or is_struct(value) end)
+      |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
+    else
+      _none -> %{}
+    end
+  end
+
+  defp form_fields(at, node), do: form_of(at, node)["fields"] || []
+
+  defp form_of(at, node) do
+    data = (at.nodes[node] && field(at.nodes[node], :data)) || %{}
+
+    case get_in(stringified(data), ["settings", "form"]) do
+      %{} = form -> stringified(form)
+      _none -> %{}
+    end
+  end
+
+  defp node_type(at, id), do: at.nodes[id] && field(at.nodes[id], :type)
+  defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
+
+  defp first_group(document) do
+    case Enum.find(document.nodes, &trigger?/1) do
+      nil -> document.containers |> List.first() |> then(&(&1 && field(&1, :id)))
+      trigger -> field(trigger, :container)
+    end
+  end
+
+  # The top-level group drawn just before `group`, which a run would come from.
+  defp before(document, group) do
+    document.containers
+    |> Enum.filter(&(field(&1, :parent) in [nil, ""]))
+    |> Enum.map(&field(&1, :id))
+    |> Enum.take_while(&(&1 != group))
+    |> List.last()
+  end
+
+  defp trigger?(node), do: node |> plain() |> TriggerPart.trigger?()
+
+  defp info(type, key) do
+    case StepTypes.fetch(type) do
+      {:ok, module} -> Map.get(module.__step_type__(), key)
+      :error -> nil
+    end
+  end
+
+  defp target(%{node: id}) when is_binary(id), do: {:node, id}
+  defp target(%{container: id}) when is_binary(id), do: {:container, id}
+  defp target(%{edge: id}) when is_binary(id), do: {:edge, id}
+  defp target(_found), do: nil
+
+  defp steps_group, do: gettext("Steps")
+  defp people_group, do: gettext("People")
+  defp groups_group, do: gettext("Groups and pipes")
+  defp publish_group, do: gettext("Before you publish")
+
   defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
+
+  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
+  defp plain(map), do: stringified(map)
 
   defp stringified(map) when is_map(map),
     do: Map.new(map, fn {key, value} -> {to_string(key), value} end)

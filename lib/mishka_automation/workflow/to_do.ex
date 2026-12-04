@@ -37,6 +37,15 @@ defmodule MishkaAutomation.Workflow.ToDo do
   already listed keeps the first one. `label` is marked with `gettext_noop/1` and translated where
   it is drawn.
 
+  In the workflow editor an open item is a finding of its Audit
+  (`MishkaAutomation.Builder.Publishing.findings/2`) that stops a publish: `rule` names its finding
+  kind (its `key` when left out), so a `builder:audit:fixes` plugin can offer a fix for it, and
+  `group` the heading it is listed under ("Before you publish" when left out), so an extension's
+  items sit under its own heading:
+
+      %{key: "my_extension.seo", label: "Give it a page title", done: false,
+        rule: "seo_title", group: "Search"}
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_to_do, :listed]` each time a workflow's list is made, with the
@@ -63,6 +72,17 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
     field(:done, boolean(), default: false, derives: "validate(boolean)")
     field(:action, String.t(), derives: "validate(optional=[string, max_len=40])")
+
+    field(:rule, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+      doc: "The Audit's finding kind for this item; its `key` when empty."
+    )
+
+    field(:group, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+      doc:
+        "The heading the Audit lists it under, marked with `gettext_noop/1`; \"Before you publish\" when empty."
+    )
   end
 
   @doc "The mishka_installer event a plugin adds its items on."

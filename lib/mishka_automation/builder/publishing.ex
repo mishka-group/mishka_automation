@@ -114,28 +114,24 @@ defmodule MishkaAutomation.Builder.Publishing do
            "Fix 1 thing first: %{things}.",
            "Fix %{count} things first: %{things}.",
            length(open),
-           things: Enum.map_join(open, ", ", &Gettext.gettext(MishkaCmsCore.Gettext, &1.label))
+           things: Enum.map_join(open, ", ", &translated(&1.label))
          )}
     end
   end
 
   @doc """
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
-  findings, read from the draft alone, with no query: every item but the draft's own problems
-  (`steps`, `set_up`, already its findings) and the first try in the sandbox (the Preview does
-  it). `ctx.id` names the workflow for another extension's items.
+  findings (`MishkaAutomationWeb.Builder.Audit`), read from the draft alone, with no query: every
+  item but the draft's own problems (`steps`, `set_up`, already its findings) and the first try in
+  the sandbox (a note of the Audit). `ctx.id` names the workflow for another extension's items.
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
   (`MishkaAutomation.Workflow.ToDo.unanswered/1`), named after the step and pinned on it
-  (`:node`), so pressing it in Checks chooses the step.
+  (`:node`), under "People", with the fix "Make me the answerer". Another extension's item is
+  listed under its own `group` with its own `rule` (its key when it names none), so a
+  `builder:audit:fixes` plugin can offer a fix for it.
   """
-  @spec findings(map(), map()) :: [
-          %{
-            required(:message) => String.t(),
-            required(:level) => :error,
-            optional(:node) => String.t()
-          }
-        ]
+  @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(draft, ctx) do
     %{id: ctx[:id], draft: draft, draft_problems: [], tried_in_sandbox: true}
     |> ToDo.items()
@@ -146,25 +142,48 @@ defmodule MishkaAutomation.Builder.Publishing do
   defp finding(%{key: "answers"} = item, draft) do
     case ToDo.unanswered(draft) do
       [] ->
-        [said(item)]
+        [answers(item, %{message: translated(item.label)})]
 
       steps ->
         Enum.map(steps, fn step ->
           message =
             gettext("%{step}: %{message}",
               step: step["name"] || step["id"],
-              message: Gettext.gettext(MishkaCmsCore.Gettext, item.label)
+              message: translated(item.label)
             )
 
-          %{message: message, level: :error, node: step["id"]}
+          answers(item, %{message: message, node: step["id"]})
         end)
     end
   end
 
-  defp finding(item, _draft), do: [said(item)]
+  defp finding(item, _draft) do
+    [
+      %{
+        rule: item.rule || item.key,
+        level: :error,
+        group: translated(item.group || gettext_noop("Before you publish")),
+        message: translated(item.label),
+        fixes: []
+      }
+    ]
+  end
 
-  defp said(item),
-    do: %{message: Gettext.gettext(MishkaCmsCore.Gettext, item.label), level: :error}
+  defp answers(_item, found) do
+    Map.merge(found, %{
+      rule: "answers",
+      level: :error,
+      group: gettext("People"),
+      detail:
+        gettext(
+          "A run stops at this step until a person answers its card. No one is named, so the card would wait until it expires."
+        ),
+      suggestion: gettext("Name a person or a role in Who answers."),
+      fixes: [%{fix: "me", label: gettext("Make me the answerer")}]
+    })
+  end
+
+  defp translated(text), do: Gettext.gettext(MishkaCmsCore.Gettext, text)
 
   @doc """
   Whether the editor's actor may publish the workflow `ctx.id` (the stage's `may`): whether

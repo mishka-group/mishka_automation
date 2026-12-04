@@ -253,8 +253,12 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
         node -> node
       end)
 
-    assert [%{node: "fetch", level: :error, message: "Fetch the page: URL is required."}] =
-             Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
+    assert [%{node: "fetch", rule: "step_setting", message: "Fetch the page: URL is required."}] =
+             graph
+             |> Map.put(:nodes, nodes)
+             |> Graph.dump()
+             |> Document.problems(%{})
+             |> Enum.filter(&(&1.level == :error))
   end
 
   test "the Audit answers the document's problems: one list, from Builder.Audit", ctx do
@@ -272,7 +276,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     found =
       Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
-      |> Enum.filter(&(&1.message =~ "has no steps yet"))
+      |> Enum.filter(&(&1.rule == "empty_group"))
 
     assert [%{container: "collect"} = problem] = found
     refute Map.has_key?(problem, :edge)

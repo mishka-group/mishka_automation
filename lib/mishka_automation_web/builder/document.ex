@@ -521,6 +521,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def problems(document, ctx), do: Audit.findings(document, ctx)
 
   @impl true
+  def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
+
+  @impl true
   def check(op, document, _ctx), do: rule(op, document)
 
   defp rule(%{kind: :rename, id: id, label: label}, document) do
