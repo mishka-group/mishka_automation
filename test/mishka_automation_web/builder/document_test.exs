@@ -257,6 +257,15 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
   end
 
+  test "the Audit answers the document's problems: one list, from Builder.Audit", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    nodes = Enum.reject(graph.nodes, &(&1.id == "fetch"))
+    plain = Graph.dump(%{graph | nodes: nodes})
+
+    assert [_one | _rest] = found = MishkaAutomationWeb.Builder.Audit.findings(plain, %{})
+    assert Document.problems(plain, %{}) == found
+  end
+
   test "a group with no steps yet is pinned on the group, not on the pipe that leaves it", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     nodes = Enum.reject(graph.nodes, &(&1.id == "fetch"))
