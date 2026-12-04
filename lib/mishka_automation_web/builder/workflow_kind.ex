@@ -158,6 +158,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     label({MishkaAutomationWeb.Builder.Live, :stage_label})
     pill({MishkaAutomation.Builder.Publishing, :pill})
     may({MishkaAutomation.Builder.Publishing, :may_publish?})
+    locked({MishkaAutomation.Builder.Publishing, :locked})
     state({MishkaAutomationWeb.Builder.Live, :stage_state})
   end
 

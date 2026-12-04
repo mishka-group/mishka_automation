@@ -186,6 +186,14 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert Publishing.may_publish?(%{ctx | actor: publisher})
       refute Publishing.may_publish?(%{ctx | id: Ash.UUID.generate()})
     end
+
+    test "an editor's dulled Publish says a project publisher publishes it", %{ctx: ctx} do
+      assert %{locked: "A project publisher publishes it."} =
+               MishkaCmsBuilderWeb.Live.KindPublish.stage(
+                 MishkaAutomationWeb.Builder.WorkflowKind,
+                 ctx
+               )
+    end
   end
 
   describe "named drafts and versions as snapshots" do

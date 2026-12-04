@@ -180,8 +180,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   @doc """
   Whether the editor's actor may publish the workflow `ctx.id` (the stage's `may`): whether
   `MishkaAutomation.Workflow`'s `:go_live` would let them, the publisher role in its project or
-  more. When not, the builder draws no publish button, so an editor never fills a form that is
-  refused.
+  more. When not, the builder dulls the publish button and draws none of its publish entries, so an
+  editor never fills a form that is refused; `locked/1` is what the dulled button says.
   """
   @spec may_publish?(map()) :: boolean()
   def may_publish?(%{id: id, actor: actor}) when is_binary(id) do
@@ -192,6 +192,10 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   def may_publish?(_ctx), do: false
+
+  @doc ~s(The stage's `locked`: what the dulled publish button says to an editor `may_publish?/1` refuses.)
+  @spec locked(map()) :: String.t()
+  def locked(_ctx), do: gettext("A project publisher publishes it.")
 
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
   @spec label(map()) :: String.t()
