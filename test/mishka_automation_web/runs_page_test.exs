@@ -224,6 +224,38 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert length(numbers(view)) == 1
   end
 
+  test "Project searches the projects the reader sees, and its pick is written into the address",
+       ctx do
+    run(ctx)
+    ops = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+    combobox = "#search-select-runs-table-project"
+
+    assert has_element?(view, "[data-testid=runs-filter-project] [role=combobox]")
+    refute has_element?(view, "select[name=project]")
+
+    view |> element(combobox) |> render_hook("relation_focus", %{"filter" => "project"})
+
+    assert view
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#{combobox}-list [role=option]")
+           |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())) == ["Content", "Ops"]
+
+    view
+    |> element(combobox)
+    |> render_hook("relation_select", %{"filter" => "project", "id" => ops.id, "label" => "Ops"})
+
+    assert_patch(view, @path <> "?project=#{ops.id}")
+    render_async(view)
+    render_async(view)
+    assert numbers(view) == []
+
+    view = open(ctx.conn, @path <> "?project=#{ctx.project.id}")
+    assert length(numbers(view)) == 1
+    assert has_element?(view, "#{combobox} input[role=combobox][value^=Content]")
+  end
+
   test "a run that starts elsewhere arrives at the top, and one that fails turns its pill", ctx do
     run(ctx)
     view = open(ctx.conn)

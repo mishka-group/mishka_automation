@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   `MishkaAutomationWeb.Runs.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
   address in #29's parameters, `state`, `q`, `project`, `by` and `range` (today, week, month),
   which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
-  so a shared link opens the same list. "Clear the filters" clears all but the range.
+  so a shared link opens the same list. Project is the table's combobox of the projects the reader
+  sees, whose pick the table hands the page (`MishkaAutomationWeb.PageFilters`). "Clear the filters" clears all but the range.
 
   ## Live
 
@@ -45,11 +46,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  require Ash.Query
-
-  alias MishkaAutomation.{Project, Run, RunExport, Topics}
+  alias MishkaAutomation.{Run, RunExport, Topics}
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, PageFilters}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Runs.Table
   alias MishkaAutomationWeb.UIAdapter
@@ -74,14 +73,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:params, %{})
       |> assign(:url_state, nil)
       |> assign(:parts, parts)
-      |> assign(:projects, [])
       |> assign(:form_round, 0)
       |> assign(:download, nil)
       |> assign(:tiles_range, nil)
       |> Windows.attach(start_over: :form_round, outside: ["runs-search"])
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
-      |> load_projects()
 
     {:ok, new_socket}
   end
@@ -159,6 +156,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   def handle_info({:form_cancelled, RunExport}, socket),
     do: {:noreply, Windows.close(socket, @export_window)}
 
+  def handle_info({:page_filter, name, value}, socket) when name in @filters,
+    do: {:noreply, patch(socket, %{name => value})}
+
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info
     {:noreply, Toast.push(socket, tone, message)}
@@ -197,7 +197,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     push_patch(socket, to: if(query == "", do: @path, else: @path <> "?" <> query))
   end
 
-  ## The tiles and the filters' choices
+  ## The tiles
 
   defp tiles_of_range(%{assigns: %{tiles_range: range}} = socket, range), do: socket
 
@@ -212,46 +212,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     range = socket.assigns.tiles_range
     Panel.read(socket, :tiles, fn -> {:ok, RunList.tiles(user, range: range)} end)
   end
-
-  defp load_projects(socket) do
-    case connected?(socket) do
-      true ->
-        user = socket.assigns.current_user
-        MishkaGervaz.Messages.start_async(socket, :projects, fn -> projects(user) end)
-
-      false ->
-        socket
-    end
-  end
-
-  @impl true
-  def handle_async(:projects, {:ok, projects}, socket),
-    do: {:noreply, assign(socket, :projects, projects)}
-
-  def handle_async(:projects, {:exit, _reason}, socket), do: {:noreply, socket}
-
-  defp projects(user) do
-    read =
-      Project
-      |> Ash.Query.for_read(:read_any, %{}, actor: user)
-      |> site_only(user)
-      |> Ash.Query.load(:site)
-      |> Ash.Query.sort(name: :asc)
-      |> Ash.read()
-
-    case read do
-      {:ok, projects} -> Enum.map(projects, &{&1.id, project_label(&1, user)})
-      {:error, _error} -> []
-    end
-  end
-
-  defp site_only(query, %{site_id: nil}), do: query
-  defp site_only(query, %{site_id: site_id}), do: Ash.Query.filter(query, site_id == ^site_id)
-
-  defp project_label(project, %{site_id: nil}),
-    do: "#{project.name} · #{project.site && project.site.name}"
-
-  defp project_label(project, _user), do: project.name
 
   ## What the template draws
 

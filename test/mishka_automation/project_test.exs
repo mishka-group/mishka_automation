@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.ProjectTest do
   use MishkaAutomation.DataCase, async: false
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Checks.ProjectRole
 
   @workflow "admin:dashboard:automation:workflow"
@@ -246,5 +248,38 @@ defmodule MishkaAutomation.ProjectTest do
 
     assert %Ash.BulkResult{status: :error} =
              MishkaAutomation.lower_workflow_level([first], 1, "No", opts(ctx, ctx.people.viewer))
+  end
+
+  describe "Add people (Project.PeopleForm)" do
+    defp add_people(ctx, user_ids, role) do
+      MishkaAutomation.Project.PeopleForm
+      |> Ash.Changeset.for_create(
+        :add,
+        %{project_id: ctx.support.id, user_ids: user_ids, role: role},
+        actor: ctx.manager
+      )
+      |> Ash.create()
+    end
+
+    defp role_in(ctx, user) do
+      MishkaAutomation.ProjectMember
+      |> Ash.Query.filter(project_id == ^ctx.support.id and user_id == ^user.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "gives every person picked the role at once", ctx do
+      %{viewer: one, runner: two} = ctx.people
+
+      assert {:ok, %{added: 2}} = add_people(ctx, [one.id, two.id], :editor)
+      assert role_in(ctx, one).role == :editor
+      assert role_in(ctx, two).role == :editor
+    end
+
+    test "a person of another site is refused, and nobody is added", ctx do
+      stranger = create_user_with_permissions!([@workflow], site_id: ctx.other.id)
+
+      assert {:error, _refused} = add_people(ctx, [ctx.outsider.id, stranger.id], :runner)
+      assert role_in(ctx, ctx.outsider) == nil
+    end
   end
 end

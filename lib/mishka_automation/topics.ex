@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Topics do
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
   | `cards` | `cards/1` | `automation:wait:<site>:changed` |
   | `signals` | `signals/1` | `automation:signal:<site>:created` (written by the triggers' signals) |
+  | `projects` | `projects/1` | `automation:project:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
@@ -61,6 +62,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The signals a site stored, as they arrive."
   @spec signals(String.t()) :: [String.t()]
   def signals(site_id), do: ["automation:signal:#{site_id}:created"]
+
+  @doc "The projects of a site: one made, renamed or deleted."
+  @spec projects(String.t()) :: [String.t()]
+  def projects(site_id), do: ["automation:project:#{site_id}:changed"]
 
   @doc "The triggers of one workflow: switched on or off, fired, changed."
   @spec triggers(String.t()) :: [String.t()]

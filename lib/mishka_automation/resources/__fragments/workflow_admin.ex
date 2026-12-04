@@ -17,7 +17,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
   names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
-  `url_sync` only reads. `state` and `scope` are `:tabs` filters whose counts are the counters of
+  `url_sync` only reads. `project` and `owner` are comboboxes that search the projects and people
+  the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
+  handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
+  `state` and `scope` are `:tabs` filters whose counts are the counters of
   the sites the reader sees (`Lanes.state_counts/1`, `Lanes.scope_counts/1`), read again after
   every load and every burst of changes.
 
@@ -41,6 +44,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   alias MishkaAutomation.Workflow.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
+  alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
@@ -94,12 +98,42 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        filter :project, :text do
+        filter :project, :relation do
+          source :project_id
+          resource MishkaAutomation.Project
+          search_field :name
+          mode :search
+          load &Pickers.seen_projects/2
           apply fn query, value, _assigns -> Ash.Query.filter(query, project_id == ^value) end
+
+          display_field fn project, state ->
+            "#{Pickers.seen_project(project, state)} · #{project.active_workflow_count}"
+          end
+
+          preload do
+            always [:active_workflow_count]
+            master [:site]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "All projects") end
+          end
         end
 
-        filter :owner, :text do
+        filter :owner, :relation do
+          source :owner_id
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load &Pickers.seen_people/2
           apply fn query, value, _assigns -> Ash.Query.filter(query, owner_id == ^value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Owner") end
+            placeholder fn -> dgettext("mishka_gervaz", "Anyone") end
+          end
         end
 
         filter :level, :text do
@@ -310,6 +344,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         prefix "wf"
       end
 
+      events do
+        relation_filter MishkaAutomationWeb.PageFilters
+      end
+
       empty_state message: dgettext_noop("mishka_gervaz", "No workflow matches"), icon: "search"
 
       error_state message: dgettext_noop("mishka_gervaz", "The workflows could not be read."),
@@ -429,7 +467,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         group :basics do
-          fields [:name, :description, :project_id, :new_project]
+          fields [:site_id, :name, :description, :project_id, :new_project]
 
           ui do
             columns 2
@@ -507,13 +545,46 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :project_id, :select do
+        field :site_id, :relation do
+          virtual true
+          resource MishkaCmsCore.Runtime.Site
           required true
-          options &WorkflowParts.project_options/1
+          restricted true
+          show_on :create
+          display_field :name
+          search_field :name
+          mode :search
+          load &Pickers.sites/2
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Site") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A workflow lives on one site. Only a master sees this field."
+              )
+            end
+          end
+        end
+
+        field :project_id, :relation do
+          required true
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          depends_on :site_id
+          load &Pickers.projects/2
           visible &WorkflowParts.picks_project?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of yours matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
@@ -664,12 +735,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :owner_id, :select do
+        field :owner_id, :relation do
           virtual true
-          options &WorkflowParts.people_options/1
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load_action :read
+          depends_on :site_id
+          load &Pickers.people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who owns it") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "The owner hears about failures and may change it.")
@@ -677,13 +756,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :answered_by, :multi_select do
+        field :answered_by, :relation do
           virtual true
-          options &WorkflowParts.people_options/1
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search_multi
+          load_action :read
+          depends_on :site_id
+          load &Pickers.people/2
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "Any one of them can answer. The first answer counts.")
@@ -714,6 +801,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             label fn -> dgettext("mishka_gervaz", "Then") end
           end
         end
+      end
+
+      hooks do
+        on_validate &Pickers.site_picked/2
       end
 
       submit do

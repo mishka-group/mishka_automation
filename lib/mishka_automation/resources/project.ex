@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Project do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -62,10 +63,22 @@ defmodule MishkaAutomation.Project do
       multitenancy :bypass
     end
 
+    read :pick do
+      description "Reads projects a page at a time for a search combobox (`MishkaAutomationWeb.Pickers.projects/2` scopes it to one site)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
+    end
+
     create :create do
       description "Makes a project; the person who makes it is its first publisher."
       primary? true
       accept [:name, :description]
+
+      argument :site_id, :uuid do
+        description "The site a master makes it on, picked in the form (`Changes.SiteOfMaster`)."
+      end
+
+      change MishkaAutomation.Resources.Changes.SiteOfMaster
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
     end
@@ -161,8 +174,21 @@ defmodule MishkaAutomation.Project do
   end
 
   aggregates do
-    count :workflow_count, :workflows, public?: true
-    count :member_count, :members, public?: true
+    count :workflow_count, :workflows do
+      public? true
+      multitenancy :bypass
+      authorize? false
+
+      description "All its workflows, archived ones too: a project that holds any cannot be deleted."
+    end
+
+    count :member_count, :members do
+      public? true
+      multitenancy :bypass
+      authorize? false
+
+      description "The people with a role in it."
+    end
 
     count :active_workflow_count, :workflows do
       public? true

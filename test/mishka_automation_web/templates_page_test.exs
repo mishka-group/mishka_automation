@@ -127,22 +127,16 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
 
     view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
-    assert has_element?(view, "[data-testid=template-created]")
-    assert render(view) =~ "was created as a draft from the template."
 
     [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    {path, flash} = assert_redirect(view)
+    assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
+    assert flash["info"] =~ "was created as a draft from the template."
     assert workflow.level == 1
     refute workflow.template_try
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]
-
-    assert has_element?(
-             view,
-             "[data-testid=template-open][href=\"/admin/dashboard/automation/workflows/#{workflow.id}\"]"
-           )
-
-    refute has_element?(view, "[data-testid=template-back]")
   end
 
   test "choosing another card drops a try that was not kept", ctx do
@@ -208,9 +202,9 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, "[data-testid=template-try-refused]", "fix them in the builder")
 
     view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
-    assert has_element?(view, "[data-testid=template-created]")
 
     [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    assert {"/admin/dashboard/automation/workflows/" <> _edit, _flash} = assert_redirect(view)
     assert [%{"type" => "http"}] = workflow.draft["steps"]
     assert workflow.template_key == "step.http"
   end

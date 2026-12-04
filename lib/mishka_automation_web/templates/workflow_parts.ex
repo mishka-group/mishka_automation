@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Design, Pickers}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Picked
@@ -264,32 +264,27 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   ## The form's choices
 
-  @doc "The projects the form offers, from the page's `defaults` (`projects`)."
-  @spec project_options(map()) :: [{String.t(), String.t()}]
-  def project_options(state), do: state.defaults[:projects] || []
-
   @doc """
-  Whether the form picks one of the projects it was handed: false on a site with no project the
-  person may use, where it names a new one (`new_project?/1`) or says why it cannot.
+  Whether the form picks one of the site's projects: the page's `defaults` say the site the form
+  works in has one (`has_project`). False on a site with no project, where it names a new one
+  (`new_project?/1`) or says why it cannot, and while a master has not picked a site.
   """
   @spec picks_project?(map()) :: boolean()
-  def picks_project?(state), do: project_options(state) != []
+  def picks_project?(state), do: Pickers.ready?(state) and state.defaults[:has_project] == true
 
   @doc """
-  Whether the form names a new project for the workflow: no project to pick, and the person may
+  Whether the form names a new project for the workflow: the site has none, and the person may
   make one (the page's `defaults`, `may_make_project`).
   """
   @spec new_project?(map()) :: boolean()
   def new_project?(state),
-    do: !picks_project?(state) and state.defaults[:may_make_project] == true
+    do: no_project_yet?(state) and state.defaults[:may_make_project] == true
 
   @doc "Whether the form has neither a project to pick nor the right to make one."
   @spec no_project?(map()) :: boolean()
-  def no_project?(state), do: !picks_project?(state) and !new_project?(state)
+  def no_project?(state), do: no_project_yet?(state) and state.defaults[:may_make_project] != true
 
-  @doc "The people the form offers as owner and as who answers, from the page's `defaults`."
-  @spec people_options(map()) :: [{String.t(), String.t()}]
-  def people_options(state), do: state.defaults[:people] || []
+  defp no_project_yet?(state), do: Pickers.ready?(state) and state.defaults[:has_project] == false
 
   @doc "The ways a new workflow starts, as cards."
   @spec trigger_options() :: [keyword()]

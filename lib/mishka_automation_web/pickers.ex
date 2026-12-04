@@ -1,0 +1,289 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Pickers do
+  @moduledoc """
+  What Automation's record pickers offer: the `load` of a mishka_gervaz `:relation` field in
+  `:search` or `:search_multi` mode, a combobox that searches as it is typed and reads one page at
+  a time, so a site with thousands of people or projects never reads them all.
+
+      field :owner_id, :relation do
+        resource MishkaCmsCore.Accounts.User
+        display_field :email
+        search_field :email
+        mode :search
+        load &MishkaAutomationWeb.Pickers.people/2
+      end
+
+  gervaz reads a picker's options without policies, so the scope here is the read's filter:
+
+    * the site the form works in is `site_id/1`: the Site picked in a master's form (a `:relation`
+      field `site_id`, restricted to masters), else the one the page put in `defaults`
+      (`site_id`), else the person's own site. No site reads nothing;
+    * `people/2`: the accounts of that site, and the person on the page;
+    * `projects/2`: that site's projects the person may make a workflow in: every one for a master
+      or a holder of all of Automation, else those they are an editor or publisher of;
+    * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`);
+    * `newcomers/2`: the site's people who hold no role in that project yet;
+    * `sites/2`: the active sites, for a master's Site field.
+
+  A field that depends on the site names it with `depends_on :site_id`, so a new pick reads its
+  options again.
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.ProjectMember
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  @doc "The site the form of `state` works in, or `nil` while a master has not picked one."
+  @spec site_id(map()) :: String.t() | nil
+  def site_id(state) do
+    picked = state |> Map.get(:field_values, %{}) |> value(:site_id)
+    given = state |> Map.get(:defaults, %{}) |> value(:site_id)
+    own = state |> Map.get(:current_user) |> own_site()
+
+    Enum.find([picked, given, own], &(is_binary(&1) and &1 != ""))
+  end
+
+  defp value(nil, _key), do: nil
+  defp value(map, key), do: Map.get(map, key) || Map.get(map, to_string(key))
+
+  defp own_site(%{site_id: site_id}), do: site_id
+  defp own_site(_nobody), do: nil
+
+  @doc "A picker of people: the accounts of the form's site and the person on the page, by email."
+  @spec people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def people(query, state) do
+    me = user_id(state)
+
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id or id == ^me)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  @doc "A picker of the form's project's people (`defaults`, `project_id`), by email."
+  @spec members(Ash.Query.t(), map()) :: Ash.Query.t()
+  def members(query, state) do
+    case member_ids(state) do
+      [] ->
+        Ash.Query.filter(query, false)
+
+      user_ids ->
+        query
+        |> Ash.Query.filter(id in ^user_ids)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  @doc """
+  A picker of the people a project may take: the accounts of the form's site that hold no role in
+  its project yet (`defaults`, `project_id`), never the person on the page (nobody gives
+  themselves a role), by email.
+  """
+  @spec newcomers(Ash.Query.t(), map()) :: Ash.Query.t()
+  def newcomers(query, state) do
+    taken = [user_id(state) | member_ids(state)] |> Enum.reject(&is_nil/1)
+
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  defp member_ids(state) do
+    case state |> Map.get(:defaults, %{}) |> value(:project_id) do
+      project_id when is_binary(project_id) ->
+        ProjectMember
+        |> Ash.Query.filter(project_id == ^project_id)
+        |> Ash.Query.select([:user_id])
+        |> Ash.read!(tenant: site_id(state), authorize?: false)
+        |> Enum.map(& &1.user_id)
+
+      _none ->
+        []
+    end
+  end
+
+  @doc """
+  A picker of the form's site's projects a workflow may be made in: all of them for a master or a
+  holder of all of Automation, else those the person is an editor or publisher of; by name.
+  """
+  @spec projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def projects(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id)
+        |> mine(state.current_user)
+        |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  defp mine(query, %{site_id: nil}), do: query
+
+  defp mine(query, user) do
+    case AccessPermissions.match?(user, %{}, permissions: @all) do
+      true ->
+        query
+
+      false ->
+        user_id = user.id
+
+        project_ids =
+          ProjectMember
+          |> Ash.Query.filter(user_id == ^user_id and role in [:editor, :publisher])
+          |> Ash.Query.select([:project_id])
+          |> Ash.read!(tenant: user.site_id, authorize?: false)
+          |> Enum.map(& &1.project_id)
+
+        Ash.Query.filter(query, id in ^project_ids)
+    end
+  end
+
+  @doc "Whether the site `site_id` has a project `user` may make a workflow in (`projects/2`)."
+  @spec any_project?(map(), String.t()) :: boolean()
+  def any_project?(user, site_id) do
+    MishkaAutomation.Project
+    |> Ash.Query.new()
+    |> projects(%{current_user: user, defaults: %{site_id: site_id}})
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  @doc "A picker of sites for a master's form: the active ones, by name."
+  @spec sites(Ash.Query.t(), map()) :: Ash.Query.t()
+  def sites(query, _state),
+    do: query |> Ash.Query.filter(active == true) |> Ash.Query.sort(name: :asc, id: :asc)
+
+  @doc """
+  A form's `on_validate` hook: the Site picked in a master's form is sent to the page as
+  `{:site_picked, resource, site_id}` (gervaz runs the form in the page's process), so the page can
+  put what that site offers in the form's `defaults` (`site_id` with it). The params stay as they
+  are.
+  """
+  @spec site_picked(map(), map()) :: map()
+  def site_picked(
+        %{"_target" => ["form", "site_id"], "form" => %{"site_id" => site_id}} = params,
+        %{master_user?: true, static: %{resource: resource}}
+      )
+      when is_binary(site_id) and site_id != "" do
+    send(self(), {:site_picked, resource, site_id})
+    params
+  end
+
+  def site_picked(params, _state), do: params
+
+  @doc """
+  Whether the page's `defaults` speak for the site the form works in now: they name it as
+  `site_id`, as the page writes them for a site admin at once and for a master once told.
+  """
+  @spec ready?(map()) :: boolean()
+  def ready?(state) do
+    site_id = site_id(state)
+    is_binary(site_id) and site_id == state |> Map.get(:defaults, %{}) |> value(:site_id)
+  end
+
+  defp user_id(%{current_user: %{id: id}}), do: id
+  defp user_id(_state), do: nil
+
+  @doc """
+  A picker of the people a Decisions card may be given to: those the page found may answer it
+  (`defaults`, `answerer_ids`, from `MishkaAutomation.Decisions.People.may_answer/2`), by email.
+  """
+  @spec answerers(Ash.Query.t(), map()) :: Ash.Query.t()
+  def answerers(query, state) do
+    case state |> Map.get(:defaults, %{}) |> value(:answerer_ids) do
+      [_ | _] = user_ids ->
+        query
+        |> Ash.Query.filter(id in ^user_ids)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+
+      _nobody ->
+        Ash.Query.filter(query, false)
+    end
+  end
+
+  @doc """
+  A table filter's picker of the projects the person sees, as the table's own read sees them:
+  every site's for a master on All sites, else their site's, all of them for a holder of all of
+  Automation, else those they hold any role in; by name.
+  """
+  @spec seen_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def seen_projects(query, %{current_user: user}),
+    do: query |> seen(user) |> Ash.Query.sort(name: :asc, id: :asc)
+
+  @doc """
+  What a project reads as in `seen_projects/2`: its name, with its site's for a master on All
+  sites when the filter loads the site (`preload do master [:site] end`).
+  """
+  @spec seen_project(map(), map()) :: String.t()
+  def seen_project(%{site: %{name: site}} = project, %{current_user: %{site_id: nil}}),
+    do: "#{project.name} · #{site}"
+
+  def seen_project(project, _state), do: project.name
+
+  @doc """
+  A table filter's picker of the people who may own a workflow the person sees: the person, and
+  the editors and publishers of the projects of `seen_projects/2`; by email.
+  """
+  @spec seen_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def seen_people(query, %{current_user: user}) do
+    project_ids =
+      MishkaAutomation.Project
+      |> seen(user)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(action: :read_any, authorize?: false)
+      |> Enum.map(& &1.id)
+
+    user_ids =
+      ProjectMember
+      |> Ash.Query.filter(project_id in ^project_ids and role in [:editor, :publisher])
+      |> Ash.Query.select([:user_id])
+      |> Ash.read!(action: :read_any, authorize?: false)
+      |> Enum.map(& &1.user_id)
+
+    query
+    |> Ash.Query.filter(id in ^Enum.uniq([user.id | user_ids]))
+    |> Ash.Query.sort(email: :asc, id: :asc)
+  end
+
+  defp seen(query, %{site_id: nil}), do: query
+
+  defp seen(query, %{site_id: site_id} = user) do
+    query = Ash.Query.filter(query, site_id == ^site_id)
+
+    case AccessPermissions.match?(user, %{}, permissions: @all) do
+      true ->
+        query
+
+      false ->
+        user_id = user.id
+
+        project_ids =
+          ProjectMember
+          |> Ash.Query.filter(user_id == ^user_id)
+          |> Ash.Query.select([:project_id])
+          |> Ash.read!(tenant: site_id, authorize?: false)
+          |> Enum.map(& &1.project_id)
+
+        Ash.Query.filter(query, id in ^project_ids)
+    end
+  end
+end

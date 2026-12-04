@@ -15,9 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
-  alias MishkaAutomation.{Defaults, Project, ProjectMember}
+  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.Panel
@@ -45,32 +43,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   defp read_once(socket), do: read(socket)
 
   defp read(socket) do
-    %{project_id: project_id, site_id: site_id} = socket.assigns.workflow
-    actor = socket.assigns.context.actor
+    site_id = socket.assigns.workflow.site_id
 
     MishkaGervaz.Messages.assign_async(socket, :choices, fn ->
-      {:ok, %{choices: choices(project_id, site_id, actor)}}
+      {:ok, %{choices: choices(site_id)}}
     end)
   end
 
-  defp choices(project_id, site_id, actor) do
-    opts = [actor: actor, tenant: site_id]
-
-    projects =
-      Project
-      |> Ash.Query.sort(name: :asc)
-      |> Ash.read!(opts)
-      |> Enum.map(&{&1.name, &1.id})
-
-    people =
-      ProjectMember
-      |> Ash.Query.filter(project_id == ^project_id)
-      |> Ash.Query.load(:user_text)
-      |> Ash.read!(opts)
-      |> Enum.map(&{&1.user_text, &1.user_id})
-
-    %{projects: projects, people: people, site_limit: Defaults.get(site_id).runs.max_seconds}
-  end
+  defp choices(site_id),
+    do: %{site_limit: Defaults.get(site_id).runs.max_seconds}
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
@@ -213,6 +194,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def defaults(workflow, choices) do
     %{
       workflow_id: workflow.id,
+      site_id: workflow.site_id,
       name: workflow.name,
       description: get_in(workflow.draft, ["meta", "description"]),
       project_id: workflow.project_id,
@@ -224,8 +206,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       step_retries: value(workflow.step_retries),
       max_run_seconds: value(workflow.max_run_seconds),
       keep_days: value(workflow.keep_days),
-      projects: choices.projects,
-      people: choices.people,
       run_limits: run_limits(workflow.max_run_seconds, choices.site_limit)
     }
   end

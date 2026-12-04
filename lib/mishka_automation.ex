@@ -117,8 +117,13 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.Settings.LimitsForm
+    resource MishkaAutomation.Settings.SiteForm
 
     resource MishkaAutomation.Decisions.AnswerForm
+    resource MishkaAutomation.Decisions.GiveForm
+    resource MishkaAutomation.Decisions.RejectForm
+    resource MishkaAutomation.Decisions.ChangesForm
+    resource MishkaAutomation.Decisions.RulesForm
 
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make
@@ -142,6 +147,11 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Workflow.SettingsForm
     resource MishkaAutomation.Workflow.LowerForm
+    resource MishkaAutomation.Workflow.LowerManyForm
+    resource MishkaAutomation.Workflow.MoveForm
+
+    # Projects page: "Add people" of a project's People
+    resource MishkaAutomation.Project.PeopleForm
 
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]

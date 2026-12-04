@@ -9,14 +9,19 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
   own: `:save` (`MishkaAutomation.Workflow.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 
-  The page opens it with `defaults`: the workflow's id and current values, the projects and the
-  people it offers (`projects`, `people`), and `run_limits` (the run limit's choices). A changed
-  project is not saved here: the save stops (`before_save`) and the page asks "Move …?" first,
-  then moves it and saves the rest (`save/3`).
+  The page opens it with `defaults`: the workflow's id, site (`site_id`) and current values, and
+  `run_limits` (the run limit's choices). Project and Owner are search comboboxes that read one
+  page at a time (`MishkaAutomationWeb.Pickers`): the site's projects the person may make a
+  workflow in, and the people of the workflow's project. A changed project is not saved here: the
+  save stops (`before_save`) and the page asks "Move …?" first, then moves it and saves the rest
+  (`save/3`).
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   @fields [
     :name,
@@ -95,11 +100,18 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
           end
         end
 
-        field :project_id, :select do
-          options fn state -> state.defaults[:projects] || [] end
+        field :project_id, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Pickers.projects/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of yours matches") end
 
             description fn ->
               dgettext("mishka_gervaz", "Decides who may see, run and change it.")
@@ -107,11 +119,18 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
           end
         end
 
-        field :owner_id, :select do
-          options fn state -> state.defaults[:people] || [] end
+        field :owner_id, :relation do
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load_action :read
+          load &Pickers.members/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Owner") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of its project matches") end
             description fn -> dgettext("mishka_gervaz", "Hears about failures.") end
           end
         end
@@ -286,15 +305,17 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
 
   @doc """
   The form's `before_save`: a changed project is not saved here. It tells the page
-  (`{:workflow_settings_move, values}`), which asks first, and the save stops.
+  (`{:workflow_settings_move, values}`, the typed values with the comboboxes' picks), which asks
+  first, and the save stops.
   """
   @spec before_save(map(), map()) :: map() | {:halt, String.t()}
   def before_save(%{"form" => form} = params, state) do
-    project = form["project_id"]
+    values = Map.merge(form, picks(state))
+    project = values["project_id"]
 
     case project not in [nil, ""] and project != state.defaults[:project_id] do
       true ->
-        send(self(), {:workflow_settings_move, form})
+        send(self(), {:workflow_settings_move, values})
         {:halt, dgettext("mishka_gervaz", "Moving it to another project asks first.")}
 
       false ->
@@ -303,6 +324,14 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
   end
 
   def before_save(params, _state), do: params
+
+  defp picks(state) do
+    for field <- [:project_id, :owner_id],
+        value = Map.get(state.field_values || %{}, field),
+        value not in [nil, ""],
+        into: %{},
+        do: {to_string(field), to_string(value)}
+  end
 
   @doc """
   Saves `values` (the form's, string keys) on `workflow` through `:update_settings` as `opts`'

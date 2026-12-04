@@ -221,14 +221,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp create(%{assigns: %{workflow: workflow, entry: entry}} = socket) when workflow != nil do
     case Try.create(workflow, opts(socket)) do
       {:ok, kept} ->
-        Toast.send_toast(
-          :ok,
-          gettext(~s("%{name}" was created as a draft from the template.), name: entry.name),
-          navigate: Routes.workflow_path(kept.id),
-          link_label: gettext("Open it")
-        )
+        message =
+          gettext(~s("%{name}" was created as a draft from the template.), name: entry.name)
 
-        assign(socket, workflow: kept, created: true)
+        socket
+        |> assign(workflow: kept, created: true)
+        |> put_flash(:info, message)
+        |> push_navigate(to: Routes.editor_path(kept.id))
 
       {:error, error} ->
         assign(socket, :try_error, sentence(error, MishkaAutomation.Workflow))

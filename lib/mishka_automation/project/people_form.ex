@@ -1,0 +1,206 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Project.PeopleForm do
+  @moduledoc """
+  "Add people" of a project's People (the Projects page's drawer) as mishka_gervaz declares it:
+  many people of the project's site at once, picked in a searchable combobox that offers only
+  those who hold no role in it yet (`MishkaAutomationWeb.Pickers.newcomers/2`), and the role they
+  start with. Each one's role can be changed on its own afterwards (`MishkaAutomation.ProjectMember`'s
+  `:change_role`, its own gervaz form), so every person ends up with the role that fits them.
+
+  It holds nothing of its own: `:add` gives each person picked a role through
+  `MishkaAutomation.ProjectMember`'s `:add`, as the person on the page, in one transaction, so the
+  member's own policies and checks decide and one refusal adds nobody.
+
+  The panel opens it with `defaults`: `project_id`, `site_id` (the project's site) and `role`.
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Pickers
+
+  @roles [:viewer, :runner, :editor, :publisher]
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :project_people
+      end
+
+      source do
+        actions do
+          create :add
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :who do
+          fields [:project_id, :user_ids, :role]
+        end
+      end
+
+      fields do
+        field :project_id, :hidden
+
+        field :user_ids, :relation do
+          required true
+          resource MishkaCmsCore.Accounts.User
+          display_field &MishkaAutomationWeb.Templates.WorkflowParts.email/1
+          search_field :email
+          mode :search_multi
+          load_action :read
+          load &Pickers.newcomers/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "People") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people of this site by email") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "Nobody of this site without a role in it matches")
+            end
+          end
+        end
+
+        field :role, :choice_cards do
+          required true
+          default "runner"
+          options &__MODULE__.role_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Their role in this project") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Each person's role can be changed on its own afterwards."
+              )
+            end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Add them") end
+          loading_label fn -> dgettext("mishka_gervaz", "Adding…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :add do
+      accept [:project_id, :user_ids, :role]
+
+      validate present(:user_ids),
+        message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
+
+      manual __MODULE__.Add
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :project_id, :uuid, public?: true, allow_nil?: false
+    attribute :user_ids, {:array, :uuid}, public?: true, default: []
+
+    attribute :role, :atom do
+      public? true
+      allow_nil? false
+      default :runner
+      constraints one_of: @roles
+    end
+
+    attribute :added, :integer, public?: true, default: 0
+  end
+
+  @doc "The four roles, each with what it allows, lowest first, as choice cards."
+  @spec role_options() :: [keyword()]
+  def role_options do
+    [
+      [
+        value: "viewer",
+        label: dgettext("mishka_gervaz", "Viewer"),
+        description: dgettext("mishka_gervaz", "Sees its workflows and runs.")
+      ],
+      [
+        value: "runner",
+        label: dgettext("mishka_gervaz", "Runner"),
+        description: dgettext("mishka_gervaz", "Also starts a run and answers its cards.")
+      ],
+      [
+        value: "editor",
+        label: dgettext("mishka_gervaz", "Editor"),
+        description: dgettext("mishka_gervaz", "Also builds and changes drafts.")
+      ],
+      [
+        value: "publisher",
+        label: dgettext("mishka_gervaz", "Publisher"),
+        description: dgettext("mishka_gervaz", "Also publishes, and manages its people.")
+      ]
+    ]
+  end
+
+  defmodule Add do
+    @moduledoc """
+    Gives every person picked the role through `MishkaAutomation.ProjectMember`'s `:add`, as the
+    actor, under the project's site, in one transaction: all of them, or none.
+    """
+    use Ash.Resource.ManualCreate
+
+    @impl true
+    def create(changeset, _opts, context) do
+      project_id = Ash.Changeset.get_attribute(changeset, :project_id)
+      user_ids = Ash.Changeset.get_attribute(changeset, :user_ids)
+      role = Ash.Changeset.get_attribute(changeset, :role)
+
+      with {:ok, project} <-
+             Ash.get(MishkaAutomation.Project, project_id,
+               action: :read_any,
+               actor: context.actor
+             ),
+           {:ok, added} <- add(project, user_ids, role, context.actor) do
+        {:ok,
+         struct(changeset.resource, %{
+           id: Ash.UUID.generate(),
+           project_id: project_id,
+           user_ids: user_ids,
+           role: role,
+           added: added
+         })}
+      end
+    end
+
+    defp add(project, user_ids, role, actor) do
+      inputs = Enum.map(user_ids, &%{project_id: project.id, user_id: &1, role: role})
+
+      result =
+        Ash.bulk_create(inputs, MishkaAutomation.ProjectMember, :add,
+          actor: actor,
+          tenant: project.site_id,
+          transaction: :all,
+          rollback_on_error?: true,
+          return_errors?: true,
+          stop_on_error?: true
+        )
+
+      case result do
+        %Ash.BulkResult{status: :success} -> {:ok, length(inputs)}
+        %Ash.BulkResult{errors: [error | _rest]} -> {:error, error}
+        %Ash.BulkResult{} -> {:error, "The people could not be added."}
+      end
+    end
+  end
+end
