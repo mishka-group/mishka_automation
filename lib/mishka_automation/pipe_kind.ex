@@ -55,7 +55,10 @@ defmodule MishkaAutomation.PipeKind do
   @callback settings() :: module() | nil
   @doc "Its tone: `plain`, `ok`, `no` or `loop`."
   @callback tone() :: tone()
-  @doc "The name of the icon its badge shows before its words."
+  @doc """
+  The name of its icon (`MishkaAutomationWeb.Design.Icons`): a loop's badge, and an extension
+  kind's, show it before the words; the others show the pipe's diamond.
+  """
   @callback icon() :: String.t()
 
   @doc """

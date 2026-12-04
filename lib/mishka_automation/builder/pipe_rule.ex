@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @operators [{"==", "eq"}, {"!=", "neq"}, {"<", "lt"}, {">", "gt"}, {"contains", "contains"}]
@@ -84,7 +85,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   @doc """
   Checks the typed line and, when it holds and differs from the pipe's, saves it on the pipe
-  (`subject`) as one `set_data` op; otherwise answers the sentence under the field.
+  (`subject`) as one undo step; otherwise answers the sentence under the field. A condition makes
+  the pipe a `condition` pipe and an empty line an `always` one
+  (`MishkaAutomationWeb.Builder.Document.convert/5`), so its tone and badge follow what it means.
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{token: token, subject: id} = defaults}) do
@@ -93,8 +96,10 @@ defmodule MishkaAutomation.Builder.PipeRule do
     with {:ok, %Graph{} = graph} <- document(token),
          %Graph.Edge{} = edge <- Graph.get(graph, id),
          {:ok, condition} <- read(text, step_ids(graph)) do
-      save(edge, condition, token, defaults)
-      params
+      case save(graph, edge, condition, token, defaults) do
+        {:error, message} when is_binary(message) -> {params, %{rule: [message]}}
+        _saved -> params
+      end
     else
       {:error, message} when is_binary(message) -> {params, %{rule: [message]}}
       _gone -> params
@@ -112,26 +117,17 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   defp step_ids(graph), do: Enum.map(graph.nodes, & &1.id)
 
-  defp save(edge, condition, token, defaults) do
-    case Shapes.to_data((edge.data || %{})["condition"]) == condition do
-      true ->
-        :same
+  defp save(graph, edge, condition, token, defaults) do
+    kind = if condition, do: "condition", else: "always"
+    extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]}
 
-      false ->
-        DocumentSession.apply_ops(
-          token,
-          [
-            %{
-              "kind" => "set_data",
-              "id" => edge.id,
-              "path" => ["condition"],
-              "value" => condition
-            }
-          ],
-          gettext("Changed the pipe's condition"),
-          actor: defaults[:actor],
-          params: %{"id" => defaults[:workflow_id]}
-        )
+    with false <- Shapes.to_data((edge.data || %{})["condition"]) == condition,
+         {:ops, ops, _words} <-
+           Document.convert(graph, edge.id, kind, %{"condition" => condition}, extra) do
+      DocumentSession.apply_ops(token, ops, gettext("Changed the pipe's condition"),
+        actor: defaults[:actor],
+        params: %{"id" => defaults[:workflow_id]}
+      )
     end
   end
 

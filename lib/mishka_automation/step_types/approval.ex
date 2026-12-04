@@ -18,6 +18,7 @@ defmodule MishkaAutomation.StepTypes.Approval do
     waits: true,
     effect: :none,
     outcomes: ["approved", "rejected", "changes"],
+    failures: ["rejected"],
     settings: MishkaAutomation.StepTypes.Human
 
   alias MishkaAutomation.StepTypes.Human
