@@ -37,6 +37,9 @@ defmodule MishkaAutomation.StepType do
       `:permanent` (cannot be taken back).
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed.
+    * `:failures`: the outcomes of `:outcomes` that mean it did not go well, such as
+      `["rejected"]` for an approval, so the Builder's failure path offers them and its success
+      path the others. `"error"` is always a failure and never listed. `[]` when not given.
     * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
       for-each one branch per item, never in the chunk lane. `false` when not given.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
@@ -80,6 +83,9 @@ defmodule MishkaAutomation.StepType do
           kind: kind(),
           effect: effect(),
           outcomes: [String.t()],
+          failures: [String.t()],
+          waits: boolean(),
+          publishes: boolean(),
           settings: module() | nil,
           module: module(),
           label: String.t(),
@@ -158,6 +164,7 @@ defmodule MishkaAutomation.StepType do
       kind: kind,
       effect: effect,
       outcomes: outcomes,
+      failures: failures,
       settings: settings,
       waits: waits,
       publishes: publishes
@@ -182,6 +189,7 @@ defmodule MishkaAutomation.StepType do
           kind: unquote(kind),
           effect: unquote(effect),
           outcomes: unquote(outcomes),
+          failures: unquote(failures),
           settings: unquote(settings),
           waits: unquote(waits),
           publishes: unquote(publishes)
@@ -201,6 +209,7 @@ defmodule MishkaAutomation.StepType do
       kind: Keyword.fetch!(opts, :kind),
       effect: Keyword.fetch!(opts, :effect),
       outcomes: Keyword.fetch!(opts, :outcomes),
+      failures: Keyword.get(opts, :failures, []),
       settings: Keyword.get(opts, :settings),
       waits: Keyword.get(opts, :waits, false),
       publishes: Keyword.get(opts, :publishes, false)
@@ -210,6 +219,7 @@ defmodule MishkaAutomation.StepType do
     kind!(options.kind)
     effect!(options.effect)
     outcomes!(options.outcomes)
+    failures!(options.failures, options.outcomes)
     options
   end
 
@@ -240,6 +250,16 @@ defmodule MishkaAutomation.StepType do
   defp outcomes!(_outcomes, true), do: :ok
   defp outcomes!(_outcomes, false), do: refuse!(@outcomes_error)
 
+  defp failures!(failures, outcomes) when is_list(failures) do
+    case failures -- outcomes do
+      [] -> :ok
+      other -> refuse!("step type failures must be among its outcomes, got #{inspect(other)}")
+    end
+  end
+
+  defp failures!(failures, _outcomes),
+    do: refuse!("step type failures must be a list of outcomes, got #{inspect(failures)}")
+
   @spec refuse!(String.t()) :: no_return()
   defp refuse!(message), do: raise(ArgumentError, message)
 
@@ -250,6 +270,14 @@ defmodule MishkaAutomation.StepType do
   end
 
   def step_type?(_module), do: false
+
+  @doc """
+  The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`. A
+  step type made before the option, or a map without it, has `"error"` alone.
+  """
+  @spec failures(info() | map()) :: [String.t()]
+  def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
+  def failures(_info), do: ["error"]
 
   @doc "Everything about one step type, with its label and description in the current locale."
   @spec info(module()) :: info()

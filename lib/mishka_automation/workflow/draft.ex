@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   ├── meta, trigger, inputs, limits, metadata   as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
-  └── pipes    from group, to group, on, label, tone, condition, max_visits
+  └── pipes    from group, to group, kind, on, label, tone, condition, max_visits
   ```
 
   ## How a group compiles
@@ -177,6 +177,13 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       field :label, String.t(),
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=28])"
+
+      field :kind, String.t(),
+        default: "always",
+        derives:
+          "sanitize(trim, downcase) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
+        doc:
+          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
         default: "plain",

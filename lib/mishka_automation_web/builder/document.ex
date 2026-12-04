@@ -89,7 +89,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Defaults, Plugins, Shapes, StepTypes, Workflow}
-  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Layout
@@ -416,7 +416,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, saved} <-
            MishkaAutomation.save_draft(workflow, draft, actor: actor, tenant: workflow.site_id) do
-      {:ok, %{saved_at: saved.updated_at, problems: pinned(saved.draft_problems, document)}}
+      {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
     else
       {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
     end
@@ -518,62 +518,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def problems(document, ctx) do
-    draft = to_draft(document)
-
-    found =
-      draft
-      |> DraftChange.problems()
-      |> pinned(document)
-
-    found ++ MishkaAutomation.Builder.Publishing.findings(draft, ctx)
-  end
-
-  defp pinned(problems, document) do
-    names = Map.new(document.containers, &{field(&1, :id), field(&1, :label)})
-    steps = Map.new(document.nodes, &{field(&1, :id), field(&1, :label)})
-
-    pipes =
-      document.edges
-      |> Enum.map(&field(&1, :id))
-      |> Enum.with_index(1)
-      |> Map.new(fn {id, n} -> {n, id} end)
-
-    Enum.map(problems, fn problem ->
-      problem = stringified(problem)
-
-      %{message: problem["message"], level: :error}
-      |> pin(problem, %{names: names, steps: steps, pipes: pipes})
-    end)
-  end
-
-  defp pin(found, %{"step" => step} = problem, %{steps: steps}) when is_binary(step) do
-    found
-    |> Map.put(:node, step)
-    |> named(problem, Map.get(steps, step) || step)
-  end
-
-  defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
-    do: Map.put(found, :container, group)
-
-  defp pin(found, %{"pipe" => n}, %{pipes: pipes}) when is_map_key(pipes, n),
-    do: Map.put(found, :edge, pipes[n])
-
-  defp pin(found, %{"group" => group}, %{names: names}) when is_binary(group) do
-    name = Map.get(names, group, group)
-
-    found
-    |> Map.put(:container, group)
-    |> Map.put(:message, gettext("%{group}: %{message}", group: name, message: found.message))
-  end
-
-  defp pin(found, _problem, _at), do: found
-
-  defp named(found, %{"field" => field}, name) when field not in ~w(steps groups pipes),
-    do:
-      Map.put(found, :message, gettext("%{step}: %{message}", step: name, message: found.message))
-
-  defp named(found, _problem, _name), do: found
+  def problems(document, ctx), do: Audit.findings(document, ctx)
 
   @impl true
   def check(op, document, _ctx), do: rule(op, document)
