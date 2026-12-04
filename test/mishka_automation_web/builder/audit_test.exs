@@ -329,11 +329,12 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
   end
 
-  test "a workflow never tried in the sandbox has a note whose fix opens the Preview", ctx do
+  test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
+       ctx do
     ctx = Map.put(ctx(ctx), :id, ctx.workflow.id)
     found = @draft |> document() |> Audit.findings(ctx)
 
-    assert [%{level: :note, fixes: [%{fix: "try"}]}] = ruled(found, "sandbox")
+    assert [%{level: :warning, fixes: [%{fix: "try"}]}] = ruled(found, "sandbox")
 
     assert {:window, MishkaAutomationWeb.Builder.Preview.Window} =
              Audit.fix("sandbox", "try", [], document(@draft), ctx)

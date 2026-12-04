@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
   findings (`MishkaAutomationWeb.Builder.Audit`), read from the draft alone, with no query: every
   item but the draft's own problems (`steps`, `set_up`, already its findings) and the first try in
-  the sandbox (a note of the Audit). `ctx.id` names the workflow for another extension's items.
+  the sandbox (a warning of the Audit). `ctx.id` names the workflow for another extension's items.
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
   (`MishkaAutomation.Workflow.ToDo.unanswered/1`), pinned on it (`:node`, which the Audit's row

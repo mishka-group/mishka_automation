@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
-  | `sandbox`: never tried in the sandbox | note | Before you publish | "Try it now" (the Preview window) |
+  | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
   "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
@@ -432,10 +432,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp sandbox(_ctx), do: []
 
+  # A warning, not an error: it does not stop the stage's button (the Preview it asks for refuses
+  # the same errors), but `MishkaAutomation.Builder.Publishing.publish/3` waits for it, so the bar
+  # never reads "Ready" and the Audit never "Ready to publish" while it is due.
   defp untried,
     do: %{
       rule: "sandbox",
-      level: :note,
+      level: :warning,
       group: publish_group(),
       message: gettext("Never tried in the sandbox"),
       detail:
