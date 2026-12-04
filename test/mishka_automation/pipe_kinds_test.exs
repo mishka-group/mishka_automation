@@ -24,6 +24,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsCore.Test.Installer
 
   defmodule Otherwise do
@@ -331,6 +332,19 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert %{"kind" => kind} = Document.pipe_of(document, "go")
       assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
       assert said =~ "already"
+    end
+
+    test "the item of the kind the pipe already is is hidden; the others show" do
+      document = Graph.dump(graph())
+      %{"kind" => kind} = Document.pipe_of(document, "go")
+      target = %{type: :edge, id: "go", document: document, ctx: %{}}
+
+      shown =
+        for entry <- PipeMenu.entries(),
+            KindParts.shown_for?(entry, target),
+            do: entry.config.pipe_kind
+
+      assert shown == ~w(always condition success failure) -- [kind]
     end
   end
 

@@ -9,12 +9,14 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   the failure path", "Make it always"), for the workflow kind only and on an `:edge` only. Its
   `run` makes the pressed pipe that kind as one undo step
   (`MishkaAutomationWeb.Builder.Document.convert/5`), or says the kind's sentence when the pipe
-  cannot be it where it stands. The item of the kind the pipe already is changes nothing and says
-  so, with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no
-  loop.
+  cannot be it where it stands. A core kind's item is hidden on a pipe that is that kind already
+  (`config.shown`, `always?/1` and the others); pressed anyway, it changes nothing and says so,
+  with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no loop.
 
   An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1`, which
-  reads the pressed item's key (`pipe_kind:<key>`) from the payload's `action`.
+  reads the pressed item's key (`pipe_kind:<key>`) from the payload's `action`; the builder's
+  `config.shown` is not handed the item, so that item shows on every pipe and says so when the
+  pipe is its kind already.
   """
   use MishkaInstaller.Event.Hook, event: "builder:context:actions", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
         icon: kind.icon(),
         priority: 80 + index,
         run: {__MODULE__, run_of(kind.key())},
-        config: %{on: [:edge], pipe_kind: kind.key()},
+        config: menu_config(kind.key()),
         editors: [WorkflowKind.key()]
       })
 
@@ -59,6 +61,32 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
 
   defp run_of(key) when key in @core, do: String.to_existing_atom(key)
   defp run_of(_key), do: :run
+
+  defp menu_config(key) when key in @core,
+    do: %{on: [:edge], pipe_kind: key, shown: {__MODULE__, String.to_existing_atom(key <> "?")}}
+
+  defp menu_config(key), do: %{on: [:edge], pipe_kind: key}
+
+  @doc "Whether the pressed pipe (`%{type: :edge, id, document}`) is not an `always` pipe yet."
+  @spec always?(map()) :: boolean()
+  def always?(target), do: not kind?(target, "always")
+
+  @doc "Whether the pressed pipe is not a `condition` pipe yet."
+  @spec condition?(map()) :: boolean()
+  def condition?(target), do: not kind?(target, "condition")
+
+  @doc "Whether the pressed pipe is not the success path yet."
+  @spec success?(map()) :: boolean()
+  def success?(target), do: not kind?(target, "success")
+
+  @doc "Whether the pressed pipe is not the failure path yet."
+  @spec failure?(map()) :: boolean()
+  def failure?(target), do: not kind?(target, "failure")
+
+  defp kind?(%{type: :edge, id: id, document: %{} = document}, key),
+    do: match?(%{"kind" => ^key}, Document.pipe_of(document, id))
+
+  defp kind?(_target, _key), do: false
 
   @doc "Makes the pressed pipe an `always` pipe."
   @spec always(map()) :: {:ops, [map()], String.t()} | {:error, String.t()}
