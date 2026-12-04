@@ -184,8 +184,12 @@ defmodule MishkaAutomation.PipeKinds.Condition do
   def apply(pipe, _params, _ctx), do: {:ok, %{condition: pipe["condition"]}}
 
   @impl true
-  def badge(%{"condition" => %{} = condition}, _ctx) when condition != %{},
-    do: condition |> PipeRule.text() |> PipeKinds.fit()
+  def badge(%{"condition" => %{} = condition}, _ctx) do
+    case PipeRule.text(condition) do
+      "" -> gettext("No condition yet")
+      line -> PipeKinds.fit(line)
+    end
+  end
 
   def badge(_pipe, _ctx), do: gettext("No condition yet")
 end

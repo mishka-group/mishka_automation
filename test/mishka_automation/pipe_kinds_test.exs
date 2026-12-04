@@ -135,6 +135,13 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert PipeKinds.Condition.badge(%{"condition" => short}, %{}) == ~s(input.ok == "1")
     end
 
+    test "a condition not written the way a condition is has the badge of none" do
+      wrong = %{"field" => "steps.approve.output.decision", "op" => "eq"}
+
+      assert PipeKinds.Condition.badge(%{"condition" => wrong}, %{}) == "No condition yet"
+      assert PipeKinds.Condition.badge(%{"condition" => %{}}, %{}) == "No condition yet"
+    end
+
     test "a loop keeps its cap within the ceiling and what it does when its rounds are used up" do
       assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKinds.Loop.apply(%{}, %{}, %{})
 
