@@ -103,9 +103,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   def load(%{id: id, actor: actor}) when is_binary(id) do
-    case Ash.get(Workflow, id, action: :read_any, actor: actor, load: [:live_version]) do
-      {:ok, workflow} -> editable(workflow, actor)
-      {:error, _refused_or_gone} -> {:error, closed()}
+    case Ash.get(Workflow, id,
+           action: :read_any,
+           actor: actor,
+           load: [:live_version, :project, :site]
+         ) do
+      {:ok, workflow} ->
+        with {:ok, opened} <- editable(workflow, actor),
+             do:
+               {:ok,
+                Map.put(opened, :chips, MishkaAutomationWeb.Builder.Live.chips(workflow, actor))}
+
+      {:error, _refused_or_gone} ->
+        {:error, closed()}
     end
   end
 
@@ -145,7 +155,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     %{
       document: placed(graph, stringified(workflow.draft)),
       title: workflow.name,
-      crumbs: [{gettext("Automation"), @base}, {gettext("Workflows"), @base <> "/workflows"}],
+      crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
       meta: %{
         workflow_id: workflow.id,

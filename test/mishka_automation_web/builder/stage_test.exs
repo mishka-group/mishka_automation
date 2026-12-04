@@ -114,6 +114,46 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert Publishing.label(ctx) == "Publish v2"
       assert Publishing.pill(ctx) == "v2 draft · v1 live"
     end
+
+    test "the button's look: changes to publish, the live version, then changes again",
+         %{ctx: ctx} = setup do
+      assert {:ok, {Live, :stage_state}} =
+               MishkaCmsCore.Builder.Kind.Info.stage_state(
+                 MishkaAutomationWeb.Builder.WorkflowKind
+               )
+
+      assert Live.stage_state(ctx) == :changes
+
+      tried(setup)
+      {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
+      assert Live.stage_state(ctx) == :live
+
+      workflow =
+        Ash.get!(MishkaAutomation.Workflow, ctx.id, actor: setup.admin, tenant: setup.site.id)
+
+      draft = put_in(workflow.draft, ["steps", Access.at(0), "name"], "Wait longer")
+      MishkaAutomation.save_draft!(workflow, draft, actor: setup.admin, tenant: setup.site.id)
+      assert Live.stage_state(ctx) == :changes
+    end
+
+    test "a stored draft with a step that stops a publish is blocked", %{ctx: ctx} = setup do
+      workflow =
+        Ash.get!(MishkaAutomation.Workflow, setup.workflow.id,
+          actor: setup.admin,
+          tenant: setup.site.id
+        )
+
+      asking =
+        Map.update!(workflow.draft, "steps", fn steps ->
+          steps ++
+            [%{"id" => "ask", "group" => "second", "type" => "approval", "name" => "Ask"}]
+        end)
+
+      MishkaAutomation.save_draft!(workflow, asking, actor: setup.admin, tenant: setup.site.id)
+
+      assert Live.stage_state(ctx) == :blocked
+      assert Live.stage_state(Map.put(ctx, :token, "gone")) == :blocked
+    end
   end
 
   describe "who is offered Publish" do
@@ -317,8 +357,24 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     assert RunLog.state(%{run: %{state: :failed}}) == :ended
   end
 
-  test "the level link names the level the workflow opened with" do
-    assert Live.level_label(%{session: %{meta: %{level: 1}}}) == "Level 1 · asks every time"
+  test "the Level chip names the level the workflow opened with and is tinted by it" do
+    assert Live.level_label(%{session: %{meta: %{level: 1}}}) == "L1 · asks every time"
+    assert Live.level_tone(%{session: %{meta: %{level: 1}}}) == :ok
+    assert Live.level_tone(%{session: %{meta: %{level: 2}}}) == :info
+    assert Live.level_tone(%{session: %{meta: %{level: 4}}}) == :warning
+    assert Live.level_tone(%{}) == :neutral
+    assert Live.level_title(%{session: %{meta: %{level: 1}}}) == "Level 1 · asks every time"
+  end
+
+  test "the editor opens with one crumb, the project's chip, and the site's for a master",
+       %{ctx: ctx} = setup do
+    assert {:ok, opened} = Document.load(ctx)
+    assert [{"Workflows", "/admin/dashboard/automation/workflows"}] = opened.crumbs
+    assert [%{label: "Ops", title: "Project"}] = opened.chips
+
+    master = create_user_with_permissions!(["*"])
+    assert {:ok, %{chips: chips}} = Document.load(%{ctx | actor: master})
+    assert Enum.map(chips, & &1.label) == ["Ops", setup.site.name]
   end
 
   test "renaming the workflow writes its name and what it does", %{ctx: ctx} = setup do

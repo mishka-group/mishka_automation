@@ -47,10 +47,11 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   require Ash.Query
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -258,18 +259,103 @@ defmodule MishkaAutomationWeb.Builder.Live do
   end
 
   @doc """
-  The words of the top bar's Level link: the workflow's autonomy level as it opened
-  (`MishkaAutomationWeb.Builder.Document`'s `meta`), "Level 2 · asks before outside actions".
+  The chips beside the title in the top bar (`load/1`'s `chips`): the workflow's project, and its
+  site for a master, who reaches every site and so needs to see which one this is.
+  """
+  @spec chips(map(), map() | nil) :: [map()]
+  def chips(workflow, actor) do
+    project =
+      case workflow do
+        %{project: %{name: name}} when is_binary(name) ->
+          [%{label: name, title: gettext("Project"), tone: :neutral}]
+
+        _none ->
+          []
+      end
+
+    site =
+      case {workflow, actor} do
+        {%{site: %{name: name}}, %{site_id: nil}} when is_binary(name) ->
+          [%{label: name, title: gettext("Site"), tone: :info}]
+
+        _site_user ->
+          []
+      end
+
+    project ++ site
+  end
+
+  @doc """
+  The words of the Level chip on the top bar's status line: the workflow's autonomy level as it
+  opened (`MishkaAutomationWeb.Builder.Document`'s `meta`), "L2 · asks before outside actions".
   """
   @spec level_label(map()) :: String.t()
   def level_label(%{session: %{meta: %{level: level}}}) when is_integer(level),
-    do: gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+    do: gettext("L%{n} · %{what}", n: level, what: level_words(level))
 
   def level_label(_state), do: gettext("Level")
+
+  @doc ~s(The Level drawer's heading: "Level 2 · asks before outside actions".)
+  @spec level_title(map()) :: String.t()
+  def level_title(%{session: %{meta: %{level: level}}}) when is_integer(level),
+    do: gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+
+  def level_title(_state), do: gettext("Level")
 
   defp level_words(1), do: gettext("asks every time")
   defp level_words(4), do: gettext("runs alone")
   defp level_words(_level), do: gettext("asks before outside actions")
+
+  @doc """
+  The Level chip's tint: green while a person is asked every time (level 1), amber when the
+  workflow runs alone (level 4), blue between.
+  """
+  @spec level_tone(map()) :: :ok | :info | :warning | :neutral
+  def level_tone(%{session: %{meta: %{level: 1}}}), do: :ok
+  def level_tone(%{session: %{meta: %{level: 4}}}), do: :warning
+  def level_tone(%{session: %{meta: %{level: level}}}) when is_integer(level), do: :info
+  def level_tone(_state), do: :neutral
+
+  @doc """
+  The look of the top bar's Publish button (the kind's `stage state`): `:live` while the draft is
+  the live version, `:blocked` while the draft has a finding that stops a publish
+  (`MishkaAutomationWeb.Builder.Document.problems/2` at the `:error` level), else `:changes`.
+
+  The draft is the open session's (`ctx.token`) when there is one, else the workflow's stored one,
+  as the editor reads the stage before its session is followed.
+  """
+  @spec stage_state(map()) :: :changes | :blocked | :live
+  def stage_state(ctx) do
+    case Publishing.stage(ctx) do
+      %{changed?: false, live: live} when is_integer(live) -> :live
+      _changes -> if blocked?(ctx), do: :blocked, else: :changes
+    end
+  end
+
+  defp blocked?(ctx) do
+    case document(ctx) do
+      {:ok, document} -> document |> Document.problems(ctx) |> Enum.any?(&(&1[:level] == :error))
+      :error -> false
+    end
+  end
+
+  defp document(%{token: token} = ctx) when is_binary(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, session} -> {:ok, session.document_module.dump(session.document)}
+      :error -> document(Map.delete(ctx, :token))
+    end
+  end
+
+  defp document(%{id: id, actor: actor}) when is_binary(id) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
+         {:ok, graph} <- workflow.draft |> Document.to_graph() |> Graph.builder() do
+      {:ok, Graph.dump(graph)}
+    else
+      _unread -> :error
+    end
+  end
+
+  defp document(_ctx), do: :error
 
   @doc "The words of the toolbar's button that hides and shows the run."
   @spec toggle_label(map()) :: String.t()
