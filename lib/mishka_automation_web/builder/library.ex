@@ -162,8 +162,13 @@ defmodule MishkaAutomationWeb.Builder.Library do
     end
   end
 
-  # A step type that is not installed shows its type; the draft's problems say the rest.
-  defp set_up?(%{"type" => type} = step) do
+  @doc """
+  Whether `step` (as the draft holds it) is set up: its settings build with its step type's
+  settings module. A step type that is not installed counts as set up; the draft's problems say
+  the rest.
+  """
+  @spec set_up?(map()) :: boolean()
+  def set_up?(%{"type" => type} = step) do
     case StepTypes.fetch(type) do
       {:ok, module} -> builds?(module.__step_type__().settings, step["settings"] || %{})
       :error -> true

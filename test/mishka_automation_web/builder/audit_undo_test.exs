@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
   @moduledoc """
-  A fix pressed in the Audit and its undo: the step cards' line follows the step's data each
-  way, as the Audit's findings do.
+  The Audit and the steps it names: a fix and its undo, which the step cards' line follows each
+  way as the findings do, and a row's press, which opens the step where its settings are.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -80,5 +80,22 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
 
     assert line(view, "one") =~ "not set up yet"
     assert line(view, "two") =~ "not set up yet"
+  end
+
+  test "an Audit row's press on a step not set up opens its Setup, whatever chip was open",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "one"))
+
+    view |> element("#step-chip-guard") |> render_click()
+    assert has_element?(view, "#step-chip-guard[aria-selected=true]")
+
+    render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+
+    view
+    |> element("[data-testid=audit-go][phx-value-id=two]")
+    |> render_click()
+
+    assert has_element?(view, "#step-chip-setup[aria-selected=true]")
+    assert has_element?(view, "[data-testid=step-setup]")
   end
 end
