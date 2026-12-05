@@ -5,7 +5,10 @@
 defmodule MishkaAutomation.Builder.EditsTest do
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.Builder.{AddPipe, MoveStep, Rename}
+  alias MishkaAutomation.Builder.{AddPipe, MoveStep, PipeRule, Rename}
+  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomationWeb.Builder.FormWindow
+  alias MishkaCmsBuilder.Graph
 
   defp make(resource, action, params) do
     resource
@@ -15,6 +18,28 @@ defmodule MishkaAutomation.Builder.EditsTest do
 
   defp messages({:error, %{errors: errors}}),
     do: Enum.map(errors, &{&1.field, Exception.message(&1)})
+
+  describe "the values a pipe's rule may read" do
+    test "the trigger is offered as the run's input, which the draft compiles, never as a step" do
+      graph = %Graph{
+        containers: [%Graph.Container{id: "main", label: "Main"}],
+        nodes: [
+          %Graph.Node{id: "trigger", type: "trigger", label: "Webhook", container: "main"},
+          %Graph.Node{id: "fetch", type: "http", label: "Fetch", container: "main"}
+        ]
+      }
+
+      values =
+        :add_pipe
+        |> FormWindow.defaults(graph, nil)
+        |> Map.fetch!(:steps)
+        |> Enum.map(&elem(&1, 1))
+
+      assert "input" in values
+      assert "steps.fetch.output" in values
+      refute "steps.trigger.output" in values
+    end
+  end
 
   describe "Rename the step and the group" do
     test "a step's name is a rename op and #33's sentence" do

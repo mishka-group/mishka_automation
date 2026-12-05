@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
+  alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
@@ -90,15 +91,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   @doc """
   What the form `form` starts with, read from the draft (`graph`): the subject, its name, the
-  group it is in, and the groups and steps to choose from.
+  group it is in, and the groups and steps to choose from. The trigger is not a step: what it
+  started the run with is the run's `input`, the path a rule reads it by.
   """
   @spec defaults(atom(), Graph.t(), String.t() | nil) :: map()
   def defaults(form, graph, subject) do
     groups = for container <- graph.containers, do: {container.label, container.id}
-
-    steps =
-      for node <- graph.nodes,
-          do: {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+    steps = Enum.map(graph.nodes, &value_of/1)
 
     item = subject && Graph.get(graph, subject)
     home = home(item, graph)
@@ -106,6 +105,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     form
     |> started(item, home, groups)
     |> Map.merge(%{groups: groups, steps: steps})
+  end
+
+  defp value_of(node) do
+    case TriggerPart.trigger?(node) do
+      true -> {gettext("%{trigger} · what it started with", trigger: node.label), "input"}
+      false -> {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+    end
   end
 
   defp home(%Graph.Node{container: container}, _graph), do: container
