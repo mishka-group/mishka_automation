@@ -178,6 +178,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       title: workflow.name,
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
+      saved_at: workflow.updated_at,
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,

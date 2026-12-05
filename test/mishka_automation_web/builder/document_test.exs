@@ -86,6 +86,16 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              graph.edges
   end
 
+  test "load says when the workflow was last written, the clock save answers too",
+       %{workflow: workflow} = ctx do
+    assert {:ok, %{saved_at: opened}} = Document.load(ctx(ctx))
+    assert opened == workflow.updated_at
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert {:ok, %{saved_at: saved}} = Document.save(Graph.dump(graph), ctx(ctx))
+    assert {:ok, %{saved_at: ^saved}} = Document.load(ctx(ctx))
+  end
+
   test "a draft read back from the graph is the draft that was stored", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     draft = Document.to_draft(graph)
