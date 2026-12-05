@@ -840,11 +840,15 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       for step <- ~w(start basics trigger trust people) do
         go_to(view, step)
 
-        assert view
-               |> render()
-               |> LazyHTML.from_fragment()
-               |> LazyHTML.query("#new-workflow-window [class*='sm:h-[min(460px']")
-               |> Enum.count() == 1
+        [body_class] =
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("#new-workflow-window [class*='sm:h-[min(460px']")
+          |> LazyHTML.attribute("class")
+
+        classes = String.split(body_class)
+        assert "sm:flex-none" in classes, "a growing flex body would ignore its height"
       end
     end
 
