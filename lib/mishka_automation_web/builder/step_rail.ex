@@ -198,9 +198,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, assign(socket, chip: chip, removing?: false)}
 
-  def handle_event("open", %{"form" => "rename_step"}, socket),
-    do: {:noreply, assign(socket, :form, :rename_step)}
-
   def handle_event("open", %{"form" => "move_step"}, socket),
     do: {:noreply, assign(socket, :form, :move_step)}
 
@@ -323,7 +320,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             {gettext(~s(· in group "%{group}"), group: @group && @group.label)}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
-            <Parts.small id="step-rename" click="open" value="rename_step" target={@myself}>
+            <Parts.small id="step-rename" click={Parts.rename()}>
               {gettext("Rename")}
             </Parts.small>
             <Parts.small id="step-move" click="open" value="move_step" target={@myself}>

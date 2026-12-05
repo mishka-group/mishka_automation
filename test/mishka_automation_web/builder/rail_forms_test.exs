@@ -103,4 +103,28 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
     assert has_element?(view, "#step-setup-wait-form [name='form[settings][seconds]'][value='9']")
   end
+
+  test "Rename opens the builder's name field over the Inspector's name, in the browser, no window",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+
+    [click] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#step-rename")
+      |> LazyHTML.attribute("phx-click")
+
+    assert click =~ "pb:graph-rename"
+    assert click =~ "#pb-kind-inspector-name"
+    refute click =~ "push"
+
+    assert has_element?(
+             view,
+             "#pb-kind-inspector-name[data-rename-id=wait][data-rename-type=node]"
+           )
+
+    render_hook(view, "tree_rename", %{"type" => "node", "id" => "wait", "value" => "Pause"})
+    assert has_element?(view, "#pb-kind-inspector-name", "Pause")
+  end
 end

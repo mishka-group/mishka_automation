@@ -41,10 +41,18 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     end
   end
 
+  @doc """
+  The press of a rail's Rename: the builder opens its name field over the Inspector's name at once,
+  in the browser (`pb:graph-rename` on `#pb-kind-inspector-name`), with the focus in it, and the
+  name goes back through the canvas's `tree_rename`, so nothing typed lands in a field behind it.
+  """
+  @spec rename() :: Phoenix.LiveView.JS.t()
+  def rename, do: Phoenix.LiveView.JS.dispatch("pb:graph-rename", to: "#pb-kind-inspector-name")
+
   attr(:id, :string, required: true)
-  attr(:click, :string, required: true)
+  attr(:click, :any, required: true, doc: "the event's name, or a `Phoenix.LiveView.JS`")
   attr(:value, :string, default: nil, doc: "sent as `form`")
-  attr(:target, :any, required: true)
+  attr(:target, :any, default: nil)
   attr(:danger, :boolean, default: false)
   slot(:inner_block, required: true)
 

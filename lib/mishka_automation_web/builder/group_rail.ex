@@ -134,11 +134,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   defp inside?(graph, %{parent: parent}, id), do: inside?(graph, Graph.get(graph, parent), id)
   defp inside?(_graph, _gone, _id), do: false
 
-  @forms %{"rename_group" => :rename_group, "add_pipe" => :add_pipe, "add_loop" => :add_loop}
+  @forms %{"add_pipe" => :add_pipe, "add_loop" => :add_loop}
 
   @impl true
   def handle_event("open", %{"form" => form}, socket)
-      when form in ~w(rename_group add_pipe add_loop),
+      when form in ~w(add_pipe add_loop),
       do: {:noreply, assign(socket, :form, Map.fetch!(@forms, form))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
@@ -194,7 +194,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           )}
         </p>
         <div class="mt-2 flex flex-wrap gap-1.5">
-          <Parts.small id="group-rename" click="open" value="rename_group" target={@myself}>
+          <Parts.small id="group-rename" click={Parts.rename()}>
             {gettext("Rename")}
           </Parts.small>
           <Parts.small id="group-remove" click="ask_remove" target={@myself} danger>

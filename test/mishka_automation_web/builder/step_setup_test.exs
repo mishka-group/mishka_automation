@@ -441,30 +441,6 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     refute has_element?(view, "[data-testid=step-rail-empty]")
   end
 
-  test "the Rename window puts the cursor in its Name field as it opens", %{
-    conn: conn,
-    workflow: workflow
-  } do
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-
-    view
-    |> element("#pb-graph")
-    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
-
-    view |> element("#pb-graph-node-delay") |> render_click()
-    view |> element("#step-rename") |> render_click()
-
-    [mounted] =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("[data-testid=builder-form-body]")
-      |> LazyHTML.attribute("phx-mounted")
-
-    assert mounted =~ "focus_first"
-    assert mounted =~ "-form"
-  end
-
   test "a project's viewer is refused the editor, in words", %{site: site, workflow: workflow} do
     reader =
       create_admin(
