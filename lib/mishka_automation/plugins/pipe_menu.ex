@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   (`MishkaAutomationWeb.Builder.Document.convert/5`), or says the kind's sentence when the pipe
   cannot be it where it stands. A core kind's item is hidden on a pipe that is that kind already
   (`config.shown`, `always?/1` and the others); pressed anyway, it changes nothing and says so,
-  with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no loop.
+  with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no kind
+  for a pipe back (`MishkaAutomation.PipeKind.back?/1`). Each item's words are its kind's
+  (`MishkaAutomation.PipeKind.make_words/1`).
 
   An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1`, which
   reads the pressed item's key (`pipe_kind:<key>`) from the payload's `action`; the builder's
@@ -21,7 +23,7 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   use MishkaInstaller.Event.Hook, event: "builder:context:actions", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Builder.Descriptor
@@ -34,12 +36,12 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
 
   def call(payload), do: {:reply, payload}
 
-  @doc "The menu's items, one per pipe kind but the loop, in the kinds' order."
+  @doc "The menu's items, one per pipe kind but those for a pipe back (the loop), in the kinds' order."
   @spec entries() :: [Descriptor.t()]
   def entries do
     :pipe_kinds
     |> Plugins.all()
-    |> Enum.reject(&(&1.key() == "loop"))
+    |> Enum.reject(&PipeKind.back?/1)
     |> Enum.with_index(1)
     |> Enum.map(fn {kind, index} -> entry(kind, index) end)
   end
@@ -49,7 +51,7 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
       Descriptor.builder(%{
         kind: :context_action,
         key: "pipe_kind:" <> kind.key(),
-        label: Document.make_words(kind),
+        label: PipeKind.make_words(kind),
         icon: kind.icon(),
         priority: 80 + index,
         run: {__MODULE__, run_of(kind.key())},
@@ -126,6 +128,8 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
     end
   end
 
+  defp make(_payload, _key), do: :none
+
   # The workflow's own site, which the editor keeps in its session's `meta` (a master's own site
   # is none), else the one the press was made in.
   defp site_id(%{token: token} = ctx) when is_binary(token) do
@@ -136,8 +140,6 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   end
 
   defp site_id(ctx), do: ctx[:site_id]
-
-  defp make(_payload, _key), do: :none
 
   defp already(key) do
     {:ok, kind} = Plugins.fetch(:pipe_kinds, key)

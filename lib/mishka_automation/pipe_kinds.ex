@@ -132,6 +132,10 @@ defmodule MishkaAutomation.PipeKinds.Always do
   @impl true
   def key, do: "always"
   @impl true
+  def make_words, do: gettext("Make it always")
+  @impl true
+  def made_words, do: gettext("Made it always")
+  @impl true
   def label, do: gettext("Always")
   @impl true
   def summary, do: gettext("A run always takes it.")
@@ -163,6 +167,10 @@ defmodule MishkaAutomation.PipeKinds.Condition do
 
   @impl true
   def key, do: "condition"
+  @impl true
+  def make_words, do: gettext("Make it a condition")
+  @impl true
+  def made_words, do: gettext("Made it a condition")
   @impl true
   def label, do: gettext("Condition")
   @impl true
@@ -208,6 +216,12 @@ defmodule MishkaAutomation.PipeKinds.Success do
   @impl true
   def key, do: "success"
   @impl true
+  def make_words, do: gettext("Make it the success path")
+  @impl true
+  def made_words, do: gettext("Made it the success path")
+  @impl true
+  def outcomes(ctx), do: PipeKinds.good(ctx)
+  @impl true
   def label, do: gettext("Success path")
   @impl true
   def summary, do: gettext("A run takes it when the step before it went well.")
@@ -243,6 +257,12 @@ defmodule MishkaAutomation.PipeKinds.Failure do
   @impl true
   def key, do: "failure"
   @impl true
+  def make_words, do: gettext("Make it the failure path")
+  @impl true
+  def made_words, do: gettext("Made it the failure path")
+  @impl true
+  def outcomes(ctx), do: PipeKinds.failing(ctx)
+  @impl true
   def label, do: gettext("Failure path")
   @impl true
   def summary, do: gettext("A run takes it when the step before it did not go well.")
@@ -277,6 +297,12 @@ defmodule MishkaAutomation.PipeKinds.Loop do
 
   @impl true
   def key, do: "loop"
+  @impl true
+  def make_words, do: gettext("Make it a loop")
+  @impl true
+  def made_words, do: gettext("Made it a loop")
+  @impl true
+  def back?, do: true
   @impl true
   def label, do: gettext("Loop")
   @impl true

@@ -50,7 +50,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Defaults, StepTypes}
+  alias MishkaAutomation.{Defaults, PipeKind, StepTypes}
+  alias MishkaAutomation.PipeKinds.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
@@ -341,7 +342,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp default_fix(_problem, _at), do: []
 
   defp always_fix(%{edge: edge}) when is_binary(edge),
-    do: [%{fix: "always", label: gettext("Make it always")}]
+    do: [%{fix: "always", label: PipeKind.make_words(Always)}]
 
   defp always_fix(_found), do: []
 
@@ -656,7 +657,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp connect_op(document, group, ctx) do
     with from when is_binary(from) <- before(document, group),
          {:ok, item} <- Document.new_edge(from, group, document, ctx) do
-      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => "always"})}}
+      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => Always.key()})}}
     else
       {:error, sentence} ->
         {:error, sentence}
@@ -671,7 +672,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp always_ops(document, %{} = edge, ctx) do
     id = field(edge, :id)
 
-    case Document.convert(document, id, "always", %{}, fix_extra(ctx)) do
+    case Document.convert(document, id, Always.key(), %{}, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -685,7 +686,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
   # tone and the words on its badge change together; a cap the kind refuses is set as it is.
   defp loop_ops(document, id, params, ctx) do
-    case Document.convert(document, id, "loop", params, fix_extra(ctx)) do
+    case Document.convert(document, id, Loop.key(), params, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -694,10 +695,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           %{
             kind: :set_edge,
             id: id,
-            item: %{"max_visits" => params["max_visits"] || loop_cap(), "tone" => "loop"}
+            item: %{"max_visits" => params["max_visits"] || loop_cap(), "tone" => Loop.tone()}
           },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
-          %{kind: :set_data, id: id, path: ["kind"], value: "loop"}
+          %{kind: :set_data, id: id, path: ["kind"], value: Loop.key()}
         ]
     end
   end

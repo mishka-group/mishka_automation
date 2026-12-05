@@ -14,6 +14,19 @@ defmodule MishkaAutomation.Test.Plugins.SitePipe do
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.SiteProbe]}}
 end
 
+defmodule MishkaAutomation.Test.Plugins.OwnWordsPipes do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do:
+      {:reply,
+       %{
+         data
+         | modules:
+             modules ++
+               [MishkaAutomation.PipeKindsTest.OnTimeout, MishkaAutomation.PipeKindsTest.While]
+       }}
+end
+
 defmodule MishkaAutomation.PipeKindsTest do
   @moduledoc """
   What each pipe kind writes on a pipe, the words on its badge, and that every kind's pipe is one
@@ -63,6 +76,39 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
 
     def badge(_pipe, _ctx), do: nil
+  end
+
+  defmodule OnTimeout do
+    @moduledoc "An extension's kind with its own words and outcome select."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.on_timeout"
+    def label, do: "On timeout"
+    def summary, do: "Taken when the step before it timed out."
+    def settings, do: nil
+    def tone, do: "no"
+    def icon, do: "clock"
+    def offered?(_pipe, _ctx), do: true
+    def apply(_pipe, %{"on" => on}, _ctx), do: {:ok, %{on: on}}
+    def apply(_pipe, _params, _ctx), do: {:ok, %{on: "error"}}
+    def badge(_pipe, _ctx), do: "If it times out"
+    def make_words, do: "Make it the timeout path"
+    def made_words, do: "Made it the timeout path"
+    def outcomes(_ctx), do: ["error"]
+  end
+
+  defmodule While do
+    @moduledoc "An extension's kind for a pipe that goes back."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.while"
+    def label, do: "While"
+    def summary, do: "Goes back while a condition holds."
+    def settings, do: nil
+    def tone, do: "loop"
+    def icon, do: "loop"
+    def offered?(_pipe, _ctx), do: true
+    def apply(pipe, _params, _ctx), do: {:ok, %{max_visits: pipe["max_visits"] || 2}}
+    def badge(_pipe, _ctx), do: "While"
+    def back?, do: true
   end
 
   # Ask (an approval) → Ship, Ask → Fix, and Fix → Ask back.
@@ -429,6 +475,35 @@ defmodule MishkaAutomation.PipeKindsTest do
     })
 
     assert_received {:site_probe, "the-workflows-site"}
+  end
+
+  test "an extension's kind says its own words, a kind for a pipe back is offered only there, " <>
+         "and the outcome select follows a kind's outcomes" do
+    :ok =
+      Installer.register!(MishkaAutomation.Test.Plugins.OwnWordsPipes, "automation:pipe_kinds")
+
+    graph = graph()
+
+    forward = Enum.map(Document.pipe_kinds(graph, "go"), & &1.key())
+    back = Enum.map(Document.pipe_kinds(graph, "back"), & &1.key())
+    assert "test.on_timeout" in forward
+    refute "test.while" in forward
+    assert "test.while" in back
+    refute "test.on_timeout" in back
+
+    assert {:error, _sentence} = Document.convert(graph, "go", "test.while", %{})
+    assert {:ops, _ops, "Made it: While"} = Document.convert(graph, "back", "test.while", %{})
+
+    assert {:ops, _ops, "Made it the timeout path"} =
+             Document.convert(graph, "go", "test.on_timeout", %{})
+
+    labels = Map.new(PipeMenu.entries(), &{&1.key, &1.label})
+    assert labels["pipe_kind:test.on_timeout"] == "Make it the timeout path"
+    refute Map.has_key?(labels, "pipe_kind:test.while")
+    refute Map.has_key?(labels, "pipe_kind:loop")
+
+    assert MishkaAutomation.PipeKind.outcomes(OnTimeout, %{}) == ["error"]
+    assert MishkaAutomation.PipeKind.outcomes(While, %{}) == []
   end
 
   test "an extension's kind is offered in the switch and the menu, draws its badge and compiles" do

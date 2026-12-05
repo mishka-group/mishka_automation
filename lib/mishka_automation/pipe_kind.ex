@@ -14,6 +14,12 @@ defmodule MishkaAutomation.PipeKind do
   (`MishkaAutomation.PipeKinds`); an extension adds its own on `"automation:pipe_kinds"`
   (`MishkaAutomation.Plugins`), such as "Otherwise" or "On timeout", with one hook and one module.
 
+  A kind may also say its own menu and History words (`make_words/0`, `made_words/0`), be a kind
+  for a pipe that goes back as the loop is (`back?/0`), and offer the Pipe tab's outcome select
+  (`outcomes/1`); `make_words/1`, `made_words/1`, `back?/1` and `outcomes/2` read them with the
+  builder's defaults for a kind that leaves them out. Its tone is one of the four the workflow kind
+  draws.
+
   `ctx` is what the Builder knows about the pipe where it stands:
 
     * `:back?`: the pipe goes back to a group a run already passed (a loop's place).
@@ -76,4 +82,52 @@ defmodule MishkaAutomation.PipeKind do
 
   @doc "The words on the pipe's badge when it has no name of its own, or nil for none."
   @callback badge(pipe :: map(), ctx()) :: String.t() | nil
+
+  @doc ~s(The right-press menu's words for making a pipe this kind: "Make it the failure path".)
+  @callback make_words() :: String.t()
+
+  @doc ~s(The History's words once a pipe was made this kind: "Made it the failure path".)
+  @callback made_words() :: String.t()
+
+  @doc """
+  Whether it is a kind for a pipe that goes back to a group a run already passed, as the loop is:
+  such a kind is the only one offered for a pipe back, never for one forwards, and the right-press
+  menu leaves it out (a pipe back is drawn with "Add a loop").
+  """
+  @callback back?() :: boolean()
+
+  @doc """
+  The outcomes the Pipe tab's "When the step before it ends" select offers for this kind where
+  the pipe stands (`ctx`), as the success and the failure paths do; none hides the select.
+  """
+  @callback outcomes(ctx()) :: [String.t()]
+
+  @optional_callbacks make_words: 0, made_words: 0, back?: 0, outcomes: 1
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @doc ~s(`kind`'s `make_words/0`, else "Make it: <its label>".)
+  @spec make_words(module()) :: String.t()
+  def make_words(kind),
+    do: answer(kind, :make_words, [], fn -> gettext("Make it: %{kind}", kind: kind.label()) end)
+
+  @doc ~s(`kind`'s `made_words/0`, else "Made it: <its label>".)
+  @spec made_words(module()) :: String.t()
+  def made_words(kind),
+    do: answer(kind, :made_words, [], fn -> gettext("Made it: %{kind}", kind: kind.label()) end)
+
+  @doc "`kind`'s `back?/0`, else `false`."
+  @spec back?(module()) :: boolean()
+  def back?(kind), do: answer(kind, :back?, [], fn -> false end)
+
+  @doc "`kind`'s `outcomes/1` for `ctx`, else none."
+  @spec outcomes(module(), ctx()) :: [String.t()]
+  def outcomes(kind, ctx), do: answer(kind, :outcomes, [ctx], fn -> [] end)
+
+  defp answer(kind, function, args, default) do
+    case Code.ensure_loaded?(kind) and function_exported?(kind, function, length(args)) do
+      true -> apply(kind, function, args)
+      false -> default.()
+    end
+  end
 end

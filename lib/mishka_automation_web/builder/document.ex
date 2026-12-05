@@ -99,7 +99,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Defaults, PipeKinds, Plugins, Shapes, StepType, StepTypes, Workflow}
+  alias MishkaAutomation.{
+    Defaults,
+    PipeKind,
+    PipeKinds,
+    Plugins,
+    Shapes,
+    StepType,
+    StepTypes,
+    Workflow
+  }
+
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
@@ -508,9 +518,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp loop?(edge) do
-    is_integer(field(edge, :max_visits)) or stored(field(edge, :data))["kind"] == "loop" or
+    is_integer(field(edge, :max_visits)) or back_kind?(stored(field(edge, :data))["kind"]) or
       to_string(field(edge, :tone)) == "loop"
   end
+
+  defp back_kind?(key) when is_binary(key) do
+    case Plugins.fetch(:pipe_kinds, key) do
+      {:ok, kind} -> PipeKind.back?(kind)
+      :error -> false
+    end
+  end
+
+  defp back_kind?(_none), do: false
 
   @doc """
   The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
@@ -547,8 +566,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
     pipe = pipe_of(document, id) || %{}
     ctx = pipe_ctx(document, id, extra)
 
-    Enum.filter(Plugins.all(:pipe_kinds), &(&1.key() == pipe["kind"] or &1.offered?(pipe, ctx)))
+    Enum.filter(Plugins.all(:pipe_kinds), &(&1.key() == pipe["kind"] or fits?(&1, pipe, ctx)))
   end
+
+  # A kind for a pipe that goes back (`PipeKind.back?/1`) is offered only for one that does, any
+  # other only for one that goes forwards, and then as the kind's own `offered?/2` says.
+  defp fits?(kind, pipe, ctx),
+    do: PipeKind.back?(kind) == (ctx[:back?] == true) and kind.offered?(pipe, ctx)
 
   @doc """
   Makes the edge `id` of `document` a pipe of the kind `key`, with the kind's `params` (an
@@ -596,14 +620,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp offered(kind, pipe, ctx) do
     cond do
-      kind.key() == pipe["kind"] or kind.offered?(pipe, ctx) ->
+      kind.key() == pipe["kind"] or fits?(kind, pipe, ctx) ->
         :ok
 
       ctx.back? ->
         {:error,
          gettext("This pipe goes back to an earlier group, so it stays a loop with its cap.")}
 
-      kind.key() == "loop" ->
+      PipeKind.back?(kind) ->
         {:error, gettext("Only a pipe that goes back to an earlier group is a loop.")}
 
       true ->
@@ -645,28 +669,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
     ]
   end
 
-  @doc ~s(The words of the right-press menu's item that makes a pipe of `kind`: "Make it the failure path".)
-  @spec make_words(module()) :: String.t()
-  def make_words(kind) do
-    case kind.key() do
-      "always" -> gettext("Make it always")
-      "condition" -> gettext("Make it a condition")
-      "success" -> gettext("Make it the success path")
-      "failure" -> gettext("Make it the failure path")
-      "loop" -> gettext("Make it a loop")
-      _other -> gettext("Make it: %{kind}", kind: kind.label())
-    end
-  end
-
   defp made_words(was, kind) do
-    case {was == kind.key(), kind.key()} do
-      {true, _key} -> gettext("Changed the pipe")
-      {false, "always"} -> gettext("Made it always")
-      {false, "condition"} -> gettext("Made it a condition")
-      {false, "success"} -> gettext("Made it the success path")
-      {false, "failure"} -> gettext("Made it the failure path")
-      {false, "loop"} -> gettext("Made it a loop")
-      {false, _other} -> gettext("Made it: %{kind}", kind: kind.label())
+    case was == kind.key() do
+      true -> gettext("Changed the pipe")
+      false -> PipeKind.made_words(kind)
     end
   end
 
