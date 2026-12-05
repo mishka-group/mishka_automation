@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
-    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    approve(view)
 
     assert render(view) =~ "Approved. The run goes on."
     assert render(view) =~ "Follow the run"
@@ -245,17 +245,16 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
     assert has_element?(view, "[data-testid=card-kind]", "Refund")
-    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    approve(view)
     assert render(view) =~ "Approve this refund?"
     assert reload_run(ctx, risky).state == :waiting
 
     view |> element("[data-testid=chosen-reject]") |> render_click()
-    view |> form("#reject-form", %{"note" => " ", "reason_kind" => "not_now"}) |> render_submit()
-    assert has_element?(view, "[data-testid=reject-error]", "A refusal needs a reason")
+    reject(view, %{"note" => " ", "reason_kind" => "not_now"})
+    assert has_element?(view, "[id^=reject-form]", "A refusal needs a reason")
+    assert reload_run(ctx, risky).state == :waiting
 
-    view
-    |> form("#reject-form", %{"note" => "Too early.", "reason_kind" => "not_now"})
-    |> render_submit()
+    reject(view, %{"note" => "Too early.", "reason_kind" => "not_now"})
 
     assert render(view) =~ "Rejected. The run was stopped and the reason was kept."
 
@@ -263,11 +262,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
     assert has_element?(view, "[data-testid=chosen-option]", "Guides")
-    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    approve(view)
     assert render(view) =~ "Pick one of the three answers first."
 
     view |> element("[data-testid=chosen-option]", "Reference") |> render_click()
-    view |> form("#answer-" <> card_id(view)) |> render_submit()
+    approve(view)
     assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
   end
 
@@ -347,27 +346,101 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(conn, @path)
     render_async(view)
     view |> element("[data-testid=decisions-rules]") |> render_click()
-
-    render_submit(view, "rules", %{
-      "remind_after" => "15",
-      "ends_after" => "4",
-      "on_end" => "stop"
-    })
-
-    assert has_element?(view, "[data-testid=rules-error]")
+    rules = "[id^=rules-form] form"
 
     view
-    |> form("#rules-form", %{
-      "remind_after" => "15",
-      "ends_after" => "4",
-      "on_end" => "stop",
-      "channels" => ["admin"]
-    })
+    |> form(rules, %{"form" => %{"remind_after" => "15", "ends_after" => "4", "channels" => [""]}})
     |> render_submit()
+
+    assert has_element?(view, "[id^=rules-form]", "Choose at least one place to send cards to.")
+    assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 24
+
+    view
+    |> form(rules)
+    |> render_submit(%{
+      "form" => %{
+        "remind_after" => "15",
+        "ends_after" => "4",
+        "on_end" => "stop",
+        "channels" => ["admin"]
+      }
+    })
 
     assert render(view) =~ "The reminders and end times are saved."
     assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
   end
+
+  test "Ask for changes sends the run back to the step picked, with the words", ctx do
+    run =
+      run!(ctx, "Rounds", [check("first"), ask("ask", "Approve the draft")], [
+        %{"from" => "first", "to" => "ask", "on" => "false"}
+      ])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> element("[data-testid=chosen-changes]") |> render_click()
+    refute has_element?(view, "select[name=back_to]")
+    assert has_element?(view, "[id^=changes-form] select[name='form[back_to]'] option", "first")
+
+    changes = "[id^=changes-form] form"
+    view |> form(changes) |> render_submit(%{"form" => %{"note" => " "}})
+    assert has_element?(view, "[id^=changes-form]", "Say what should change")
+    assert reload_run(ctx, run).state == :waiting
+
+    view |> form(changes) |> render_submit(%{"form" => %{"note" => "Plainer."}})
+    assert render(view) =~ "Sent back for changes."
+
+    [sent] =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^run.id and state == :answered)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert {sent.answer_kind, sent.answer["back_to"], sent.answer["note"]} ==
+             {:changes, "first", "Plainer."}
+  end
+
+  test "Give it searches the people who may answer the card and hands it to the one picked",
+       ctx do
+    mate = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    outsider = create_user_with_permissions!([], site_id: ctx.site.id)
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    id = card_id(view)
+    view |> element("[data-testid=chosen-give]") |> render_click()
+
+    combobox = "[id^=search-select-give-form][id$=-to_id]"
+    assert has_element?(view, "[id^=give-form] [role=combobox][phx-value-filter=to_id]")
+    refute has_element?(view, "select[name=to_id]")
+
+    view
+    |> element(combobox)
+    |> render_hook("relation_search", %{"filter" => "to_id", "value" => "@"})
+
+    assert has_element?(view, "[id^=give-form][id$=-field-to_id]", to_string(mate.email))
+    refute has_element?(view, "[id^=give-form][id$=-field-to_id]", to_string(outsider.email))
+
+    view
+    |> element(combobox)
+    |> render_hook("relation_select", %{
+      "filter" => "to_id",
+      "id" => mate.id,
+      "label" => to_string(mate.email)
+    })
+
+    view |> form("[id^=give-form] form") |> render_submit(%{"form" => %{"note" => "Yours."}})
+    assert render(view) =~ "Given to"
+
+    given = Ash.get!(MishkaAutomation.Wait, id, tenant: ctx.site.id, authorize?: false)
+    assert given.given_to_id == mate.id
+  end
+
+  defp approve(view), do: view |> element("[data-testid=chosen-approve]") |> render_click()
+
+  defp reject(view, values),
+    do: view |> form("[id^=reject-form] form") |> render_submit(%{"form" => values})
 
   defp card_id(view) do
     [_, id] = Regex.run(~r/id="answer-([0-9a-f-]{36})"/, render(view))

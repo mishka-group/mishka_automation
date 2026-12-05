@@ -111,9 +111,7 @@ defmodule MishkaAutomation.Signal do
       authorize_if {AccessPermissions,
                     permissions: [
                       "admin:dashboard:automation:settings",
-                      "admin:api:automation:settings",
-                      "admin:dashboard:automation:*",
-                      "admin:api:automation:*"
+                      "admin:api:automation:settings"
                     ]}
     end
 

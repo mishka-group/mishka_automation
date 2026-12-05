@@ -14,6 +14,7 @@ defmodule MishkaAutomation.PluginsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
+  alias MishkaAutomation.PipeKinds
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Workflow.{Draft, Parts}
   alias MishkaCmsCore.Test.Installer
@@ -81,6 +82,45 @@ defmodule MishkaAutomation.PluginsTest do
 
     for kind <- [:group_modes, :join_rules, :failure_rules], info <- Plugins.infos(kind) do
       assert is_binary(info.label) and is_binary(info.summary)
+    end
+  end
+
+  describe "pipe kinds" do
+    test "the core's five come first, each answering its contract" do
+      assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==
+               ~w(always condition success failure loop)
+
+      for module <- Plugins.all(:pipe_kinds) do
+        assert module.tone() in ~w(plain ok no loop)
+        assert is_binary(module.icon()) and is_binary(module.label())
+      end
+    end
+
+    test "a loop is offered only for a pipe that goes back, the rest only for one that does not" do
+      back = %{back?: true, outcomes: ["approved", "rejected", "error"], failures: ["error"]}
+      forward = %{back | back?: false}
+
+      assert PipeKinds.Loop.offered?(%{}, back)
+      refute PipeKinds.Loop.offered?(%{}, forward)
+
+      for kind <- [PipeKinds.Always, PipeKinds.Condition, PipeKinds.Success, PipeKinds.Failure] do
+        assert kind.offered?(%{}, forward)
+        refute kind.offered?(%{}, back)
+      end
+    end
+
+    test "the success path needs a good outcome to follow" do
+      refute PipeKinds.Success.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
+      assert PipeKinds.Failure.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
+    end
+
+    test "a pipe is always unless it says, and its kind is a key" do
+      assert {:ok, %{kind: "always", tone: "plain"}} = Draft.Pipe.builder(%{from: "a", to: "b"})
+
+      assert {:ok, %{kind: "my_ext.otherwise"}} =
+               Draft.Pipe.builder(%{from: "a", to: "b", kind: "my_ext.otherwise"})
+
+      assert {:error, _errors} = Draft.Pipe.builder(%{from: "a", to: "b", kind: "Not a key!"})
     end
   end
 

@@ -31,7 +31,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:primary}
         icon="plus"
-        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
         data-testid="workflows-new"
       >
         {gettext("New workflow")}
@@ -46,19 +46,19 @@ SPDX-License-Identifier: Apache-2.0
     testid="workflows-first"
   >
     <strong>{gettext("Create your first workflow")}</strong>
-    <span :if={site_projects(assigns) == []} class="block font-medium">
+    <span :if={@choices.projects == []} class="block font-medium">
       {gettext(
         "This site has no project yet. One named General is made with your first workflow, and you are its first publisher."
       )}
     </span>
-    <span :if={site_projects(assigns) != []} class="block font-medium">
+    <span :if={@choices.projects != []} class="block font-medium">
       {gettext("It starts as a draft. Nothing runs until you publish it.")}
     </span>
     <:actions>
       <Components.action_button
         variant={:primary}
         icon="plus"
-        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
         data-testid="workflows-first-new"
       >
         {gettext("Create your first workflow")}
@@ -74,7 +74,7 @@ SPDX-License-Identifier: Apache-2.0
     current_user={@current_user}
     url_state={@url_state}
   >
-    <:filter_actions>
+    <:filter_actions :let={table}>
       <div
         class="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 max-[900px]:grid-cols-2"
         data-testid="workflows-filters"
@@ -100,27 +100,9 @@ SPDX-License-Identifier: Apache-2.0
             </span>
           </div>
         </form>
+        <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+        <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
         <form id="workflows-selects" phx-change="filter" class="contents">
-          <.filter_select
-            name="project"
-            label={gettext("Project")}
-            value={@params["project"]}
-            options={
-              [{"", gettext("All %{count} projects", count: length(@choices.projects))}] ++
-                Enum.map(@choices.projects, fn project ->
-                  {project.id, "#{project.label} · #{Map.get(@choices.counts, project.id, 0)}"}
-                end)
-            }
-          />
-          <.filter_select
-            name="owner"
-            label={gettext("Owner")}
-            value={@params["owner"]}
-            options={
-              [{"", gettext("Anyone")}] ++
-                Enum.map(@choices.people, fn {label, id} -> {id, label} end)
-            }
-          />
           <.filter_select
             name="level"
             label={gettext("Level")}
@@ -154,50 +136,17 @@ SPDX-License-Identifier: Apache-2.0
     sub={gettext("It is saved as a draft. Nothing runs until you publish it.")}
     request_close={Windows.ask_close(window_ids().new)}
     class="sm:w-[min(820px,calc(100vw-48px))]"
+    steady
   >
-    <form
-      :if={@all_sites}
-      id="new-workflow-site"
-      phx-change="new_site"
-      class="mb-9 flex flex-col gap-[5px]"
-    >
-      <label
-        for="new-workflow-site-pick"
-        class="text-xs leading-[1.45] font-bold text-[#3a382f]"
-      >
-        {gettext("Site")}
-      </label>
-      <select
-        id="new-workflow-site-pick"
-        name="site"
-        class="mk-field h-[42px] rounded-[11px] border border-[#e2e0d9] bg-white px-2.5 text-[13px] font-semibold text-[#17161a]"
-      >
-        <option :for={site <- @choices.sites} value={site.id} selected={site.id == @new_site}>
-          {site.name}
-        </option>
-      </select>
-      <span class="text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]">
-        {gettext("A workflow lives on one site. Only a master sees this field.")}
-      </span>
-    </form>
     <.live_component
       module={MishkaGervaz.Form.Web.Live}
       id={new_form_id(assigns)}
       resource={MishkaAutomation.Workflow}
-      current_user={new_form_user(assigns)}
+      current_user={@current_user}
       submit={:external}
       notify_dirty
       notify_step
-      defaults={
-        %{
-          projects: site_projects(assigns),
-          may_make_project: @choices.may_make_project,
-          new_project: MishkaAutomation.Project.default_name(),
-          people: @choices.people,
-          owner_id: @current_user.id,
-          answered_by: [@current_user.id]
-        }
-      }
+      defaults={@new_defaults}
     />
     <:footer>
       <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
@@ -297,68 +246,41 @@ SPDX-License-Identifier: Apache-2.0
     request_close={JS.push("bulk_cancel")}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
-    <form
-      :if={@picked && @picked.kind in ["lower_level", "move"]}
-      id="bulk-form"
-      phx-submit="bulk_form"
-      class="flex flex-col gap-4"
-      data-testid="bulk-form"
-    >
-      <input type="hidden" name="kind" value={@picked.kind} />
-      <div :if={@picked.kind == "lower_level"} class="flex flex-col gap-4">
-        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-          {gettext("New level")}
-          <select
-            name="level"
-            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
-          >
-            <option :for={level <- 1..4} value={level}>
-              {gettext("Level %{level}", level: level)} · {Design.level(level).rule}
-            </option>
-          </select>
-          <span class="text-xs font-medium text-[#6f6d68]">
-            {gettext("A workflow that is already at or under this level stays as it is.")}
-          </span>
-        </label>
-        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-          <span>{gettext("Why")} <span class="text-[#b3445c]">*</span></span>
-          <input
-            name="reason"
-            type="text"
-            maxlength="500"
-            placeholder={gettext("A check started to fail")}
-            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-medium"
-          />
-          <span :if={@bulk_error} role="alert" class="text-xs font-semibold text-[#a23a52]">
-            {@bulk_error}
-          </span>
-        </label>
-      </div>
-      <div :if={@picked.kind == "move"} class="flex flex-col gap-4">
-        <label class="flex flex-col gap-1.5 text-xs font-bold text-[#3a382f]">
-          {gettext("Project")}
-          <select
-            name="project_id"
-            class="mk-field h-[42px] rounded-[11px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-semibold"
-          >
-            <option :for={project <- @choices.projects} value={project.id}>
-              {project.label}
-            </option>
-          </select>
-        </label>
-        <Components.banner tone={:warn}>
-          {gettext(
-            "People who have a role only in the old project lose access to these workflows."
-          )}
-        </Components.banner>
-      </div>
-      <div class="flex justify-end gap-2">
-        <Components.action_button phx-click="bulk_cancel">{gettext("Cancel")}</Components.action_button>
-        <Components.action_button variant={:primary} type="submit">
+    <div :if={@picked && @picked.kind in ["lower_level", "move"]} data-testid="bulk-form">
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={bulk_form_id(assigns)}
+        resource={bulk_form(@picked)}
+        current_user={@current_user}
+        submit={:external}
+        defaults={bulk_defaults(@picked)}
+      />
+    </div>
+    <:footer>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click="bulk_cancel"
+        data-testid="bulk-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        :if={@picked && @picked.kind in ["lower_level", "move"]}
+        type="submit"
+        form={bulk_form_id(assigns) <> "-form"}
+        data-testid="bulk-submit"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Working…")}>
           {if @picked.kind == "move", do: gettext("Move them"), else: gettext("Lower the level")}
-        </Components.action_button>
-      </div>
-    </form>
+        </Tailwind.working>
+      </button>
+    </:footer>
   </UIAdapter.window>
 
   <Ask.window question={@question} />

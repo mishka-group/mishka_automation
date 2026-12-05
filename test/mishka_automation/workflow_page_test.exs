@@ -138,6 +138,41 @@ defmodule MishkaAutomation.WorkflowPageTest do
     end
   end
 
+  describe "its owner" do
+    test "a master gives it to anyone of its site or to a master, never to another site's person",
+         ctx do
+      master = MishkaCmsCore.Test.Admin.create_admin("chief@example.com")
+      outsider = create_user!(site_id: ctx.site.id, email: "outsider@site.test")
+      chief = create_user!(email: "other-master@example.com")
+      stranger = create_user!(site_id: create_site!().id, email: "stranger@elsewhere.test")
+
+      for owner <- [outsider, chief] do
+        assert {:ok, %{owner_id: owner_id}} =
+                 MishkaAutomation.update_workflow_settings(
+                   ctx.workflow,
+                   %{owner_id: owner.id},
+                   opts(ctx, master)
+                 )
+
+        assert owner_id == owner.id
+      end
+
+      assert {:error, %{errors: [%{field: :owner_id}]}} =
+               MishkaAutomation.update_workflow_settings(
+                 ctx.workflow,
+                 %{owner_id: stranger.id},
+                 opts(ctx, master)
+               )
+
+      assert {:error, %{errors: [%{field: :owner_id}]}} =
+               MishkaAutomation.update_workflow_settings(
+                 ctx.workflow,
+                 %{owner_id: outsider.id},
+                 opts(ctx)
+               )
+    end
+  end
+
   describe "its run limit" do
     test "the builder's and the settings' are one value, and a draft no longer carries it", ctx do
       draft = Map.put(@draft, "limits", %{"max_run_seconds" => 120, "level" => 2})

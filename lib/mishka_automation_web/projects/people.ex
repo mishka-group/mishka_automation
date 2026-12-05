@@ -1,0 +1,214 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Projects.People do
+  @moduledoc """
+  The people of one project, the Projects page's own `:panel` part (`people`, area `project`) of
+  its drawer: each person with a role in it and what that role allows, "Change the role", which
+  opens the member's own gervaz form under them
+  (`MishkaAutomation.Resources.Fragments.ProjectMemberAdmin`), and Remove, which asks first; under
+  them "Add people", the gervaz form of `MishkaAutomation.Project.PeopleForm`, which adds many
+  people of the site at once, picked in a searchable combobox, each then given its own role.
+
+  A role is given for one project; a person can have a different role in each (#32). What each
+  role allows is said beside it. Every change goes through `MishkaAutomation.ProjectMember`'s own
+  actions as the person on the page, so its policies decide: managing members takes the project
+  area and the publisher role in the project (or all of Automation).
+
+  The page hands the part the project as `record` and `%{actor:, site_id:}` as `context`, and
+  `reload: true` after a form saved. Removing asks through the page:
+  `send(self(), {:projects_ask, confirm, fun})`.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Project.PeopleForm
+  alias MishkaAutomation.ProjectMember
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaGervaz.Toast
+
+  @doc "The id of the Add people form of `project`, new after each save."
+  @spec form_id(map(), non_neg_integer()) :: String.t()
+  def form_id(project, round), do: "project-people-form-#{project.id}-#{round}"
+
+  @doc "The id of the Change the role form of `member`."
+  @spec role_form_id(map(), non_neg_integer()) :: String.t()
+  def role_form_id(member, round), do: "project-role-form-#{member.id}-#{round}"
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, round: 0, members: [], editing: nil)}
+
+  @impl true
+  def update(%{reload: true}, socket) do
+    new_socket =
+      socket
+      |> update(:round, &(&1 + 1))
+      |> assign(:editing, nil)
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(id: assigns.id, project: assigns.record, actor: assigns.context.actor)
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  defp read(%{assigns: %{project: project, actor: actor}} = socket) do
+    members =
+      ProjectMember
+      |> Ash.Query.filter(project_id == ^project.id)
+      |> Ash.Query.load([:user_text, user: [:email]])
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(actor: actor, tenant: project.site_id)
+
+    assign(socket, :members, members)
+  end
+
+  @impl true
+  def handle_event("change_role", %{"member" => id}, socket) do
+    editing = if socket.assigns.editing == id, do: nil, else: id
+    {:noreply, assign(socket, :editing, editing)}
+  end
+
+  def handle_event("remove", %{"member" => id}, socket) do
+    case Enum.find(socket.assigns.members, &(&1.id == id)) do
+      %ProjectMember{} = member -> {:noreply, ask_remove(socket, member)}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  defp ask_remove(socket, member) do
+    project = socket.assigns.project
+    person = name(member)
+    opts = opts(socket)
+    target = {__MODULE__, socket.assigns.id}
+
+    confirm = [
+      title: gettext("Take %{person} out of %{project}?", person: person, project: project.name),
+      body:
+        gettext(
+          "They lose what their role gave them in this project at once. What they made stays."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Take them out")
+    ]
+
+    remove = fn page ->
+      case MishkaAutomation.remove_member(member, opts) do
+        :ok -> Toast.send_toast(:ok, gettext("%{person} has no role in it now.", person: person))
+        {:error, _error} -> Toast.send_toast(:error, gettext("They could not be taken out."))
+      end
+
+      {module, id} = target
+      Phoenix.LiveView.send_update(module, id: id, reload: true)
+      page
+    end
+
+    send(self(), {:projects_ask, confirm, remove})
+    socket
+  end
+
+  defp opts(socket),
+    do: [actor: socket.assigns.actor, tenant: socket.assigns.project.site_id]
+
+  @doc "The member's name as the reader may see it."
+  @spec name(ProjectMember.t()) :: String.t()
+  def name(%{user_text: text}) when is_binary(text), do: text
+  def name(member), do: WorkflowParts.email(member.user)
+
+  @doc "What `role` allows, in one line."
+  @spec allows(atom() | String.t()) :: String.t()
+  def allows(role) do
+    value = to_string(role)
+
+    case Enum.find(PeopleForm.role_options(), &(&1[:value] == value)) do
+      nil -> value
+      option -> option[:label] <> " · " <> option[:description]
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="project-people-part">
+      <p class="m-0 text-xs font-medium text-[#6f6d68]">
+        {gettext("A role is given for one project. A person can have a different role in each.")}
+      </p>
+
+      <ul :if={@members != []} class="m-0 flex list-none flex-col gap-2 p-0">
+        <li
+          :for={member <- @members}
+          class="flex flex-col gap-2.5 rounded-[12px] border border-[#ecebe6] bg-white px-3 py-2.5"
+          data-testid="project-member"
+          data-member={member.id}
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <Components.glyph name="user" size={15} />
+            <span class="flex min-w-0 flex-[1_1_160px] flex-col">
+              <span class="truncate text-[12.5px] font-bold text-[#17161a]">
+                {name(member)}
+              </span>
+              <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="project-member-role">
+                {allows(member.role)}
+              </span>
+            </span>
+            <Components.action_button
+              phx-click="change_role"
+              phx-value-member={member.id}
+              phx-target={@myself}
+              data-testid="project-member-change"
+            >
+              {if @editing == member.id, do: gettext("Close"), else: gettext("Change the role")}
+            </Components.action_button>
+            <button
+              type="button"
+              phx-click="remove"
+              phx-value-member={member.id}
+              phx-target={@myself}
+              title={gettext("Take them out")}
+              data-testid="project-member-remove"
+              class="mk-b2 flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] text-[#c0473d]"
+            >
+              <Components.glyph name="trash" size={14} />
+              <span class="sr-only">{gettext("Take them out")}</span>
+            </button>
+          </div>
+          <div :if={@editing == member.id} data-testid="project-member-role-form">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={role_form_id(member, @round)}
+              resource={ProjectMember}
+              current_user={@actor}
+              record_id={member.id}
+            />
+          </div>
+        </li>
+      </ul>
+      <p :if={@members == []} class="m-0 text-xs font-semibold text-[#6f6d68]">
+        {gettext("Nobody has a role in it yet.")}
+      </p>
+
+      <section class="rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] p-3.5">
+        <h3 class="mt-0 mb-2 text-[12.5px] font-bold text-[#17161a]">{gettext("Add people")}</h3>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id(@project, @round)}
+          resource={PeopleForm}
+          current_user={@actor}
+          defaults={%{project_id: @project.id, site_id: @project.site_id, role: "runner"}}
+        />
+      </section>
+    </div>
+    """
+  end
+end

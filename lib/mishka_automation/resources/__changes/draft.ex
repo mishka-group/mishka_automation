@@ -60,10 +60,12 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   end
 
   defp flatten(error, parent) do
+    field = path(parent, error)
+
     found =
       Enum.reduce(
         @where,
-        %{"field" => path(parent, error), "message" => sentence(error)},
+        %{"field" => field, "message" => sentence(error, field)},
         &maybe(&2, to_string(&1), Map.get(error, &1))
       )
 
@@ -71,21 +73,40 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   end
 
   # guarded_struct's own words for a key it does not know and a required key left out name no
-  # key; an admin reads which one instead, and the raw text goes to the log.
-  defp sentence(%{action: :authorized_fields, field: field} = error) do
+  # key; an admin reads which one instead, and the raw text goes to the log. A pipe's condition
+  # holding a key a condition does not have is said as the pipe's admin can mend it.
+  defp sentence(%{action: :authorized_fields, pipe: _pipe} = error, "condition." <> _key) do
+    Logger.info("automation draft refused: #{inspect(error)}")
+
+    gettext(
+      "This pipe's condition is not written the way a condition is. Open the pipe and set When again."
+    )
+  end
+
+  defp sentence(%{action: :authorized_fields, field: field} = error, _path) do
     Logger.info("automation draft refused: #{inspect(error)}")
     gettext(~s("%{field}" is not part of a workflow. Remove it from the draft.), field: field)
   end
 
-  defp sentence(%{action: :required_fields, field: field} = error) do
+  defp sentence(%{action: :required_fields, field: field} = error, _path) do
     Logger.info("automation draft refused: #{inspect(error)}")
     gettext("%{field} is required.", field: label(field))
   end
 
-  defp sentence(error), do: Map.get(error, :message, "")
+  defp sentence(error, _path), do: Map.get(error, :message, "")
 
-  defp label(field),
-    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
+  @acronyms ~w(url id http json api ai)
+
+  defp label(field) do
+    field
+    |> to_string()
+    |> String.split("_")
+    |> Enum.map_join(" ", &word/1)
+    |> then(&(String.upcase(String.first(&1)) <> String.slice(&1, 1..-1//1)))
+  end
+
+  defp word(word) when word in @acronyms, do: String.upcase(word)
+  defp word(word), do: word
 
   defp path(nil, %{field: field}), do: to_string(field)
   defp path(parent, %{field: field}), do: parent <> "." <> to_string(field)

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.StepTypes.Approval do
     waits: true,
     effect: :none,
     outcomes: ["approved", "rejected", "changes"],
+    failures: ["rejected"],
     settings: MishkaAutomation.StepTypes.Human
 
   alias MishkaAutomation.StepTypes.Human
@@ -48,13 +49,26 @@ defmodule MishkaAutomation.StepTypes.Approval do
   def label, do: gettext("Ask for approval")
 
   @impl MishkaAutomation.StepType
+  @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."
+  def setup_form, do: MishkaAutomation.Builder.AskSetup
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Stops until a person approves or rejects.")
 
   @impl MishkaAutomation.StepType
-  @doc "An approval asks yes or no, so it carries no form."
+  @doc """
+  An approval is approve or reject, so it asks no fields: with no form, or a form with none, it is
+  set up. A form with fields belongs to Ask a question.
+  """
   @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
-  def check_settings(%{form: nil}), do: :ok
-  def check_settings(_settings), do: {:error, gettext("An approval has no form; use a question.")}
+  def check_settings(%{form: %{fields: [_ | _]}}),
+    do:
+      {:error,
+       gettext(
+         "An approval is approve or reject and asks no fields; to ask for fields, use Ask a question."
+       )}
+
+  def check_settings(_settings), do: :ok
 
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)

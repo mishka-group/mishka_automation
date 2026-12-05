@@ -1,0 +1,174 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.TryDraft do
+  @moduledoc """
+  What the workflow builder's Preview asks before it tries the draft (#33, "Try it in the
+  sandbox"): the sample input, one row per name of the trigger's input shape (the draft's
+  `inputs`, or `input` when it has none), and why. The run is always in the sandbox: every outside
+  action is only written down.
+
+  Saving it starts nothing. Its manual create reads the workflow as the actor and checks the input
+  against the draft's input shape (`MishkaAutomation.Schema.cast/2`), each refused name an error
+  under its row, as the "Run now" form shows them; its `after_save` hands the input and the reason
+  to the window that asked (`MishkaAutomationWeb.Builder.Preview.Window`), which hands them to the
+  builder, which runs `builder:preview:document` and then
+  `MishkaAutomationWeb.Builder.Preview.preview/4`.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Edits
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :try_draft
+      end
+
+      source do
+        actions do
+          create :ask
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :workflow_id, :hidden
+
+        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
+          options fn state ->
+            for name <- state.defaults[:input_names] || ["input"],
+                do: [name: name, type: :text, label: name, placeholder: "value"]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Sample input") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The names come from the trigger. A missing value stops the run at its first step."
+              )
+            end
+          end
+        end
+
+        field :reason, :text do
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why (shown on the run)") end
+            placeholder fn -> dgettext("mishka_gervaz", "Checking the new loop") end
+          end
+        end
+      end
+
+      hooks do
+        after_save &Edits.saved/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :ask do
+      accept [:workflow_id, :input, :reason]
+      manual MishkaAutomation.Builder.TryDraft.Check
+
+      validate string_length(:reason, max: 120),
+        message: dgettext_noop("mishka_gervaz", "At most 120 characters.")
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :workflow_id, :uuid, public?: true
+    attribute :input, :map, public?: true, default: %{}
+    attribute :reason, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.TryDraft.Check do
+  @moduledoc """
+  The manual create of `MishkaAutomation.Builder.TryDraft`: the workflow read as the actor, the
+  input checked by its draft's input shape. A draft that does not build has no shape to check by,
+  so its input passes as given: the builder refuses to try such a draft first. Nothing is
+  written.
+  """
+  use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.{Schema, Workflow}
+  alias MishkaAutomation.Workflow.Draft
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) do
+    id = Changeset.get_attribute(changeset, :workflow_id)
+    given = drop_blank(Changeset.get_attribute(changeset, :input) || %{})
+
+    with {:ok, workflow} <- read(id, actor),
+         {:ok, input} <- checked(workflow, given) do
+      {:ok,
+       struct(changeset.resource,
+         id: Ash.UUID.generate(),
+         workflow_id: id,
+         input: input,
+         reason: Changeset.get_attribute(changeset, :reason)
+       )}
+    end
+  end
+
+  defp read(id, actor) do
+    case Ash.get(Workflow, id, action: :read_any, actor: actor) do
+      {:ok, workflow} ->
+        {:ok, workflow}
+
+      {:error, _refused} ->
+        {:error,
+         InvalidAttribute.exception(
+           field: :workflow_id,
+           message: gettext("This workflow is not one you may try.")
+         )}
+    end
+  end
+
+  defp checked(workflow, given) do
+    case Draft.definition(workflow.draft, workflow.site_id) do
+      {:ok, %{inputs: %{} = shape}} -> cast(shape, given)
+      _no_shape -> {:ok, given}
+    end
+  end
+
+  defp cast(shape, given) do
+    case Schema.cast(shape, given) do
+      {:ok, input} -> {:ok, input}
+      {:error, errors} -> {:error, Enum.map(errors, &refused/1)}
+    end
+  end
+
+  defp refused(%{field: "", message: message}),
+    do: InvalidAttribute.exception(field: :input, message: message)
+
+  defp refused(%{field: path, message: message}) do
+    [name | _inner] = String.split(path, ".")
+
+    InvalidAttribute.exception(
+      field: name,
+      path: [:input],
+      message: message
+    )
+  end
+
+  defp drop_blank(input), do: Map.reject(input, fn {_name, value} -> value in [nil, ""] end)
+end

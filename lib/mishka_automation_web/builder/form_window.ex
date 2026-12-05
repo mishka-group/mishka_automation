@@ -27,7 +27,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
+  alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
@@ -89,15 +91,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   @doc """
   What the form `form` starts with, read from the draft (`graph`): the subject, its name, the
-  group it is in, and the groups and steps to choose from.
+  group it is in, and the groups and steps to choose from. The trigger is not a step: what it
+  started the run with is the run's `input`, the path a rule reads it by.
   """
   @spec defaults(atom(), Graph.t(), String.t() | nil) :: map()
   def defaults(form, graph, subject) do
     groups = for container <- graph.containers, do: {container.label, container.id}
-
-    steps =
-      for node <- graph.nodes,
-          do: {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+    steps = Enum.map(graph.nodes, &value_of/1)
 
     item = subject && Graph.get(graph, subject)
     home = home(item, graph)
@@ -105,6 +105,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     form
     |> started(item, home, groups)
     |> Map.merge(%{groups: groups, steps: steps})
+  end
+
+  defp value_of(node) do
+    case TriggerPart.trigger?(node) do
+      true -> {gettext("%{trigger} · what it started with", trigger: node.label), "input"}
+      false -> {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+    end
   end
 
   defp home(%Graph.Node{container: container}, _graph), do: container
@@ -126,8 +133,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       loop: false,
       from: home,
       to: other(groups, home),
-      is: "eq",
-      name: gettext("If approved")
+      is: "eq"
     }
 
   defp started(:add_loop, _item, home, _groups),
@@ -167,7 +173,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       ]}
     >
       <div class={[
-        "w-full bg-white",
+        "group/window w-full bg-white",
         @close &&
           "max-h-[calc(100vh-64px)] max-w-[620px] overflow-y-auto rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
@@ -222,6 +228,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             data-testid="builder-form-save"
             class={[
               "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+              Frame.until_ready(),
               Tailwind.working_class()
             ]}
           >
@@ -319,4 +326,273 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.AddLoop do
 
   @impl true
   def render(assigns), do: FormWindow.render(assigns)
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
+  @moduledoc """
+  The frame of a builder window that opens on its own form, not on an edit of the draft: the
+  head (icon, title, the line under it), the Gervaz form, and the foot with Cancel and the
+  form's button. `MishkaAutomationWeb.Builder.FormWindow.Publish`,
+  `MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow` and
+  `MishkaAutomationWeb.Builder.Preview.Window` draw it.
+  """
+  use Phoenix.Component
+
+  alias MishkaAutomationWeb.Components
+  alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
+
+  attr(:id, :string, required: true)
+  attr(:icon, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:sub, :string, required: true)
+  attr(:form_id, :string, required: true, doc: "the Gervaz form's id; its button sends it")
+  attr(:button, :string, required: true)
+  attr(:note, :string, default: nil, doc: "a line in the foot, before the buttons")
+  attr(:rest, :global)
+  slot(:inner_block, required: true, doc: "the Gervaz form")
+
+  @doc "The window."
+  def frame(assigns) do
+    ~H"""
+    <div id={@id} class="group/window w-full bg-white" {@rest}>
+      <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+        <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
+          <Components.glyph name={@icon} size={19} />
+        </span>
+        <div class="min-w-0 flex-1">
+          <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]">{@title}</h2>
+          <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]" data-testid="builder-window-sub">
+            {@sub}
+          </p>
+        </div>
+      </div>
+      <div class="px-6 pb-2" phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}>
+        {render_slot(@inner_block)}
+      </div>
+      <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
+        <p :if={@note} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-[#6f6d68]">
+          {@note}
+        </p>
+        <span class="flex-auto"></span>
+        <button
+          type="button"
+          data-testid="builder-window-cancel"
+          phx-click="close_window"
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {Gettext.gettext(MishkaCmsCore.Gettext, "Cancel")}
+        </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="builder-window-save"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            until_ready(),
+            Tailwind.working_class()
+          ]}
+        >
+          {@button}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  The classes of a window's button that sends its Gervaz form from outside it: dulled and not
+  pressable until the form is drawn (the window, `group/window`, holds a `<form>`), so a press made
+  while the form still loads is never lost.
+  """
+  @spec until_ready() :: String.t()
+  def until_ready,
+    do:
+      "pointer-events-none opacity-60 group-has-[form]/window:pointer-events-auto group-has-[form]/window:opacity-100"
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
+  @moduledoc """
+  The window the builder's stage opens before it publishes a workflow (`stage publish {:window,
+  …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what changed
+  (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
+  finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
+  (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
+  starts again with the note that was sent, so a publish the builder refuses leaves the window
+  with what the person typed. The workflow's stage and its runs in flight are read once, when
+  the window opens.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @impl true
+  def update(%{saved: record}, socket) do
+    KindHost.publish(%{"note" => record.note})
+    {:ok, assign(socket, :note, record.note)}
+  end
+
+  def update(assigns, socket) do
+    ctx = %{id: assigns.session.resource_id, actor: assigns.current_user}
+
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign_new(:note, fn -> nil end)
+      |> assign_new(:stage, fn -> Publishing.stage(ctx) end)
+      |> assign_new(:running, fn -> in_flight(ctx) end)
+
+    {:ok, new_socket}
+  end
+
+  defp in_flight(%{id: id, actor: actor}) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
+         {:ok, count} <-
+           MishkaAutomation.Run
+           |> Ash.Query.filter(
+             workflow_id == ^id and sandbox == false and state in [:queued, :running, :waiting]
+           )
+           |> Ash.count(actor: actor, tenant: workflow.site_id) do
+      count
+    else
+      _unread -> 0
+    end
+  end
+
+  @doc """
+  Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
+  published: "No run is in flight. New runs use v3 at once.", or how many finish on the live
+  version.
+  """
+  @spec flight(non_neg_integer(), map()) :: String.t()
+  def flight(0, %{next: next}),
+    do: gettext("No run is in flight. New runs use v%{n} at once.", n: next)
+
+  def flight(running, %{live: live, next: next}),
+    do:
+      ngettext(
+        "One run is in flight. It finishes on v%{live}. New runs use v%{next}.",
+        "%{count} runs are in flight. They finish on v%{live}. New runs use v%{next}.",
+        running,
+        live: live || 0,
+        next: next
+      )
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :form_id, "#{assigns.id}-note")
+
+    ~H"""
+    <div data-testid="builder-publish-window">
+      <Frame.frame
+        id={"#{@id}-frame"}
+        icon="check"
+        title={gettext("Publish v%{n}", n: @stage.next)}
+        sub={
+          gettext(
+            "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
+          )
+        }
+        form_id={@form_id}
+        button={gettext("Publish v%{n}", n: @stage.next)}
+        note={flight(@running, @stage)}
+        data-flight={@running}
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={MishkaAutomation.Builder.PublishNote}
+          current_user={@current_user}
+          submit={:external}
+          defaults={%{notify: {__MODULE__, @id}, note: @note}}
+        />
+      </Frame.frame>
+    </div>
+    """
+  end
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
+  @moduledoc """
+  "Rename the workflow" (#33), opened from the builder's title: its name and what it does
+  (`MishkaAutomation.Builder.RenameWorkflow`). Once it is saved the window closes, the top bar and
+  the browser tab read the new name (`MishkaCmsBuilderWeb.Live.KindHost.retitle/2`) and the
+  sentence that says so stays as a toast; the page is not opened again. The History list gets a
+  "Renamed to …" row (`MishkaCmsBuilder.DocumentSession.note/3`), which undo passes over, since the
+  rename is written to the workflow at once.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @impl true
+  def update(%{saved: record}, socket) do
+    DocumentSession.note(
+      socket.assigns.session.token,
+      gettext("Renamed to %{name}", name: record.name)
+    )
+
+    KindHost.flash(:info, record.said)
+    KindHost.retitle(record.name)
+    KindHost.close_window()
+    {:ok, socket}
+  end
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign_new(:start, fn -> start(assigns.session, assigns.current_user) end)
+
+    {:ok, new_socket}
+  end
+
+  defp start(session, actor) do
+    meta = get_in(session.document.meta, ["draft", "meta"]) || %{}
+
+    name =
+      case Ash.get(Workflow, session.resource_id, action: :read_any, actor: actor) do
+        {:ok, workflow} -> workflow.name
+        {:error, _refused} -> meta["name"]
+      end
+
+    %{workflow_id: session.resource_id, name: name, description: meta["description"]}
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :form_id, "#{assigns.id}-rename")
+
+    ~H"""
+    <div data-testid="builder-rename-workflow">
+      <Frame.frame
+        id={"#{@id}-frame"}
+        icon="edit"
+        title={gettext("Rename the workflow")}
+        sub={gettext("The name shows on every page and in every run of it.")}
+        form_id={@form_id}
+        button={gettext("Rename")}
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={MishkaAutomation.Builder.RenameWorkflow}
+          current_user={@current_user}
+          submit={:external}
+          defaults={Map.put(@start, :notify, {__MODULE__, @id})}
+        />
+      </Frame.frame>
+    </div>
+    """
+  end
 end

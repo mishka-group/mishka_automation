@@ -9,7 +9,11 @@ defmodule MishkaAutomation.StepTypes.Question do
   Decisions page checks with the same shape before it sends, and the step checks again, since an
   answer can come from the API too. With no answer in time it follows `timed_out`, or fails when
   `on_timeout` is `fail`. A person who rejects the card (`"answer" => "rejected"`, with their
-  words) follows `rejected`, as an approval does, and is not asked again.
+  words) follows `rejected`, as an approval does, and is not asked again. `timed_out` and
+  `rejected` are its failures: a pipe on them is a failure path.
+
+  Its Setup in the Builder (`MishkaAutomation.Builder.AskSetup`) builds the form field by field,
+  and a new question starts with one required text field, `answer` (`seed/0`).
   """
 
   use MishkaAutomation.StepType,
@@ -18,6 +22,7 @@ defmodule MishkaAutomation.StepTypes.Question do
     waits: true,
     effect: :none,
     outcomes: ["answered", "timed_out", "rejected"],
+    failures: ["timed_out", "rejected"],
     settings: MishkaAutomation.StepTypes.Human
 
   alias MishkaAutomation.Schema
@@ -27,7 +32,27 @@ defmodule MishkaAutomation.StepTypes.Question do
   def label, do: gettext("Ask a question")
 
   @impl MishkaAutomation.StepType
+  @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."
+  def setup_form, do: MishkaAutomation.Builder.AskSetup
+
+  @impl MishkaAutomation.StepType
   def summary, do: gettext("Stops until a person fills in a form.")
+
+  @impl MishkaAutomation.StepType
+  def seed do
+    %{
+      "form" => %{
+        "fields" => [
+          %{
+            "name" => "answer",
+            "label" => gettext("Answer"),
+            "type" => "text",
+            "required" => true
+          }
+        ]
+      }
+    }
+  end
 
   @impl MishkaAutomation.StepType
   @doc "A question needs a form with at least one field."

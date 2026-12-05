@@ -76,6 +76,28 @@ defmodule MishkaAutomation.StepTypesTest do
         StepType.check_options!(Keyword.put(good, :outcomes, ["error"]))
       end
     end
+
+    test "names the outcomes that mean it did not go well, always among its outcomes" do
+      good = [key: "ext.ask", kind: :human, effect: :none, outcomes: ["yes", "no"]]
+
+      assert %{failures: []} = StepType.check_options!(good)
+      assert %{failures: ["no"]} = StepType.check_options!(Keyword.put(good, :failures, ["no"]))
+
+      assert_raise ArgumentError, ~r/failures/, fn ->
+        StepType.check_options!(Keyword.put(good, :failures, ["maybe"]))
+      end
+
+      assert_raise ArgumentError, ~r/failures/, fn ->
+        StepType.check_options!(Keyword.put(good, :failures, "no"))
+      end
+
+      assert StepType.failures(%{failures: ["no"]}) == ["error", "no"]
+      assert StepType.failures(%{}) == ["error"]
+
+      for module <- Core.types() do
+        assert "error" in StepType.failures(StepType.info(module))
+      end
+    end
   end
 
   describe "the address check" do
@@ -105,6 +127,33 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert %Http.Settings{method: "POST"} =
                settings(Http, %{"url" => @public, "method" => "post"})
+    end
+
+    test "a header named like an atom the app knows stays a string, and is accepted twice" do
+      known = [:accept, :host, :method]
+      headers = Map.new(known, &{Atom.to_string(&1), "text/plain"})
+
+      assert {:ok, %Http.Settings{headers: first}} =
+               Http.Settings.builder(%{"url" => @public, "headers" => headers})
+
+      assert first == headers
+
+      stored = MishkaAutomation.Shapes.to_data(%{"url" => @public, "headers" => first})
+
+      assert {:ok, %Http.Settings{headers: ^headers}} = Http.Settings.builder(stored)
+
+      [value] =
+        for %{"value" => value} <-
+              MishkaAutomation.Builder.Typed.ops(
+                MishkaAutomation.Builder.StepSetup,
+                "fetch",
+                %{"settings" => %{"url" => @public, "headers" => Jason.encode!(headers)}},
+                %{settings_module: Http.Settings}
+              ),
+            do: value
+
+      assert value["headers"] == headers
+      assert {:ok, %Http.Settings{headers: ^headers}} = Http.Settings.builder(value)
     end
 
     test "passes the answer on and sends the step's key on a write" do

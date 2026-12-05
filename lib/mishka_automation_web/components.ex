@@ -411,6 +411,31 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
+  @doc """
+  The site a row belongs to, for a master reading every site: a small muted server mark and the
+  site's name in plain muted text, with no pill, as the core's Site cell
+  (`MishkaCmsCore.CoreComponents.site_cell/1`) draws it, sized for a row's second line.
+  """
+  attr(:name, :string, required: true)
+  attr(:testid, :string, default: nil)
+  attr(:class, :any, default: nil)
+
+  def site_label(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center gap-1 whitespace-nowrap align-middle text-[11px] font-medium text-[#8a877f]",
+        @class
+      ]}
+      data-testid={@testid}
+      data-role="site-label"
+    >
+      <.glyph name="server" size={12} class="text-[#a8a5a0]" />
+      <span>{@name}</span>
+    </span>
+    """
+  end
+
   @doc "A dot. With a `tone` that is happening now (`:ok` live, `:info` running, `:warn` waiting) and `live`, it pulses."
   attr(:tone, :atom, required: true, values: [:ok, :warn, :bad, :info, :mute, :blue])
   attr(:live, :boolean, default: false)

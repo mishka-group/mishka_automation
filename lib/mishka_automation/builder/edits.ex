@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Builder.Edits do
   |---|---|---|
   | `MishkaAutomation.Builder.Rename` | `:rename` | `:rename` of the step or the group (`of`) |
   | `MishkaAutomation.Builder.MoveStep` | `:move` | `:move_node` to the end of the group |
-  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, green with its condition, or a loop with its cap (`rounds`) |
+  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
   (the group it starts on), `name` (the current name), and the choices `groups` and `steps`
@@ -23,19 +23,6 @@ defmodule MishkaAutomation.Builder.Edits do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
-
-  @doc "The words of a pipe's condition, `is`, as the form offers them."
-  @spec operators() :: [{String.t(), String.t()}]
-  def operators do
-    [
-      {gettext("equal to"), "eq"},
-      {gettext("not equal to"), "neq"},
-      {gettext("less than"), "lt"},
-      {gettext("more than"), "gt"},
-      {gettext("contains"), "contains"},
-      {gettext("empty"), "empty"}
-    ]
-  end
 
   @doc "The op, the sentence and what the editor selects after it, for one saved form."
   @spec made(atom(), map()) :: %{op: map(), said: String.t(), select: {atom(), String.t()} | nil}
@@ -69,38 +56,58 @@ defmodule MishkaAutomation.Builder.Edits do
   def made(:add_pipe, %{rounds: rounds} = args) when is_integer(rounds), do: made(:add_loop, args)
 
   def made(:add_pipe, args) do
+    item = pipe(args, "condition", nil)
+
     %{
-      op: %{"kind" => "add_edge", "item" => pipe(args, "ok", nil)},
-      said: gettext(~s(The pipe "%{name}" was added to the draft.), name: args.name),
+      op: %{"kind" => "add_edge", "item" => item},
+      said: added(item),
       select: {:container, args.from}
     }
   end
 
   def made(:add_loop, args) do
+    item = pipe(args, "loop", args.rounds)
+
     %{
-      op: %{"kind" => "add_edge", "item" => pipe(args, "loop", args.rounds)},
-      said: gettext(~s(The loop "%{name}" was added to the draft.), name: args.name),
+      op: %{"kind" => "add_edge", "item" => item},
+      said:
+        gettext(~s(The loop "%{name}" was added to the draft.),
+          name: args[:name] || item["label"]
+        ),
       select: {:container, args.from}
     }
   end
 
-  defp pipe(args, tone, cap) do
+  defp added(%{"label" => label}) when is_binary(label),
+    do: gettext(~s(The pipe "%{name}" was added to the draft.), name: label)
+
+  defp added(_item), do: gettext("The pipe was added to the draft.")
+
+  # A pipe of the kind `kind` (`MishkaAutomation.PipeKinds`): "+ Condition" a `condition` pipe
+  # (`always` when it was given no condition), "+ Loop" a `loop` with its cap; drawn in its
+  # kind's tone.
+  defp pipe(args, kind, cap) do
+    condition = condition(args)
+    kind = if kind == "condition" and is_nil(condition), do: "always", else: kind
+    {:ok, module} = MishkaAutomation.Plugins.fetch(:pipe_kinds, kind)
+
     label =
-      MishkaAutomationWeb.Builder.Document.pipe_label(%{
-        "label" => args.name,
-        "max_visits" => cap
-      })
+      MishkaAutomationWeb.Builder.Document.pipe_words(
+        %{"label" => args[:name], "max_visits" => cap, "condition" => condition, "kind" => kind},
+        %{}
+      )
 
     %{
       "from" => args.from,
       "to" => args.to,
       "label" => label,
-      "tone" => tone,
+      "tone" => module.tone(),
       "max_visits" => cap,
       "data" => %{
-        "name" => args.name,
+        "kind" => kind,
+        "name" => args[:name],
         "at_cap" => cap && "pipe",
-        "condition" => condition(args)
+        "condition" => condition
       }
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -333,6 +340,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
   alias MishkaAutomation.Builder.Edits
   alias MishkaAutomation.Builder.Edits.{Compared, Make}
+  alias MishkaAutomation.StepTypes.Condition
   alias Phoenix.LiveView.JS
 
   alias MishkaAutomationWeb.FormState
@@ -396,7 +404,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :is, :select do
           virtual true
-          options fn -> Edits.operators() end
+          options fn -> Condition.operators() end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Is") end
@@ -405,7 +413,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :compared_with, :text do
           virtual true
-          visible fn state -> FormState.value(state, :is, "eq") != "empty" end
+          visible fn state -> Condition.valued?(FormState.value(state, :is, "eq")) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Compared with") end
@@ -414,11 +422,15 @@ defmodule MishkaAutomation.Builder.AddPipe do
         end
 
         field :name, :text do
-          required true
-
           ui do
             label fn -> dgettext("mishka_gervaz", "Name on the pipe") end
-            description fn -> dgettext("mishka_gervaz", "At most 28 characters.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Optional, at most 28 characters. Empty: the pipe shows its condition, or a loop its rounds."
+              )
+            end
           end
         end
 
@@ -466,9 +478,6 @@ defmodule MishkaAutomation.Builder.AddPipe do
       argument :rounds, :integer
       manual {Make, form: :add_pipe}
 
-      validate present(:name),
-        message: dgettext_noop("mishka_gervaz", "Write a name for the pipe.")
-
       validate string_length(:name, max: 28),
         message: dgettext_noop("mishka_gervaz", "At most 28 characters.")
 
@@ -490,7 +499,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 end
 
 defmodule MishkaAutomation.Builder.Edits.Compared do
-  @moduledoc "A condition that is not \"empty\" says what its value is compared with."
+  @moduledoc "A condition whose operator compares with a value says what that value is."
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -499,7 +508,7 @@ defmodule MishkaAutomation.Builder.Edits.Compared do
     is = Ash.Changeset.get_argument(changeset, :is)
     with_what = Ash.Changeset.get_argument(changeset, :compared_with)
 
-    case is != "empty" and with_what in [nil, ""] do
+    case MishkaAutomation.StepTypes.Condition.valued?(is) and with_what in [nil, ""] do
       true ->
         {:error,
          field: :compared_with,
@@ -507,6 +516,132 @@ defmodule MishkaAutomation.Builder.Edits.Compared do
 
       false ->
         :ok
+    end
+  end
+end
+
+defmodule MishkaAutomation.Builder.RenameWorkflow do
+  @moduledoc """
+  "Rename the workflow" (#33), opened from the builder's title: its name (at most 120 characters)
+  and the sentence of what it does (at most 200). Unlike the other builder forms it writes at
+  once: its manual create runs the workflow's `:update_settings` as the actor, with the name and
+  the sentence only, so the Workflows list and every page read the new name, and the draft's
+  `meta` follows (`MishkaAutomation.Resources.Changes.PutSettings`). Who may rename is who may
+  change the workflow's settings: its project's publisher.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Edits
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :rename_workflow
+      end
+
+      source do
+        actions do
+          create :rename
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :workflow_id, :hidden
+
+        field :name, :text do
+          required true
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name") end
+          end
+        end
+
+        field :description, :textarea do
+          max_length 200
+
+          ui do
+            rows 2
+            label fn -> dgettext("mishka_gervaz", "What it does") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Checks the site every hour and tells a person")
+            end
+          end
+        end
+      end
+
+      hooks do
+        after_save &Edits.saved/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :rename do
+      accept [:workflow_id, :name, :description]
+      manual MishkaAutomation.Builder.RenameWorkflow.Write
+
+      validate present([:workflow_id, :name]),
+        message: dgettext_noop("mishka_gervaz", "Write a name.")
+
+      validate string_length(:name, max: 120),
+        message: dgettext_noop("mishka_gervaz", "At most 120 characters.")
+
+      validate string_length(:description, max: 200),
+        message: dgettext_noop("mishka_gervaz", "At most 200 characters.")
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :workflow_id, :uuid, public?: true
+    attribute :name, :string, public?: true
+    attribute :description, :string, public?: true
+    attribute :said, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Builder.RenameWorkflow.Write do
+  @moduledoc "The manual create of `MishkaAutomation.Builder.RenameWorkflow`: `:update_settings` as the actor."
+  use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Workflow
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) do
+    id = Changeset.get_attribute(changeset, :workflow_id)
+    name = changeset |> Changeset.get_attribute(:name) |> String.trim()
+    description = Changeset.get_attribute(changeset, :description)
+
+    with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
+         {:ok, renamed} <-
+           MishkaAutomation.update_workflow_settings(
+             workflow,
+             %{name: name, description: description},
+             actor: actor,
+             tenant: workflow.site_id
+           ) do
+      {:ok,
+       struct(changeset.resource,
+         id: Ash.UUID.generate(),
+         workflow_id: id,
+         name: renamed.name,
+         description: description,
+         said: gettext(~s(The workflow is called "%{name}" now.), name: renamed.name)
+       )}
     end
   end
 end

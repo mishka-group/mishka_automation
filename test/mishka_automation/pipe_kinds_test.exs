@@ -1,0 +1,544 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.Plugins.OtherwisePipe do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.Otherwise]}}
+end
+
+defmodule MishkaAutomation.Test.Plugins.SitePipe do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.SiteProbe]}}
+end
+
+defmodule MishkaAutomation.Test.Plugins.OwnWordsPipes do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do:
+      {:reply,
+       %{
+         data
+         | modules:
+             modules ++
+               [MishkaAutomation.PipeKindsTest.OnTimeout, MishkaAutomation.PipeKindsTest.While]
+       }}
+end
+
+defmodule MishkaAutomation.PipeKindsTest do
+  @moduledoc """
+  What each pipe kind writes on a pipe, the words on its badge, and that every kind's pipe is one
+  the Definition accepts; the kinds the builder offers where a pipe stands and the one undo step
+  that makes a pipe another kind; an extension's kind on `automation:pipe_kinds` in the switch,
+  the menu and the draft.
+  """
+  # `register!/2` rebuilds a global event.
+  use ExUnit.Case, async: false
+
+  alias MishkaAutomation.{PipeKinds, Plugins}
+  alias MishkaAutomation.Plugins.PipeMenu
+  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsCore.Test.Installer
+
+  defmodule Otherwise do
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.otherwise"
+    def label, do: "Otherwise"
+    def summary, do: "Taken when no other pipe of its group is."
+    def settings, do: nil
+    def tone, do: "plain"
+    def icon, do: "route"
+    def offered?(_pipe, ctx), do: ctx[:back?] != true
+    def apply(_pipe, _params, _ctx), do: {:ok, %{}}
+    def badge(_pipe, _ctx), do: "Otherwise"
+  end
+
+  defmodule SiteProbe do
+    @moduledoc "A pipe kind that tells the test the site its ctx names."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.site_probe"
+    def label, do: "Site probe"
+    def summary, do: "Says the site it is made in."
+    def settings, do: nil
+    def tone, do: "plain"
+    def icon, do: "route"
+    def offered?(_pipe, ctx), do: ctx[:back?] != true
+
+    def apply(_pipe, _params, ctx) do
+      send(self(), {:site_probe, ctx[:site_id]})
+      {:ok, %{}}
+    end
+
+    def badge(_pipe, _ctx), do: nil
+  end
+
+  defmodule OnTimeout do
+    @moduledoc "An extension's kind with its own words and outcome select."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.on_timeout"
+    def label, do: "On timeout"
+    def summary, do: "Taken when the step before it timed out."
+    def settings, do: nil
+    def tone, do: "no"
+    def icon, do: "clock"
+    def offered?(_pipe, _ctx), do: true
+    def apply(_pipe, %{"on" => on}, _ctx), do: {:ok, %{on: on}}
+    def apply(_pipe, _params, _ctx), do: {:ok, %{on: "error"}}
+    def badge(_pipe, _ctx), do: "If it times out"
+    def make_words, do: "Make it the timeout path"
+    def made_words, do: "Made it the timeout path"
+    def outcomes(_ctx), do: ["error"]
+  end
+
+  defmodule While do
+    @moduledoc "An extension's kind for a pipe that goes back."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.while"
+    def label, do: "While"
+    def summary, do: "Goes back while a condition holds."
+    def settings, do: nil
+    def tone, do: "loop"
+    def icon, do: "loop"
+    def offered?(_pipe, _ctx), do: true
+    def apply(pipe, _params, _ctx), do: {:ok, %{max_visits: pipe["max_visits"] || 2}}
+    def badge(_pipe, _ctx), do: "While"
+    def back?, do: true
+  end
+
+  # Ask (an approval) → Ship, Ask → Fix, and Fix → Ask back.
+  @draft %{
+    "meta" => %{"name" => "Kinds"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "ask", "name" => "Ask", "x" => 40, "y" => 40},
+      %{"key" => "ship", "name" => "Ship", "x" => 420, "y" => 40},
+      %{"key" => "fix", "name" => "Fix", "x" => 420, "y" => 300}
+    ],
+    "steps" => [
+      %{
+        "id" => "approve",
+        "group" => "ask",
+        "type" => "approval",
+        "name" => "Approve",
+        "settings" => %{"prompt" => "Ship it?", "answered_by" => ["role:owner"]}
+      },
+      %{
+        "id" => "wait",
+        "group" => "ship",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 1}
+      },
+      %{
+        "id" => "pause",
+        "group" => "fix",
+        "type" => "delay",
+        "name" => "Pause",
+        "settings" => %{"seconds" => 1}
+      }
+    ],
+    "pipes" => [
+      %{"from" => "ask", "to" => "ship"},
+      %{"from" => "ask", "to" => "fix", "on" => "rejected"},
+      %{"from" => "fix", "to" => "ask", "max_visits" => 2}
+    ],
+    "metadata" => %{"placed" => true, "pipe_ids" => ["go", "redo", "back"]}
+  }
+
+  defp graph do
+    {:ok, graph} = @draft |> Document.to_graph() |> Graph.builder()
+    graph
+  end
+
+  defp applied(graph, {:ops, ops, _words}) do
+    Enum.reduce(ops, graph, fn params, graph ->
+      {:ok, op} = Op.build(params)
+      {:ok, next} = Op.apply_to(op, graph)
+      next
+    end)
+  end
+
+  describe "each kind" do
+    @approval %{
+      outcomes: ["approved", "rejected", "changes", "error"],
+      failures: ["error", "rejected"]
+    }
+
+    test "success follows the first good outcome, or the one chosen, and says it" do
+      assert {:ok, %{on: "approved"}} = PipeKinds.Success.apply(%{}, %{}, @approval)
+
+      assert {:ok, %{on: "changes"}} =
+               PipeKinds.Success.apply(%{}, %{"on" => "changes"}, @approval)
+
+      assert {:error, sentence} = PipeKinds.Success.apply(%{}, %{"on" => "rejected"}, @approval)
+      assert sentence =~ "approved"
+      assert PipeKinds.Success.badge(%{"on" => "approved"}, @approval) == "If approved"
+      assert PipeKinds.Success.badge(%{"on" => "ok"}, %{}) == "If it works"
+    end
+
+    test "failure follows the step type's own failure first, else error" do
+      assert {:ok, %{on: "rejected"}} = PipeKinds.Failure.apply(%{}, %{}, @approval)
+
+      assert {:ok, %{on: "error"}} =
+               PipeKinds.Failure.apply(%{}, %{}, %{outcomes: ["ok", "error"], failures: ["error"]})
+
+      assert PipeKinds.Failure.badge(%{"on" => "rejected"}, @approval) == "If rejected"
+      assert PipeKinds.Failure.badge(%{"on" => "error"}, @approval) == "If it fails"
+      assert PipeKinds.failing(@approval) == ["rejected", "error"]
+    end
+
+    test "a condition is kept or taken, and its badge is its line cut to 28 letters" do
+      condition = %{"value" => "steps.check.output.status", "is" => "eq", "compared_with" => "ok"}
+
+      assert {:ok, %{condition: ^condition}} =
+               PipeKinds.Condition.apply(%{"condition" => condition}, %{}, %{})
+
+      assert {:ok, %{condition: nil}} = PipeKinds.Condition.apply(%{}, %{"condition" => nil}, %{})
+      badge = PipeKinds.Condition.badge(%{"condition" => condition}, %{})
+      assert String.length(badge) == 28 and String.ends_with?(badge, "…")
+
+      short = %{"value" => "input.ok", "is" => "eq", "compared_with" => "1"}
+      assert PipeKinds.Condition.badge(%{"condition" => short}, %{}) == ~s(input.ok == "1")
+    end
+
+    test "a condition not written the way a condition is has the badge of none" do
+      wrong = %{"field" => "steps.approve.output.decision", "op" => "eq"}
+
+      assert PipeKinds.Condition.badge(%{"condition" => wrong}, %{}) == "No condition yet"
+      assert PipeKinds.Condition.badge(%{"condition" => %{}}, %{}) == "No condition yet"
+    end
+
+    test "a loop keeps its cap within the ceiling and what it does when its rounds are used up" do
+      assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKinds.Loop.apply(%{}, %{}, %{})
+
+      assert {:ok, %{max_visits: 3, at_cap: "fail"}} =
+               PipeKinds.Loop.apply(%{}, %{"max_visits" => "3", "at_cap" => "fail"}, %{})
+
+      assert {:error, _sentence} = PipeKinds.Loop.apply(%{}, %{"max_visits" => "99"}, %{})
+      assert {:error, _sentence} = PipeKinds.Loop.apply(%{}, %{"max_visits" => "two"}, %{})
+      assert PipeKinds.Loop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
+    end
+
+    test "always writes nothing and has no badge" do
+      assert {:ok, fields} = PipeKinds.Always.apply(%{"on" => "x"}, %{}, %{})
+      assert fields == %{}
+      assert PipeKinds.Always.badge(%{}, %{}) == nil
+    end
+
+    test "every kind's pipe is one the Definition accepts" do
+      back = %{"from" => "fix", "to" => "ask"}
+      ctx = %{outcomes: @approval.outcomes, failures: @approval.failures, back?: false}
+
+      for kind <- Plugins.all(:pipe_kinds) do
+        {forward, ctx} =
+          case kind.key() do
+            "loop" -> {back, %{ctx | back?: true}}
+            _other -> {%{"from" => "ask", "to" => "ship"}, ctx}
+          end
+
+        params =
+          if kind.key() == "condition",
+            do: %{
+              "condition" => %{
+                "value" => "steps.approve.output.answer",
+                "is" => "eq",
+                "compared_with" => "approved"
+              }
+            },
+            else: %{}
+
+        assert {:ok, fields} = kind.apply(forward, params, ctx)
+
+        pipe =
+          forward
+          |> Map.merge(Map.new(fields, fn {key, value} -> {to_string(key), value} end))
+          |> Map.merge(%{"kind" => kind.key(), "tone" => kind.tone()})
+          |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+        loop = %{
+          "from" => "fix",
+          "to" => "ask",
+          "max_visits" => 2,
+          "kind" => "loop",
+          "tone" => "loop"
+        }
+
+        pipes =
+          if kind.key() == "loop",
+            do: [
+              %{"from" => "ask", "to" => "ship"},
+              %{"from" => "ask", "to" => "fix", "on" => "rejected"},
+              pipe
+            ],
+            else: [pipe, %{"from" => "ask", "to" => "fix", "on" => "changes"}, loop]
+
+        assert {:ok, _definition} = Draft.definition(%{@draft | "pipes" => pipes}),
+               "the #{kind.key()} pipe did not compile"
+      end
+    end
+  end
+
+  describe "a pipe on the canvas" do
+    test "an approval's paths read If approved and If rejected or expired; a question's If rejected" do
+      ctx = Document.pipe_ctx(Graph.dump(graph()), "redo")
+
+      assert {ctx.labels["approved"], ctx.labels["rejected"]} ==
+               {"If approved", "If rejected or expired"}
+
+      question = %{
+        "id" => "approve",
+        "group" => "ask",
+        "type" => "question",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Why?", "answered_by" => ["role:owner"]}
+      }
+
+      steps = [question | tl(@draft["steps"])]
+      {:ok, asked} = %{@draft | "steps" => steps} |> Document.to_graph() |> Graph.builder()
+      ctx = Document.pipe_ctx(Graph.dump(asked), "redo")
+
+      assert {ctx.labels["rejected"], ctx.labels["timed_out"]} ==
+               {"If rejected", "If it times out"}
+    end
+
+    test "a stored pipe without a kind is read from what it holds, in its kind's tone" do
+      [go, redo, back] = graph().edges
+
+      assert {go.data["kind"], go.tone, go.label} == {"always", :plain, nil}
+
+      assert {redo.data["kind"], redo.tone, redo.label} ==
+               {"failure", :no, "If rejected or expired"}
+
+      assert {back.data["kind"], back.tone, back.label} == {"loop", :loop, "Go back, max 2"}
+    end
+
+    test "draft to graph to draft keeps every pipe's kind, outcome and tone" do
+      pipes = graph() |> Graph.dump() |> Document.to_draft() |> Map.fetch!("pipes")
+
+      assert Enum.map(pipes, &Map.take(&1, ~w(kind on tone))) == [
+               %{"kind" => "always", "tone" => "plain"},
+               %{"kind" => "failure", "on" => "rejected", "tone" => "no"},
+               %{"kind" => "loop", "tone" => "loop"}
+             ]
+
+      {:ok, again} =
+        pipes |> then(&%{@draft | "pipes" => &1}) |> Document.to_graph() |> Graph.builder()
+
+      assert Enum.map(again.edges, & &1.data["kind"]) == ~w(always failure loop)
+    end
+
+    test "a forward pipe is offered every kind but the loop; a pipe back only the loop" do
+      offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> kind.key() end)
+
+      assert offered.("go") == ~w(always condition success failure)
+      assert offered.("back") == ~w(loop)
+    end
+
+    test "making a pipe another kind is one change: its outcome, tone, badge and kind" do
+      graph = graph()
+
+      assert {:ops, ops, "Made it the failure path"} =
+               Document.convert(graph, "go", "failure", %{})
+
+      assert [%{"kind" => "set_edge"} | data] = ops
+      assert Enum.all?(data, &(&1["kind"] == "set_data"))
+
+      failed = applied(graph, {:ops, ops, nil})
+      edge = Graph.get(failed, "go")
+
+      assert {edge.on, edge.tone, edge.label, edge.data["kind"]} ==
+               {"rejected", :no, "If rejected or expired", "failure"}
+
+      edge = failed |> applied(Document.convert(failed, "go", "success", %{})) |> Graph.get("go")
+      assert {edge.on, edge.tone, edge.label} == {"approved", :ok, "If approved"}
+
+      edge = failed |> applied(Document.convert(failed, "go", "always", %{})) |> Graph.get("go")
+      assert {edge.on, edge.tone, edge.label, edge.data["kind"]} == {nil, :plain, nil, "always"}
+    end
+
+    test "a name replaces the badge's words; a kind the pipe cannot be says why" do
+      graph = graph()
+      named = applied(graph, Document.convert(graph, "go", "success", %{"name" => "Ship it"}))
+      assert Graph.get(named, "go").label == "Ship it"
+      assert Graph.get(named, "go").data["name"] == "Ship it"
+
+      assert {:error, sentence} = Document.convert(graph, "back", "always", %{})
+      assert sentence =~ "stays a loop"
+      assert {:error, _sentence} = Document.convert(graph, "go", "loop", %{})
+
+      assert {:error, _sentence} =
+               Document.convert(graph, "go", "success", %{"name" => String.duplicate("x", 29)})
+
+      assert {:error, _sentence} = Document.convert(graph, "go", "nope", %{})
+    end
+
+    test "a kind change says so on telemetry once stored, from and to; a refused one does not" do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [
+          [:mishka_cms, :automation_builder, :pipe_kind, :changed]
+        ])
+
+      assert {:ops, _ops, _words} =
+               Document.convert(graph(), "go", "failure", %{}, %{workflow_id: "w1"})
+
+      refute_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _, _}
+
+      assert {:error, "No."} = Document.kind_changed({:error, "No."}, "always", "failure", %{})
+      refute_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _, _}
+
+      stored = {:ok, :session}
+      assert ^stored = Document.kind_changed(stored, "always", "failure", %{workflow_id: "w1"})
+
+      assert_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref,
+                       %{count: 1}, %{from: "always", to: "failure", workflow_id: "w1"}}
+    end
+  end
+
+  describe "the right-press menu" do
+    test "one item per kind but the loop, on a pipe of the workflow editor only" do
+      entries = PipeMenu.entries()
+
+      assert Enum.map(entries, & &1.key) ==
+               ~w(pipe_kind:always pipe_kind:condition pipe_kind:success pipe_kind:failure)
+
+      assert Enum.map(entries, & &1.label) ==
+               [
+                 "Make it always",
+                 "Make it a condition",
+                 "Make it the success path",
+                 "Make it the failure path"
+               ]
+
+      assert Enum.all?(
+               entries,
+               &(&1.config.on == [:edge] and &1.editors == ["automation.workflow"])
+             )
+    end
+
+    test "an item makes the pressed pipe its kind" do
+      document = Graph.dump(graph())
+
+      assert {:ops, _ops, "Made it the failure path"} =
+               PipeMenu.failure(%{target: {:edge, "go"}, document: document, ctx: %{}})
+
+      assert :none = PipeMenu.failure(%{target: {:node, "wait"}, document: document, ctx: %{}})
+    end
+
+    test "the item of the kind the pipe already is changes nothing and says so" do
+      document = Graph.dump(graph())
+      payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
+
+      assert %{"kind" => kind} = Document.pipe_of(document, "go")
+      assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
+      assert said =~ "already"
+    end
+
+    test "the item of the kind the pipe already is is hidden; the others show" do
+      document = Graph.dump(graph())
+      %{"kind" => kind} = Document.pipe_of(document, "go")
+      target = %{type: :edge, id: "go", document: document, ctx: %{}}
+
+      shown =
+        for entry <- PipeMenu.entries(),
+            KindParts.shown_for?(entry, target),
+            do: entry.config.pipe_kind
+
+      assert shown == ~w(always condition success failure) -- [kind]
+    end
+  end
+
+  test "a menu item makes an extension's kind in the workflow's own site, a master's too" do
+    :ok = Installer.register!(MishkaAutomation.Test.Plugins.SitePipe, "automation:pipe_kinds")
+    graph = graph()
+
+    {:ok, session} =
+      MishkaCmsBuilder.DocumentSession.open(%{
+        kind: MishkaAutomationWeb.Builder.WorkflowKind,
+        document_module: MishkaCmsBuilder.Document.Graph,
+        document: Graph.dump(graph),
+        meta: %{site_id: "the-workflows-site"}
+      })
+
+    on_exit(fn -> MishkaCmsBuilder.DocumentSession.close(session.token) end)
+
+    PipeMenu.run(%{
+      action: "pipe_kind:test.site_probe",
+      target: {:edge, "go"},
+      document: Graph.dump(graph),
+      ctx: %{site_id: nil, token: session.token}
+    })
+
+    assert_received {:site_probe, "the-workflows-site"}
+  end
+
+  test "an extension's kind says its own words, a kind for a pipe back is offered only there, " <>
+         "and the outcome select follows a kind's outcomes" do
+    :ok =
+      Installer.register!(MishkaAutomation.Test.Plugins.OwnWordsPipes, "automation:pipe_kinds")
+
+    graph = graph()
+
+    forward = Enum.map(Document.pipe_kinds(graph, "go"), & &1.key())
+    back = Enum.map(Document.pipe_kinds(graph, "back"), & &1.key())
+    assert "test.on_timeout" in forward
+    refute "test.while" in forward
+    assert "test.while" in back
+    refute "test.on_timeout" in back
+
+    assert {:error, _sentence} = Document.convert(graph, "go", "test.while", %{})
+    assert {:ops, _ops, "Made it: While"} = Document.convert(graph, "back", "test.while", %{})
+
+    assert {:ops, _ops, "Made it the timeout path"} =
+             Document.convert(graph, "go", "test.on_timeout", %{})
+
+    labels = Map.new(PipeMenu.entries(), &{&1.key, &1.label})
+    assert labels["pipe_kind:test.on_timeout"] == "Make it the timeout path"
+    refute Map.has_key?(labels, "pipe_kind:test.while")
+    refute Map.has_key?(labels, "pipe_kind:loop")
+
+    assert MishkaAutomation.PipeKind.outcomes(OnTimeout, %{}) == ["error"]
+    assert MishkaAutomation.PipeKind.outcomes(While, %{}) == []
+  end
+
+  test "an extension's kind is offered in the switch and the menu, draws its badge and compiles" do
+    :ok =
+      Installer.register!(MishkaAutomation.Test.Plugins.OtherwisePipe, "automation:pipe_kinds")
+
+    graph = graph()
+
+    assert "test.otherwise" in Enum.map(Document.pipe_kinds(graph, "go"), & &1.key())
+
+    assert %{run: {PipeMenu, :run}} =
+             Enum.find(PipeMenu.entries(), &(&1.key == "pipe_kind:test.otherwise"))
+
+    answer =
+      PipeMenu.run(%{
+        action: "pipe_kind:test.otherwise",
+        target: {:edge, "go"},
+        document: Graph.dump(graph),
+        ctx: %{}
+      })
+
+    edge = graph |> applied(answer) |> Graph.get("go")
+    assert {edge.label, edge.data["kind"]} == {"Otherwise", "test.otherwise"}
+
+    item = Enum.find(PipeMenu.entries(), &(&1.key == "pipe_kind:test.otherwise"))
+    target = %{type: :edge, id: "go", ctx: %{}}
+
+    assert KindParts.shown_for?(item, Map.put(target, :document, Graph.dump(graph)))
+
+    refute KindParts.shown_for?(
+             item,
+             Map.put(target, :document, graph |> applied(answer) |> Graph.dump())
+           )
+
+    draft = graph |> applied(answer) |> Graph.dump() |> Document.to_draft()
+    assert {:ok, _definition} = Draft.definition(draft)
+  end
+end

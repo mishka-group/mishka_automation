@@ -90,6 +90,19 @@ defmodule MishkaAutomation.Provision do
   def permissions, do: @permissions
 
   @doc """
+  What Automation declares about itself, the part of `MishkaCmsCore.Runtime.ExtensionProvision`'s
+  manifest it has: its app, its section and the permission names it ships. It has no bundle, pages
+  or snippet, so `install/2` creates the names itself; the manifest is how the host and the core
+  read which names an extension ships.
+  """
+  @spec manifest() :: %{
+          app: atom(),
+          section: String.t(),
+          permissions: [{String.t(), String.t()}]
+        }
+  def manifest, do: %{app: :mishka_automation, section: @key, permissions: @permissions}
+
+  @doc """
   Installs Automation on `site_id` as `actor` and answers the report the installer shows, in the
   shape of `t:MishkaCmsCore.Runtime.ExtensionProvision.report/0` (`permissions` names the ones
   created by this install), or `%{error: message}` when `actor` may not.

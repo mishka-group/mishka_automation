@@ -1,0 +1,423 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.AuditToDoPlugin do
+  @moduledoc false
+
+  def call(%{items: items} = data) do
+    item = %{
+      key: "test_extension.seo",
+      label: "Give it a page title",
+      done: false,
+      rule: "seo_title",
+      group: "Search"
+    }
+
+    {:reply, %{data | items: items ++ [item]}}
+  end
+end
+
+defmodule MishkaAutomationWeb.Builder.AuditTest do
+  @moduledoc """
+  The workflow editor's Audit: every finding at once (E-06), each with its rule, group, detail,
+  suggestion and fixes, and each fix's ops clearing its finding as one History row.
+  """
+  # One test registers a plugin on a global mishka_installer event.
+  use MishkaAutomation.DataCase, async: false
+
+  alias MishkaAutomation.Workflow.ToDo
+  alias MishkaAutomationWeb.Builder.{Audit, Document}
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsCore.Test.Installer
+
+  @draft %{
+    "meta" => %{"name" => "Publish a post"},
+    "trigger" => %{"type" => "manual"},
+    "groups" => [
+      %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
+      %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40}
+    ],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch the page",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{
+        "id" => "approve",
+        "group" => "decide",
+        "type" => "approval",
+        "name" => "Approve the post",
+        "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+      }
+    ],
+    "pipes" => [%{"from" => "collect", "to" => "decide"}]
+  }
+
+  setup do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(
+        %{name: "Publish a post", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{admin: admin, site: site, workflow: workflow}
+  end
+
+  defp ctx(%{admin: admin}), do: %{actor: admin}
+
+  defp document(draft) do
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+    Graph.dump(graph)
+  end
+
+  defp with_steps(steps, groups \\ @draft["groups"], pipes \\ @draft["pipes"]),
+    do: %{@draft | "steps" => steps, "groups" => groups, "pipes" => pipes}
+
+  defp problems(found), do: Enum.reject(found, &(&1.level in [:ok, :note]))
+  defp ruled(found, rule), do: Enum.filter(found, &(&1.rule == rule))
+
+  defp applied(document, ops) do
+    {:ok, graph} = Graph.builder(document)
+
+    graph =
+      Enum.reduce(ops, graph, fn op, graph ->
+        {:ok, op} = Op.build(op)
+
+        case Op.apply_to(op, graph) do
+          {:ok, graph} -> graph
+          {:ok, graph, _id} -> graph
+        end
+      end)
+
+    Graph.dump(graph)
+  end
+
+  defp unset(id, group),
+    do: %{"id" => id, "group" => group, "type" => "http", "name" => id, "settings" => %{}}
+
+  defp asking(id, group),
+    do: %{
+      "id" => id,
+      "group" => group,
+      "type" => "approval",
+      "name" => "Approve",
+      "settings" => %{"prompt" => "Go?"}
+    }
+
+  test "an empty group and two unset steps are three findings, all at once (E-06)", ctx do
+    groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
+    draft = with_steps([unset("one", "collect"), unset("two", "decide")], groups)
+
+    found = draft |> document() |> Audit.findings(ctx(ctx)) |> problems()
+
+    assert [%{node: "one"}, %{node: "two"}] = ruled(found, "step_setting")
+    assert [%{container: "later", fixes: [%{fix: "remove"}]}] = ruled(found, "empty_group")
+    assert [_, _, _ | _] = found
+  end
+
+  test "a finding's sentence leaves the part's name to the row that shows it", ctx do
+    groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
+    fetch = Map.put(unset("one", "collect"), "name", "Fetch it")
+    doc = [fetch, asking("ask", "decide")] |> with_steps(groups) |> document()
+    names = Map.new(doc.nodes ++ doc.containers, &{&1.id, &1.label})
+
+    pinned = doc |> Audit.findings(ctx(ctx)) |> Enum.filter(&(&1[:node] || &1[:container]))
+
+    assert [_, _, _ | _] = pinned
+
+    for finding <- pinned,
+        do: refute(finding.message =~ names[finding[:node] || finding[:container]])
+  end
+
+  test "a step's card and the Audit agree on whether it is set up", ctx do
+    asking = %{"prompt" => "Why?", "answered_by" => ["role:publisher"]}
+
+    steps =
+      for(settings <- [%{"seconds" => nil}, %{}, %{"seconds" => 5}], do: {"delay", settings}) ++
+        [
+          {"question", Map.put(asking, "form", %{"fields" => []})},
+          {"question",
+           Map.put(
+             asking,
+             "form",
+             Audit.answer_field() |> List.wrap() |> then(&%{"fields" => &1})
+           )}
+        ]
+
+    for {type, settings} <- steps do
+      wait = %{
+        "id" => "wait",
+        "group" => "collect",
+        "type" => type,
+        "name" => "Wait",
+        "settings" => settings
+      }
+
+      flagged? =
+        [wait]
+        |> with_steps()
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> Enum.any?(&(&1[:node] == "wait" and &1.level == :error))
+
+      assert MishkaAutomationWeb.Builder.Library.set_up?(wait) == not flagged?,
+             "#{inspect(settings)}: the card says set up #{not flagged?}"
+    end
+  end
+
+  test "every finding names its rule, group, detail and suggestion", ctx do
+    draft = with_steps([unset("one", "collect"), asking("ask", "decide")])
+
+    for finding <- draft |> document() |> Audit.findings(ctx(ctx)) |> problems() do
+      assert finding.rule =~ ~r/^[a-z_]+$/
+      assert finding.group in ["Steps", "People", "Groups and pipes"]
+      assert String.length(finding.detail) > 10 and String.length(finding.suggestion) > 10
+    end
+
+    assert [%{fixes: [%{fix: "me"}]}] =
+             draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("answers")
+  end
+
+  test "a clean draft passes the four Before you publish rows", ctx do
+    found = @draft |> document() |> Audit.findings(ctx(ctx))
+
+    assert [_, _, _, _] = rows = Enum.filter(found, &(&1.group == "Before you publish"))
+    assert Enum.all?(rows, &(&1.level == :ok))
+    assert problems(found) == []
+  end
+
+  test "a failing check says what does not hold yet and how many findings below hold it back",
+       ctx do
+    found = [unset("one", "collect")] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{level: :note, message: message, detail: detail}] = ruled(found, "ready_steps")
+    assert detail =~ "One finding"
+    assert message == "Some steps still need something"
+
+    assert [%{level: :ok, message: "Every loop has a cap"}] = ruled(found, "ready_loops")
+  end
+
+  test "Remove the group clears an empty group; the group holding the trigger is never empty",
+       ctx do
+    groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
+    doc = @draft["steps"] |> with_steps(groups) |> document()
+
+    assert {:ops, [%{kind: :remove_container, id: "later"}] = ops,
+            "Fixed: removed an empty group"} =
+             Audit.fix("empty_group", "remove", [{:container, "later"}], doc, ctx(ctx))
+
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "empty_group") == []
+
+    lone = document(%{@draft | "steps" => [], "pipes" => []})
+
+    assert [%{container: "decide", fixes: [%{fix: "remove"}]}] =
+             ruled(Audit.findings(lone, ctx(ctx)), "empty_group")
+  end
+
+  test "a start group holding only the trigger, piped to an approval with no form, is clean",
+       ctx do
+    approve = %{
+      "id" => "approve",
+      "group" => "decide",
+      "type" => "approval",
+      "name" => "Approve the post",
+      "settings" => %{
+        "prompt" => "Approve the post?",
+        "answered_by" => ["role:editor"],
+        "timeout_hours" => 1,
+        "form" => %{"fields" => []}
+      }
+    }
+
+    doc = [approve] |> with_steps() |> document()
+    found = Audit.findings(doc, ctx(ctx))
+
+    assert problems(found) |> Enum.reject(&(&1.rule == "sandbox")) == []
+    assert MishkaAutomationWeb.Builder.Library.set_up?(approve)
+  end
+
+  test "a question's prompt and its answerers name the Setup field a row press focuses", ctx do
+    question = %{
+      "id" => "ask",
+      "group" => "decide",
+      "type" => "question",
+      "name" => "Ask",
+      "settings" => %{"form" => %{"fields" => [Audit.answer_field()]}}
+    }
+
+    found = [question] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{message: "Prompt is required.", field: "settings"}] =
+             found |> ruled("step_setting") |> Enum.filter(&(&1[:node] == "ask"))
+
+    assert [%{node: "ask", message: "Someone answers its cards", field: "answered_by"}] =
+             ruled(found, "answers")
+  end
+
+  test "each rule reading a path no run holds is a finding on its rules, set up or not", ctx do
+    choose = %{
+      "id" => "choose",
+      "group" => "decide",
+      "type" => "condition",
+      "name" => "Choose",
+      "settings" => %{
+        "rules" => [
+          %{"path" => "trigger.x", "op" => "eq", "value" => "1"},
+          %{"path" => "input.title", "op" => "empty"},
+          %{"path" => "steps.ghost.output", "op" => "empty"}
+        ]
+      }
+    }
+
+    empty_prompt = %{asking("approve", "decide") | "settings" => %{"prompt" => ""}}
+
+    for others <- [[], [empty_prompt]] do
+      found = [choose | others] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+
+      assert [first, second] = ruled(found, "rule_path"), "with #{length(others)} unset step"
+      assert %{node: "choose", field: "rules", group: "Steps"} = first
+      assert first.message =~ "trigger.x"
+      assert %{node: "choose", field: "rules"} = second
+      assert second.message =~ "ghost"
+    end
+  end
+
+  test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
+    doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
+
+    assert [
+             %{node: "a", group: "People", message: "Someone answers its cards"},
+             %{node: "b"}
+           ] =
+             ruled(Audit.findings(doc, ctx(ctx)), "answers")
+
+    refute Enum.any?(Audit.findings(doc, ctx(ctx)), &(&1.message =~ "Answered by"))
+
+    assert {:ops, ops, "Fixed: you answer the cards of 2 steps"} =
+             Audit.fix("answers", "me", [{:node, "a"}, {:node, "b"}], doc, ctx(ctx))
+
+    me = "user:" <> ctx.admin.id
+    assert Enum.all?(ops, &(&1.value == [me]))
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "answers") == []
+  end
+
+  test "the document's fix/5 is the Audit's", ctx do
+    doc = [asking("a", "collect")] |> with_steps() |> document()
+
+    assert Document.fix("answers", "me", [{:node, "a"}], doc, ctx(ctx)) ==
+             Audit.fix("answers", "me", [{:node, "a"}], doc, ctx(ctx))
+  end
+
+  test "a fix whose finding is gone says so", ctx do
+    doc = document(@draft)
+
+    assert {:error, "This is fixed already."} =
+             Audit.fix("answers", "me", [{:node, "approve"}], doc, ctx(ctx))
+  end
+
+  test "a half-written condition is made always", ctx do
+    pipes = [
+      %{
+        "from" => "collect",
+        "to" => "decide",
+        "condition" => %{"value" => "steps.fetch.output.ok", "is" => "eq"}
+      }
+    ]
+
+    doc = @draft["steps"] |> with_steps(@draft["groups"], pipes) |> document()
+
+    assert [%{edge: edge, fixes: [%{fix: "always"}]}] =
+             ruled(Audit.findings(doc, ctx(ctx)), "pipe_rule")
+
+    assert {:ops, ops, _label} = Audit.fix("pipe_rule", "always", [{:edge, edge}], doc, ctx(ctx))
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "pipe_rule") == []
+  end
+
+  test "an unknown pipe kind is its own finding" do
+    pipes = [%{"from" => "collect", "to" => "decide", "kind" => "otherwise"}]
+    draft = @draft["steps"] |> with_steps(@draft["groups"], pipes)
+
+    assert {:error, [%{rule: "pipe_kind", pipe: 1}]} =
+             MishkaAutomation.Workflow.Draft.compile(draft)
+  end
+
+  test "a loop with no cap is capped at 2", ctx do
+    pipes = @draft["pipes"] ++ [%{"from" => "decide", "to" => "decide"}]
+    doc = @draft["steps"] |> with_steps(@draft["groups"], pipes) |> document()
+
+    assert [%{edge: edge, fixes: [%{fix: "cap", label: "Cap it at 2"}]}] =
+             ruled(Audit.findings(doc, ctx(ctx)), "loop_cap")
+
+    assert {:ops, ops, "Fixed: capped a loop at 2"} =
+             Audit.fix("loop_cap", "cap", [{:edge, edge}], doc, ctx(ctx))
+
+    fixed = applied(doc, ops)
+    assert ruled(Audit.findings(fixed, ctx(ctx)), "loop_cap") == []
+
+    assert %{label: "Go back, max 2", max_visits: 2, data: %{"kind" => "loop"}} =
+             Enum.find(fixed.edges, &(&1.id == edge))
+  end
+
+  test "a question with no field gets an answer field", ctx do
+    ask = %{
+      "id" => "ask",
+      "group" => "decide",
+      "type" => "question",
+      "name" => "Ask",
+      "settings" => %{"prompt" => "Why?", "answered_by" => ["role:editor"]}
+    }
+
+    doc = [hd(@draft["steps"]), ask] |> with_steps() |> document()
+
+    assert [%{node: "ask", field: "form_fields", fixes: [%{fix: "add_field"}]}] =
+             ruled(Audit.findings(doc, ctx(ctx)), "question_form")
+
+    assert {:ops, ops, _label} =
+             Audit.fix("question_form", "add_field", [{:node, "ask"}], doc, ctx(ctx))
+
+    assert [%{value: %{"fields" => [%{"name" => "answer"}]}}] = ops
+  end
+
+  test "a group nothing leads into is connected from the group before it", ctx do
+    doc = @draft["steps"] |> with_steps(@draft["groups"], []) |> document()
+
+    assert [%{container: "decide", fixes: [%{fix: "connect"}]} = found] =
+             ruled(Audit.findings(doc, ctx(ctx)), "unreached")
+
+    target = if found[:node], do: {:node, found.node}, else: {:container, "decide"}
+
+    assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
+             Audit.fix("unreached", "connect", [target], doc, ctx(ctx))
+
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
+  end
+
+  test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
+       ctx do
+    ctx = Map.put(ctx(ctx), :id, ctx.workflow.id)
+    found = @draft |> document() |> Audit.findings(ctx)
+
+    assert [%{level: :warning, fixes: [%{fix: "try"}]}] = ruled(found, "sandbox")
+
+    assert {:window, MishkaAutomationWeb.Builder.Preview.Window} =
+             Audit.fix("sandbox", "try", [], document(@draft), ctx)
+  end
+
+  test "another extension's to-do item lands under its own heading and rule", ctx do
+    Installer.register!(MishkaAutomation.Test.AuditToDoPlugin, ToDo.event())
+    found = @draft |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{group: "Search", level: :error, message: "Give it a page title"}] =
+             ruled(found, "seo_title")
+  end
+end

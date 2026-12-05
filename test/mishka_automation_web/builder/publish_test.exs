@@ -5,10 +5,11 @@
 defmodule MishkaAutomationWeb.Builder.PublishTest do
   use MishkaAutomation.DataCase, async: true
 
-  alias MishkaAutomation.Builder.{Publish, RollBack}
+  alias MishkaAutomation.Builder.{PublishNote, RollBack}
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.PublishRail
-  alias MishkaCmsBuilder.Graph
+  import Phoenix.LiveViewTest
+
+  alias MishkaAutomationWeb.Builder.FormWindow
 
   @draft %{
     "trigger" => %{"type" => "manual"},
@@ -54,51 +55,21 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     |> Ash.create(actor: actor)
   end
 
-  test "the Publish form is refused while the draft's to-do list has an open item", ctx do
-    assert {:error, error} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
-
-    assert Exception.message(error) =~ "Finish the open things first, then publish it."
+  test "the stage asks what changed: needed, at most 160 characters, and nothing is written",
+       ctx do
+    assert {:error, _} = make(PublishNote, :ask, %{note: ""}, ctx.admin)
+    assert {:error, _} = make(PublishNote, :ask, %{note: String.duplicate("a", 161)}, ctx.admin)
+    assert {:ok, %{note: "First"}} = make(PublishNote, :ask, %{note: " First "}, ctx.admin)
 
     workflow = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
-    assert workflow.state == :draft and is_nil(workflow.live_version_id)
-  end
-
-  test "the Publish form publishes the draft as the next version, what changed kept", ctx do
-    tried(ctx)
-
-    assert {:ok, %{number: 1, said: said}} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "First"}, ctx.admin)
-
-    assert said =~ "v1 is live"
-
-    workflow =
-      Ash.get!(Workflow, ctx.workflow.id,
-        actor: ctx.admin,
-        tenant: ctx.site.id,
-        load: [:live_version]
-      )
-
-    assert %{number: 1, note: "First"} = workflow.live_version
-  end
-
-  test "what changed is needed, and at most 160 characters", ctx do
-    assert {:error, _} =
-             make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: ""}, ctx.admin)
-
-    assert {:error, _} =
-             make(
-               Publish,
-               :publish,
-               %{workflow_id: ctx.workflow.id, note: String.duplicate("a", 161)},
-               ctx.admin
-             )
+    assert is_nil(workflow.live_version_id)
   end
 
   test "rolling back asks why and publishes the old version again as a new one", ctx do
     tried(ctx)
-    {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "One"}, ctx.admin)
-    {:ok, _} = make(Publish, :publish, %{workflow_id: ctx.workflow.id, note: "Two"}, ctx.admin)
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    {:ok, workflow} = MishkaAutomation.go_live(ctx.workflow, %{note: "One"}, opts)
+    {:ok, _workflow} = MishkaAutomation.go_live(workflow, %{note: "Two"}, opts)
 
     [_two, one] =
       MishkaAutomation.list_versions!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
@@ -122,23 +93,40 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     assert [%{"id" => "wait"}] = draft["steps"]
   end
 
-  test "the checks read the draft: an outside step with nobody asked is a warning" do
-    {:ok, graph} =
-      Graph.builder(%{
-        containers: [%{id: "work", label: "Work"}],
-        nodes: [%{id: "fetch", container: "work", type: "http", label: "Fetch"}]
-      })
+  test "the publish window says what a publish does and whether a run is in flight", ctx do
+    html = publish_window(ctx)
+    assert html =~ "Publish v1"
+    assert html =~ "No run is in flight. New runs use v1 at once."
+    assert html =~ "never edited after it is published"
 
-    refute Enum.find(PublishRail.checks(graph, []), &(&1.title =~ "outside action")).ok?
+    tried(ctx)
 
-    person = %Graph.Node{id: "ok", container: "work", type: "approval", label: "Ok"}
+    {:ok, _live} =
+      MishkaAutomation.go_live(ctx.workflow, %{note: "One"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
 
-    assert Enum.find(
-             PublishRail.checks(%{graph | nodes: graph.nodes ++ [person]}, []),
-             &(&1.title =~ "outside action")
-           ).ok?
+    MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
 
-    assert %{ok?: false, sub: "Set the address."} =
-             hd(PublishRail.checks(graph, [%{message: "Set the address.", node: "fetch"}]))
+    assert publish_window(ctx) =~ "One run is in flight. It finishes on v1. New runs use v2."
+  end
+
+  test "the in-flight line counts the runs that finish on the live version" do
+    assert FormWindow.Publish.flight(0, %{live: nil, next: 1}) =~ "New runs use v1 at once"
+
+    assert FormWindow.Publish.flight(3, %{live: 2, next: 3}) ==
+             "3 runs are in flight. They finish on v2. New runs use v3."
+  end
+
+  defp publish_window(ctx) do
+    render_component(FormWindow.Publish,
+      id: "publish",
+      session: %{resource_id: ctx.workflow.id},
+      current_user: ctx.admin
+    )
   end
 end

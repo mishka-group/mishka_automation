@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
+  @moduledoc """
+  An Ask a question step builds the form a person fills in field by field in its Setup, and a
+  new one starts with one required answer field, so the step can be made ready from the editor.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "trigger" => %{"type" => "manual"},
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "wait",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 5}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow, admin: admin}
+  end
+
+  defp find_session(id) do
+    EditorSessionState.tokens()
+    |> Enum.map(&DocumentSession.fetch/1)
+    |> Enum.find(&match?({:ok, %{resource_id: ^id}}, &1))
+  end
+
+  test "a new question has one required answer field and no problem with its form",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:question", "container" => "main"})
+
+    view |> element("#pb-graph-node-question") |> render_click()
+    form = "#step-setup-question-form"
+
+    assert has_element?(view, "#{form} [name='form[form_fields][0][name]'][value=answer]")
+    refute has_element?(view, "#{form} [name='form[settings][form]']")
+
+    {:ok, %{document: document}} = find_session(workflow.id)
+    graph = MishkaCmsBuilder.Graph.dump(document)
+
+    refute Enum.any?(
+             Document.problems(graph, %{}),
+             &(&1[:node] == "question" and &1.message =~ "form")
+           )
+
+    view
+    |> element("#{form} [phx-click=add_nested][phx-value-field=form_fields]")
+    |> render_click()
+
+    view
+    |> form(form, %{
+      "form" => %{
+        "form_fields" => %{
+          "0" => %{
+            "name" => "answer",
+            "label" => "Answer",
+            "type" => "text",
+            "required" => "true"
+          },
+          "1" => %{
+            "name" => "score",
+            "label" => "Score",
+            "type" => "integer",
+            "required" => "false"
+          }
+        }
+      }
+    })
+    |> render_change()
+
+    {:ok, %{document: document}} = find_session(workflow.id)
+    question = Enum.find(document.nodes, &(&1.id == "question"))
+
+    assert [
+             %{"name" => "answer", "type" => "text", "required" => true},
+             %{"name" => "score", "label" => "Score", "type" => "integer", "required" => false}
+           ] = fields(question)
+
+    view
+    |> element(
+      "#{form} [phx-click=remove_nested][phx-value-field=form_fields][phx-value-index='1']"
+    )
+    |> render_click()
+
+    {:ok, %{document: document}} = find_session(workflow.id)
+    question = Enum.find(document.nodes, &(&1.id == "question"))
+    assert [%{"name" => "answer"}] = fields(question)
+  end
+
+  # The open document keeps a step's data with the keys its op cast; the draft writes them as text.
+  defp fields(node),
+    do: node.data |> Jason.encode!() |> Jason.decode!() |> get_in(["settings", "form", "fields"])
+
+  test "an approval's Setup has no form to build" do
+    assert {:ok, defaults} = MishkaAutomation.Builder.Typed.setup_defaults("approval", %{})
+    refute MishkaAutomation.Builder.AskSetup.question?(%{defaults: defaults})
+    refute :form in Enum.map(MishkaAutomation.Builder.Typed.ask_keys(defaults), & &1[:name])
+
+    assert {:ok, defaults} = MishkaAutomation.Builder.Typed.setup_defaults("question", %{})
+    assert MishkaAutomation.Builder.AskSetup.question?(%{defaults: defaults})
+  end
+
+  test "an unset On timeout opens on its default, and a chosen one is kept" do
+    assert {:ok, %{settings: %{"on_timeout" => "reject"}}} =
+             MishkaAutomation.Builder.Typed.setup_defaults("question", %{"prompt" => "Why?"})
+
+    assert {:ok, %{settings: %{"on_timeout" => "fail"}}} =
+             MishkaAutomation.Builder.Typed.setup_defaults("question", %{on_timeout: "fail"})
+  end
+end

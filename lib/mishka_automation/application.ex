@@ -44,9 +44,13 @@ defmodule MishkaAutomation.Application do
   # (`dashboard:page_parts`).
   @templates_page [MishkaAutomation.Plugins.TemplatesPage, MishkaAutomation.Plugins.SaveTemplate]
 
-  # The workflow builder, a kind of mishka_cms_builder (`builder:kinds`), and the keys of the groups
-  # it adds (`builder:node:before_add_container`): only when the builder is installed.
-  @builder [MishkaAutomation.Plugins.BuilderKind, MishkaAutomation.Plugins.BuilderGroupKeys]
+  @builder [
+    MishkaAutomation.Plugins.BuilderKind,
+    MishkaAutomation.Plugins.BuilderGroupKeys,
+    MishkaAutomation.Plugins.BuilderSheetTabs,
+    MishkaAutomation.Plugins.PipeMenu,
+    MishkaAutomation.Plugins.BuilderAuditInsights
+  ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
   @workflow_page [MishkaAutomation.Plugins.WorkflowPage]
@@ -54,10 +58,16 @@ defmodule MishkaAutomation.Application do
   # Follow-ups (pages): the Runs page's own head buttons (`dashboard:page_parts`).
   @runs_page [MishkaAutomation.Plugins.RunsPage]
 
+  # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
+  @projects_page [MishkaAutomation.Plugins.ProjectsPage]
+
   @doc """
   Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
-  left out of it never registers, so the event it listens on never reaches it. The builder's are
-  left out when mishka_cms_builder is not installed.
+  left out of it never registers, so the event it listens on never reaches it. The builder's (the
+  workflow builder, a kind of mishka_cms_builder on `builder:kinds`, the keys of the groups it adds
+  on `builder:node:before_add_container`, its History sheet's Drafts and Versions tabs on
+  `builder:sheet:tabs`, its pipe menu on `builder:context:actions`, and its Audit's card on
+  `builder:audit:insights`) are left out when mishka_cms_builder is not installed.
   """
   @spec plugins() :: [module()]
   def plugins,
@@ -70,7 +80,12 @@ defmodule MishkaAutomation.Application do
         @run_page ++
         @triggers ++
         @sidebar_menus ++
-        @step_type_page ++ @workflow_page ++ @runs_page ++ @templates_page ++ builder(builder?())
+        @step_type_page ++
+        @workflow_page ++
+        @runs_page ++
+        @templates_page ++
+        @projects_page ++
+        builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
   @spec builder?() :: boolean()

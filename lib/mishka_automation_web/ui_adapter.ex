@@ -39,6 +39,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       design draws a toggle as a card holding its label and note, a level as a row of plain cards,
       and a pick of people as chips. The stock ones are a bare switch under a label, a segmented
       bar and a column of checkboxes.
+    * `multi_select/1` when read-only: the picks as plain chips; the stock picker keeps its search
+      box and its remove buttons even when it is disabled.
     * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
@@ -105,6 +107,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   icons, drawn by `icon/1`. A gervaz form in its body is laid out as the design lays one: padded
   18px 24px 20px, its rows 15px apart, a hidden field taking no row, and a tabs form's strip right
   under the head, its line across the whole window. A `:class` still sets the width.
+
+  `steady` keeps the body one height whatever it holds (it scrolls when a tab holds more), so a
+  window whose form has tabs does not grow, shrink or move as the tabs change: its head, its tab
+  strip and its footer stay where the pointer left them.
   """
   def window(assigns) do
     assigns
@@ -131,7 +137,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       [
         "px-6 pt-[18px] pb-5",
         "[&_[data-role=gervaz-form-steps]]:-mx-6 [&_[data-role=gervaz-form-steps]]:mb-[18px] [&_[data-role=gervaz-form-steps]]:border-b [&_[data-role=gervaz-form-steps]]:border-[#f0efea] [&_[data-role=gervaz-form-steps]]:-mt-[18px] [&_[data-role=gervaz-form-steps]]:px-6 [&_[data-role=gervaz-form-steps]]:pt-0",
-        "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden"
+        "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden",
+        assigns[:steady] == true &&
+          "sm:h-[min(460px,calc(100dvh-240px))] sm:flex-none overflow-y-auto"
       ]
     end)
     |> assign_new(:footer_class, fn ->
@@ -428,7 +436,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   @doc """
-  One choice as the design's row of plain cards, all in one row (two to a row on a phone): each
+  One choice as the design's row of plain cards, all in one row where the form is wider than 36rem
+  and two to a row in a narrower place (a phone, the editor's 320 px Inspector): each
   its label over its note, the chosen one with the indigo border on a faint indigo ground, and a
   closed one greyed. Unlike `choice_cards/1` there is no radio ring. The design draws a
   workflow's level so. The radios are the stock ones, so the form reads them as it reads the
@@ -438,48 +447,50 @@ defmodule MishkaAutomationWeb.UIAdapter do
     assigns = choice_assigns(assigns)
 
     ~H"""
-    <div
-      id={@id}
-      role="radiogroup"
-      aria-labelledby={@label_id}
-      data-role="gervaz-segmented-control"
-      class="grid grid-cols-2 gap-2 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
-    >
-      <label
-        :for={{option, index} <- Enum.with_index(@options)}
-        data-value={option.value}
-        class={[
-          "relative block rounded-[13px] border border-[#e2e0d9] px-[11px] py-2.5 transition-colors",
-          "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
-          if(@disabled or option.disabled,
-            do: "cursor-not-allowed bg-[#f7f6f3]",
-            else: "cursor-pointer bg-white hover:bg-[#faf9f6]"
-          )
-        ]}
+    <div class="@container">
+      <div
+        id={@id}
+        role="radiogroup"
+        aria-labelledby={@label_id}
+        data-role="gervaz-segmented-control"
+        class="grid grid-cols-2 gap-2 @xl:grid-flow-col @xl:auto-cols-fr @xl:grid-cols-none"
       >
-        <input
-          type="radio"
-          id={"#{@id}-#{index}"}
-          name={@name}
-          value={option.value}
-          checked={option.value == @value}
-          disabled={@disabled or option.disabled}
-          class="peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
-        />
-        <span class={[
-          "block text-[13.5px] leading-[17px] font-semibold",
-          if(@disabled or option.disabled, do: "text-[#a8a5a0]", else: "text-[#17161a]")
-        ]}>
-          {option.label}
-        </span>
-        <span
-          :if={option.description}
-          data-role="gervaz-choice-description"
-          class="mt-0.5 block text-[11px] leading-[15px] font-medium text-[#6f6d68]"
+        <label
+          :for={{option, index} <- Enum.with_index(@options)}
+          data-value={option.value}
+          class={[
+            "relative block rounded-[13px] border border-[#e2e0d9] px-[11px] py-2.5 transition-colors",
+            "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
+            if(@disabled or option.disabled,
+              do: "cursor-not-allowed bg-[#f7f6f3]",
+              else: "cursor-pointer bg-white hover:bg-[#faf9f6]"
+            )
+          ]}
         >
-          {option.description}
-        </span>
-      </label>
+          <input
+            type="radio"
+            id={"#{@id}-#{index}"}
+            name={@name}
+            value={option.value}
+            checked={option.value == @value}
+            disabled={@disabled or option.disabled}
+            class="peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
+          />
+          <span class={[
+            "block text-[13.5px] leading-[17px] font-semibold",
+            if(@disabled or option.disabled, do: "text-[#a8a5a0]", else: "text-[#17161a]")
+          ]}>
+            {option.label}
+          </span>
+          <span
+            :if={option.description}
+            data-role="gervaz-choice-description"
+            class="mt-0.5 block text-[11px] leading-[15px] font-medium text-[#6f6d68]"
+          >
+            {option.description}
+          </span>
+        </label>
+      </div>
     </div>
     """
   end
@@ -519,6 +530,44 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def checkbox(assigns), do: super(assigns)
+
+  @doc """
+  A `:relation` field's search-and-pick list (`mode :search_multi`) made read-only (`disabled`,
+  the field's `readonly`): its picks as plain chips, with no search box, no remove and no hidden
+  value, so a form that only shows something, such as a snapshot the builder looks at, offers no
+  change. An enabled one is the stock picker.
+  """
+  def multi_select(%{disabled: true} = assigns) do
+    picked =
+      Map.new(assigns[:selected_options] || [], fn {label, value} -> {to_string(value), label} end)
+
+    assigns =
+      assigns
+      |> assign(:picked, Enum.map(assigns[:selected] || [], &Map.get(picked, to_string(&1), &1)))
+      |> assign_new(:table_id, fn -> nil end)
+      |> assign_new(:filter_name, fn -> assigns[:name] end)
+
+    ~H"""
+    <div
+      id={"multi-select-#{@table_id}-#{@filter_name}"}
+      data-role="gervaz-multi-selected"
+      data-readonly="true"
+      class="flex flex-wrap gap-[6px] py-1"
+    >
+      <span :if={@picked == []} class="text-[12px] font-medium text-[#6f6d68]">
+        {gettext("No one picked")}
+      </span>
+      <span
+        :for={label <- @picked}
+        class="inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#f7f6f3] px-[9px] py-[3px] text-[11px] font-semibold text-[#5c5a54]"
+      >
+        {label}
+      </span>
+    </div>
+    """
+  end
+
+  def multi_select(assigns), do: super(assigns)
 
   # The assigns a one-of-many control reads, with the stock defaults.
   defp choice_assigns(assigns) do

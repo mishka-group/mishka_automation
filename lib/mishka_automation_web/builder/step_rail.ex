@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @moduledoc """
   The Step tab of the workflow builder's rail (#33), opened when a step is chosen on the canvas.
 
-  Its head names the step, its type and its group, with Rename, Move to another group and Remove
-  the step (which asks first). Its chips:
+  The Inspector's head names the step; under it the tab says its type and its group, with Rename,
+  Move to another group and Remove the step (which asks first). Its chips:
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
       (`MishkaAutomation.Builder.StepSetup`), saved as you type;
@@ -15,10 +15,21 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
     * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
+  A step that is not set up yet opens on its Setup when it is chosen, whatever chip was open for the
+  step before, so an Audit row's press lands where its settings are.
+
   When the trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
   starts on ("Starts as"): the settings of its kind, and the workflow's own time limit for a run
   (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no Rename, Move or
   Remove: a Triggers tile in the library sets another way to start.
+
+  The typed forms keep their first values while the same step is chosen, so a change that comes
+  back from the session does not start them over under the person typing. They start over when
+  another step is chosen, when the trigger becomes another kind, when the canvas shows another
+  snapshot (`MishkaAutomationWeb.Builder.Snapshot.looked/1`), so "Look at it" shows that
+  version's fields, and when the step's data is changed from anywhere but these forms: the code
+  drawer, undo and redo, a step of the History (`MishkaAutomation.Builder.Typed.edited/3`). The
+  forms then open again under a new id with the step's values as they are now.
 
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
@@ -30,8 +41,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.{StepType, StepTypes}
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, TriggerPart}
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @impl true
@@ -60,67 +70,94 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp selected(_session), do: nil
 
-  # The typed forms keep their first values while the same step is chosen, so a change that
-  # comes back from the session does not start them over under the person typing.
   defp keep_defaults(%{assigns: %{step: nil}} = socket), do: assign(socket, :kept, nil)
 
-  defp keep_defaults(%{assigns: %{step: step, kept: %{key: key}}} = socket) when key != nil do
-    case kept_key(step) do
-      ^key -> socket
+  defp keep_defaults(
+         %{assigns: %{step: step, kept: %{key: key} = kept, session: session}} = socket
+       )
+       when key != nil do
+    case {kept_key(step, session), Typed.edited(session, kept.mark, step.data)} do
+      {^key, :same} -> socket
+      {^key, :typed} -> assign(socket, :kept, %{kept | mark: Typed.mark(step.data)})
+      {^key, :moved} -> socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
       _other -> keep_defaults(assign(socket, :kept, nil))
     end
   end
 
-  defp keep_defaults(%{assigns: %{step: step, session: session, current_user: user}} = socket) do
+  defp keep_defaults(socket), do: socket |> keep_defaults(0) |> opened_on()
+
+  # Another step chosen that is not set up yet (as an Audit row's press chooses it) opens on its
+  # Setup, where the settings it misses and who answers it are.
+  defp opened_on(%{assigns: %{step: %{type: type, data: data}}} = socket)
+       when is_binary(type) and type != "trigger" do
+    step = %{"type" => type, "settings" => (data || %{})["settings"] || %{}}
+
+    case Library.set_up?(step) do
+      true -> socket
+      false -> assign(socket, :chip, "setup")
+    end
+  end
+
+  defp opened_on(socket), do: socket
+
+  defp keep_defaults(
+         %{assigns: %{step: step, session: session, current_user: user}} = socket,
+         round
+       ) do
     data = step.data || %{}
 
     base = %{
       token: session.token,
       actor: user,
+      looked: Snapshot.looked(session),
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
       subject: step.id
     }
 
     assign(socket, :kept, %{
-      key: kept_key(step),
+      key: kept_key(step, session),
+      mark: Typed.mark(step.data),
+      round: round,
       id: step.id,
       run_limit:
         Map.merge(base, %{
           max_run_seconds: TriggerPart.run_limit(step),
           site_limit: site_limit(session)
         }),
-      setup: Map.merge(base, setup(step, data)),
+      setup: base |> Map.merge(setup(step, data)) |> Map.put(:round, round),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
-          attempts: get_in(data, ["retry", "max_attempts"]) || 3
+          attempts: get_in(data, ["retry", "max_attempts"]) || 3,
+          round: round
         })
     })
   end
 
-  # The site's run limit, as the workflow's own field says what empty takes.
-  defp site_limit(session) do
+  @doc "The site's run limit in words, what a workflow's own empty limit takes."
+  @spec site_limit(map()) :: String.t()
+  def site_limit(session) do
     site_id = (session.meta || %{})[:site_id] || session.site_id
-
-    case MishkaAutomation.Defaults.get(site_id).runs.max_seconds do
-      0 ->
-        gettext("no limit")
-
-      seconds when rem(seconds, 86_400) == 0 ->
-        ngettext("1 day", "%{count} days", div(seconds, 86_400))
-
-      seconds when rem(seconds, 3600) == 0 ->
-        ngettext("1 hour", "%{count} hours", div(seconds, 3600))
-
-      seconds ->
-        ngettext("1 second", "%{count} seconds", seconds)
-    end
+    duration(MishkaAutomation.Defaults.get(site_id).runs.max_seconds)
   end
 
-  # The forms start over when another step is chosen, or when the trigger becomes another kind.
-  defp kept_key(%{type: "trigger"} = step), do: {step.id, TriggerPart.of_node(step)["type"]}
-  defp kept_key(step), do: {step.id, step.type}
+  @doc ~s(A run limit in words: "no limit", "1 day", "3 hours", "90 seconds".)
+  @spec duration(non_neg_integer()) :: String.t()
+  def duration(0), do: gettext("no limit")
+
+  def duration(seconds) when rem(seconds, 86_400) == 0,
+    do: ngettext("1 day", "%{count} days", div(seconds, 86_400))
+
+  def duration(seconds) when rem(seconds, 3600) == 0,
+    do: ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+
+  def duration(seconds), do: ngettext("1 second", "%{count} seconds", seconds)
+
+  defp kept_key(%{type: "trigger"} = step, session),
+    do: {step.id, TriggerPart.of_node(step)["type"], Snapshot.looked(session)}
+
+  defp kept_key(step, session), do: {step.id, step.type, Snapshot.looked(session)}
 
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)
@@ -141,12 +178,25 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     end
   end
 
+  @doc """
+  The id of a typed form of the step `id`: `<prefix>-<id>` on the draft, another one while a
+  snapshot is looked at (`looked`), so the snapshot's values draw in a form of their own and
+  nothing picked on the draft's form lingers in it, and another for each time the step's data was
+  changed outside the form (`round`), so the form opens again on the new values.
+  """
+  @spec form_id(String.t(), String.t(), String.t() | nil, non_neg_integer()) :: String.t()
+  def form_id(prefix, id, looked, round \\ 0)
+  def form_id(prefix, id, nil, round), do: again("#{prefix}-#{id}", round)
+
+  def form_id(prefix, id, looked, round),
+    do: again("#{prefix}-#{id}-look-#{:erlang.phash2(looked)}", round)
+
+  defp again(id, 0), do: id
+  defp again(id, round), do: "#{id}-r#{round}"
+
   @impl true
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, assign(socket, chip: chip, removing?: false)}
-
-  def handle_event("open", %{"form" => "rename_step"}, socket),
-    do: {:noreply, assign(socket, :form, :rename_step)}
 
   def handle_event("open", %{"form" => "move_step"}, socket),
     do: {:noreply, assign(socket, :form, :move_step)}
@@ -195,34 +245,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(%{step: %{type: "trigger"}} = assigns) do
     trigger = TriggerPart.of_node(assigns.step)
     group = Graph.get(assigns.session.document, assigns.step.container)
-    {tile, ink} = Library.colours("trigger")
-
-    assigns =
-      assign(assigns,
-        trigger: trigger,
-        group: group,
-        tile: tile,
-        ink: ink,
-        icon: TriggerPart.icon(trigger["type"])
-      )
+    assigns = assign(assigns, trigger: trigger, group: group)
 
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
-      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3.5">
-        <span
-          class="grid size-9 flex-none place-items-center rounded-[10px]"
-          style={"background:#{@tile};color:#{@ink}"}
-        >
-          <Components.glyph name={@icon} size={17} />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="step-rail-name">
-            {@step.label}
-          </h3>
-          <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
-            {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
-          </p>
-        </div>
+      <div class="border-b border-[#f0efea] px-4 py-3">
+        <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
+          {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
+        </p>
       </div>
 
       <div class="px-4 py-3" data-testid="trigger-setup">
@@ -240,7 +270,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
-          id={"trigger-setup-#{@trigger["type"]}"}
+          id={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
           resource={MishkaAutomation.Builder.StepSetup}
           current_user={@current_user}
           submit={:external}
@@ -251,7 +281,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       <div class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id="trigger-run-limit"
+          id={again("trigger-run-limit", @kept.round)}
           resource={MishkaAutomation.Builder.RunLimit}
           current_user={@current_user}
           submit={:external}
@@ -265,30 +295,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(assigns) do
     info = info(assigns.step.type)
     group = Graph.get(assigns.session.document, assigns.step.container)
-    {tile, ink} = Library.colours(assigns.step.tone || "action")
 
     assigns =
       assign(assigns,
         info: info,
         group: group,
-        tile: tile,
-        ink: ink,
         level: assigns.session.meta[:level] || 2
       )
 
     ~H"""
     <div id={@id} data-testid="step-rail" class="flex flex-col">
-      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3.5">
-        <span
-          class="grid size-9 flex-none place-items-center rounded-[10px]"
-          style={"background:#{@tile};color:#{@ink}"}
-        >
-          <Components.glyph name={@step.icon || "bolt"} size={17} />
-        </span>
+      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3">
         <div class="min-w-0 flex-1">
-          <h3 class="m-0 truncate text-[14px] font-bold text-[#17161a]" data-testid="step-rail-name">
-            {@step.label}
-          </h3>
           <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
             <MishkaAutomationWeb.StepType.Parts.type_link
               :if={@step.type != "trigger"}
@@ -302,7 +320,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             {gettext(~s(· in group "%{group}"), group: @group && @group.label)}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
-            <Parts.small id="step-rename" click="open" value="rename_step" target={@myself}>
+            <Parts.small id="step-rename" click={Parts.rename()}>
               {gettext("Rename")}
             </Parts.small>
             <Parts.small id="step-move" click="open" value="move_step" target={@myself}>
@@ -369,7 +387,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
-          id={"step-setup-#{@step.id}"}
+          id={form_id("step-setup", @step.id, @kept.setup.looked, @kept.round)}
           resource={@kept.setup.form}
           current_user={@current_user}
           submit={:external}
@@ -381,7 +399,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <Guard.level_box level={@level} info={@info} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"step-guard-#{@step.id}"}
+          id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
           resource={MishkaAutomation.Builder.StepGuard}
           current_user={@current_user}
           submit={:external}

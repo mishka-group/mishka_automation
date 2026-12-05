@@ -1,0 +1,102 @@
+<%!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+--%>
+
+<div class="flex flex-col gap-4" data-testid="projects-page">
+  <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+  <Components.page_head
+    title={gettext("Projects")}
+    crumbs={[
+      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      %{label: gettext("Projects")}
+    ]}
+  >
+    <:sub>
+      {gettext(
+        "A workflow belongs to one project, and the people of a project decide who may see, run and change its workflows. A person can have a different role in each."
+      )}
+    </:sub>
+    <:actions>
+      <Components.action_button
+        :for={part <- @header_parts}
+        icon={part.icon}
+        variant={variant(part)}
+        phx-click="part"
+        phx-value-kind="header_action"
+        phx-value-key={part.key}
+        data-testid={"projects-header-#{part.key}"}
+      >
+        {part_label(part)}
+      </Components.action_button>
+    </:actions>
+  </Components.page_head>
+
+  <.live_component
+    module={MishkaGervaz.Table.Web.Live}
+    id={table_id()}
+    resource={MishkaAutomation.Project}
+    current_user={@current_user}
+  />
+
+  <UIAdapter.window
+    id={window_id()}
+    icon="folder"
+    title={window_title(@editing)}
+    sub={gettext("Its people decide who may see, run and change the workflows in it.")}
+    request_close={Windows.ask_close(window_id())}
+    class="sm:w-[min(640px,calc(100vw-48px))]"
+  >
+    <.live_component
+      module={MishkaGervaz.Form.Web.Live}
+      id={form_id(assigns)}
+      resource={MishkaAutomation.Project}
+      current_user={@current_user}
+      record_id={@editing && @editing.id}
+      submit={:external}
+      notify_dirty
+    />
+    <:footer>
+      <span class="flex-auto"></span>
+      <button
+        type="button"
+        phx-click={Windows.ask_close(window_id())}
+        data-testid="project-cancel"
+        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+      >
+        {gettext("Cancel")}
+      </button>
+      <button
+        type="submit"
+        form={form_id(assigns) <> "-form"}
+        data-testid="project-save"
+        class={[
+          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+          Tailwind.working_class()
+        ]}
+      >
+        <Tailwind.working label={gettext("Saving…")}>
+          {if @editing, do: gettext("Save"), else: gettext("Make the project")}
+        </Tailwind.working>
+      </button>
+    </:footer>
+  </UIAdapter.window>
+
+  <Windows.drawer
+    id={drawer_id()}
+    title={(@opened && @opened.name) || gettext("Project")}
+    sub={gettext("Who has a role in it, and what each role may do.")}
+    icon="hero-folder"
+  >
+    <div :if={@opened} class="flex flex-col gap-5" data-testid="project-drawer">
+      <section :for={part <- @panels} data-testid={"project-panel-#{part.key}"}>
+        <PageParts.part part={part} id={panel_id(part.key)} record={@opened} context={@context} />
+      </section>
+    </div>
+  </Windows.drawer>
+
+  <Ask.window question={@question} />
+  <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+</div>

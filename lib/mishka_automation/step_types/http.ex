@@ -29,7 +29,13 @@ defmodule MishkaAutomation.StepTypes.Http do
   alias MishkaAutomation.StepTypes.Net
 
   defmodule Settings do
-    @moduledoc "The settings of an HTTP step."
+    @moduledoc """
+    The settings of an HTTP step.
+
+    A header's name is text. A draft built as a whole turns the keys of its nested maps into atoms
+    the app already knows (`accept`, `host`), so the same header would pass or not by what else had
+    run; `check/1` turns each name back to text first.
+    """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -61,11 +67,21 @@ defmodule MishkaAutomation.StepTypes.Http do
 
     @doc false
     def check(attrs) do
+      headers = names(Map.get(attrs, :headers))
+
       with {:ok, attrs} <- address(attrs),
-           :ok <- MishkaAutomation.StepTypes.Http.check_headers(Map.get(attrs, :headers)) do
-        {:ok, attrs}
+           :ok <- MishkaAutomation.StepTypes.Http.check_headers(headers) do
+        {:ok, put_headers(attrs, headers)}
       end
     end
+
+    defp names(%{} = headers),
+      do: Map.new(headers, fn {name, value} -> {to_string(name), value} end)
+
+    defp names(headers), do: headers
+
+    defp put_headers(attrs, nil), do: attrs
+    defp put_headers(attrs, headers), do: Map.put(attrs, :headers, headers)
 
     defp address(%{connection: name, url: "/" <> _path} = attrs)
          when is_binary(name) and name != "",
@@ -91,6 +107,19 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   @impl MishkaAutomation.StepType
   def label, do: gettext("Call a web address")
+
+  @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do: %{
+      method: gettext("Method"),
+      connection: gettext("Connection"),
+      url: gettext("Address"),
+      headers: gettext("Headers"),
+      body: gettext("Body"),
+      timeout_ms: gettext("Wait at most (ms)"),
+      expect_status: gettext("Expected status codes")
+    }
 
   @impl MishkaAutomation.StepType
   def summary, do: gettext("Sends one HTTP request and passes the answer to the next step.")

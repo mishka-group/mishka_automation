@@ -43,4 +43,20 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
   test "the drawn label shows the same text" do
     assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, max 3"
   end
+
+  test "a chosen pipe with no words shows a quiet Always, an unchosen one nothing" do
+    plain = %Edge{id: "p", from: "a", to: "b", data: %{"kind" => "always"}}
+
+    assert render_component(&Nodes.pipe_label/1, edge: plain, selected?: true) =~
+             ~r/data-testid="pipe-ghost"[^>]*>\s*Always\s*</
+
+    refute render_component(&Nodes.pipe_label/1, edge: plain, selected?: false) =~ "Always"
+  end
+
+  test "a step's face on a Layers row leaves its run dot to the row, the card keeps it" do
+    node = %MishkaCmsBuilder.Graph.Node{id: "wait", type: "delay", label: "Wait", data: %{}}
+
+    assert render_component(&Nodes.step/1, node: node) =~ "automation-step-dot"
+    refute render_component(&Nodes.step/1, node: node, tree?: true) =~ "automation-step-dot"
+  end
 end

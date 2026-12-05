@@ -6,7 +6,8 @@ defmodule MishkaAutomation do
   @moduledoc """
   Mishka Automation's Ash domain: workflows, runs, decisions and the rest, as each stage adds them.
   Today: `MishkaAutomation.Project` with its `MishkaAutomation.ProjectMember`s, and
-  `MishkaAutomation.Workflow` with its published `MishkaAutomation.Version`s. The admin
+  `MishkaAutomation.Workflow` with its published `MishkaAutomation.Version`s and its named
+  `MishkaAutomation.WorkflowDraft`s. The admin
   pages, the sidebar entry and the install plugin are wired in `MishkaAutomationWeb.Routes` and
   `MishkaAutomationWeb.SidebarMenu`.
   """
@@ -19,11 +20,16 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
+    resource MishkaAutomation.Builder.AskSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.GroupSetup
-    resource MishkaAutomation.Builder.Publish
+    resource MishkaAutomation.Builder.PipeRule
+    resource MishkaAutomation.Builder.PipeSetup
     resource MishkaAutomation.Builder.RollBack
+    resource MishkaAutomation.Builder.PublishNote
+    resource MishkaAutomation.Builder.TryDraft
+    resource MishkaAutomation.Builder.RenameWorkflow
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
@@ -53,12 +59,10 @@ defmodule MishkaAutomation do
       define :move_workflow, action: :move, args: [:project_id]
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
       define :destroy_workflow, action: :destroy
-      # Track C
       define :update_workflow_settings, action: :update_settings
       define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
       define :go_live, action: :go_live
 
-      # Track F
       define :create_from_template, action: :create_from_template, args: [:template]
       define :keep_template, action: :keep_template
       define :drop_template_try, action: :drop_template_try
@@ -71,7 +75,6 @@ defmodule MishkaAutomation do
       define :get_run, action: :read, get_by: :id
       define :list_runs, action: :read
       define :cancel_run, action: :cancel
-      # Track B
       define :start_run_from, action: :start_from, args: [:run_id]
     end
 
@@ -87,7 +90,6 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Wait do
       define :list_waits, action: :read
       define :answer_wait, action: :answer, args: [:answer]
-      # Track D
       define :deck_waiting, action: :deck_waiting
       define :deck_answered, action: :deck_answered
       define :deck_expired, action: :deck_expired
@@ -100,26 +102,34 @@ defmodule MishkaAutomation do
       define :list_versions, action: :for_workflow, args: [:workflow_id]
     end
 
-    # Track 0
+    resource MishkaAutomation.WorkflowDraft do
+      define :save_draft_as, action: :save_as
+      define :named_drafts, action: :for_workflow, args: [:workflow_id]
+      define :replace_named_draft, action: :replace, args: [:draft]
+      define :fork_draft, action: :fork, args: [:draft_id, :workflow_id]
+      define :discard_draft, action: :destroy
+    end
+
     resource MishkaAutomation.RunEvent do
       define :run_journal, action: :journal, args: [:run_id]
       define :step_log, action: :of_step, args: [:step_run_id]
       define :run_events_after, action: :after_seq, args: [:run_id, :seq]
     end
 
-    # Track H
     resource MishkaAutomation.Settings.LimitsForm
+    resource MishkaAutomation.Settings.SiteForm
 
-    # Track D (fix wave): a question card's own form
     resource MishkaAutomation.Decisions.AnswerForm
+    resource MishkaAutomation.Decisions.GiveForm
+    resource MishkaAutomation.Decisions.RejectForm
+    resource MishkaAutomation.Decisions.ChangesForm
+    resource MishkaAutomation.Decisions.RulesForm
 
-    # Track A
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make
       define :get_run_export, action: :read, get_by: :id
     end
 
-    # Track I
     resource MishkaAutomation.Connection do
       define :create_connection, action: :create
       define :get_connection, action: :read, get_by: :id
@@ -128,7 +138,6 @@ defmodule MishkaAutomation do
       define :destroy_connection, action: :destroy
     end
 
-    # Track G
     resource MishkaAutomation.StepTypeSwitch do
       define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
       define :turn_step_type_on, action: :turn_on, args: [:key]
@@ -136,15 +145,18 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.StepType.TryForm
 
-    # Track C
     resource MishkaAutomation.Workflow.SettingsForm
     resource MishkaAutomation.Workflow.LowerForm
+    resource MishkaAutomation.Workflow.LowerManyForm
+    resource MishkaAutomation.Workflow.MoveForm
+
+    # Projects page: "Add people" of a project's People
+    resource MishkaAutomation.Project.PeopleForm
 
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]
     end
 
-    # Track E
     resource MishkaAutomation.Trigger do
       define :list_triggers, action: :of_workflow, args: [:workflow_id]
       define :add_trigger, action: :add
@@ -161,7 +173,6 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.TriggerForm
     resource MishkaAutomation.Settings.TriggerDefaultsForm
 
-    # Track F
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable
       define :save_template, action: :save_from_workflow
@@ -171,7 +182,6 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Templates.AnswersForm
   end
 
-  # Track E
   @doc """
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it starts
   its workflow (`MishkaAutomation.Triggers.signal/4`). Answers how many triggers were queued.

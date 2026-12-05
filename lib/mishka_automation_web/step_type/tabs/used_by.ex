@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.UsedBy do
     %{key: key, site_id: site_id} = socket.assigns.record
     actor = socket.assigns.context.actor
 
-    assign_async(socket, :used, fn ->
+    MishkaGervaz.Messages.assign_async(socket, :used, fn ->
       case used(key, site_id, actor) do
         {:ok, found} -> {:ok, %{used: found}}
         {:error, reason} -> {:error, reason}

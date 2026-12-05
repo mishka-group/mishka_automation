@@ -358,6 +358,21 @@ defmodule MishkaAutomation.WorkflowTest do
       assert found.id == workflow.id
     end
 
+    test "a master names the site to make one on; a site user cannot name another site", ctx do
+      assert {:ok, %Workflow{site_id: site_id}} =
+               MishkaAutomation.create_workflow(
+                 %{name: "Picked", project_id: ctx.project.id, site_id: ctx.site.id},
+                 actor: ctx.master
+               )
+
+      assert site_id == ctx.site.id
+
+      assert {:error, error} =
+               create(ctx, %{name: "Elsewhere", site_id: ctx.other.id}, ctx.publisher)
+
+      assert Exception.message(error) =~ "Only a master may pick the site."
+    end
+
     test "no one makes a version except by publishing", ctx do
       {:ok, workflow} = create(ctx, %{draft: good_draft()})
 

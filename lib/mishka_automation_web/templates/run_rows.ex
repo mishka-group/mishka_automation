@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   glows once (lavender, 2.4 s); a master on All sites sees each row's site.
 
   The page's filter row is drawn above the card (the table's `filter_actions` slot, whose `parts`
-  are the page's `MishkaAutomationWeb.Runs.Table.parts/2`), the card's heading at its top
+  are the page's `MishkaAutomationWeb.Runs.Table.parts/2`; the slot is handed the table for its
+  filters, `MishkaAutomationWeb.PageFilters`), the card's heading at its top
   (`before_table`). After the table's own cells come the cells of other extensions' `:column`
   parts and their `:row_action` buttons.
 
@@ -75,7 +76,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="runs-table">
-      {render_slot(@filter_actions)}
+      {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
 
       <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
         <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
@@ -262,13 +263,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           {@workflow && @workflow.name}
         </span>
         <span class="block truncate text-[11px] font-medium text-[#6f6d68]">
-          <span
+          <Components.site_label
             :if={SiteCell.shown?(@state)}
-            data-testid="run-site"
-            class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#17161a] bg-[#17161a] px-[7px] py-px text-[10.5px] font-semibold text-white"
-          >
-            {SiteCell.name(@record)}
-          </span>
+            name={SiteCell.name(@record)}
+            testid="run-site"
+            class="mr-1.5"
+          />
           {@workflow && @workflow.project && @workflow.project.name}
         </span>
       </span>

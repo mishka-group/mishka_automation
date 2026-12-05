@@ -122,6 +122,16 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     doc = LazyHTML.from_fragment(html)
     assert LazyHTML.attribute(LazyHTML.query(doc, "input[disabled]"), "value") == ["3"]
     assert LazyHTML.attribute(LazyHTML.query(doc, "input[checked]"), "value") == ["1"]
+
+    [grid_class] =
+      LazyHTML.attribute(LazyHTML.query(doc, "[data-role=gervaz-segmented-control]"), "class")
+
+    assert grid_class =~ "grid-cols-2"
+    assert grid_class =~ "@xl:grid-flow-col"
+    refute grid_class =~ "sm:grid-flow-col"
+
+    assert LazyHTML.query(doc, ".\\@container > [data-role=gervaz-segmented-control]")
+           |> Enum.count() == 1
   end
 
   test "an empty table draws its design icon; a heroicon still goes to the stock piece" do

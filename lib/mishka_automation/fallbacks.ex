@@ -97,7 +97,6 @@ defmodule MishkaAutomation.Fallbacks.Ask do
 
   @impl true
   def compile(group, context) do
-    %{loops: %{max: max}, ceilings: %{loops: hard}} = Defaults.get()
     stop = Parts.stop(group, context)
     carry = MishkaAutomation.Fallbacks.CarryOn.compile(group, context)
 
@@ -119,7 +118,7 @@ defmodule MishkaAutomation.Fallbacks.Ask do
     edges = [
       Parts.edge(ask.id, context.again, "again",
         group: group.key,
-        max_visits: min(max, hard),
+        max_visits: Defaults.loop_ceiling(),
         exhausted_to: stop.entry
       ),
       Parts.edge(ask.id, carry.entry, "carry_on", group: group.key)

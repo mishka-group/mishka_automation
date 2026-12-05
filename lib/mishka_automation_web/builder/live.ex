@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   @moduledoc """
   The latest run drawn over the workflow builder's canvas (#33, "Something running"; #76): a dot
   on each step (green done, indigo running, amber waiting for a person, red failed, grey not
-  reached), the live link and the run log line.
+  reached) and the run log line.
 
   The builder follows the topics `topics/1` names, the runs of the workflow's site as
   `MishkaAutomation.Run` broadcasts them, and hands each message to `overlay/3`
@@ -17,13 +17,41 @@ defmodule MishkaAutomationWeb.Builder.Live do
   is ignored. The first message, `:opened`, reads the newest run.
 
   The toolbar's "Hide the latest run" flips the overlay's `shown?` (the builder's
-  `:toggle_overlay`); `toggle_label/1` and `link_label/1` are the words of its two buttons.
+  `:toggle_overlay`); `toggle_label/1` is its words. The run log line at the foot of the canvas
+  (`MishkaAutomationWeb.Builder.RunLog`) says what the latest run is doing, with `line/1`.
+
+  ## The Preview's run
+
+  The builder's Preview (`MishkaAutomationWeb.Builder.Preview`) follows one run's topics as well:
+  a step run of the run drawn (`automation:step_run:<run_id>`) reads it again, so a step's dot
+  turns running as it starts. Every drawn run also carries what the Preview bar shows:
+
+    * `:line`: "Sandbox run #12 · running "Fetch"", then the end sentence ("It finished well in
+      4 s", "It failed at "Fetch": …", "It was stopped");
+    * `:link`: `{"Open the run", path}`;
+    * `:walked`: `%{edge_id => true}` for the pipes the run went along, a pipe whose two groups
+      both ran a step, for a run that keeps the draft it ran (the canvas draws the others dulled);
+      `nil` for a run pinned to a version, so no pipe is dulled.
+
+  A sandbox run the reader started that fails chooses its failed step on the canvas once, so the
+  rail opens on it with its log.
+
+  ## The tables of the History sheet
+
+  The builder hands this module every message its page hears that the builder does not know. A
+  broadcast that one of the sheet's Gervaz tables follows (`MishkaAutomation.WorkflowDraft`'s, a
+  new version) goes on to that table (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab
+  sees a named draft saved in the first without a reload.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, StepRun}
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -46,14 +74,25 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def overlay(
         %Phoenix.Socket.Broadcast{payload: %{data: %Run{workflow_id: id} = run}},
         overlay,
-        %{
-          id: id,
-          actor: actor
-        }
+        %{id: id, actor: actor} = ctx
       ),
-      do: {:ok, drawn(overlay, run, actor)}
+      do: {:ok, overlay |> drawn(run, actor) |> chose_failed(run, ctx)}
 
-  def overlay(_message, _overlay, _ctx), do: :ignore
+  def overlay(
+        %Phoenix.Socket.Broadcast{payload: %{data: %StepRun{run_id: run_id} = step_run}},
+        %{run: %{id: run_id}} = overlay,
+        %{actor: actor} = ctx
+      ) do
+    case Ash.get(Run, run_id, actor: actor, tenant: step_run.site_id) do
+      {:ok, run} -> {:ok, overlay |> drawn(run, actor) |> chose_failed(run, ctx)}
+      {:error, _gone} -> :ignore
+    end
+  end
+
+  def overlay(message, _overlay, _ctx) do
+    MishkaGervaz.Table.Realtime.forward(message)
+    :ignore
+  end
 
   # A master reads runs of the workflow's site; a site user of their own.
   defp site(%{site_id: nil}, id) do
@@ -77,17 +116,106 @@ defmodule MishkaAutomationWeb.Builder.Live do
       |> Map.new(&{&1.step_id, state(&1.state)})
       |> Map.put(MishkaAutomationWeb.Builder.TriggerPart.id(), :done)
 
+    drawn_run = %{
+      id: run.id,
+      number: run.number,
+      sandbox: run.sandbox,
+      started_by_id: run.started_by_id,
+      state: run.state,
+      step: run.current_step_id,
+      step_name: step_name(run, actor),
+      waits_for: waits_for(run, step_runs),
+      error: run.error,
+      seconds: seconds(run)
+    }
+
     Map.merge(overlay, %{
-      run: %{
-        id: run.id,
-        state: run.state,
-        step: run.current_step_id,
-        step_name: step_name(run, actor),
-        waits_for: waits_for(run, step_runs)
-      },
-      steps: steps
+      run: drawn_run,
+      steps: steps,
+      line: line(drawn_run),
+      link: {gettext("Open the run"), MishkaAutomationWeb.Routes.run_path(run.id)},
+      walked: walked(run, steps)
     })
   end
+
+  defp seconds(%{finished_at: %DateTime{} = finished, inserted_at: %DateTime{} = started}),
+    do: max(DateTime.diff(finished, started), 0)
+
+  defp seconds(_run), do: nil
+
+  defp walked(%{definition: %{} = stored}, steps) do
+    case Definition.builder(stored) do
+      {:ok, definition} ->
+        graph = definition |> Draft.of() |> Document.to_graph()
+
+        ran =
+          for node <- graph.nodes,
+              Map.get(steps, node.id) in [:done, :running, :waiting, :failed],
+              into: MapSet.new(),
+              do: node.container
+
+        for edge <- graph.edges,
+            MapSet.member?(ran, edge.from) and MapSet.member?(ran, edge.to),
+            into: %{},
+            do: {edge.id, true}
+
+      {:error, _errors} ->
+        nil
+    end
+  end
+
+  defp walked(_run, _steps), do: nil
+
+  defp chose_failed(
+         %{run: %{state: :failed, sandbox: true, step: step, id: id}} = overlay,
+         %{started_by_id: by},
+         %{actor: %{id: by}, token: token}
+       )
+       when is_binary(step) and is_binary(token) do
+    case overlay[:chosen] do
+      ^id ->
+        overlay
+
+      _not_yet ->
+        DocumentSession.select(token, {:node, step}, :canvas)
+        Map.put(overlay, :chosen, id)
+    end
+  end
+
+  defp chose_failed(overlay, _run, _ctx), do: overlay
+
+  @doc """
+  The Preview bar's line for a drawn run (`overlay.run`): what it is doing now, then how it ended.
+  """
+  @spec line(map() | nil) :: String.t() | nil
+  def line(nil), do: nil
+
+  def line(%{state: :succeeded, seconds: seconds}) when is_integer(seconds),
+    do: gettext("It finished well in %{n} s", n: seconds)
+
+  def line(%{state: :succeeded}), do: gettext("It finished well")
+
+  def line(%{state: :failed, step_name: step, error: error}) when is_binary(error),
+    do: gettext(~s(It failed at "%{step}": %{error}), step: step, error: error)
+
+  def line(%{state: :failed, step_name: step}),
+    do: gettext(~s(It failed at "%{step}"), step: step)
+
+  def line(%{state: :cancelled}), do: gettext("It was stopped")
+
+  def line(%{state: :waiting, waits_for: :person, step_name: step} = run),
+    do: gettext(~s(%{run} · waits for an answer at "%{step}"), run: run_name(run), step: step)
+
+  def line(%{state: :waiting, step_name: step} = run),
+    do: gettext(~s(%{run} · waits at "%{step}"), run: run_name(run), step: step)
+
+  def line(%{step_name: nil} = run), do: gettext("%{run} · starting", run: run_name(run))
+
+  def line(%{step_name: step} = run),
+    do: gettext(~s(%{run} · running "%{step}"), run: run_name(run), step: step)
+
+  defp run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run #%{n}", n: n)
+  defp run_name(%{number: n}), do: gettext("Run #%{n}", n: n)
 
   # A waiting run waits for a person only when the step it waits at asks one (a step of the
   # `:human` kind); a delay, a retry's pause or a group's join waits for its time.
@@ -130,33 +258,116 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  @doc "The words of the live link: what the latest run is doing now."
-  @spec link_label(map()) :: String.t()
-  def link_label(%{overlay: %{run: %{state: state, step_name: step} = run}}) do
-    case {state, Map.get(run, :waits_for)} do
-      {state, _for} when state in [:queued, :running] ->
-        gettext(~s(Live: running "%{step}"), step: step)
+  @doc """
+  The chips beside the title in the top bar (`load/1`'s `chips`): the workflow's project, and its
+  site for a master, who reaches every site and so needs to see which one this is.
+  """
+  @spec chips(map(), map() | nil) :: [map()]
+  def chips(workflow, actor) do
+    project =
+      case workflow do
+        %{project: %{name: name}} when is_binary(name) ->
+          [%{label: name, title: gettext("Project"), tone: :neutral}]
 
-      {:waiting, :person} ->
-        gettext(~s(Live: waits for a person at "%{step}"), step: step)
+        _none ->
+          []
+      end
 
-      {:waiting, _time} ->
-        gettext(~s(Live: waits at "%{step}" until its time comes), step: step)
+    site =
+      case {workflow, actor} do
+        {%{site: %{name: name}}, %{site_id: nil}} when is_binary(name) ->
+          [%{label: name, title: gettext("Site"), tone: :info}]
 
-      {state, _for} ->
-        finished_label(state, step)
+        _site_user ->
+          []
+      end
+
+    project ++ site
+  end
+
+  @doc """
+  The words of the Level chip on the top bar's status line: the workflow's autonomy level as it
+  opened (`MishkaAutomationWeb.Builder.Document`'s `meta`), "L2 · asks before outside actions".
+  """
+  @spec level_label(map()) :: String.t()
+  def level_label(%{session: %{meta: %{level: level}}}) when is_integer(level),
+    do: gettext("L%{n} · %{what}", n: level, what: level_words(level))
+
+  def level_label(_state), do: gettext("Level")
+
+  @doc ~s(The Level drawer's heading: "Level 2 · asks before outside actions".)
+  @spec level_title(map()) :: String.t()
+  def level_title(%{session: %{meta: %{level: level}}}) when is_integer(level),
+    do: gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+
+  def level_title(_state), do: gettext("Level")
+
+  defp level_words(1), do: gettext("asks every time")
+  defp level_words(4), do: gettext("runs alone")
+  defp level_words(_level), do: gettext("asks before outside actions")
+
+  @doc """
+  The Level chip's tint: green while a person is asked every time (level 1), amber when the
+  workflow runs alone (level 4), blue between.
+  """
+  @spec level_tone(map()) :: :ok | :info | :warning | :neutral
+  def level_tone(%{session: %{meta: %{level: 1}}}), do: :ok
+  def level_tone(%{session: %{meta: %{level: 4}}}), do: :warning
+  def level_tone(%{session: %{meta: %{level: level}}}) when is_integer(level), do: :info
+  def level_tone(_state), do: :neutral
+
+  @doc """
+  The look of the top bar's Publish button (the kind's `stage state`): `:live` while the draft is
+  the live version, `:blocked` while the draft has a finding that stops a publish
+  (`MishkaAutomationWeb.Builder.Document.problems/2` at the `:error` level), else `:changes`.
+
+  The draft is the open session's (`ctx.token`) when there is one, else the workflow's stored one,
+  as the editor reads the stage before its session is followed.
+  """
+  @spec stage_state(map()) :: :changes | :blocked | :live
+  def stage_state(ctx) do
+    case Publishing.stage(ctx) do
+      %{changed?: false, live: live} when is_integer(live) -> :live
+      _changes -> if blocked?(ctx), do: :blocked, else: :changes
     end
   end
 
-  def link_label(_state), do: gettext("No run yet · try it in the sandbox to see one here")
-
-  defp finished_label(state, step) do
-    case state do
-      :failed -> gettext(~s(The latest run failed at "%{step}"), step: step)
-      :succeeded -> gettext("The latest run finished well")
-      _stopped -> gettext("The latest run was stopped")
+  @doc """
+  The words of the top bar's Publish button (the kind's `stage label`): "v3 is live" while the
+  draft is the live version, else `MishkaAutomation.Builder.Publishing.label/1` ("Publish v4").
+  """
+  @spec stage_label(map()) :: String.t()
+  def stage_label(ctx) do
+    case Publishing.stage(ctx) do
+      %{changed?: false, live: live} when is_integer(live) -> gettext("v%{n} is live", n: live)
+      _changes -> Publishing.label(ctx)
     end
   end
+
+  defp blocked?(ctx) do
+    case document(ctx) do
+      {:ok, document} -> document |> Document.problems(ctx) |> Enum.any?(&(&1[:level] == :error))
+      :error -> false
+    end
+  end
+
+  defp document(%{token: token} = ctx) when is_binary(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, session} -> {:ok, session.document_module.dump(session.document)}
+      :error -> document(Map.delete(ctx, :token))
+    end
+  end
+
+  defp document(%{id: id, actor: actor}) when is_binary(id) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
+         {:ok, graph} <- workflow.draft |> Document.to_graph() |> Graph.builder() do
+      {:ok, Graph.dump(graph)}
+    else
+      _unread -> :error
+    end
+  end
+
+  defp document(_ctx), do: :error
 
   @doc "The words of the toolbar's button that hides and shows the run."
   @spec toggle_label(map()) :: String.t()

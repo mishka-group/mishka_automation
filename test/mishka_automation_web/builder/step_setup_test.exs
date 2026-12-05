@@ -41,12 +41,12 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
           do: DocumentSession.close(token)
     end)
 
-    %{workflow: workflow}
+    %{workflow: workflow, admin: admin}
   end
 
   defp step_line(view, id) do
     view
-    |> element("[data-testid=automation-step][data-step='#{id}']")
+    |> element("#pb-graph-node-#{id} [data-testid=automation-step][data-step='#{id}']")
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
@@ -107,6 +107,232 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "Expected status codes keeps a list, whether one code or several are typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:health_check", "container" => "main"})
+
+    for {typed, kept} <- [{"200", [200]}, {"200, 201", [200, 201]}, {"[204]", [204]}] do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+
+      view
+      |> form("#step-setup-health_check-form", %{
+        "form" => %{"settings" => %{"url" => "https://example.com", "expect_status" => typed}}
+      })
+      |> render_change()
+
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+      settings = saved_step(workflow, "health_check")["settings"]
+      assert settings["expect_status"] == kept
+
+      assert {:ok, _settings} =
+               MishkaAutomation.StepTypes.HealthCheck.Settings.builder(settings)
+    end
+  end
+
+  for type <- ~w(approval question) do
+    test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
+         %{conn: conn, workflow: workflow, site: site} do
+      type = unquote(type)
+      mate = create_user!(site_id: site.id, email: "mate@site.test")
+      stranger = create_user!(site_id: create_site!().id, email: "mate@elsewhere.test")
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      view |> element("#pb-graph-node-#{type}") |> render_click()
+      picker = "[id^=multi-select-step-setup-#{type}][id$=-answered_by]"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "mate"})
+
+      assert render(view) =~ "mate@site.test"
+      refute render(view) =~ "mate@elsewhere.test"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_toggle", %{
+        "filter" => "answered_by",
+        "id" => mate.id,
+        "label" => "mate@site.test"
+      })
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
+      assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
+      refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
+      assert has_element?(view, "#step-setup-#{type}-form", "mate@site.test")
+    end
+  end
+
+  test "looking at an older version shows its step's fields, and leaving shows the draft's again",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    first = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    later = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 7})])
+
+    workflow = MishkaAutomation.save_draft!(workflow, first, opts)
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+
+    {:ok, _} =
+      MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
+        id: workflow.id,
+        actor: admin
+      })
+
+    MishkaAutomation.save_draft!(workflow, later, opts)
+    [version] = MishkaAutomation.list_versions!(workflow.id, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    seconds = "[data-testid=step-setup] [name='form[settings][seconds]']"
+    assert has_element?(view, seconds <> "[value='7']")
+
+    render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
+    assert has_element?(view, seconds <> "[value='1']")
+
+    render_hook(view, "snapshot_leave", %{})
+    assert has_element?(view, seconds <> "[value='7']")
+  end
+
+  test "looking at an older version shows who answered then, offers no change, and leaving shows the draft's",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    mate = create_user!(site_id: site.id, email: "mate@site.test")
+
+    ask = fn answered_by ->
+      %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?", "answered_by" => answered_by}
+      }
+    end
+
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    first = Map.put(named, "steps", [ask.(["role:publisher"])])
+    later = Map.put(named, "steps", [ask.(["user:" <> mate.id])])
+
+    workflow = MishkaAutomation.save_draft!(workflow, first, opts)
+    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+
+    {:ok, _} =
+      MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
+        id: workflow.id,
+        actor: admin
+      })
+
+    MishkaAutomation.save_draft!(workflow, later, opts)
+    [version] = MishkaAutomation.list_versions!(workflow.id, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "ask"))
+    setup = "[data-testid=step-setup]"
+    picker = setup <> " [id^=multi-select-][id$=-answered_by]"
+    assert has_element?(view, setup, "mate@site.test")
+
+    other = create_user!(site_id: site.id, email: "other@site.test")
+
+    view
+    |> element(picker)
+    |> render_hook("relation_toggle", %{
+      "filter" => "answered_by",
+      "id" => other.id,
+      "label" => "other@site.test"
+    })
+
+    assert has_element?(view, setup, "other@site.test")
+
+    render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
+    refute has_element?(view, setup, "mate@site.test")
+    refute has_element?(view, setup, "other@site.test")
+    refute has_element?(view, picker <> " input:not([disabled])")
+
+    render_hook(view, "snapshot_leave", %{})
+    assert has_element?(view, setup, "mate@site.test")
+    assert has_element?(view, setup, "other@site.test")
+    assert has_element?(view, picker)
+  end
+
+  test "a step's Setup on a page that only watches changes neither draft",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    draft = Map.put(@draft, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
+
+    {:ok, first, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    {:ok, second, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    render(first)
+    render(second)
+    assert has_element?(first, "#pb-kind-watching")
+
+    first
+    |> form("#step-setup-wait-form", %{"form" => %{"settings" => %{"seconds" => "9"}}})
+    |> render_change()
+
+    seconds = "#step-setup-wait-form [name='form[settings][seconds]']"
+    assert has_element?(second, seconds <> "[value='1']")
+    render_async(second)
+    assert saved_step(workflow, "wait")["settings"]["seconds"] == 1
+    refute step_line(second, "wait") =~ "9"
+  end
+
+  test "the run log keeps the latest run when the kept copy and the panes come back on mount",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    opts = [actor: admin, tenant: site.id]
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    named = Map.put(@draft, "meta", %{"name" => "Walk"})
+    draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
+    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    short = String.slice(run.id, 0, 8)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    assert has_element?(view, "[data-testid=run-log-line]", short)
+
+    token =
+      MishkaCmsBuilder.Graph.Clipboard.sign(
+        MishkaAutomation.TestEndpoint,
+        {"wait", %{containers: [], nodes: [], edges: []}},
+        %{user_id: admin.id, kind: "automation.workflow"}
+      )
+
+    render_hook(view, "clip_restore", %{"token" => token})
+    render_hook(view, "panes", %{"left_hidden" => true, "rail_width" => 300})
+
+    assert has_element?(view, "[data-testid=run-log-line]", short)
+  end
+
+  test "a publish the builder refuses keeps the note typed in its window",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+
+    draft =
+      Map.merge(@draft, %{
+        "meta" => %{"name" => "Walk"},
+        "steps" => [Map.put(step, "settings", %{"seconds" => 1})]
+      })
+
+    MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    render_click(view, "stage_publish", %{})
+    assert has_element?(view, "[data-testid=builder-publish-window]")
+
+    view
+    |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "Adds the loop"}})
+    |> render_submit()
+
+    assert has_element?(view, "[data-testid=builder-publish-window]")
+    assert has_element?(view, "[data-testid=builder-publish-window] textarea", "Adds the loop")
+  end
+
   test "a step added from the library is chosen and its Step tab opens", %{
     conn: conn,
     workflow: workflow
@@ -118,7 +344,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> element("#pb-graph")
     |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
 
-    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-name]", "Wait")
+    assert has_element?(view, "[data-testid=step-rail] [data-testid=step-rail-type]", "Wait")
 
     assert has_element?(
              view,
@@ -205,6 +431,41 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert step_line(view, "condition") =~ "not set up yet"
   end
 
+  test "a rule row whose operator takes no value draws no Compared with, and one that does draws it",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:condition", "container" => "main"})
+
+    view |> element("#pb-graph-node-condition") |> render_click()
+    form = "#step-setup-condition-form"
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+
+    rows = fn first, second ->
+      view
+      |> form(form, %{
+        "form" => %{
+          "rules" => %{
+            "0" => %{"path" => "input.title", "op" => first},
+            "1" => %{"path" => "input.count", "op" => second, "value" => "3"}
+          }
+        }
+      })
+      |> render_change()
+    end
+
+    rows.("empty", "gte")
+    refute has_element?(view, "#{form} [name='form[rules][0][value]']")
+    assert has_element?(view, "#{form} [name='form[rules][1][value]']")
+
+    rows.("eq", "not_empty")
+    assert has_element?(view, "#{form} [name='form[rules][0][value]']")
+    refute has_element?(view, "#{form} [name='form[rules][1][value]']")
+  end
+
   test "an address that names a group opens the Group tab on a fresh load", %{
     conn: conn,
     workflow: workflow
@@ -213,30 +474,6 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert has_element?(view, "[data-testid=group-rail]")
     refute has_element?(view, "[data-testid=step-rail-empty]")
-  end
-
-  test "the Rename window puts the cursor in its Name field as it opens", %{
-    conn: conn,
-    workflow: workflow
-  } do
-    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-
-    view
-    |> element("#pb-graph")
-    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
-
-    view |> element("#pb-graph-node-delay") |> render_click()
-    view |> element("#step-rename") |> render_click()
-
-    [mounted] =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("[data-testid=builder-form-body]")
-      |> LazyHTML.attribute("phx-mounted")
-
-    assert mounted =~ "focus_first"
-    assert mounted =~ "-form"
   end
 
   test "a project's viewer is refused the editor, in words", %{site: site, workflow: workflow} do
@@ -255,10 +492,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     conn = log_in(build_conn_for_host("localhost"), reader)
 
-    assert {:error, {:redirect, %{flash: %{"error" => said}}}} =
+    assert {:error, {:redirect, %{to: to, flash: %{"error" => said}}}} =
              live(conn, Routes.builder_path(workflow.id))
 
-    assert said =~ "editor"
+    assert said =~ "not change it"
+    assert to == Routes.workflow_path(workflow.id)
   end
 
   describe "a group inside a group" do

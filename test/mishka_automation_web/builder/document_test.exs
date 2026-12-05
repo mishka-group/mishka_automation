@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
 
   @area "admin:dashboard:automation:workflow"
 
@@ -72,7 +73,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, loaded} = Document.load(ctx(ctx))
     assert %Graph{} = graph = loaded.document
     assert loaded.title == "Publish a post"
-    assert loaded.hint =~ "Drag a group by its title."
 
     assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
              graph.containers
@@ -87,6 +87,16 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              graph.edges
   end
 
+  test "load says when the workflow was last written, the clock save answers too",
+       %{workflow: workflow} = ctx do
+    assert {:ok, %{saved_at: opened}} = Document.load(ctx(ctx))
+    assert opened == workflow.updated_at
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert {:ok, %{saved_at: saved}} = Document.save(Graph.dump(graph), ctx(ctx))
+    assert {:ok, %{saved_at: ^saved}} = Document.load(ctx(ctx))
+  end
+
   test "a draft read back from the graph is the draft that was stored", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     draft = Document.to_draft(graph)
@@ -95,6 +105,23 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert Enum.map(draft["groups"], & &1["key"]) == ["collect", "decide"]
     assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve"]
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
+  end
+
+  test "a pipe's route set by hand is saved with it and opens again, and a pipe without one has none",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    route = %{"from" => "bottom", "to" => "top", "bend" => 24}
+
+    {:ok, op} = Op.build(%{kind: :set_data, id: "p1", path: ["route"], value: route})
+    {:ok, graph} = Op.apply_to(op, graph)
+
+    assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
+    assert {:ok, %{document: again}} = Document.load(ctx(ctx))
+
+    assert [%{data: %{"route" => ^route}}, %{data: other}] = again.edges
+    assert other["route"] == nil
+    assert [%{"route" => ^route}, second] = Document.to_draft(again)["pipes"]
+    refute Map.has_key?(second, "route")
   end
 
   test "the trigger is its own part: first in the first group, never a step, set from the library",
@@ -218,7 +245,15 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       graph
       | edges:
           tl(graph.edges) ++
-            [%Graph.Edge{id: "e7", from: "collect", to: "decide", tone: :ok, data: %{}}]
+            [
+              %Graph.Edge{
+                id: "e7",
+                from: "collect",
+                to: "decide",
+                tone: :ok,
+                data: %{"kind" => "condition"}
+              }
+            ]
     }
 
     assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
@@ -243,6 +278,45 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              Document.problems(plain, %{}),
              &(&1[:edge] == "e9" and &1.message =~ "compared with")
            )
+  end
+
+  test "a step's own setting left out is pinned on it, its sentence left to the row that names it",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+
+    nodes =
+      Enum.map(graph.nodes, fn
+        %{id: "fetch"} = node -> %{node | data: Map.put(node.data, "settings", %{})}
+        node -> node
+      end)
+
+    assert [%{node: "fetch", rule: "step_setting", message: "URL is required."}] =
+             graph
+             |> Map.put(:nodes, nodes)
+             |> Graph.dump()
+             |> Document.problems(%{})
+             |> Enum.filter(&(&1.level == :error))
+  end
+
+  test "the Audit answers the document's problems: one list, from Builder.Audit", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    nodes = Enum.reject(graph.nodes, &(&1.id == "fetch"))
+    plain = Graph.dump(%{graph | nodes: nodes})
+
+    assert [_one | _rest] = found = MishkaAutomationWeb.Builder.Audit.findings(plain, %{})
+    assert Document.problems(plain, %{}) == found
+  end
+
+  test "a group with no steps yet is pinned on the group, not on the pipe that leaves it", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    nodes = Enum.reject(graph.nodes, &(&1.id == "approve"))
+
+    found =
+      Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
+      |> Enum.filter(&(&1.rule == "empty_group"))
+
+    assert [%{container: "decide"} = problem] = found
+    refute Map.has_key?(problem, :edge)
   end
 
   test "a group stored past the stage's edge opens inside it", ctx do
@@ -299,14 +373,33 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     }
 
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
-    assert Enum.any?(problems, &(&1[:node] == "fetch"))
+
+    assert %{message: "Fetch the page: URL is required."} =
+             Enum.find(problems, &(&1[:node] == "fetch"))
 
     reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
     assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}
   end
 
   test "another site's admin opens nothing and saves nothing", ctx do
-    assert {:error, :not_found} = Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+    assert {:error, {refused, "/admin/dashboard/automation/workflows"} = closed} =
+             Document.load(%{actor: ctx.stranger, id: ctx.workflow.id})
+
+    assert refused =~ "not one you may open"
+    refute refused =~ "deleted"
+    assert {:error, ^closed} = Document.load(%{actor: ctx.stranger, id: Ash.UUID.generate()})
+
+    viewer = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.workflow.project_id, user_id: viewer.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    assert {:error, {said, back}} = Document.load(%{actor: viewer, id: ctx.workflow.id})
+    assert said =~ "can see this workflow but not change it"
+    assert back == MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id)
 
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
 
@@ -337,9 +430,37 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     end
 
     test "a loop's cap stays under the app's ceiling", %{plain: plain} do
-      op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 50}}
+      loop = Enum.find(plain.edges, &(&1.from == "decide" and &1.to == "collect"))
+      op = %{kind: :set_edge, id: loop.id, item: %{"max_visits" => 50}}
       assert {:error, message} = Document.check(op, plain, %{})
-      assert message =~ "at most"
+      assert message =~ "from 1 to"
+    end
+
+    test "a second pipe between two groups a pipe already joins is refused", %{plain: plain} do
+      op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 2}}
+      assert {:error, message} = Document.check(op, plain, %{})
+      assert message =~ "These groups already have a pipe."
+    end
+
+    test "the trigger stays first in its group: no step goes before it", %{plain: plain} do
+      %{container: start} = Enum.find(plain.nodes, &(&1.id == "trigger"))
+      [step | _rest] = Enum.reject(plain.nodes, &(&1.id == "trigger"))
+
+      assert {:error, message} =
+               Document.check(
+                 %{kind: :move_node, id: step.id, container: start, index: 0},
+                 plain,
+                 %{}
+               )
+
+      assert message =~ "The trigger stays first"
+
+      assert :ok =
+               Document.check(
+                 %{kind: :move_node, id: step.id, container: start, index: 1},
+                 plain,
+                 %{}
+               )
     end
 
     test "names have #33's lengths", %{plain: plain} do
@@ -389,6 +510,14 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       op = %{kind: :add_edge, item: %{"from" => "inner", "to" => "decide"}}
       assert {:error, ^inside} = Document.check(op, plain, %{})
     end
+
+    test "between two groups a pipe already joins that way, it is refused", %{plain: plain} do
+      [%{"from" => from, "to" => to}] =
+        plain.edges |> Enum.map(&Map.new(&1, fn {k, v} -> {to_string(k), v} end))
+
+      assert {:error, said} = Document.new_edge(from, to, plain, %{})
+      assert said =~ "already have a pipe"
+    end
   end
 
   test "a library entry makes a step with a free id", ctx do
@@ -410,15 +539,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   defp plain_with(plain, id), do: %{plain | nodes: [%{id: id} | plain.nodes]}
 
-  test "the code view lists the groups, their steps and the pipes", ctx do
-    {:ok, %{document: graph}} = Document.load(ctx(ctx))
-    code = Document.code(graph, ctx(ctx))
-
-    assert code =~ "Collect (in_order)"
-    assert code =~ "Fetch the page: http"
-    assert code =~ ~s(Decide -> Collect when "Redo")
-  end
-
   test "a save is a span with its outcome", ctx do
     ref =
       :telemetry_test.attach_event_handlers(self(), [
@@ -432,5 +552,55 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     assert_received {[:mishka_cms, :automation_builder, :save, :stop], ^ref, _measure,
                      %{workflow_id: ^id, outcome: :saved}}
+  end
+
+  test "a header named like an atom the app knows stays text in the draft, with no problem",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    _known = [:accept, :host]
+    settings = %{"url" => "https://example.com", "headers" => %{"accept" => "text/plain"}}
+
+    {:ok, op} =
+      MishkaCmsBuilder.Graph.Op.build(%{
+        "kind" => "set_data",
+        "id" => "fetch",
+        "path" => ["settings"],
+        "value" => settings
+      })
+
+    {:ok, changed} = MishkaCmsBuilder.Graph.Op.apply_to(op, graph)
+
+    for _twice <- 1..2 do
+      fetch = Enum.find(Document.to_draft(changed)["steps"], &(&1["id"] == "fetch"))
+      assert fetch["settings"]["headers"] == %{"accept" => "text/plain"}
+      refute Enum.any?(Document.problems(changed, %{}), &(&1[:node] == "fetch"))
+    end
+  end
+
+  test "a copied step keeps its type and data under the next free id, named a copy", ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    plain = Graph.dump(graph)
+    fetch = Enum.find(plain.nodes, &(&1.id == "fetch"))
+
+    assert {:ok, %{"id" => "fetch_2", "label" => "Fetch the page copy", "type" => "http"} = copy} =
+             Document.new_node(Map.put(fetch, :copy_of, "fetch"), plain, %{})
+
+    assert copy["data"]["settings"] == %{"url" => "https://example.com"}
+
+    assert {:ok, %{"id" => "fetch_3"}} =
+             Document.new_node(
+               Map.put(fetch, :copy_of, "fetch_2"),
+               plain_with(plain, "fetch_2"),
+               %{}
+             )
+
+    assert Regex.match?(~r/^[a-z][a-z0-9_]*$/, copy["id"])
+
+    trigger = Enum.find(plain.nodes, &(&1.id == "trigger"))
+
+    assert {:error, sentence} =
+             Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
+
+    assert sentence =~ "one trigger"
   end
 end

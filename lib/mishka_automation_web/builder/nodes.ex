@@ -14,26 +14,37 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
-    * `pipe_label/1`: the words on a pipe, after a diamond: `label_text/1`, which the builder's
-      router and layout also read to make room for the pill (`MishkaCmsBuilder.Graph.Scene.options/1`).
+    * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
+      kind's badge, which the builder's router and layout also read to make room for the pill,
+      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none.
   """
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Design.Icons
 
   attr(:node, :map, required: true)
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
+  attr(:tree?, :boolean, default: false)
 
-  @doc "A step: its tile, its name, its small line and its dot."
+  @doc """
+  A step: its tile, its name, its small line and its dot. On a Layers row (`tree?`) the dot is
+  left out: the row draws its own run dot beside it. What it shows is held as `face`, never
+  written back over `node`: the canvas hands `node` with its earlier value as the change to compare
+  against, and that value's line is the stored one, so a face put in its place would look unchanged
+  when it comes back to that line (an undo) and stay as it was drawn.
+  """
   def step(assigns) do
-    node = face(assigns.node)
-    {tile, ink} = Library.colours(node.tone || "action")
+    face = face(assigns.node)
+    {tile, ink} = Library.colours(face.tone || "action")
 
     assigns =
       assign(assigns,
-        node: node,
+        face: face,
         tile: tile,
         ink: ink,
         dot: dot(assigns.overlay, assigns.node.id)
@@ -42,7 +53,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     ~H"""
     <span
       data-testid="automation-step"
-      data-step={@node.id}
+      data-step={@face.id}
       class={[
         "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
         @selected? && "bg-[#faf9ff]"
@@ -52,15 +63,16 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         class="grid size-7 flex-none place-items-center rounded-lg"
         style={"background:#{@tile};color:#{@ink}"}
       >
-        <Components.glyph name={@node.icon || "bolt"} size={15} stroke="1.7" />
+        <Components.glyph name={@face.icon || "bolt"} size={15} stroke="1.7" />
       </span>
       <span class="block min-w-0 flex-1">
-        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@node.label}</span>
-        <span :if={@node.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
-          {@node.line}
+        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@face.label}</span>
+        <span :if={@face.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+          {@face.line}
         </span>
       </span>
       <span
+        :if={!@tree?}
         data-testid="automation-step-dot"
         data-state={@dot.state}
         class={["size-2 flex-none rounded-full", @dot.class]}
@@ -137,13 +149,28 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:edge, :map, required: true)
   attr(:selected?, :boolean, default: false)
 
-  @doc "The words on a pipe (`label_text/1`), after a diamond."
+  @doc """
+  The words on a pipe (`label_text/1`) after its mark: the diamond, or for a loop and an
+  extension's kind the kind's icon. A chosen pipe with no words (an `always` pipe) shows a quiet
+  "Always", so its badge is there to press (the builder draws the caret after it).
+  """
   def pipe_label(assigns) do
-    assigns = assign(assigns, :text, label_text(assigns.edge))
+    kind = (Map.get(assigns.edge, :data) || %{})["kind"] || "always"
+    text = label_text(assigns.edge)
+
+    assigns =
+      assign(assigns,
+        text: text,
+        ghost?: text in [nil, ""] and assigns.selected?,
+        icon: kind_icon(kind)
+      )
 
     ~H"""
-    <span class="inline-flex items-center gap-1.5">
+    <span :if={@ghost?} data-testid="pipe-ghost" class="opacity-70">{gettext("Always")}</span>
+    <span :if={not @ghost?} class="inline-flex items-center gap-1.5" data-testid="pipe-words">
+      <Components.glyph :if={@icon} name={@icon} size={11} stroke="2.2" />
       <svg
+        :if={is_nil(@icon)}
         width="11"
         height="11"
         viewBox="0 0 24 24"
@@ -155,6 +182,20 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       {@text}
     </span>
     """
+  end
+
+  @diamond ~w(always condition success failure)
+
+  defp kind_icon(kind) when kind in @diamond, do: nil
+
+  defp kind_icon(kind) do
+    with {:ok, module} <- Plugins.fetch(:pipe_kinds, kind),
+         icon when is_binary(icon) <- module.icon(),
+         path when is_binary(path) <- Icons.path(icon) do
+      icon
+    else
+      _none -> nil
+    end
   end
 
   @doc """

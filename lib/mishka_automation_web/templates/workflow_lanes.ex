@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   under the rows. With `scope` archived it draws the Archived view instead: who archived each
   workflow, when and why, and Restore.
 
-  Above the rows it draws the page's filter row (the table's `filter_actions` slot), the view row
+  Above the rows it draws the page's filter row (the table's `filter_actions` slot, handed the
+  table for its filters, `MishkaAutomationWeb.PageFilters`), the view row
   and the selection bar (`MishkaAutomationWeb.Templates.WorkflowChrome`). While a read runs the
   rows stay; after 0.2 s six grey rows take their place. A read that fails draws the error block
   with "Try again".
@@ -70,7 +71,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-lanes">
-      {render_slot(@filter_actions)}
+      {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
       <Chrome.view_row state={@state} view={:lanes} />
       <Chrome.selection_bar :if={!@archived?} state={@state} static={@static} myself={@myself} />
 
@@ -291,13 +292,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
               {@record.project && @record.project.name}
             </span>
-            <span
+            <Components.site_label
               :if={SiteCell.shown?(@state)}
-              data-testid="workflow-site"
-              class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#17161a] bg-[#17161a] px-[7px] py-px text-[10.5px] font-semibold text-white"
-            >
-              {SiteCell.name(@record)}
-            </span>
+              name={SiteCell.name(@record)}
+              testid="workflow-site"
+              class="mr-1.5"
+            />
             {Parts.where(@record)} · {Parts.owner_short(@record)}
           </span>
         </span>

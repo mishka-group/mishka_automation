@@ -452,6 +452,26 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     defp save_settings(view, values),
       do: view |> form("[id^=workflow-settings] form") |> render_submit(%{"form" => values})
 
+    # Picks a record in one of the form's search comboboxes, as a click on its option does.
+    defp pick(view, field, id, label) do
+      view
+      |> element("[id^=search-select-workflow-settings][id$=-#{field}]")
+      |> render_hook("relation_select", %{"filter" => field, "id" => id, "label" => label})
+
+      view
+    end
+
+    defp search(view, field, text) do
+      view
+      |> element("[id^=search-select-workflow-settings][id$=-#{field}]")
+      |> render_hook("relation_search", %{"filter" => field, "value" => text})
+
+      view
+    end
+
+    defp offers?(view, field, text),
+      do: has_element?(view, "[id^=workflow-settings][id$=-field-#{field}]", text)
+
     test "saves in place, says when nothing changed, and Discard with nothing to drop", ctx do
       workflow = live!(ctx)
       view = settings(ctx.conn, workflow)
@@ -499,13 +519,59 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       other = MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
       view = settings(ctx.conn, workflow)
 
-      save_settings(view, %{"project_id" => other.id, "keep_days" => "30"})
+      view |> pick("project_id", other.id, other.name) |> save_settings(%{"keep_days" => "30"})
       assert render(view) =~ "Move &quot;Weekly digest&quot; to Marketing?"
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).project_id == ctx.project.id
 
       render_submit(view, "question_confirm", %{})
       moved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
       assert {moved.project_id, moved.keep_days} == {other.id, 30}
+    end
+
+    test "Project and Owner search their records; a site admin's owner is one of its project's people, a master's anyone of the site",
+         ctx do
+      workflow = live!(ctx)
+      MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
+
+      member =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      outsider = create_user_with_permissions!([], site_id: ctx.site.id)
+      other_master = create_user_with_permissions!(["*"])
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: member.id, role: :editor},
+        ctx.opts
+      )
+
+      view = settings(ctx.conn, workflow)
+
+      for field <- ~w(project_id owner_id) do
+        assert has_element?(
+                 view,
+                 "[id^=workflow-settings] [role=combobox][phx-value-filter=#{field}]"
+               )
+
+        refute has_element?(view, "[id^=workflow-settings] select[name='form[#{field}]']")
+      end
+
+      assert view |> search("project_id", "Mark") |> offers?("project_id", "Marketing")
+      search(view, "owner_id", "@")
+      assert offers?(view, "owner_id", to_string(member.email))
+      assert offers?(view, "owner_id", to_string(outsider.email))
+      assert offers?(view, "owner_id", to_string(other_master.email))
+
+      admin_view = settings(log_in(build_conn_for_host(), ctx.admin), workflow)
+      search(admin_view, "owner_id", "@")
+      assert offers?(admin_view, "owner_id", to_string(member.email))
+      refute offers?(admin_view, "owner_id", to_string(outsider.email))
+      refute offers?(admin_view, "owner_id", to_string(other_master.email))
+
+      view |> pick("owner_id", member.id, to_string(member.email)) |> save_settings(%{})
+      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).owner_id == member.id
     end
 
     test "Delete needs the name typed, and a workflow with runs must be archived first", ctx do
@@ -570,6 +636,21 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       view |> element("[data-testid=trust-lower]") |> render_click()
       assert render(view) =~ "It is already at level 1, the lowest."
+    end
+
+    test "the may-do pills of its own level carry a thin border in their tone, never a ring",
+         ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=trust")
+
+      cells =
+        view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=trust-cell]")
+
+      current = LazyHTML.filter(cells, "[data-current=true]")
+
+      assert Enum.count(current) * 4 == Enum.count(cells)
+      refute Enum.any?(LazyHTML.attribute(cells, "class"), &(&1 =~ "ring-"))
+      refute Enum.any?(LazyHTML.attribute(current, "class"), &(&1 =~ "border-transparent"))
     end
   end
 

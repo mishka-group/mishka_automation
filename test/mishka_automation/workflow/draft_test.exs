@@ -218,12 +218,106 @@ defmodule MishkaAutomation.Workflow.DraftTest do
     end
   end
 
+  describe "every problem at once (E-06)" do
+    test "two unset steps and a pipe into a group with no step are all named" do
+      one = put_in(http("one", "write"), ["settings", "url"], "nope")
+      two = put_in(http("two", "write"), ["settings", "url"], "nope")
+      pipes = [%{"from" => "write", "to" => "later"}]
+
+      assert {:error, errors} =
+               Draft.definition(draft([group("write"), group("later")], [one, two], pipes))
+
+      assert Enum.any?(errors, &(&1[:step] == "one"))
+      assert Enum.any?(errors, &(&1[:step] == "two"))
+      assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
+    end
+
+    test "the start group may hold no step: the run starts where its pipe leads" do
+      groups = [group("start"), group("decide")]
+
+      {:ok, plain} =
+        Draft.definition(
+          draft(groups, [ask("ok", "decide")], [%{"from" => "start", "to" => "decide"}])
+        )
+
+      assert %{id: "ok"} = Definition.start(plain)
+
+      checked = [
+        %{
+          "from" => "start",
+          "to" => "decide",
+          "condition" => %{"value" => "input.go", "is" => "eq", "compared_with" => "yes"}
+        }
+      ]
+
+      {:ok, gated} = Draft.definition(draft(groups, [ask("ok", "decide")], checked))
+      assert %{type: "condition"} = Definition.start(gated)
+
+      into = [%{"from" => "decide", "to" => "later"}]
+
+      {:error, errors} =
+        Draft.definition(draft([group("decide"), group("later")], [ask("ok", "decide")], into))
+
+      assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
+    end
+
+    test "a bad item of each list is named, not only the first" do
+      bad = %{"key" => "Bad Key", "name" => "x"}
+
+      assert {:error, errors} =
+               Draft.compile(draft([bad, group("write"), bad], [http("s", "write")]))
+
+      assert [1, 3] == errors |> Enum.map(& &1[:group]) |> Enum.uniq()
+    end
+
+    test "an unknown pipe kind and a condition with nothing in When are its kind's findings" do
+      pipes = [
+        %{"from" => "write", "to" => "later", "kind" => "otherwise"},
+        %{"from" => "write", "to" => "later", "kind" => "condition"}
+      ]
+
+      steps = [http("s", "write"), http("t", "later")]
+
+      assert {:error, errors} =
+               Draft.compile(draft([group("write"), group("later")], steps, pipes))
+
+      assert [1, 2] == errors |> Enum.filter(&(&1[:rule] == "pipe_kind")) |> Enum.map(& &1.pipe)
+    end
+  end
+
   describe "definition/1 names the group, step or pipe of a Definition error" do
     test "a person's step keeps its id and gains its group" do
       bad = put_in(http("fetch", "write"), ["settings", "url"], "nope")
 
       assert {:error, [%{step: "fetch", group: "write"} | _]} =
                Draft.definition(draft([group("write")], [bad]))
+    end
+
+    test "a rule's bad path is said whether the other steps build or the draft compiles" do
+      choose = %{
+        "id" => "choose",
+        "group" => "write",
+        "type" => "condition",
+        "name" => "Choose",
+        "settings" => %{
+          "rules" => [
+            %{"path" => "input.title", "op" => "empty"},
+            %{"path" => "trigger.x", "op" => "empty"}
+          ]
+        }
+      }
+
+      unset = put_in(ask("ok", "write"), ["settings", "prompt"], "")
+      stray = %{choose | "group" => "nowhere"}
+
+      for steps <- [[choose, unset], [stray]] do
+        {:error, errors} = Draft.definition(draft([group("write")], steps))
+
+        assert [%{step: "choose", rule_at: 2, message: message}] =
+                 Enum.filter(errors, &(&1[:rule] == "rule_path"))
+
+        assert message =~ "trigger.x"
+      end
     end
 
     test "a pipe's condition that reads no step is shown on the pipe" do
@@ -254,6 +348,19 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       assert {:error, [%{pipe: 1} = error]} = result
       refute Map.has_key?(error, :edge)
+      assert error.message =~ "its group's last step, a,"
+      assert error.message =~ "one of: ok"
+    end
+
+    test "a success path with no outcome says where on comes from" do
+      pipes = [%{"from" => "write", "to" => "send", "kind" => "success"}]
+      steps = [http("a", "write"), http("b", "send")]
+
+      assert {:error, errors} =
+               Draft.compile(draft([group("write"), group("send")], steps, pipes))
+
+      assert [error] = Enum.filter(errors, &(&1[:rule] == "pipe_kind"))
+      assert error.message =~ "group's last step"
     end
 
     test "a group nothing leads to is shown on the group" do
@@ -274,6 +381,25 @@ defmodule MishkaAutomation.Workflow.DraftTest do
                    pipes
                  )
                )
+    end
+
+    test "a pipe's condition with keys a condition does not have says to set When again" do
+      pipes = [
+        %{"from" => "write", "to" => "send", "condition" => %{"field" => "x", "op" => "eq"}}
+      ]
+
+      groups = [group("write"), group("send")]
+
+      problems =
+        Changes.Draft.problems(draft(groups, [http("a", "write"), http("b", "send")], pipes))
+
+      assert [_ | _] = problems
+
+      for problem <- problems do
+        assert %{"pipe" => 1, "message" => message} = problem
+        assert message =~ "set When again"
+        refute message =~ ~s("op")
+      end
     end
   end
 
