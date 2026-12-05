@@ -69,6 +69,11 @@ at `http://127.0.0.1:<port>`. Links given to the owner say `http://localhost:<po
 A task is done when every clone it used is committed and pushed to the PR branch (`git status`
 clean, not ahead of origin), then the clone is removed.
 
+**One branch per repo before a merge.** Before a PR is merged, check every repo the work touched:
+every worktree, temporary branch and agent clone. Each commit is in the PR branch, or belongs to a PR
+already merged; local config lines of a clone are the only thing left out. Nothing of the task lives
+on a side branch when its PR merges.
+
 ## Dependencies' usage rules
 
 Before using a library, read its usage rules. When the Mix project exists, add `usage_rules` as a
