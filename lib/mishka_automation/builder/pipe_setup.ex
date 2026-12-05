@@ -172,7 +172,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
          extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]},
          {:ops, ops, words} <-
            Document.convert(graph, id, key, kind_params(values, key, pipe, state), extra) do
-      made(graph, ops, words, token, defaults)
+      made(graph, ops, words, token, Map.put(defaults, :field, typed_field(values, key, pipe)))
       params
     else
       {:error, message} when is_binary(message) -> {params, %{refused(values, key) => [message]}}
@@ -220,10 +220,30 @@ defmodule MishkaAutomation.Builder.PipeSetup do
       false ->
         DocumentSession.apply_ops(token, ops, words,
           actor: defaults[:actor],
-          params: %{"id" => defaults[:workflow_id]}
+          params: %{"id" => defaults[:workflow_id]},
+          field: defaults[:field]
         )
     end
   end
+
+  # The one field typed in this change when the kind stays, so typing a name or the rounds is one
+  # History row (`field:` of `MishkaCmsBuilder.DocumentSession.apply_ops/4`); a new kind, or both
+  # at once, is a change of its own.
+  defp typed_field(values, key, %{"kind" => key} = pipe) do
+    name? = String.trim(values["name"] || "") != (pipe["label"] || "")
+
+    rounds? =
+      Map.has_key?(values, "max_visits") and
+        to_text(values["max_visits"]) != to_text(pipe["max_visits"])
+
+    case {name?, rounds?} do
+      {true, false} -> "name"
+      {false, true} -> "max_visits"
+      _other -> nil
+    end
+  end
+
+  defp typed_field(_values, _key, _pipe), do: nil
 
   defp same?(graph, %{"kind" => "set_edge", "id" => id, "item" => item}) do
     edge = Graph.get(graph, id)

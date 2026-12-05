@@ -169,6 +169,36 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert edge("pause", "call").tone == :ok
   end
 
+  test "a name typed on and on, and the rounds stepped on and on, are one History row each", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge("pause", "call")
+    choose(view, plain.id)
+    before = length(session().past)
+
+    for name <- ["Ret", "Retry"], do: pick(view, %{"kind" => "always", "name" => name})
+
+    assert edge("pause", "call").data["name"] == "Retry"
+    assert length(session().past) == before + 1
+
+    loop = edge("call", "pause")
+    choose(view, loop.id)
+
+    for rounds <- ["3", "4"],
+        do:
+          pick(view, %{
+            "kind" => "loop",
+            "max_visits" => rounds,
+            "at_cap" => "pipe",
+            "name" => "Redo"
+          })
+
+    assert edge("call", "pause").max_visits == 4
+    assert length(session().past) == before + 2
+  end
+
   test "the right-press menu on a line makes the pipe another kind", %{
     conn: conn,
     workflow: workflow
