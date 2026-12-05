@@ -782,6 +782,34 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                |> Ash.read!(opts(ctx))
     end
 
+    test "a signal's name starts empty with an example to follow, so what is typed is all it holds",
+         ctx do
+      view =
+        ctx.conn
+        |> new_window()
+        |> pick_site(ctx.site)
+        |> pick_project(ctx.project)
+        |> go_to("trigger")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"trigger_type" => "signal"}})
+
+      assert has_element?(view, "input[name='form[signal]'][placeholder='issue.labeled']")
+      refute has_element?(view, "input[name='form[signal]'][value]")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{
+        "form" => %{"name" => "On deploy", "trigger_type" => "signal", "signal" => "deploy.done"}
+      })
+
+      assert [%{draft: %{"trigger" => %{"settings" => %{"name" => "deploy.done"}}}}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "On deploy"})
+               |> Ash.read!(opts(ctx))
+    end
+
     test "who owns it and who answers its cards search the site's people, many answerers at once",
          ctx do
       mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")

@@ -710,12 +710,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :signal, :text do
           virtual true
-          default "issue.labeled"
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "signal" end
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Signal") end
+            placeholder "issue.labeled"
           end
         end
 
