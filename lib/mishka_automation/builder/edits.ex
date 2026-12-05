@@ -24,19 +24,6 @@ defmodule MishkaAutomation.Builder.Edits do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @doc "The words of a pipe's condition, `is`, as the form offers them."
-  @spec operators() :: [{String.t(), String.t()}]
-  def operators do
-    [
-      {gettext("equal to"), "eq"},
-      {gettext("not equal to"), "neq"},
-      {gettext("less than"), "lt"},
-      {gettext("more than"), "gt"},
-      {gettext("contains"), "contains"},
-      {gettext("empty"), "empty"}
-    ]
-  end
-
   @doc "The op, the sentence and what the editor selects after it, for one saved form."
   @spec made(atom(), map()) :: %{op: map(), said: String.t(), select: {atom(), String.t()} | nil}
   def made(:rename, %{of: "group"} = args), do: made(:rename_group, args)
@@ -56,8 +43,6 @@ defmodule MishkaAutomation.Builder.Edits do
       said: gettext(~s("%{step}" was moved.), step: name),
       select: {:node, id}
     }
-    item = pipe(args, "condition", nil)
-
   end
 
   def made(:rename_group, %{subject: id, name: name}) do
@@ -66,26 +51,23 @@ defmodule MishkaAutomation.Builder.Edits do
       said: gettext(~s(The group is called "%{name}" now.), name: name),
       select: {:container, id}
     }
-    item = pipe(args, "loop", args.rounds)
-
   end
 
   def made(:add_pipe, %{rounds: rounds} = args) when is_integer(rounds), do: made(:add_loop, args)
 
   def made(:add_pipe, args) do
+    item = pipe(args, "condition", nil)
+
     %{
       op: %{"kind" => "add_edge", "item" => item},
       said: added(item),
       select: {:container, args.from}
     }
-  defp added(%{"label" => label}) when is_binary(label),
-    do: gettext(~s(The pipe "%{name}" was added to the draft.), name: label)
-
-  defp added(_item), do: gettext("The pipe was added to the draft.")
-
   end
 
   def made(:add_loop, args) do
+    item = pipe(args, "loop", args.rounds)
+
     %{
       op: %{"kind" => "add_edge", "item" => item},
       said:
@@ -95,6 +77,11 @@ defmodule MishkaAutomation.Builder.Edits do
       select: {:container, args.from}
     }
   end
+
+  defp added(%{"label" => label}) when is_binary(label),
+    do: gettext(~s(The pipe "%{name}" was added to the draft.), name: label)
+
+  defp added(_item), do: gettext("The pipe was added to the draft.")
 
   # A pipe of the kind `kind` (`MishkaAutomation.PipeKinds`): "+ Condition" a `condition` pipe
   # (`always` when it was given no condition), "+ Loop" a `loop` with its cap; drawn in its
@@ -353,6 +340,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
   alias MishkaAutomation.Builder.Edits
   alias MishkaAutomation.Builder.Edits.{Compared, Make}
+  alias MishkaAutomation.StepTypes.Condition
   alias Phoenix.LiveView.JS
 
   alias MishkaAutomationWeb.FormState
@@ -416,7 +404,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :is, :select do
           virtual true
-          options fn -> Edits.operators() end
+          options fn -> Condition.operators() end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Is") end
@@ -425,7 +413,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :compared_with, :text do
           virtual true
-          visible fn state -> FormState.value(state, :is, "eq") != "empty" end
+          visible fn state -> Condition.valued?(FormState.value(state, :is, "eq")) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Compared with") end
@@ -511,7 +499,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 end
 
 defmodule MishkaAutomation.Builder.Edits.Compared do
-  @moduledoc "A condition that is not \"empty\" says what its value is compared with."
+  @moduledoc "A condition whose operator compares with a value says what that value is."
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -520,7 +508,7 @@ defmodule MishkaAutomation.Builder.Edits.Compared do
     is = Ash.Changeset.get_argument(changeset, :is)
     with_what = Ash.Changeset.get_argument(changeset, :compared_with)
 
-    case is != "empty" and with_what in [nil, ""] do
+    case MishkaAutomation.StepTypes.Condition.valued?(is) and with_what in [nil, ""] do
       true ->
         {:error,
          field: :compared_with,

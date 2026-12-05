@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   `read/2` turns the line into the condition a pipe keeps (`MishkaAutomation.Workflow.Draft.Pipe`,
   whose guarded shape checks it as the engine will), or a sentence that says what is wrong. The
-  operators are the pipe's own: `==`, `!=`, `<`, `>`, `contains` and `is empty`. A path starts
+  operators are a Choose a path rule's (`MishkaAutomation.StepTypes.Condition.operators/0`), each
+  written as a sign: `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `one of`, and `is empty`,
+  `is not empty` after the path. A path starts
   with `input`, `trigger` or `steps`, and a step it names is one of the workflow's. `text/1` writes
   a condition back as its line.
   """
@@ -24,9 +26,18 @@ defmodule MishkaAutomation.Builder.PipeRule do
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
-  @operators [{"==", "eq"}, {"!=", "neq"}, {"<", "lt"}, {">", "gt"}, {"contains", "contains"}]
-  @line ~r/^\s*(?<path>[^\s=!<>]+)\s*(?<op>==|!=|<|>|contains\b)\s*(?<value>.+?)\s*$/u
-  @empty ~r/^\s*(?<path>[^\s]+)\s+is\s+empty\s*$/u
+  @operators [
+    {"==", "eq"},
+    {"!=", "neq"},
+    {">=", "gte"},
+    {"<=", "lte"},
+    {">", "gt"},
+    {"<", "lt"},
+    {"contains", "contains"},
+    {"one of", "one_of"}
+  ]
+  @line ~r/^\s*(?<path>[^\s=!<>]+)\s*(?<op>==|!=|>=|<=|<|>|contains\b|one of\b)\s*(?<value>.+?)\s*$/u
+  @empty ~r/^\s*(?<path>[^\s]+)\s+is\s+(?<not>not\s+)?empty\s*$/u
 
   mishka_gervaz do
     form do
@@ -52,7 +63,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Empty: every result takes this pipe. Compare with ==, !=, <, >, contains, or write is empty."
+                "Empty: every result takes this pipe. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
               )
             end
           end
@@ -152,7 +163,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
   defp parse(text) do
     cond do
       found = Regex.named_captures(@empty, text) ->
-        {:ok, %{"value" => found["path"], "is" => "empty"}}
+        {:ok, %{"value" => found["path"], "is" => emptiness(found["not"])}}
 
       found = Regex.named_captures(@line, text) ->
         {_sign, is} = List.keyfind(@operators, found["op"], 0)
@@ -167,6 +178,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
          )}
     end
   end
+
+  defp emptiness(""), do: "empty"
+  defp emptiness(_not), do: "not_empty"
 
   defp unquoted(~s(") <> rest) do
     case String.ends_with?(rest, ~s(")) do
@@ -214,6 +228,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
   @doc ~s(The line of a pipe's condition: `steps.check.output.status == "ok"`; empty for none.)
   @spec text(map() | nil) :: String.t()
   def text(%{"value" => value, "is" => "empty"}), do: value <> " is empty"
+  def text(%{"value" => value, "is" => "not_empty"}), do: value <> " is not empty"
 
   def text(%{"value" => value, "is" => is} = condition) do
     {sign, _is} = List.keyfind(@operators, is, 1, {is, is})

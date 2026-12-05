@@ -122,19 +122,6 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert {:ok, _} = make(AddPipe, :add, %{@pipe | compared_with: nil, is: "empty"})
     end
 
-    test "a loop may go to its own group, keeps its cap on the pipe and says it on the label" do
-      loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{rounds: 2})
-      assert {:ok, edit} = make(AddPipe, :add, loop)
-      item = edit.op["item"]
-      assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, max 2"} = item
-      assert item["data"]["at_cap"] == "pipe"
-      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
-
-      too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
-      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 1, at most 5." end)
-    end
-  end
-end
     test "a pipe given no name reads its condition, whatever step it leaves" do
       unnamed = Map.delete(@pipe, :name) |> Map.merge(%{value: "steps.fetch.output.status"})
       assert {:ok, edit} = make(AddPipe, :add, %{unnamed | compared_with: "200"})
@@ -147,3 +134,38 @@ end
       refute edit.said =~ "If approved"
     end
 
+    test "a loop may go to its own group, keeps its cap on the pipe and says it on the label" do
+      loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{rounds: 2})
+      assert {:ok, edit} = make(AddPipe, :add, loop)
+      item = edit.op["item"]
+      assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, max 2"} = item
+      assert item["data"]["at_cap"] == "pipe"
+      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
+
+      too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
+      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 1, at most 5." end)
+    end
+  end
+
+  describe "what a pipe's rule may read and how it compares" do
+    test "a pipe and a Choose a path rule share one list of operators, each read back from its line" do
+      ops = Enum.map(Condition.operators(), &elem(&1, 1))
+      assert Enum.sort(ops) == Enum.sort(~w(eq neq gt gte lt lte contains one_of empty not_empty))
+
+      for {line, is} <- [
+            {"steps.fetch.output.status >= 200", "gte"},
+            {"steps.fetch.output.status <= 299", "lte"},
+            {~s(steps.fetch.output.tag one of "a, b"), "one_of"},
+            {"steps.fetch.output.body is not empty", "not_empty"},
+            {"steps.fetch.output.body is empty", "empty"}
+          ] do
+        assert {:ok, %{"is" => ^is} = condition} = PipeRule.read(line, ["fetch"])
+        assert PipeRule.text(condition) =~ "steps.fetch.output"
+      end
+
+      refute Condition.valued?("empty")
+      refute Condition.valued?("not_empty")
+      assert Condition.valued?("one_of")
+    end
+  end
+end

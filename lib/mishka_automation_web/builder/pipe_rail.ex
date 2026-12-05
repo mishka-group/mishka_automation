@@ -270,10 +270,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Always")
 
-  defp rule(%{"value" => value, "is" => "empty"}, cap), do: with_cap("#{value} is empty", cap)
-
-  defp rule(%{"value" => value, "is" => is} = condition, cap),
-    do: with_cap(~s(#{value} #{operator(is)} "#{condition["compared_with"]}"), cap)
+  defp rule(%{"value" => _value} = condition, cap), do: with_cap(PipeRule.text(condition), cap)
 
   defp rule(_none, cap), do: with_cap(gettext("no condition: every result goes on"), cap)
 
@@ -283,12 +280,6 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     do:
       text <>
         " · " <> gettext("goes back, at most %{cap} visits, then takes the other pipe", cap: cap)
-
-  defp operator("eq"), do: "=="
-  defp operator("neq"), do: "!="
-  defp operator("lt"), do: "<"
-  defp operator("gt"), do: ">"
-  defp operator(other), do: other
 
   attr(:pipe, :map, required: true, doc: "a pipe as `describe/2` gives it")
   attr(:target, :any, required: true, doc: "the rail tab its buttons talk to")

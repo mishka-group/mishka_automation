@@ -209,7 +209,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         field :is, String.t(),
           default: "eq",
           derives:
-            "sanitize(trim, downcase) validate(enum=String[eq::neq::lt::gt::contains::empty])"
+            "sanitize(trim, downcase) validate(enum=String[eq::neq::gt::gte::lt::lte::contains::one_of::empty::not_empty])"
 
         field :compared_with, String.t(),
           derives: "sanitize(trim) validate(optional=[string, max_len=200])"
@@ -552,8 +552,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp child?(%{parent: parent}) when is_binary(parent), do: true
   defp child?(_group), do: false
 
-  defp unanswered?(%{is: "empty"}), do: false
-  defp unanswered?(%{compared_with: with}) when with in [nil, ""], do: true
+  defp unanswered?(%{is: is, compared_with: with}) when with in [nil, ""],
+    do: MishkaAutomation.StepTypes.Condition.valued?(is)
+
   defp unanswered?(_condition), do: false
 
   @doc """

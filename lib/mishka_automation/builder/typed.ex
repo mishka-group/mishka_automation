@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Builder.Typed do
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
 
   def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
+    params = with_op(params, state)
+
     case locked?(token) do
       true -> params
       false -> made(params, token, subject, defaults, state)
@@ -93,6 +95,32 @@ defmodule MishkaAutomation.Builder.Typed do
       {false, _undone} -> :moved
     end
   end
+
+  # A rule row of Choose a path just added holds no operator yet; it starts on "is equal to", so
+  # its select shows a real operator and the rule saves with one.
+  defp with_op(
+         %{"form" => %{"rules" => rules} = form} = params,
+         %{static: %{resource: MishkaAutomation.Builder.ConditionSetup}}
+       ),
+       do: %{params | "form" => %{form | "rules" => opped_rows(rules)}}
+
+  defp with_op(params, _state), do: params
+
+  defp opped_rows(rows) when is_list(rows), do: Enum.map(rows, &opped/1)
+
+  defp opped_rows(%{} = rows),
+    do: Map.new(rows, fn {at, rule} -> {at, opped(rule)} end)
+
+  defp opped_rows(rows), do: rows
+
+  defp opped(%{} = rule) do
+    case blank(rule["op"]) do
+      nil -> Map.put(rule, "op", "eq")
+      _op -> rule
+    end
+  end
+
+  defp opped(rule), do: rule
 
   defp with_picks(%{"answered_by" => _sent} = values, _state), do: values
 
@@ -718,18 +746,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
           end
 
           nested_field :op, :select do
-            options [
-              {dgettext_noop("mishka_gervaz", "is equal to"), "eq"},
-              {dgettext_noop("mishka_gervaz", "is not equal to"), "neq"},
-              {dgettext_noop("mishka_gervaz", "is more than"), "gt"},
-              {dgettext_noop("mishka_gervaz", "is at least"), "gte"},
-              {dgettext_noop("mishka_gervaz", "is less than"), "lt"},
-              {dgettext_noop("mishka_gervaz", "is at most"), "lte"},
-              {dgettext_noop("mishka_gervaz", "contains"), "contains"},
-              {dgettext_noop("mishka_gervaz", "is one of (a, b, c)"), "one_of"},
-              {dgettext_noop("mishka_gervaz", "is empty"), "empty"},
-              {dgettext_noop("mishka_gervaz", "is not empty"), "not_empty"}
-            ]
+            options MishkaAutomation.StepTypes.Condition.operators()
 
             ui do
               label fn -> dgettext("mishka_gervaz", "Is") end

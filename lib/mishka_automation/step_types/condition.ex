@@ -54,6 +54,33 @@ defmodule MishkaAutomation.StepTypes.Condition do
       do: {:error, %{field: :rules, action: :rules, message: gettext("Add at least one rule.")}}
   end
 
+  @doc """
+  The operators a rule compares with, `{words, op}` in the order a form offers them: the one list
+  of a Choose a path rule (`MishkaAutomation.Builder.ConditionSetup`) and of a pipe's condition
+  (`MishkaAutomation.Builder.AddPipe`, `MishkaAutomation.Builder.PipeRule`), which compiles to a
+  rule (`MishkaAutomation.Workflow.Draft`). The words are msgids of the `mishka_gervaz` domain,
+  which a gervaz form translates as it draws them.
+  """
+  @spec operators() :: [{String.t(), String.t()}]
+  def operators do
+    [
+      {dgettext_noop("mishka_gervaz", "is equal to"), "eq"},
+      {dgettext_noop("mishka_gervaz", "is not equal to"), "neq"},
+      {dgettext_noop("mishka_gervaz", "is more than"), "gt"},
+      {dgettext_noop("mishka_gervaz", "is at least"), "gte"},
+      {dgettext_noop("mishka_gervaz", "is less than"), "lt"},
+      {dgettext_noop("mishka_gervaz", "is at most"), "lte"},
+      {dgettext_noop("mishka_gervaz", "contains"), "contains"},
+      {dgettext_noop("mishka_gervaz", "is one of (a, b, c)"), "one_of"},
+      {dgettext_noop("mishka_gervaz", "is empty"), "empty"},
+      {dgettext_noop("mishka_gervaz", "is not empty"), "not_empty"}
+    ]
+  end
+
+  @doc "Whether a rule with the operator `op` compares with a value: all but empty and not empty."
+  @spec valued?(String.t() | nil) :: boolean()
+  def valued?(op), do: op not in ["empty", "not_empty"]
+
   @doc "Its Setup in the Builder is a rules editor (`MishkaAutomation.Builder.ConditionSetup`)."
   @impl MishkaAutomation.StepType
   def setup_form, do: MishkaAutomation.Builder.ConditionSetup
