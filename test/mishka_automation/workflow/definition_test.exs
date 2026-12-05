@@ -107,6 +107,9 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     result = Definition.builder(definition(%{"steps" => [with_form], "edges" => []}))
     assert {:error, [%{step: "ask"}]} = result
     assert messages(result) =~ "question"
+
+    empty_form = put_in(ask(), ["settings", "form"], %{"fields" => []})
+    assert {:ok, _} = Definition.builder(definition(%{"steps" => [empty_form], "edges" => []}))
   end
 
   test "refuses no steps and two steps with one id" do
