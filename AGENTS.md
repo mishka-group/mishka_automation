@@ -3,8 +3,7 @@
 `mishka_automation` is a Mishka CMS extension: workflows, durable runs, human decisions, AI agents
 and an MCP hub, built like `mishka_blog` and `mishka_document`. It is plugin-only, wired through
 Mishka Installer, with its own Ash domain and admin pages. No feature code goes into
-`mishka_cms_core`. Today the repo holds the plan (GitHub issues) and the design (`develop/`); the
-Elixir code comes stage by stage.
+`mishka_cms_core`. The plan is in GitHub issues, the design in `develop/`, the code in `lib/`.
 
 ## Read first
 
@@ -33,6 +32,23 @@ Elixir code comes stage by stage.
 | `.claude/skills/` | Mishka skills (code design, CI, release) and Matt Pocock's engineering skills (MIT) |
 | `.claude/hooks/` | the hook that blocks dangerous git commands |
 
+## Where a change goes
+
+Automation is built across several repos. Put each fix in the repo that owns the behaviour, as a
+commit in that repo's one open PR:
+
+| The fix is in | Repo |
+|---|---|
+| workflows, runs, decisions, Automation pages | this repo |
+| the canvas: groups, pipes, Tidy up, Layers, Library, Inspector | `mishka_cms_builder` |
+| tenants, accounts, events, shared helpers | `mishka_cms_core` |
+| events, hooks, plugin registration and order | `mishka_installer` |
+| a gervaz form, table or field that cannot do the job | `mishka_gervaz` (a fix there, never a copy here) |
+| host wiring, JS bundling, dev config | `mishka_cms` |
+
+The core and host PRs stay open until Automation is done. When a fix needs another package's new
+release, that package is released first.
+
 ## Run it
 
 - The gate: `mix ci` (hex.audit, compile with warnings as errors, format, credo, Credence, sobelow,
@@ -42,6 +58,16 @@ Elixir code comes stage by stage.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
 - Local development runs inside the Mishka CMS host, with this repo linked in its `__extensions/`.
   Local config and local `mix.exs` lines of the host are never committed.
+
+## Working in parallel
+
+The owner's checkouts, port 4040 and the `mishka_cms_dev` database are the owner's test bench:
+agents read them only. Each agent works in its own clone or worktree (`<repo>_eN`), with its own
+port, its own database (`DB_NAME`), its own `MIX_TEST_PARTITION`, and its own browser tab, opened
+at `http://127.0.0.1:<port>`. Links given to the owner say `http://localhost:<port>`.
+
+A task is done when every clone it used is committed and pushed to the PR branch (`git status`
+clean, not ahead of origin), then the clone is removed.
 
 ## Dependencies' usage rules
 
@@ -256,8 +282,9 @@ open issues before starting, and name them in commits and PRs (`Fixes #N`, `Part
 
 1. Before acting, read the state as text: the server log, page text, the browser console. Not
    screenshots first.
-2. After acting, prove it independently: a test written from the requirement, or a review by someone
-   who is not the author (`/code-review`).
+2. After acting, prove it independently: a test written from the requirement that goes red with the
+   fix taken out and green with it back, or a review by someone who is not the author (`/code-review`).
+   When a result surprises you, re-check your own steps first; suspect the tool or the browser last.
 3. Every guess or missing tool is a row in `FRICTION.md`.
 4. A stage ends with no `open` row in `FRICTION.md`: each one closed as a check, a rule, a helper or
    a decision.
@@ -311,6 +338,9 @@ The exact shapes are in `docs/contracts.md`.
 Commits, the check results, the guesses (rows in `FRICTION.md`), what is left, and a handoff
 `docs/handoffs/YYYY-MM-DD-<task-slug>.md` written with the `writing-for-agents` skill. There is no
 root handoff file: the newest file in `docs/handoffs/` is the handoff.
+
+Before the handoff: CI green on the last pushed commit, the branch not behind `master`, and every
+clone clean and pushed.
 
 ## Agent skills
 
