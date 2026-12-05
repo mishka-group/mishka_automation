@@ -56,10 +56,19 @@ defmodule MishkaAutomation.StepTypes.Approval do
   def summary, do: gettext("Stops until a person approves or rejects.")
 
   @impl MishkaAutomation.StepType
-  @doc "An approval asks yes or no, so it carries no form."
+  @doc """
+  An approval is approve or reject, so it asks no fields: with no form, or a form with none, it is
+  set up. A form with fields belongs to Ask a question.
+  """
   @spec check_settings(Human.t()) :: :ok | {:error, String.t()}
-  def check_settings(%{form: nil}), do: :ok
-  def check_settings(_settings), do: {:error, gettext("An approval has no form; use a question.")}
+  def check_settings(%{form: %{fields: [_ | _]}}),
+    do:
+      {:error,
+       gettext(
+         "An approval is approve or reject and asks no fields; to ask for fields, use Ask a question."
+       )}
+
+  def check_settings(_settings), do: :ok
 
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)

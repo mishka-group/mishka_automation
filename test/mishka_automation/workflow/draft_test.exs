@@ -232,6 +232,35 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
     end
 
+    test "the start group may hold no step: the run starts where its pipe leads" do
+      groups = [group("start"), group("decide")]
+
+      {:ok, plain} =
+        Draft.definition(
+          draft(groups, [ask("ok", "decide")], [%{"from" => "start", "to" => "decide"}])
+        )
+
+      assert %{id: "ok"} = Definition.start(plain)
+
+      checked = [
+        %{
+          "from" => "start",
+          "to" => "decide",
+          "condition" => %{"value" => "input.go", "is" => "eq", "compared_with" => "yes"}
+        }
+      ]
+
+      {:ok, gated} = Draft.definition(draft(groups, [ask("ok", "decide")], checked))
+      assert %{type: "condition"} = Definition.start(gated)
+
+      into = [%{"from" => "decide", "to" => "later"}]
+
+      {:error, errors} =
+        Draft.definition(draft([group("decide"), group("later")], [ask("ok", "decide")], into))
+
+      assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
+    end
+
     test "a bad item of each list is named, not only the first" do
       bad = %{"key" => "Bad Key", "name" => "x"}
 
@@ -262,6 +291,33 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       assert {:error, [%{step: "fetch", group: "write"} | _]} =
                Draft.definition(draft([group("write")], [bad]))
+    end
+
+    test "a rule's bad path is said whether the other steps build or the draft compiles" do
+      choose = %{
+        "id" => "choose",
+        "group" => "write",
+        "type" => "condition",
+        "name" => "Choose",
+        "settings" => %{
+          "rules" => [
+            %{"path" => "input.title", "op" => "empty"},
+            %{"path" => "trigger.x", "op" => "empty"}
+          ]
+        }
+      }
+
+      unset = put_in(ask("ok", "write"), ["settings", "prompt"], "")
+      stray = %{choose | "group" => "nowhere"}
+
+      for steps <- [[choose, unset], [stray]] do
+        {:error, errors} = Draft.definition(draft([group("write")], steps))
+
+        assert [%{step: "choose", rule_at: 2, message: message}] =
+                 Enum.filter(errors, &(&1[:rule] == "rule_path"))
+
+        assert message =~ "trigger.x"
+      end
     end
 
     test "a pipe's condition that reads no step is shown on the pipe" do

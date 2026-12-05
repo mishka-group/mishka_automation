@@ -35,6 +35,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
   group, so a loop is capped where the Definition looks for it.
 
+  The first top-level group is where a run starts (the Builder keeps the trigger there). It may
+  hold no step: its pipes then say where the run starts, at the first one's condition or at the
+  group its plain pipe enters.
+
   An in-order group whose failure rule carries on sends a member that failed for good to the next
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
   leads the last member's failure.
@@ -243,7 +247,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         check_groups(groups, steps),
         check_nesting(groups, by_key, Map.get(attrs, :limits)),
         check_steps(steps, by_key),
-        check_pipes(pipes, by_key, steps)
+        check_pipes(pipes, by_key, steps, start_key(groups))
       ]
       |> Enum.concat()
       |> checked(Map.merge(attrs, built))
@@ -471,13 +475,16 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp check_pipes(pipes, by_key, steps) do
+  defp check_pipes(pipes, by_key, steps, start) do
     filled = steps |> Enum.map(& &1.group) |> MapSet.new()
 
     pipes
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, filled) end)
+    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, {filled, start}) end)
   end
+
+  # The group a run starts in: the first top-level one, where the Builder keeps the trigger.
+  defp start_key(groups), do: Enum.find_value(groups, &(is_nil(&1.parent) && &1.key))
 
   defp pipe_errors(pipe, n, by_key, filled) do
     [
@@ -536,7 +543,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp loop_error(_pipe, _n, _max), do: nil
 
-  defp joins_error(pipe, n, by_key, filled) do
+  defp joins_error(pipe, n, by_key, {filled, start}) do
     cond do
       not Map.has_key?(by_key, pipe.from) or not Map.has_key?(by_key, pipe.to) ->
         error(:pipes, gettext("A pipe joins two groups of this workflow."), pipe: n)
@@ -547,7 +554,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           rule: "loop_cap"
         )
 
-      empty = Enum.find([pipe.from, pipe.to], &(not MapSet.member?(filled, &1))) ->
+      empty = pipe |> joined(start) |> Enum.find(&(not MapSet.member?(filled, &1))) ->
         message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
         error(:pipes, message, pipe: n, group: empty, rule: "empty_group")
 
@@ -558,6 +565,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         nil
     end
   end
+
+  # A pipe may leave the start group while it holds no step (the trigger alone): the run then
+  # starts where the pipe leads.
+  defp joined(%{from: start, to: to}, start), do: [to]
+  defp joined(pipe, _start), do: [pipe.from, pipe.to]
 
   defp child?(%{parent: parent}) when is_binary(parent), do: true
   defp child?(_group), do: false
@@ -584,14 +596,16 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
-  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. `site_id`
+  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. A draft
+  that does not compile still says each step that is not set up and each rule path that reads
+  nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
   is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
   """
   @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil) do
     case compile(draft, site_id) do
       {:ok, attrs} -> built(Definition.builder(attrs), attrs)
-      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors)}
+      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors) ++ path_errors(draft)}
     end
   end
 
@@ -611,6 +625,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.reject(&MapSet.member?(named, &1["id"]))
     |> Enum.flat_map(&step_errors/1)
   end
+
+  # Its rules' paths too, each said on its own, as `Definition.path_errors/1` judges them.
+  defp path_errors(draft) do
+    steps = raw_steps(draft)
+
+    groups =
+      for step <- steps, is_map(step), into: %{}, do: {field(step, :id), field(step, :group)}
+
+    steps
+    |> Definition.path_errors()
+    |> Enum.map(&Map.put(&1, :group, groups[&1.step]))
+  end
+
+  defp field(step, key), do: Map.get(step, key) || Map.get(step, to_string(key))
 
   defp raw_steps(%__MODULE__{steps: steps}), do: steps
   defp raw_steps(%{"steps" => steps}) when is_list(steps), do: steps
@@ -719,14 +747,21 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.reject(&MapSet.member?(caught, &1.key))
       |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
 
-    {pipe_steps, pipe_edges} =
+    piped =
       draft.pipes
       |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
       |> Enum.with_index(1)
+
+    {pipe_steps, pipe_edges} =
+      piped
       |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
       |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
       |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key) end)
       |> Enum.unzip()
+
+    steps =
+      Enum.flat_map(parts, & &1.steps) ++
+        List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps)
 
     %{
       "meta" => draft.meta,
@@ -736,9 +771,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       "metadata" => draft.metadata,
       "groups" => draft.groups,
       "pipes" => draft.pipes,
-      "steps" =>
-        Enum.flat_map(parts, & &1.steps) ++
-          List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps),
+      "steps" => opened(steps, opening(parts, piped, by_key)),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
           List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
@@ -892,6 +925,26 @@ defmodule MishkaAutomation.Workflow.Draft do
     mode.compile(group, members, context)
   end
 
+  # Where a run starts when the start group holds no step: the first condition of the pipes that
+  # leave it, or else where its first pipe leads. Nil when the start group has a step.
+  defp opening([%{entry: nil, key: start} | _parts], piped, by_key) do
+    out = Enum.filter(piped, fn {pipe, _n} -> pipe.from == start end)
+
+    case Enum.find(out, fn {pipe, _n} -> pipe.condition end) do
+      {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n)
+      nil -> Enum.find_value(out, fn {pipe, _n} -> by_key[pipe.to].entry end)
+    end
+  end
+
+  defp opening(_parts, _piped, _by_key), do: nil
+
+  defp opened(steps, nil), do: steps
+
+  defp opened(steps, id) do
+    {first, rest} = Enum.split_with(steps, &(Map.get(&1, :id) == id))
+    first ++ rest
+  end
+
   defp pipe_chain(pipes, on, by_key) do
     {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
     [{first, _n} | _] = pipes
@@ -903,7 +956,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.zip(nexts)
       |> Enum.reduce({[], [], start}, fn {{pipe, n}, next}, {steps, edges, {from, from_on}} ->
         check = condition_step(pipe, n)
-        into = Parts.edge(from, check.id, from_on, pipe: n)
+        into = entered(from, check.id, from_on, n)
 
         out =
           Parts.edge(check.id, by_key[pipe.to].entry, "true",
@@ -912,18 +965,22 @@ defmodule MishkaAutomation.Workflow.Draft do
             exhausted_to: at_cap(pipe, next)
           )
 
-        {[check | steps], [out, into | edges], {check.id, "false"}}
+        {[check | steps], [out | into] ++ edges, {check.id, "false"}}
       end)
 
     {from, from_on} = last
 
     plain_edges =
-      Enum.map(plain, fn {pipe, n} ->
+      for {pipe, n} <- plain, from != nil do
         Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
-      end)
+      end
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
   end
+
+  # The edge into a pipe's condition step; none from a start group that holds no step.
+  defp entered(nil, _to, _on, _n), do: []
+  defp entered(from, to, on, n), do: [Parts.edge(from, to, on, pipe: n)]
 
   # Where each conditional pipe's run goes when it is not taken: the next pipe's check, or the
   # plain pipe's target, or nowhere.

@@ -309,13 +309,13 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   test "a group with no steps yet is pinned on the group, not on the pipe that leaves it", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
-    nodes = Enum.reject(graph.nodes, &(&1.id == "fetch"))
+    nodes = Enum.reject(graph.nodes, &(&1.id == "approve"))
 
     found =
       Document.problems(Graph.dump(%{graph | nodes: nodes}), %{})
       |> Enum.filter(&(&1.rule == "empty_group"))
 
-    assert [%{container: "collect"} = problem] = found
+    assert [%{container: "decide"} = problem] = found
     refute Map.has_key?(problem, :edge)
   end
 

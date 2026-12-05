@@ -739,7 +739,8 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
   The Setup of a Choose a path step (`MishkaAutomation.StepTypes.Condition`): whether all its
   rules must hold or any one, and its rules, one row each (a value of the run, how it is compared,
   and what with), added and removed row by row and saved as you type
-  (`MishkaAutomation.Builder.Typed`).
+  (`MishkaAutomation.Builder.Typed`). A row whose operator takes no value, "is empty" or "is not
+  empty", draws no Compared with.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -802,6 +803,8 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
           end
 
           nested_field :value, :text do
+            visible fn row -> MishkaAutomation.StepTypes.Condition.valued?(row["op"]) end
+
             ui do
               label fn -> dgettext("mishka_gervaz", "Compared with") end
             end

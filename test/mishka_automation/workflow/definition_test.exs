@@ -107,6 +107,9 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     result = Definition.builder(definition(%{"steps" => [with_form], "edges" => []}))
     assert {:error, [%{step: "ask"}]} = result
     assert messages(result) =~ "question"
+
+    empty_form = put_in(ask(), ["settings", "form"], %{"fields" => []})
+    assert {:ok, _} = Definition.builder(definition(%{"steps" => [empty_form], "edges" => []}))
   end
 
   test "refuses no steps and two steps with one id" do
@@ -196,6 +199,20 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
              Definition.builder(definition(%{"steps" => [fetch(), by_trigger, ask()]}))
 
     assert message =~ "input"
+  end
+
+  test "a rule's bad path is said while another step does not build" do
+    by_trigger =
+      put_in(check(), ["settings", "rules"], [%{"path" => "trigger.title", "op" => "empty"}])
+
+    unset = put_in(ask(), ["settings", "prompt"], "")
+
+    {:error, errors} = Definition.builder(definition(%{"steps" => [fetch(), by_trigger, unset]}))
+
+    assert [%{step: "check", rule: "rule_path", rule_at: 1}] =
+             Enum.filter(errors, &(&1[:rule] == "rule_path"))
+
+    assert Enum.any?(errors, &(&1[:step] == "ask"))
   end
 
   test "checks the trigger by its type" do

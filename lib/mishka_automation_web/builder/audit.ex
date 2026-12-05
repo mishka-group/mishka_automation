@@ -18,11 +18,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `step_setting`: a setting a step needs is empty or wrong | error | Steps | "Fill the default" when the setting has one |
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
+  | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps | error | Groups and pipes | "Remove the group" (never the first) |
+  | `empty_group`: a group has no steps, nor the trigger | error | Groups and pipes | "Remove the group" (never the first) |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -40,7 +41,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
   Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
   the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
-  "Someone answers its cards" Who answers, a question with no field its Form. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  "Someone answers its cards" Who answers, a question with no field its Form, a rule path its
+  Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -65,19 +67,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(document, ctx) do
     draft = Document.to_draft(document)
+    empty = empty_groups(document)
+    flagged = MapSet.new(empty, & &1.container)
 
     found =
       draft
       |> problems()
       |> pinned(document, false)
-      |> Enum.reject(&(&1.rule == "empty_group"))
+      |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
     to_do = Publishing.findings(draft, ctx)
 
     own =
       unasked(found, to_do) ++
-        empty_groups(document) ++
+        empty ++
         to_do ++ outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
 
     checklist(own) ++ own
@@ -177,6 +181,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       _other -> "step_check"
     end
   end
+
+  # A rule path of a pipe's condition (a step the draft made) is said on its pipe, as a pipe's.
+  defp refined("rule_path", %{"step" => step}, _at) when is_binary(step), do: "rule_path"
+  defp refined("rule_path", problem, at), do: problem |> Map.delete("rule") |> rule(at)
 
   defp refined(rule, _problem, _at), do: rule
 
@@ -303,6 +311,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     })
   end
 
+  defp described(found, "rule_path", _problem, _at),
+    do:
+      Map.merge(found, %{
+        field: "rules",
+        group: steps_group(),
+        detail:
+          gettext(
+            "A run holds input, what the trigger brought, and steps, what each step handed on; a rule that reads anything else never holds."
+          ),
+        suggestion: gettext("Start the rule's value with input. or steps. in its Setup."),
+        fixes: []
+      })
+
   defp described(found, "answers", _problem, _at),
     do:
       Map.merge(found, %{
@@ -378,7 +399,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
 
   defp empty?(document, id) do
-    not Enum.any?(document.nodes, &(field(&1, :container) == id and not trigger?(&1))) and
+    not Enum.any?(document.nodes, &(field(&1, :container) == id)) and
       not Enum.any?(document.containers, &(field(&1, :parent) == id))
   end
 
