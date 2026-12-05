@@ -158,13 +158,25 @@ defmodule MishkaAutomationWeb.Pickers do
     end
   end
 
-  @doc "Whether the site `site_id` has a project `user` may make a workflow in (`projects/2`)."
-  @spec any_project?(map(), String.t()) :: boolean()
-  def any_project?(user, site_id) do
-    MishkaAutomation.Project
-    |> Ash.Query.new()
-    |> projects(%{current_user: user, defaults: %{site_id: site_id}})
-    |> Ash.exists?(tenant: site_id, authorize?: false)
+  @doc """
+  The project of the site `site_id` a new workflow of `user` starts in: the one named as a new
+  site's first project is (`MishkaAutomation.Project.default_name/0`, "General") when `user` may
+  make a workflow in it, else the first of `projects/2` by name; `nil` when there is none.
+  """
+  @spec default_project(map(), String.t()) :: struct() | nil
+  def default_project(user, site_id) do
+    general = MishkaAutomation.Project.default_name()
+
+    mine =
+      MishkaAutomation.Project
+      |> Ash.Query.new()
+      |> projects(%{current_user: user, defaults: %{site_id: site_id}})
+      |> Ash.Query.limit(1)
+
+    named = Ash.Query.filter(mine, name == ^general)
+
+    Ash.read_one!(named, tenant: site_id, authorize?: false) ||
+      Ash.read_one!(mine, tenant: site_id, authorize?: false)
   end
 
   @doc "A picker of sites for a master's form: the active ones, by name."

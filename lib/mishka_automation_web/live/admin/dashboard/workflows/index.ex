@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # then leaves the address, so a reload does not open it again.
   defp open_new(socket, %{"new" => "1"}) do
     case connected?(socket) do
-      true -> socket |> Windows.open(@new_window) |> patch(%{}, false)
+      true -> socket |> fresh_defaults() |> Windows.open(@new_window) |> patch(%{}, false)
       false -> socket
     end
   end
@@ -124,6 +124,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   ## The address
 
   @impl true
+  def handle_event("new_workflow", _params, socket), do: {:noreply, fresh_defaults(socket)}
+
   def handle_event("search", %{"q" => q}, socket), do: {:noreply, search(socket, q)}
   def handle_event("search", %{"value" => q}, socket), do: {:noreply, search(socket, q)}
 
@@ -230,6 +232,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info({:site_picked, Workflow, site_id}, socket) do
     defaults =
       Map.merge(socket.assigns.new_defaults, site_defaults(socket.assigns.current_user, site_id))
+
+    if defaults.project_id,
+      do: Live.put_values(new_form_id(socket.assigns), %{project_id: defaults.project_id})
 
     {:noreply, assign(socket, :new_defaults, defaults)}
   end
@@ -598,12 +603,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     end
   end
 
+  # Read each time the form opens and each time a master picks a site, so a project made since
+  # (by the first workflow, or on the Projects page) is picked, never named again as a new one.
   defp site_defaults(user, site_id) do
+    project = Pickers.default_project(user, site_id)
+
     %{
       site_id: site_id,
-      has_project: Pickers.any_project?(user, site_id),
+      has_project: project != nil,
+      project_id: project && project.id,
       may_make_project: may_make_project?(user, site_id)
     }
+  end
+
+  defp fresh_defaults(%{assigns: %{current_user: user, new_defaults: was}} = socket) do
+    defaults =
+      case was[:site_id] do
+        site_id when is_binary(site_id) ->
+          Map.merge(new_defaults(user), site_defaults(user, site_id))
+
+        _none ->
+          new_defaults(user)
+      end
+
+    assign(socket, :new_defaults, defaults)
   end
 
   defp may_make_project?(%{site_id: nil}, _site_id), do: true

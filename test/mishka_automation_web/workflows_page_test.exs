@@ -354,6 +354,29 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(view, "[data-testid=workflows-first-new]")
     end
 
+    test "a project made after the page opened is picked when the form opens, not named again",
+         ctx do
+      view = ctx.conn |> open() |> pick_site(ctx.site)
+      assert has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+
+      general = MishkaAutomation.create_project!(%{name: "General"}, opts(ctx))
+      view |> element("[data-testid=workflows-first-new]") |> render_click()
+
+      refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "Second one"}})
+
+      assert [%{project_id: project_id}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Second one"})
+               |> Ash.read!(opts(ctx))
+
+      assert project_id == general.id
+      assert [_general] = Ash.read!(MishkaAutomation.Project, opts(ctx))
+    end
+
     test "a person who may not make a project is told whom to ask, and offered no field", ctx do
       editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
       view = open(log_in(build_conn_for_host(), editor))

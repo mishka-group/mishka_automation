@@ -31,7 +31,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:primary}
         icon="plus"
-        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
         data-testid="workflows-new"
       >
         {gettext("New workflow")}
@@ -58,7 +58,7 @@ SPDX-License-Identifier: Apache-2.0
       <Components.action_button
         variant={:primary}
         icon="plus"
-        phx-click={Windows.show(window_ids().new, new_form_id(assigns))}
+        phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
         data-testid="workflows-first-new"
       >
         {gettext("Create your first workflow")}
