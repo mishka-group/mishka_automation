@@ -115,4 +115,13 @@ defmodule MishkaAutomation.LevelChange do
       on :level_changed, :record
     end
   end
+
+  calculations do
+    calculate :by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :by} do
+      public? true
+      description "Who changed it as the reader may see them, a master's included."
+    end
+  end
 end

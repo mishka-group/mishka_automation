@@ -18,7 +18,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   alias MishkaAutomation.Features
   alias MishkaAutomationWeb.{Components, Design}
-  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
@@ -40,7 +39,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     actor = socket.assigns.context.actor
 
     MishkaGervaz.Messages.assign_async(socket, :history, fn ->
-      case MishkaAutomation.level_history(id, actor: actor, tenant: site, load: [by: [:email]]) do
+      case MishkaAutomation.level_history(id, actor: actor, tenant: site, load: [:by_text]) do
         {:ok, rows} -> {:ok, %{history: rows}}
         {:error, reason} -> {:error, reason}
       end
@@ -223,6 +222,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp cell_border(:unsure, true), do: "border-[#c9c5f2]"
   defp cell_border(:never, true), do: "border-[#e5aebb]"
 
+  defp who(%{by_text: text}) when is_binary(text), do: text
+  defp who(_entry), do: gettext("someone")
+
   defp dot(%{from: nil}), do: "bg-[#a8a5a0]"
   defp dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
   defp dot(_lowered), do: "bg-[#c8546d]"
@@ -235,10 +237,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp title(%{from: from, level: level}),
     do: gettext("Dropped from level %{from} to level %{to}", from: from, to: level)
 
-  defp note(%{from: nil} = entry), do: gettext("By %{who}", who: WorkflowParts.email(entry.by))
+  defp note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
 
   defp note(entry) do
-    who = WorkflowParts.email(entry.by)
+    who = who(entry)
 
     case entry.reason do
       reason when reason in [nil, ""] -> gettext("By %{who}", who: who)

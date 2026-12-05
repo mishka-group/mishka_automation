@@ -72,6 +72,17 @@ defmodule MishkaAutomation.PeopleTest do
     refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~ email
   end
 
+  test "the level history names the master who published it, as the reader may see them", ctx do
+    texts = fn actor ->
+      ctx.workflow.id
+      |> MishkaAutomation.level_history!(actor: actor, tenant: ctx.site.id, load: [:by_text])
+      |> Enum.map(& &1.by_text)
+    end
+
+    assert texts.(ctx.admin) == ["a master"]
+    assert texts.(ctx.master) == [to_string(ctx.master.email)]
+  end
+
   test "another master looking at the site reads the master's address", ctx do
     other = ctx.site.id |> then(&AdminSite.acting(create_user_with_permissions!(["*"]), &1))
     email = to_string(ctx.master.email)
