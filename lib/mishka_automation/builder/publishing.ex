@@ -186,6 +186,11 @@ defmodule MishkaAutomation.Builder.Publishing do
   editor never fills a form that is refused; `locked/1` is what the dulled button says.
   """
   @spec may_publish?(map()) :: boolean()
+  def may_publish?(%{stage: %{workflow: %Workflow{} = workflow}, actor: actor}),
+    do: Ash.can?({workflow, :go_live}, actor, tenant: workflow.site_id)
+
+  def may_publish?(%{stage: %{workflow: nil}}), do: false
+
   def may_publish?(%{id: id, actor: actor}) when is_binary(id) do
     case workflow(id, actor) do
       {:ok, workflow} -> Ash.can?({workflow, :go_live}, actor, tenant: workflow.site_id)
@@ -230,7 +235,23 @@ defmodule MishkaAutomation.Builder.Publishing do
   keeps. Two reads: the workflow with its live version, and its newest number.
   """
   @spec stage(map()) :: %{live: pos_integer() | nil, next: pos_integer(), changed?: boolean()}
-  def stage(%{id: id, actor: actor}) when is_binary(id) do
+  def stage(%{stage: %{live: _live, next: _next, changed?: _changed} = read}),
+    do: Map.take(read, [:live, :next, :changed?])
+
+  def stage(ctx), do: ctx |> read() |> Map.take([:live, :next, :changed?])
+
+  @doc """
+  The stage's one read (the kind's `stage read`): `stage/1`'s numbers and the workflow itself
+  (`nil` when it cannot be read), which the builder hands the label, the pill, the look and
+  `may_publish?/1` in their ctx under `stage`, so a save reads the workflow once for all of them.
+  """
+  @spec read(map()) :: %{
+          live: pos_integer() | nil,
+          next: pos_integer(),
+          changed?: boolean(),
+          workflow: Workflow.t() | nil
+        }
+  def read(%{id: id, actor: actor}) when is_binary(id) do
     case workflow(id, actor, [:live_version]) do
       {:ok, workflow} ->
         live = workflow.live_version
@@ -238,15 +259,16 @@ defmodule MishkaAutomation.Builder.Publishing do
         %{
           live: live && live.number,
           next: newest(workflow) + 1,
-          changed?: changed?(workflow, live)
+          changed?: changed?(workflow, live),
+          workflow: workflow
         }
 
       {:error, _gone} ->
-        %{live: nil, next: 1, changed?: true}
+        %{live: nil, next: 1, changed?: true, workflow: nil}
     end
   end
 
-  def stage(_ctx), do: %{live: nil, next: 1, changed?: true}
+  def read(_ctx), do: %{live: nil, next: 1, changed?: true, workflow: nil}
 
   @doc "The workflow `id` as `actor` reads it, with `load`, in its own site; a refusal is a sentence."
   @spec workflow(String.t(), map(), list()) :: {:ok, Workflow.t()} | {:error, String.t()}

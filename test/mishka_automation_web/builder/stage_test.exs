@@ -64,6 +64,14 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
   end
 
+  defp flush_reads(ref) do
+    receive do
+      {[:ash, :mishka_automation, :read, :stop], ^ref, _measures, _meta} -> flush_reads(ref)
+    after
+      0 -> :ok
+    end
+  end
+
   defp document(draft) do
     {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
     Graph.dump(graph)
@@ -113,6 +121,27 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
 
       assert Publishing.label(ctx) == "Publish v2"
       assert Publishing.pill(ctx) == "v2 draft · v1 live"
+    end
+
+    test "the stage reads the workflow once: the words, the pill and may share it",
+         %{ctx: ctx} do
+      kind = MishkaAutomationWeb.Builder.WorkflowKind
+      assert {:ok, {Publishing, :read}} = MishkaCmsCore.Builder.Kind.Info.stage_read(kind)
+
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [[:ash, :mishka_automation, :read, :stop]])
+
+      on_exit(fn -> :telemetry.detach(ref) end)
+
+      shared = Map.put(ctx, :stage, Publishing.read(ctx))
+      flush_reads(ref)
+
+      assert Live.stage_label(shared) == "Publish v1"
+      assert Publishing.pill(shared) == "Draft, never published"
+      assert Publishing.may_publish?(shared)
+
+      refute_received {[:ash, :mishka_automation, :read, :stop], ^ref, _measures,
+                       %{resource_short_name: :workflow}}
     end
 
     test "the button's look: changes to publish, the live version, then changes again",

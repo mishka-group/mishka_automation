@@ -155,6 +155,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
 
   stage do
     publish({:window, MishkaAutomationWeb.Builder.FormWindow.Publish})
+    read({MishkaAutomation.Builder.Publishing, :read})
     label({MishkaAutomationWeb.Builder.Live, :stage_label})
     pill({MishkaAutomation.Builder.Publishing, :pill})
     may({MishkaAutomation.Builder.Publishing, :may_publish?})
