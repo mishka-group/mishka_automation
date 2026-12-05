@@ -110,6 +110,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     |> render_submit()
 
     render(view)
+    render_async(view)
     assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 live"
   end
 end
