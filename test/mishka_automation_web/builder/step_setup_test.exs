@@ -107,6 +107,32 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "Expected status codes keeps a list, whether one code or several are typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:health_check", "container" => "main"})
+
+    for {typed, kept} <- [{"200", [200]}, {"200, 201", [200, 201]}, {"[204]", [204]}] do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+
+      view
+      |> form("#step-setup-health_check-form", %{
+        "form" => %{"settings" => %{"url" => "https://example.com", "expect_status" => typed}}
+      })
+      |> render_change()
+
+      {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, step: "health_check"))
+      settings = saved_step(workflow, "health_check")["settings"]
+      assert settings["expect_status"] == kept
+
+      assert {:ok, _settings} =
+               MishkaAutomation.StepTypes.HealthCheck.Settings.builder(settings)
+    end
+  end
+
   for type <- ~w(approval question) do
     test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
          %{conn: conn, workflow: workflow, site: site} do

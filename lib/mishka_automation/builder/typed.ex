@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Builder.Typed do
     settings =
       case values["settings"] do
         %{} = typed when is_atom(module) and not is_nil(module) ->
-          KeyMap.parse_params(typed, %{keys: setup_keys(defaults)})
+          typed |> KeyMap.parse_params(%{keys: setup_keys(defaults)}) |> listed(module)
 
         _none ->
           nil
@@ -225,6 +225,54 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def ops(_resource, _id, _values, _defaults), do: []
+
+  # A list field of the settings is drawn as one line (a `:json` key, `GuardedKeys`), so what is
+  # typed there is the list it means: `[200, 201]` as it is, a lone `200` or `"200, 201"` as their
+  # items, each a number when the field holds numbers (`validate(list, each=[integer])`).
+  defp listed(settings, module) do
+    for %{name: name, kind: :field} = meta <- GuardedStruct.Info.describe(module).fields,
+        ops = validate_ops(meta),
+        :list in ops,
+        key = to_string(name),
+        Map.has_key?(settings, key),
+        reduce: settings do
+      acc -> Map.update!(acc, key, &as_list(&1, numbers?(ops)))
+    end
+  end
+
+  defp validate_ops(%{__derive_ops__: %{validate: validate}}) when is_list(validate),
+    do: Enum.flat_map(validate, &unwrapped/1)
+
+  defp validate_ops(_meta), do: []
+
+  defp unwrapped(%{optional: inner}) when is_list(inner), do: inner
+  defp unwrapped(op), do: [op]
+
+  defp numbers?(ops), do: Enum.any?(ops, &each_integer?/1)
+
+  defp each_integer?(%{each: inner}) when is_list(inner), do: :integer in inner
+  defp each_integer?(_op), do: false
+
+  defp as_list(items, numbers?) when is_list(items), do: Enum.map(items, &item(&1, numbers?))
+
+  defp as_list(text, numbers?) when is_binary(text) do
+    text
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&item(&1, numbers?))
+  end
+
+  defp as_list(value, _numbers?), do: [value]
+
+  defp item(text, true) when is_binary(text) do
+    case text |> String.trim() |> Integer.parse() do
+      {number, ""} -> number
+      _not_a_number -> text
+    end
+  end
+
+  defp item(value, _numbers?), do: value
 
   @doc """
   The form resource of a step type's Setup: its own (`setup_form/0` of `MishkaAutomation.StepType`)
