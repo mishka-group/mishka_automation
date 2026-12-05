@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Builder.Descriptor
 
   @core ~w(always condition success failure)
@@ -119,11 +120,22 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
       _other ->
         Document.convert(document, id, key, %{}, %{
           actor: ctx[:actor],
-          site_id: ctx[:site_id],
+          site_id: site_id(ctx),
           workflow_id: ctx[:id]
         })
     end
   end
+
+  # The workflow's own site, which the editor keeps in its session's `meta` (a master's own site
+  # is none), else the one the press was made in.
+  defp site_id(%{token: token} = ctx) when is_binary(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, session} -> (session.meta || %{})[:site_id] || ctx[:site_id]
+      :error -> ctx[:site_id]
+    end
+  end
+
+  defp site_id(ctx), do: ctx[:site_id]
 
   defp make(_payload, _key), do: :none
 

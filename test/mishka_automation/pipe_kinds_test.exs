@@ -8,6 +8,12 @@ defmodule MishkaAutomation.Test.Plugins.OtherwisePipe do
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.Otherwise]}}
 end
 
+defmodule MishkaAutomation.Test.Plugins.SitePipe do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.SiteProbe]}}
+end
+
 defmodule MishkaAutomation.PipeKindsTest do
   @moduledoc """
   What each pipe kind writes on a pipe, the words on its badge, and that every kind's pipe is one
@@ -38,6 +44,25 @@ defmodule MishkaAutomation.PipeKindsTest do
     def offered?(_pipe, ctx), do: ctx[:back?] != true
     def apply(_pipe, _params, _ctx), do: {:ok, %{}}
     def badge(_pipe, _ctx), do: "Otherwise"
+  end
+
+  defmodule SiteProbe do
+    @moduledoc "A pipe kind that tells the test the site its ctx names."
+    @behaviour MishkaAutomation.PipeKind
+    def key, do: "test.site_probe"
+    def label, do: "Site probe"
+    def summary, do: "Says the site it is made in."
+    def settings, do: nil
+    def tone, do: "plain"
+    def icon, do: "route"
+    def offered?(_pipe, ctx), do: ctx[:back?] != true
+
+    def apply(_pipe, _params, ctx) do
+      send(self(), {:site_probe, ctx[:site_id]})
+      {:ok, %{}}
+    end
+
+    def badge(_pipe, _ctx), do: nil
   end
 
   # Ask (an approval) → Ship, Ask → Fix, and Fix → Ask back.
@@ -371,6 +396,30 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       assert shown == ~w(always condition success failure) -- [kind]
     end
+  end
+
+  test "a menu item makes an extension's kind in the workflow's own site, a master's too" do
+    :ok = Installer.register!(MishkaAutomation.Test.Plugins.SitePipe, "automation:pipe_kinds")
+    graph = graph()
+
+    {:ok, session} =
+      MishkaCmsBuilder.DocumentSession.open(%{
+        kind: MishkaAutomationWeb.Builder.WorkflowKind,
+        document_module: MishkaCmsBuilder.Document.Graph,
+        document: Graph.dump(graph),
+        meta: %{site_id: "the-workflows-site"}
+      })
+
+    on_exit(fn -> MishkaCmsBuilder.DocumentSession.close(session.token) end)
+
+    PipeMenu.run(%{
+      action: "pipe_kind:test.site_probe",
+      target: {:edge, "go"},
+      document: Graph.dump(graph),
+      ctx: %{site_id: nil, token: session.token}
+    })
+
+    assert_received {:site_probe, "the-workflows-site"}
   end
 
   test "an extension's kind is offered in the switch and the menu, draws its badge and compiles" do

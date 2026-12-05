@@ -74,7 +74,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp setup(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
     graph = session.document
-    extra = %{actor: assigns[:current_user], site_id: session.site_id}
+
+    extra = %{
+      actor: assigns[:current_user],
+      site_id: (session.meta || %{})[:site_id] || session.site_id
+    }
+
     kinds = Document.pipe_kinds(graph, pipe.id, extra)
     ctx = Document.pipe_ctx(graph, pipe.id, extra)
     stored = Document.pipe_of(graph, pipe.id)
