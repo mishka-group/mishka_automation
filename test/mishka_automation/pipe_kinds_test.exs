@@ -528,6 +528,16 @@ defmodule MishkaAutomation.PipeKindsTest do
     edge = graph |> applied(answer) |> Graph.get("go")
     assert {edge.label, edge.data["kind"]} == {"Otherwise", "test.otherwise"}
 
+    item = Enum.find(PipeMenu.entries(), &(&1.key == "pipe_kind:test.otherwise"))
+    target = %{type: :edge, id: "go", ctx: %{}}
+
+    assert KindParts.shown_for?(item, Map.put(target, :document, Graph.dump(graph)))
+
+    refute KindParts.shown_for?(
+             item,
+             Map.put(target, :document, graph |> applied(answer) |> Graph.dump())
+           )
+
     draft = graph |> applied(answer) |> Graph.dump() |> Document.to_draft()
     assert {:ok, _definition} = Draft.definition(draft)
   end

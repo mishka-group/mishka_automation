@@ -15,10 +15,9 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   for a pipe back (`MishkaAutomation.PipeKind.back?/1`). Each item's words are its kind's
   (`MishkaAutomation.PipeKind.make_words/1`).
 
-  An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1`, which
-  reads the pressed item's key (`pipe_kind:<key>`) from the payload's `action`; the builder's
-  `config.shown` is not handed the item, so that item shows on every pipe and says so when the
-  pipe is its kind already.
+  An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1` and its
+  `config.shown` is `shown?/1`, which read the pressed item's key (`pipe_kind:<key>`) from the
+  `action` the builder hands them, so that item too is hidden on a pipe that is its kind already.
   """
   use MishkaInstaller.Event.Hook, event: "builder:context:actions", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -68,7 +67,15 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   defp menu_config(key) when key in @core,
     do: %{on: [:edge], pipe_kind: key, shown: {__MODULE__, String.to_existing_atom(key <> "?")}}
 
-  defp menu_config(key), do: %{on: [:edge], pipe_kind: key}
+  defp menu_config(key), do: %{on: [:edge], pipe_kind: key, shown: {__MODULE__, :shown?}}
+
+  @doc """
+  Whether an extension's kind item shows on the pressed pipe: not when the pipe is the kind the
+  item names (`action`, `pipe_kind:<key>`) already.
+  """
+  @spec shown?(map()) :: boolean()
+  def shown?(%{action: "pipe_kind:" <> key} = target), do: not kind?(target, key)
+  def shown?(_target), do: true
 
   @doc "Whether the pressed pipe (`%{type: :edge, id, document}`) is not an `always` pipe yet."
   @spec always?(map()) :: boolean()
