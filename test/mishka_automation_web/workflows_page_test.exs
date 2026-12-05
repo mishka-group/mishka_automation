@@ -782,7 +782,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-role=automation-info]", "presses Run now")
     end
 
-    test "levels 3 and 4 are shown but closed, and level 2 can be picked", ctx do
+    test "a signal's name starts empty with an example to follow, so what is typed is all it holds",
+         ctx do
       view =
         ctx.conn
         |> new_window()

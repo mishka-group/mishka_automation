@@ -107,6 +107,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   icons, drawn by `icon/1`. A gervaz form in its body is laid out as the design lays one: padded
   18px 24px 20px, its rows 15px apart, a hidden field taking no row, and a tabs form's strip right
   under the head, its line across the whole window. A `:class` still sets the width.
+
+  `steady` keeps the body one height whatever it holds (it scrolls when a tab holds more), so a
+  window whose form has tabs does not grow, shrink or move as the tabs change: its head, its tab
+  strip and its footer stay where the pointer left them.
   """
   def window(assigns) do
     assigns
@@ -133,7 +137,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       [
         "px-6 pt-[18px] pb-5",
         "[&_[data-role=gervaz-form-steps]]:-mx-6 [&_[data-role=gervaz-form-steps]]:mb-[18px] [&_[data-role=gervaz-form-steps]]:border-b [&_[data-role=gervaz-form-steps]]:border-[#f0efea] [&_[data-role=gervaz-form-steps]]:-mt-[18px] [&_[data-role=gervaz-form-steps]]:px-6 [&_[data-role=gervaz-form-steps]]:pt-0",
-        "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden"
+        "[&_form_.grid.gap-4]:gap-y-[15px] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden",
+        assigns[:steady] == true && "sm:h-[min(460px,calc(100dvh-240px))] overflow-y-auto"
       ]
     end)
     |> assign_new(:footer_class, fn ->
