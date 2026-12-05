@@ -124,11 +124,13 @@ defmodule MishkaAutomation.Builder.PipeRule do
     with false <- Shapes.to_data((edge.data || %{})["condition"]) == condition,
          {:ops, ops, _words} <-
            Document.convert(graph, edge.id, kind, %{"condition" => condition}, extra) do
-      DocumentSession.apply_ops(token, ops, gettext("Changed the pipe's condition"),
+      token
+      |> DocumentSession.apply_ops(ops, gettext("Changed the pipe's condition"),
         actor: defaults[:actor],
         params: %{"id" => defaults[:workflow_id]},
         field: "condition"
       )
+      |> Document.kind_changed((edge.data || %{})["kind"] || "always", kind, extra)
     end
   end
 

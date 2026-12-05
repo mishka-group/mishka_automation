@@ -90,8 +90,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     * `[:mishka_cms, :automation_builder, :save, :start | :stop | :exception]`, a span around one
       save, with the metadata `:workflow_id` and, on `:stop`, `:outcome` (`:saved` or `:refused`)
       and `:problems` (how many the saved draft has).
-    * `[:mishka_cms, :automation_builder, :pipe_kind, :changed]`, `%{count: 1}`, when `convert/5`
-      makes a pipe another kind, with `:from`, `:to` and `:workflow_id`.
+    * `[:mishka_cms, :automation_builder, :pipe_kind, :changed]`, `%{count: 1}`, once the Pipe
+      tab or its "When" line made a pipe another kind and the session stored it
+      (`kind_changed/4`), with `:from`, `:to` and `:workflow_id`.
   """
 
   @behaviour MishkaCmsCore.Builder.Kind.Document
@@ -575,7 +576,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "at_cap" => fields[:at_cap]
         })
 
-      changed(pipe["kind"], key, extra)
       {:ops, edge_ops(id, next, kind, ctx), made_words(pipe["kind"], kind)}
     end
   end
@@ -670,15 +670,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp changed(same, same, _extra), do: :ok
-
-  defp changed(from, to, extra) do
+  @doc """
+  Says on telemetry that a pipe was made another kind, once the session stored it: `result` is
+  what `MishkaCmsBuilder.DocumentSession.apply_ops/4` answered for `convert/5`'s ops, and is
+  answered as it came. A refused change, or one that kept the kind, says nothing.
+  """
+  @spec kind_changed(result, String.t() | nil, String.t(), map()) :: result when result: term()
+  def kind_changed({:ok, _session} = result, from, to, extra) when from != to do
     :telemetry.execute(
       [:mishka_cms, :automation_builder, :pipe_kind, :changed],
       %{count: 1},
       %{from: from, to: to, workflow_id: extra[:workflow_id]}
     )
+
+    result
   end
+
+  def kind_changed(result, _from, _to, _extra), do: result
 
   @doc """
   The words on a pipe: its name, and for a loop its cap ("Go back, max 2", or the name with

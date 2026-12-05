@@ -332,13 +332,22 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert {:error, _sentence} = Document.convert(graph, "go", "nope", %{})
     end
 
-    test "a kind change says so on telemetry, from and to" do
+    test "a kind change says so on telemetry once stored, from and to; a refused one does not" do
       ref =
         :telemetry_test.attach_event_handlers(self(), [
           [:mishka_cms, :automation_builder, :pipe_kind, :changed]
         ])
 
-      Document.convert(graph(), "go", "failure", %{}, %{workflow_id: "w1"})
+      assert {:ops, _ops, _words} =
+               Document.convert(graph(), "go", "failure", %{}, %{workflow_id: "w1"})
+
+      refute_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _, _}
+
+      assert {:error, "No."} = Document.kind_changed({:error, "No."}, "always", "failure", %{})
+      refute_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _, _}
+
+      stored = {:ok, :session}
+      assert ^stored = Document.kind_changed(stored, "always", "failure", %{workflow_id: "w1"})
 
       assert_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref,
                        %{count: 1}, %{from: "always", to: "failure", workflow_id: "w1"}}

@@ -172,7 +172,10 @@ defmodule MishkaAutomation.Builder.PipeSetup do
          extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]},
          {:ops, ops, words} <-
            Document.convert(graph, id, key, kind_params(values, key, pipe, state), extra) do
-      made(graph, ops, words, token, Map.put(defaults, :field, typed_field(values, key, pipe)))
+      graph
+      |> made(ops, words, token, Map.put(defaults, :field, typed_field(values, key, pipe)))
+      |> Document.kind_changed(pipe["kind"], key, extra)
+
       params
     else
       {:error, message} when is_binary(message) -> {params, %{refused(values, key) => [message]}}

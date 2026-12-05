@@ -153,7 +153,16 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert setup_form(view) =~ "Failure path"
     refute setup_form(view) =~ "value=\"loop\""
 
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        [:mishka_cms, :automation_builder, :pipe_kind, :changed]
+      ])
+
     pick(view, %{"kind" => "failure", "name" => ""})
+
+    assert_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _,
+                     %{from: "always", to: "failure"}}
+
     failed = edge("pause", "call")
     assert {failed.on, failed.tone, failed.label} == {"error", :no, "If it fails"}
     assert has_element?(view, "[data-testid=pipe-setup][data-kind=failure]")
