@@ -198,6 +198,20 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert message =~ "input"
   end
 
+  test "a rule's bad path is said while another step does not build" do
+    by_trigger =
+      put_in(check(), ["settings", "rules"], [%{"path" => "trigger.title", "op" => "empty"}])
+
+    unset = put_in(ask(), ["settings", "prompt"], "")
+
+    {:error, errors} = Definition.builder(definition(%{"steps" => [fetch(), by_trigger, unset]}))
+
+    assert [%{step: "check", rule: "rule_path", rule_at: 1}] =
+             Enum.filter(errors, &(&1[:rule] == "rule_path"))
+
+    assert Enum.any?(errors, &(&1[:step] == "ask"))
+  end
+
   test "checks the trigger by its type" do
     for {trigger, ok?} <- [
           {%{"type" => "manual"}, true},

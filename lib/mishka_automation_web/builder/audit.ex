@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `step_setting`: a setting a step needs is empty or wrong | error | Steps | "Fill the default" when the setting has one |
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
+  | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
@@ -40,7 +41,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
   Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
   the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
-  "Someone answers its cards" Who answers, a question with no field its Form. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  "Someone answers its cards" Who answers, a question with no field its Form, a rule path its
+  Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -178,6 +180,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # A rule path of a pipe's condition (a step the draft made) is said on its pipe, as a pipe's.
+  defp refined("rule_path", %{"step" => step}, _at) when is_binary(step), do: "rule_path"
+  defp refined("rule_path", problem, at), do: problem |> Map.delete("rule") |> rule(at)
+
   defp refined(rule, _problem, _at), do: rule
 
   defp pin(found, %{"step" => step} = problem, %{steps: steps} = at) when is_binary(step) do
@@ -302,6 +308,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     })
   end
+
+  defp described(found, "rule_path", _problem, _at),
+    do:
+      Map.merge(found, %{
+        field: "rules",
+        group: steps_group(),
+        detail:
+          gettext(
+            "A run holds input, what the trigger brought, and steps, what each step handed on; a rule that reads anything else never holds."
+          ),
+        suggestion: gettext("Start the rule's value with input. or steps. in its Setup."),
+        fixes: []
+      })
 
   defp described(found, "answers", _problem, _at),
     do:

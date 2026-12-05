@@ -580,14 +580,16 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
-  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. `site_id`
+  Definition finds on a step or an edge `compile/1` made names its group or pipe instead. A draft
+  that does not compile still says each step that is not set up and each rule path that reads
+  nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
   is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
   """
   @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil) do
     case compile(draft, site_id) do
       {:ok, attrs} -> built(Definition.builder(attrs), attrs)
-      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors)}
+      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors) ++ path_errors(draft)}
     end
   end
 
@@ -607,6 +609,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.reject(&MapSet.member?(named, &1["id"]))
     |> Enum.flat_map(&step_errors/1)
   end
+
+  # Its rules' paths too, each said on its own, as `Definition.path_errors/1` judges them.
+  defp path_errors(draft) do
+    steps = raw_steps(draft)
+
+    groups =
+      for step <- steps, is_map(step), into: %{}, do: {field(step, :id), field(step, :group)}
+
+    steps
+    |> Definition.path_errors()
+    |> Enum.map(&Map.put(&1, :group, groups[&1.step]))
+  end
+
+  defp field(step, key), do: Map.get(step, key) || Map.get(step, to_string(key))
 
   defp raw_steps(%__MODULE__{steps: steps}), do: steps
   defp raw_steps(%{"steps" => steps}) when is_list(steps), do: steps

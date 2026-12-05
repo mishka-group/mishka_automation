@@ -264,6 +264,33 @@ defmodule MishkaAutomation.Workflow.DraftTest do
                Draft.definition(draft([group("write")], [bad]))
     end
 
+    test "a rule's bad path is said whether the other steps build or the draft compiles" do
+      choose = %{
+        "id" => "choose",
+        "group" => "write",
+        "type" => "condition",
+        "name" => "Choose",
+        "settings" => %{
+          "rules" => [
+            %{"path" => "input.title", "op" => "empty"},
+            %{"path" => "trigger.x", "op" => "empty"}
+          ]
+        }
+      }
+
+      unset = put_in(ask("ok", "write"), ["settings", "prompt"], "")
+      stray = %{choose | "group" => "nowhere"}
+
+      for steps <- [[choose, unset], [stray]] do
+        {:error, errors} = Draft.definition(draft([group("write")], steps))
+
+        assert [%{step: "choose", rule_at: 2, message: message}] =
+                 Enum.filter(errors, &(&1[:rule] == "rule_path"))
+
+        assert message =~ "trigger.x"
+      end
+    end
+
     test "a pipe's condition that reads no step is shown on the pipe" do
       pipes = [
         %{

@@ -241,6 +241,34 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(found, "answers")
   end
 
+  test "each rule reading a path no run holds is a finding on its rules, set up or not", ctx do
+    choose = %{
+      "id" => "choose",
+      "group" => "decide",
+      "type" => "condition",
+      "name" => "Choose",
+      "settings" => %{
+        "rules" => [
+          %{"path" => "trigger.x", "op" => "eq", "value" => "1"},
+          %{"path" => "input.title", "op" => "empty"},
+          %{"path" => "steps.ghost.output", "op" => "empty"}
+        ]
+      }
+    }
+
+    empty_prompt = %{asking("approve", "decide") | "settings" => %{"prompt" => ""}}
+
+    for others <- [[], [empty_prompt]] do
+      found = [choose | others] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+
+      assert [first, second] = ruled(found, "rule_path"), "with #{length(others)} unset step"
+      assert %{node: "choose", field: "rules", group: "Steps"} = first
+      assert first.message =~ "trigger.x"
+      assert %{node: "choose", field: "rules"} = second
+      assert second.message =~ "ghost"
+    end
+  end
+
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 

@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       go on at once;
     * every step can be reached from the first;
     * every loop has an edge with `max_visits`, so no run goes round forever;
-    * a condition rule that reads `steps.<id>` names a step that exists.
+    * a condition rule reads `input` or `steps.<id>` of a step that exists, judged even while
+      other parts do not build (`path_errors/1`).
 
   An error of a step or an edge carries `:step` (the step's id, or its place from 1 when it has
   no id yet) or `:edge` (its place, from 1) beside guarded_struct's keys, so the Builder shows it
@@ -195,15 +196,20 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   @doc false
   def check(attrs) do
-    with {:ok, parts} <- build_parts(attrs) do
-      %{steps: steps, edges: edges} = parts
-      by_id = Map.new(steps, &{&1.id, &1})
+    paths = attrs |> Map.get(:steps) |> path_errors()
 
-      edges
-      |> check_edges(by_id)
-      |> walked(steps, edges)
-      |> Kernel.++(found(check_paths(steps, by_id)))
-      |> checked(Map.merge(attrs, parts))
+    case build_parts(attrs) do
+      {:ok, %{steps: steps, edges: edges} = parts} ->
+        by_id = Map.new(steps, &{&1.id, &1})
+
+        edges
+        |> check_edges(by_id)
+        |> walked(steps, edges)
+        |> Kernel.++(paths)
+        |> checked(Map.merge(attrs, parts))
+
+      {:error, errors} ->
+        {:error, errors ++ paths}
     end
   end
 
@@ -534,33 +540,51 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp free(ready, to, 0), do: ready ++ [to]
   defp free(ready, _to, _left), do: ready
 
-  defp check_paths(steps, by_id) do
-    steps
-    |> Enum.filter(&(&1.type == "condition"))
-    |> Enum.flat_map(fn step -> Enum.map(step.settings.rules || [], &{step, &1.path}) end)
-    |> Enum.flat_map(fn {step, path} ->
-      found(path_error(String.split(path, "."), path, step, by_id))
-    end)
-    |> listed()
+  @doc """
+  One error for each rule of a Choose a path step in `steps` (as given, built or not) whose path
+  reads nothing a run holds: a root other than `input` or `steps`, or a step id that is not one of
+  `steps`. Each carries the step's id (`:step`), `rule: "rule_path"` and the rule's place from 1
+  (`:rule_at`). A rule is judged whether or not the other steps build, so a step not set up yet
+  never hides a bad path; a path that is not written as dotted words is left to the step's own
+  settings. `MishkaAutomation.Workflow.Draft.definition/2` reads it for a draft that does not
+  compile.
+  """
+  @spec path_errors(term()) :: [map()]
+  def path_errors(steps) when is_list(steps) do
+    data = steps |> Enum.filter(&is_map/1) |> Enum.map(&Shapes.to_data/1)
+    ids = MapSet.new(data, & &1["id"])
+
+    for %{"type" => "condition", "settings" => %{"rules" => [_ | _] = rules}} = step <- data,
+        {%{"path" => path}, at} <- Enum.with_index(rules, 1),
+        is_binary(path),
+        path = String.trim(path),
+        dotted?(path),
+        found <- found(path_error(String.split(path, "."), path, ids)) do
+      Map.merge(found, %{step: step["id"], rule: "rule_path", rule_at: at})
+    end
   end
 
-  defp path_error(["input" | _], _path, _step, _by_id), do: nil
-  defp path_error(["steps", id | _], _path, _step, by_id) when is_map_key(by_id, id), do: nil
+  def path_errors(_steps), do: []
 
-  defp path_error(["steps", id | _], _path, step, _by_id),
-    do:
-      error(:steps, gettext("A rule reads step %{id}, which is not a step.", id: id),
-        step: step.id
-      )
+  defp dotted?(path), do: Regex.match?(~r/^[a-z0-9_]+(\.[a-z0-9_]+)*$/, path)
 
-  defp path_error(_parts, path, step, _by_id) do
+  defp path_error(["input" | _], _path, _ids), do: nil
+
+  defp path_error(["steps", id | _], _path, ids) do
+    case MapSet.member?(ids, id) do
+      true -> nil
+      false -> error(:steps, gettext("A rule reads step %{id}, which is not a step.", id: id))
+    end
+  end
+
+  defp path_error(_parts, path, _ids) do
     message =
       gettext(
         "A rule reads %{path}; a path starts with input, which holds what the trigger brought, or steps.",
         path: path
       )
 
-    error(:steps, message, step: step.id)
+    error(:steps, message)
   end
 
   defp tag({:ok, _} = ok, _where), do: ok
