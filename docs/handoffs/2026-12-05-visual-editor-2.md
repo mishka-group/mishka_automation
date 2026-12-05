@@ -27,4 +27,3 @@ Chrome on the design shape (Start → Decide → Publish / Send back → Learn).
 - Release gervaz and core, then bump them in builder, Automation and host so their CI goes green.
 - A group cannot be dragged past x = 0 on the canvas (a clamp); after a reload the canvas can show
   empty until Fit. Check both with the owner.
-- The Insider section of `AGENTS.md`, after its trial.

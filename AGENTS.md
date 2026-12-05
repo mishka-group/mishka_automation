@@ -324,6 +324,11 @@ what broke, and the page's console and server log errors.
 **Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
 and refactored before the commit.
 
+**Insider** (`insider-lab`, dev only, never a dependency) watches a running dev node: which request
+is slow and where the time goes, error signatures, repo query timings, process memory and
+mailboxes, VM trends. Reach for it when a page hangs, a run stalls, or a test waits on a message
+that never comes, before guessing. Run it only against your own clone's node: `docs/agents/insider.md`.
+
 ## Commits and pull requests
 
 The exact shapes are in `docs/contracts.md`.
