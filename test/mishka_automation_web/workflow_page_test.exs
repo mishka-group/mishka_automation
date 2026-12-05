@@ -634,6 +634,21 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> element("[data-testid=trust-lower]") |> render_click()
       assert render(view) =~ "It is already at level 1, the lowest."
     end
+
+    test "the may-do pills of its own level carry a thin border in their tone, never a ring",
+         ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=trust")
+
+      cells =
+        view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=trust-cell]")
+
+      current = LazyHTML.filter(cells, "[data-current=true]")
+
+      assert Enum.count(current) * 4 == Enum.count(cells)
+      refute Enum.any?(LazyHTML.attribute(cells, "class"), &(&1 =~ "ring-"))
+      refute Enum.any?(LazyHTML.attribute(current, "class"), &(&1 =~ "border-transparent"))
+    end
   end
 
   describe "live and plugged" do

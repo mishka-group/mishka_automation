@@ -143,11 +143,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 <tr :for={{action, cells} <- @rows} class="border-b border-[#f0efea]">
                   <td class="px-5 py-2.5 text-[12.5px] font-bold text-[#17161a]">{action}</td>
                   <td :for={{cell, index} <- Enum.with_index(cells, 1)} class="px-2 py-2.5">
-                    <span class={[
-                      "inline-flex whitespace-nowrap rounded-[20px] px-2.5 py-1 text-[10.5px] font-bold",
-                      cell_class(cell),
-                      index == @workflow.level && "ring-2 ring-[#5b57d6]"
-                    ]}>
+                    <span
+                      class={[
+                        "inline-flex whitespace-nowrap rounded-[20px] border px-2.5 py-1 text-[10.5px] font-bold",
+                        cell_class(cell),
+                        cell_border(cell, index == @workflow.level)
+                      ]}
+                      data-testid="trust-cell"
+                      data-current={to_string(index == @workflow.level)}
+                    >
                       {cell_word(cell)}
                     </span>
                   </td>
@@ -211,6 +215,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp cell_class(:asks), do: "bg-[#fdf3dc] text-[#8a5a00]"
   defp cell_class(:unsure), do: "bg-[#f2f1fc] text-[#4f4bcc]"
   defp cell_class(:never), do: "bg-[#fbeef1] text-[#a23a52]"
+
+  # The workflow's own level is marked by a thin border in the pill's own tone, never a ring.
+  defp cell_border(_cell, false), do: "border-transparent"
+  defp cell_border(:alone, true), do: "border-[#9fd4b8]"
+  defp cell_border(:asks, true), do: "border-[#e8c674]"
+  defp cell_border(:unsure, true), do: "border-[#c9c5f2]"
+  defp cell_border(:never, true), do: "border-[#e5aebb]"
 
   defp dot(%{from: nil}), do: "bg-[#a8a5a0]"
   defp dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
