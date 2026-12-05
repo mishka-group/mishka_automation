@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   graph do
-    zoom(min: 30, max: 150, step: 10)
+    zoom(min: 10, max: 150, step: 10)
     container_width(262)
     node_component({MishkaAutomationWeb.Builder.Nodes, :step})
     container_component({MishkaAutomationWeb.Builder.Nodes, :group})

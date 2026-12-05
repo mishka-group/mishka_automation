@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
   test "the kind reads its JSON code, its Layers tab, its zoom and its rail's icons" do
     assert Info.editor_code!(WorkflowKind) |> Enum.sort() == [language: "json", write: true]
     assert Info.tree?(WorkflowKind)
-    assert Keyword.take(Info.graph_zoom!(WorkflowKind), [:min, :max]) == [min: 30, max: 150]
+    assert Keyword.take(Info.graph_zoom!(WorkflowKind), [:min, :max]) == [min: 10, max: 150]
     tabs = Info.rail(WorkflowKind)
     assert Enum.map(tabs, & &1.name) == [:workflow, :step, :group, :pipe]
     assert Enum.all?(tabs, &is_binary(&1.icon))
