@@ -92,3 +92,6 @@
 - A pipe's end carried to another group is judged where the whole pipe goes: no pipe to its own group or back to an earlier group without a loop's cap, and no second pipe between two groups a pipe already joins.
 - Typing a pipe's name or stepping its rounds is one History row; "Cap it at 2" and a loop's "Make it always" write the loop's badge at once.
 - A pipe kind of another extension may say its own menu and History words, be a kind for a pipe that goes back (`back?/0`) and offer the Pipe tab's outcome select (`outcomes/1`); its ctx names the workflow's own site, a master's edit too.
+- A page that only watches, looks at a version or runs a preview changes nothing from the Inspector's forms; Publish is refused while the last change is not saved yet, so only the canvas goes live.
+- Each tab keeps its own chosen part, view and zoom; a workflow left open in the editor takes the draft someone saved after it, with Undo bringing the unsaved one back.
+- The editor reads the stage once per save, off the page; an extension's pipe kind item is hidden on a pipe that is its kind already.
