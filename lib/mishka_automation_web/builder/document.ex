@@ -895,11 +895,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp rule(%{kind: kind, item: item}, document) when kind in [:add_edge, :set_edge] do
+  defp rule(%{kind: :add_edge, item: item}, document) do
     pipe = plain(item)
 
     with :ok <- ends_rule(pipe, document),
+         :ok <- place_rule(pipe, nil, document),
          :ok <- kind_rule(pipe),
+         do: pipe_rule(pipe)
+  end
+
+  defp rule(%{kind: :set_edge, id: id, item: item}, document) do
+    changes = plain(item)
+    stored = edge_of(document, id)
+    pipe = Map.merge(stored, changes)
+
+    with :ok <- ends_rule(pipe, document),
+         :ok <- moved_rule(pipe, stored, id, document),
+         :ok <- kind_rule(changes),
          do: pipe_rule(pipe)
   end
 
@@ -988,9 +1000,74 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp kind_rule(_pipe), do: :ok
 
+  defp edge_of(document, id) do
+    case Enum.find(document.edges, &(field(&1, :id) == id)) do
+      nil -> %{}
+      edge -> Map.take(plain(edge), ~w(from to max_visits))
+    end
+  end
+
+  # A `set_edge` that carries an end elsewhere (a reconnect, code, a plugin's fix) is judged
+  # where the whole pipe now goes, as a line drawn there is; one that leaves both ends is not.
+  defp moved_rule(%{"from" => from, "to" => to}, %{"from" => from, "to" => to}, _id, _document),
+    do: :ok
+
+  defp moved_rule(pipe, _stored, id, document), do: place_rule(pipe, id, document)
+
+  # Where a pipe from `from` to `to` may go, `id` its own edge when it is already on the canvas: a
+  # pipe to its own group or back to a group the run passed is a loop and needs its cap, and two
+  # groups are joined one way by one pipe.
+  defp place_rule(%{"from" => from, "to" => to} = pipe, id, document)
+       when is_binary(from) and is_binary(to) do
+    case {joins(from, to, id, document), pipe["max_visits"]} do
+      {:taken, _cap} -> {:error, taken_refusal()}
+      {:forward, _cap} -> :ok
+      {_back, cap} when is_integer(cap) -> :ok
+      {:own, nil} -> {:error, own_refusal()}
+      {:back, nil} -> {:error, back_refusal()}
+    end
+  end
+
+  defp place_rule(_pipe, _id, _document), do: :ok
+
+  # Where a pipe from `from` to `to` goes among the other pipes (the edge `id` left out): to its
+  # own group, between two groups a pipe already joins that way, back to a group the run passed
+  # (loops left out, as `back?/2` reads it), or forwards.
+  defp joins(same, same, _id, _document), do: :own
+
+  defp joins(from, to, id, document) do
+    others = Enum.reject(document.edges, &(id != nil and field(&1, :id) == id))
+
+    cond do
+      Enum.any?(others, &(field(&1, :from) == from and field(&1, :to) == to)) ->
+        :taken
+
+      others
+      |> Enum.reject(&loop?/1)
+      |> Enum.group_by(&field(&1, :from), &field(&1, :to))
+      |> leads_to?(to, from) ->
+        :back
+
+      true ->
+        :forward
+    end
+  end
+
+  defp own_refusal,
+    do: gettext("A pipe goes to another group. For the same group, add a loop.")
+
+  defp taken_refusal,
+    do: gettext("These groups already have a pipe. Choose it to change what it does.")
+
+  defp back_refusal,
+    do:
+      gettext(
+        "This pipe would go back to an earlier group. A pipe back is a loop: add a loop with its cap."
+      )
+
   defp pipe_rule(%{"from" => same, "to" => same} = item) when is_binary(same) do
     case item["max_visits"] do
-      nil -> {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
+      nil -> {:error, own_refusal()}
       cap -> loop_rule(cap, item)
     end
   end
@@ -1033,29 +1110,21 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @impl true
   def new_edge(from, to, document, _ctx) do
-    cond do
-      from == to ->
-        {:error, gettext("A pipe goes to another group. For the same group, add a loop.")}
+    with :ok <- ends_rule(%{"from" => from, "to" => to}, document) do
+      case joins(from, to, nil, document) do
+        :own ->
+          {:error, own_refusal()}
 
-      not (top_group?(document, from) and top_group?(document, to)) ->
-        {:error, ends_refusal()}
+        :taken ->
+          {:error, taken_refusal()}
 
-      Enum.any?(document.edges, &(field(&1, :from) == from and field(&1, :to) == to)) ->
-        {:error, gettext("These groups already have a pipe. Choose it to change what it does.")}
+        :back ->
+          {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
-      reaches?(document, to, from) ->
-        {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
-
-      true ->
-        {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
+        :forward ->
+          {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
+      end
     end
-  end
-
-  # Whether the pipes lead from the group `start` to the group `target`.
-  defp reaches?(document, start, target) do
-    document.edges
-    |> Enum.group_by(&field(&1, :from), &field(&1, :to))
-    |> leads_to?(start, target)
   end
 
   @doc """

@@ -402,9 +402,16 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     end
 
     test "a loop's cap stays under the app's ceiling", %{plain: plain} do
-      op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 50}}
+      loop = Enum.find(plain.edges, &(&1.from == "decide" and &1.to == "collect"))
+      op = %{kind: :set_edge, id: loop.id, item: %{"max_visits" => 50}}
       assert {:error, message} = Document.check(op, plain, %{})
       assert message =~ "from 1 to"
+    end
+
+    test "a second pipe between two groups a pipe already joins is refused", %{plain: plain} do
+      op = %{kind: :add_edge, item: %{"from" => "decide", "to" => "collect", "max_visits" => 2}}
+      assert {:error, message} = Document.check(op, plain, %{})
+      assert message =~ "These groups already have a pipe."
     end
 
     test "the trigger stays first in its group: no step goes before it", %{plain: plain} do

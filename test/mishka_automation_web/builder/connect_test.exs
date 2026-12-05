@@ -131,6 +131,61 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert session().document.edges == edges
   end
 
+  describe "a pipe's end carried to another group" do
+    defp edge_id(from, to),
+      do: Enum.find(session().document.edges, &(&1.from == from and &1.to == to)).id
+
+    defp reconnect(view, id, side, to) do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_reconnect", %{"id" => id, "end" => side, "to" => to})
+    end
+
+    test "forwards it moves the pipe", %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      line(view, "decide", "publish")
+
+      reconnect(view, edge_id("decide", "publish"), "from", "collect")
+
+      assert Enum.any?(session().document.edges, &(&1.from == "collect" and &1.to == "publish"))
+    end
+
+    test "to its own group is refused in the rule's words", %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      edges = session().document.edges
+
+      html = reconnect(view, edge_id("collect", "decide"), "to", "collect")
+
+      assert html =~ "For the same group, add a loop."
+      assert session().document.edges == edges
+    end
+
+    test "onto two groups a pipe already joins is refused", %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      line(view, "collect", "publish")
+      edges = session().document.edges
+
+      html = reconnect(view, edge_id("collect", "publish"), "to", "decide")
+
+      assert html =~ "These groups already have a pipe."
+      assert session().document.edges == edges
+    end
+
+    test "backwards with no cap is refused, since a pipe back is a loop", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      line(view, "decide", "publish")
+      edges = session().document.edges
+
+      html = reconnect(view, edge_id("decide", "publish"), "to", "collect")
+
+      assert html =~ "A pipe back is a loop"
+      assert session().document.edges == edges
+    end
+  end
+
   describe "a step put on a pipe" do
     defp splice(entry_or_node, edge_id) do
       %{document: graph} = session()
