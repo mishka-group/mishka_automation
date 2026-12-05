@@ -431,6 +431,41 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert step_line(view, "condition") =~ "not set up yet"
   end
 
+  test "a rule row whose operator takes no value draws no Compared with, and one that does draws it",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:condition", "container" => "main"})
+
+    view |> element("#pb-graph-node-condition") |> render_click()
+    form = "#step-setup-condition-form"
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+    view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
+
+    rows = fn first, second ->
+      view
+      |> form(form, %{
+        "form" => %{
+          "rules" => %{
+            "0" => %{"path" => "input.title", "op" => first},
+            "1" => %{"path" => "input.count", "op" => second, "value" => "3"}
+          }
+        }
+      })
+      |> render_change()
+    end
+
+    rows.("empty", "gte")
+    refute has_element?(view, "#{form} [name='form[rules][0][value]']")
+    assert has_element?(view, "#{form} [name='form[rules][1][value]']")
+
+    rows.("eq", "not_empty")
+    assert has_element?(view, "#{form} [name='form[rules][0][value]']")
+    refute has_element?(view, "#{form} [name='form[rules][1][value]']")
+  end
+
   test "an address that names a group opens the Group tab on a fresh load", %{
     conn: conn,
     workflow: workflow
