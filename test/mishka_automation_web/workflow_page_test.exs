@@ -528,7 +528,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert {moved.project_id, moved.keep_days} == {other.id, 30}
     end
 
-    test "Project and Owner search their records, and the owner is one of its project's people",
+    test "Project and Owner search their records; a site admin's owner is one of its project's people, a master's anyone of the site",
          ctx do
       workflow = live!(ctx)
       MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
@@ -559,7 +559,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert view |> search("project_id", "Mark") |> offers?("project_id", "Marketing")
       search(view, "owner_id", "@")
       assert offers?(view, "owner_id", to_string(member.email))
-      refute offers?(view, "owner_id", to_string(outsider.email))
+      assert offers?(view, "owner_id", to_string(outsider.email))
+
+      admin_view = settings(log_in(build_conn_for_host(), ctx.admin), workflow)
+      search(admin_view, "owner_id", "@")
+      assert offers?(admin_view, "owner_id", to_string(member.email))
+      refute offers?(admin_view, "owner_id", to_string(outsider.email))
 
       view |> pick("owner_id", member.id, to_string(member.email)) |> save_settings(%{})
       assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
