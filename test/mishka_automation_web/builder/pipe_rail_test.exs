@@ -14,8 +14,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Builder.PipeRule
+  alias MishkaAutomationWeb.Builder.PipeRail
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
@@ -197,6 +199,15 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     assert edge("call", "pause").max_visits == 4
     assert length(session().past) == before + 2
+  end
+
+  test "a loop's rounds stepped by anything but one more or one fewer change nothing" do
+    {:ok, graph} = @draft |> MishkaAutomationWeb.Builder.Document.to_graph() |> Graph.builder()
+    loop = Enum.find(graph.edges, &(&1.max_visits == 2))
+    socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, session: %{document: graph}}}
+
+    for by <- ["9", "x", "", "1.5"],
+        do: assert(PipeRail.edit(socket, "cap", %{"id" => loop.id, "by" => by}) == socket)
   end
 
   test "the right-press menu on a line makes the pipe another kind", %{

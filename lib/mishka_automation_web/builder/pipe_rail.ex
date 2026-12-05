@@ -128,9 +128,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       )
 
   def edit(socket, "cap", %{"id" => id, "by" => by}) do
-    case Graph.get(socket.assigns.session.document, id) do
-      %Graph.Edge{max_visits: cap} = edge when is_integer(cap) ->
-        recap(socket, edge, cap + String.to_integer(by))
+    case {Graph.get(socket.assigns.session.document, id), step(by)} do
+      {%Graph.Edge{max_visits: cap} = edge, {:ok, by}} when is_integer(cap) ->
+        recap(socket, edge, cap + by)
 
       _other ->
         socket
@@ -138,6 +138,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   end
 
   def edit(socket, _event, _params), do: socket
+
+  defp step("1"), do: {:ok, 1}
+  defp step("-1"), do: {:ok, -1}
+  defp step(_by), do: :error
 
   defp recap(socket, edge, cap) do
     case cap >= 1 and cap <= Defaults.loop_ceiling() do
