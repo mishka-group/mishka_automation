@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
 
   @area "admin:dashboard:automation:workflow"
 
@@ -104,6 +105,23 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert Enum.map(draft["groups"], & &1["key"]) == ["collect", "decide"]
     assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve"]
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
+  end
+
+  test "a pipe's route set by hand is saved with it and opens again, and a pipe without one has none",
+       ctx do
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    route = %{"from" => "bottom", "to" => "top", "bend" => 24}
+
+    {:ok, op} = Op.build(%{kind: :set_data, id: "p1", path: ["route"], value: route})
+    {:ok, graph} = Op.apply_to(op, graph)
+
+    assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
+    assert {:ok, %{document: again}} = Document.load(ctx(ctx))
+
+    assert [%{data: %{"route" => ^route}}, %{data: other}] = again.edges
+    assert other["route"] == nil
+    assert [%{"route" => ^route}, second] = Document.to_draft(again)["pipes"]
+    refute Map.has_key?(second, "route")
   end
 
   test "the trigger is its own part: first in the first group, never a step, set from the library",

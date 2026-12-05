@@ -30,7 +30,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   Its pipes are drawn as the design draws them: 3 px lines with no arrowhead, the two ports they
   join ringed in the pipe's colour, and a badge tinted by its tone; a pipe leaves a group's side on
   the line of its header, so it stays put when a step is added, and leaves its foot or enters its
-  head in the middle; corners are nearly square (2 px), as the design's lines meet.
+  head in the middle; corners are nearly square (2 px), as the design's lines meet. The graph flows
+  down (`direction :down`): Tidy up lays it out in rows, a branch's targets side by side under it
+  and a join centred under its branches, and a pipe to a group below leaves its group's foot and
+  enters the other's head.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -61,6 +64,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
     )
 
     ports(sides: [:left, :right, :top, :bottom], anchor: :header)
+    direction(:down)
     edge(corner: 2, stub: 16, air: 12, lane: 8, width: 3, ends: :dots)
 
     words(

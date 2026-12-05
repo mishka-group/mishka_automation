@@ -194,6 +194,10 @@ defmodule MishkaAutomation.Workflow.Draft do
         doc:
           "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
+      field :route, map(),
+        doc:
+          "Where the builder draws it, when an admin set that by hand: the side it leaves (`from`) and enters (`to`) by, and how far its bend was moved (`bend`, px). Drawing only; a run never reads it."
+
       field :at_cap, String.t(),
         default: "pipe",
         derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",

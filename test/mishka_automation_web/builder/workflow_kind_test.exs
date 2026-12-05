@@ -50,6 +50,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
              {:ok, {MishkaAutomationWeb.Builder.Live, :stage_state}}
   end
 
+  test "the graph flows down, so Tidy up lays it out in rows and a branch leaves a group's foot" do
+    assert Info.graph_direction!(WorkflowKind) == :down
+  end
+
   test "pipes are 3 px with ringed ends and tinted badges; the panels open as the page editor's" do
     assert Info.graph_edge!(WorkflowKind)[:width] == 3
     assert Info.graph_edge!(WorkflowKind)[:ends] == :dots

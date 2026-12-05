@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
-  | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap` |
+  | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
   words on its badge ("If approved"; an approval's failure path "If rejected or expired", since a
@@ -410,7 +410,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "kind" => kind,
         "name" => pipe["label"],
         "condition" => pipe["condition"],
-        "at_cap" => pipe["at_cap"]
+        "at_cap" => pipe["at_cap"],
+        "route" => pipe["route"]
       }
     }
   end
@@ -838,10 +839,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "tone" => edge |> field(:tone) |> to_string(),
       "max_visits" => field(edge, :max_visits),
       "at_cap" => data["at_cap"],
-      "condition" => data["condition"]
+      "condition" => data["condition"],
+      "route" => route(data["route"])
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  # A pipe's hand-set route as the draft keeps it: text keys, none when nothing is set.
+  defp route(%{} = route) when map_size(route) > 0,
+    do: Map.new(route, fn {key, value} -> {to_string(key), value} end)
+
+  defp route(_none), do: nil
 
   @impl true
   def problems(document, ctx), do: Audit.findings(document, ctx)
