@@ -127,8 +127,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       loop: false,
       from: home,
       to: other(groups, home),
-      is: "eq",
-      name: gettext("If approved")
+      is: "eq"
     }
 
   defp started(:add_loop, _item, home, _groups),

@@ -110,3 +110,15 @@ defmodule MishkaAutomation.Builder.EditsTest do
     end
   end
 end
+    test "a pipe given no name reads its condition, whatever step it leaves" do
+      unnamed = Map.delete(@pipe, :name) |> Map.merge(%{value: "steps.fetch.output.status"})
+      assert {:ok, edit} = make(AddPipe, :add, %{unnamed | compared_with: "200"})
+      item = edit.op["item"]
+
+      assert item["label"] ==
+               MishkaAutomation.PipeKinds.fit(~s(steps.fetch.output.status == "200"))
+
+      refute item["data"]["name"]
+      refute edit.said =~ "If approved"
+    end
+

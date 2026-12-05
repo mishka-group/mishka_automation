@@ -56,6 +56,8 @@ defmodule MishkaAutomation.Builder.Edits do
       said: gettext(~s("%{step}" was moved.), step: name),
       select: {:node, id}
     }
+    item = pipe(args, "condition", nil)
+
   end
 
   def made(:rename_group, %{subject: id, name: name}) do
@@ -64,22 +66,32 @@ defmodule MishkaAutomation.Builder.Edits do
       said: gettext(~s(The group is called "%{name}" now.), name: name),
       select: {:container, id}
     }
+    item = pipe(args, "loop", args.rounds)
+
   end
 
   def made(:add_pipe, %{rounds: rounds} = args) when is_integer(rounds), do: made(:add_loop, args)
 
   def made(:add_pipe, args) do
     %{
-      op: %{"kind" => "add_edge", "item" => pipe(args, "condition", nil)},
-      said: gettext(~s(The pipe "%{name}" was added to the draft.), name: args.name),
+      op: %{"kind" => "add_edge", "item" => item},
+      said: added(item),
       select: {:container, args.from}
     }
+  defp added(%{"label" => label}) when is_binary(label),
+    do: gettext(~s(The pipe "%{name}" was added to the draft.), name: label)
+
+  defp added(_item), do: gettext("The pipe was added to the draft.")
+
   end
 
   def made(:add_loop, args) do
     %{
-      op: %{"kind" => "add_edge", "item" => pipe(args, "loop", args.rounds)},
-      said: gettext(~s(The loop "%{name}" was added to the draft.), name: args.name),
+      op: %{"kind" => "add_edge", "item" => item},
+      said:
+        gettext(~s(The loop "%{name}" was added to the draft.),
+          name: args[:name] || item["label"]
+        ),
       select: {:container, args.from}
     }
   end
@@ -94,7 +106,7 @@ defmodule MishkaAutomation.Builder.Edits do
 
     label =
       MishkaAutomationWeb.Builder.Document.pipe_words(
-        %{"label" => args.name, "max_visits" => cap, "condition" => condition, "kind" => kind},
+        %{"label" => args[:name], "max_visits" => cap, "condition" => condition, "kind" => kind},
         %{}
       )
 
@@ -106,7 +118,7 @@ defmodule MishkaAutomation.Builder.Edits do
       "max_visits" => cap,
       "data" => %{
         "kind" => kind,
-        "name" => args.name,
+        "name" => args[:name],
         "at_cap" => cap && "pipe",
         "condition" => condition
       }
@@ -422,11 +434,15 @@ defmodule MishkaAutomation.Builder.AddPipe do
         end
 
         field :name, :text do
-          required true
-
           ui do
             label fn -> dgettext("mishka_gervaz", "Name on the pipe") end
-            description fn -> dgettext("mishka_gervaz", "At most 28 characters.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Optional, at most 28 characters. Empty: the pipe shows its condition, or a loop its rounds."
+              )
+            end
           end
         end
 
@@ -473,9 +489,6 @@ defmodule MishkaAutomation.Builder.AddPipe do
       argument :compared_with, :string
       argument :rounds, :integer
       manual {Make, form: :add_pipe}
-
-      validate present(:name),
-        message: dgettext_noop("mishka_gervaz", "Write a name for the pipe.")
 
       validate string_length(:name, max: 28),
         message: dgettext_noop("mishka_gervaz", "At most 28 characters.")
