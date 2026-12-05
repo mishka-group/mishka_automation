@@ -28,12 +28,29 @@ defmodule MishkaAutomation.Builder.Typed do
   The forms' `on_validate` hook: the ops the typed values ask for, made in the session. Returns the
   params unchanged, so gervaz still checks what was typed. A form opened on a snapshot the
   builder only shows (`defaults`, `looked`, `MishkaAutomationWeb.Builder.Snapshot.looked/1`)
-  makes nothing: the draft is not what is on the canvas then.
+  makes nothing: the draft is not what is on the canvas then. Nor does a form on a page that may
+  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview.
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
 
   def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
+    case locked?(token) do
+      true -> params
+      false -> made(params, token, subject, defaults, state)
+    end
+  end
+
+  def changed(params, _state), do: params
+
+  @doc """
+  Whether the builder page this form is drawn on may not change the draft now
+  (`MishkaCmsBuilder.DocumentSession.locked/2`, which the page keeps): its forms then make nothing.
+  """
+  @spec locked?(String.t()) :: boolean()
+  def locked?(token), do: DocumentSession.locked(token) != nil
+
+  defp made(params, token, subject, defaults, state) do
     values = params |> Map.get("form", params) |> with_picks(state)
     ops = ops(state.static.resource, subject, values, defaults)
 
@@ -53,8 +70,6 @@ defmodule MishkaAutomation.Builder.Typed do
 
     params
   end
-
-  def changed(params, _state), do: params
 
   @doc "The History's words for a change these forms make, one undo step each."
   @spec label() :: String.t()

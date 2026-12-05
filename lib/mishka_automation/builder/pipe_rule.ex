@@ -93,7 +93,8 @@ defmodule MishkaAutomation.Builder.PipeRule do
   def changed(params, %{defaults: %{token: token, subject: id} = defaults}) do
     text = get_in(params, ["form", "rule"]) || params["rule"] || ""
 
-    with {:ok, %Graph{} = graph} <- document(token),
+    with false <- Typed.locked?(token),
+         {:ok, %Graph{} = graph} <- document(token),
          %Graph.Edge{} = edge <- Graph.get(graph, id),
          {:ok, condition} <- read(text, step_ids(graph)) do
       case save(graph, edge, condition, token, defaults) do

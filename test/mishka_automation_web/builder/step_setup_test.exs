@@ -234,6 +234,29 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert has_element?(view, picker)
   end
 
+  test "a step's Setup on a page that only watches changes neither draft",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    step = %{"id" => "wait", "group" => "main", "type" => "delay", "name" => "Wait"}
+    draft = Map.put(@draft, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
+    MishkaAutomation.save_draft!(workflow, draft, actor: admin, tenant: site.id)
+
+    {:ok, first, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    {:ok, second, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    render(first)
+    render(second)
+    assert has_element?(first, "#pb-kind-watching")
+
+    first
+    |> form("#step-setup-wait-form", %{"form" => %{"settings" => %{"seconds" => "9"}}})
+    |> render_change()
+
+    seconds = "#step-setup-wait-form [name='form[settings][seconds]']"
+    assert has_element?(second, seconds <> "[value='1']")
+    render_async(second)
+    assert saved_step(workflow, "wait")["settings"]["seconds"] == 1
+    refute step_line(second, "wait") =~ "9"
+  end
+
   test "the run log keeps the latest run when the kept copy and the panes come back on mount",
        %{conn: conn, workflow: workflow, site: site, admin: admin} do
     opts = [actor: admin, tenant: site.id]

@@ -167,7 +167,8 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     values = Map.get(params, "form", params)
     key = values["kind"] || defaults[:kind] || "always"
 
-    with {:ok, %Graph{} = graph} <- document(token),
+    with false <- Typed.locked?(token),
+         {:ok, %Graph{} = graph} <- document(token),
          %{} = pipe <- Document.pipe_of(graph, id),
          extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]},
          {:ops, ops, words} <-
