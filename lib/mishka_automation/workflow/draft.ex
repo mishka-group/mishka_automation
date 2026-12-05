@@ -501,7 +501,13 @@ defmodule MishkaAutomation.Workflow.Draft do
     do: pipe_kind_error(gettext("This pipe is a condition with nothing written in When."), n)
 
   defp fields_error(kind, %{on: on}, n) when kind in ["success", "failure"] and on in [nil, ""],
-    do: pipe_kind_error(gettext("Say which outcome this path follows."), n)
+    do:
+      pipe_kind_error(
+        gettext(
+          "A success or failure path names the outcome of its group's last step it follows in on, such as ok, approved or rejected."
+        ),
+        n
+      )
 
   defp fields_error(_kind, _pipe, _n), do: nil
 

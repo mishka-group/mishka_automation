@@ -436,6 +436,15 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
+  defp unknown_outcome(%{pipe: pipe} = edge, outcomes) when is_integer(pipe) do
+    gettext(
+      "A pipe follows the outcome of its group's last step, %{id}, which never ends with %{on}. Set its on to one of: %{outcomes}.",
+      id: edge.from,
+      on: edge.on,
+      outcomes: Enum.join(outcomes, ", ")
+    )
+  end
+
   defp unknown_outcome(edge, outcomes) do
     gettext("Step %{id} never ends with %{on}; it can end with %{outcomes}.",
       id: edge.from,

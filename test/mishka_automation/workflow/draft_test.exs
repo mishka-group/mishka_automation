@@ -292,6 +292,19 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       assert {:error, [%{pipe: 1} = error]} = result
       refute Map.has_key?(error, :edge)
+      assert error.message =~ "its group's last step, a,"
+      assert error.message =~ "one of: ok"
+    end
+
+    test "a success path with no outcome says where on comes from" do
+      pipes = [%{"from" => "write", "to" => "send", "kind" => "success"}]
+      steps = [http("a", "write"), http("b", "send")]
+
+      assert {:error, errors} =
+               Draft.compile(draft([group("write"), group("send")], steps, pipes))
+
+      assert [error] = Enum.filter(errors, &(&1[:rule] == "pipe_kind"))
+      assert error.message =~ "group's last step"
     end
 
     test "a group nothing leads to is shown on the group" do
