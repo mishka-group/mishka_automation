@@ -539,6 +539,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         )
 
       outsider = create_user_with_permissions!([], site_id: ctx.site.id)
+      other_master = create_user_with_permissions!(["*"])
 
       MishkaAutomation.add_member!(
         %{project_id: ctx.project.id, user_id: member.id, role: :editor},
@@ -560,11 +561,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       search(view, "owner_id", "@")
       assert offers?(view, "owner_id", to_string(member.email))
       assert offers?(view, "owner_id", to_string(outsider.email))
+      assert offers?(view, "owner_id", to_string(other_master.email))
 
       admin_view = settings(log_in(build_conn_for_host(), ctx.admin), workflow)
       search(admin_view, "owner_id", "@")
       assert offers?(admin_view, "owner_id", to_string(member.email))
       refute offers?(admin_view, "owner_id", to_string(outsider.email))
+      refute offers?(admin_view, "owner_id", to_string(other_master.email))
 
       view |> pick("owner_id", member.id, to_string(member.email)) |> save_settings(%{})
       assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
