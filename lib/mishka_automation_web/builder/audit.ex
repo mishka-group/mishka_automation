@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps | error | Groups and pipes | "Remove the group" (never the first) |
+  | `empty_group`: a group has no steps, nor the trigger | error | Groups and pipes | "Remove the group" (never the first) |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -67,19 +67,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(document, ctx) do
     draft = Document.to_draft(document)
+    empty = empty_groups(document)
+    flagged = MapSet.new(empty, & &1.container)
 
     found =
       draft
       |> problems()
       |> pinned(document, false)
-      |> Enum.reject(&(&1.rule == "empty_group"))
+      |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
     to_do = Publishing.findings(draft, ctx)
 
     own =
       unasked(found, to_do) ++
-        empty_groups(document) ++
+        empty ++
         to_do ++ outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
 
     checklist(own) ++ own
@@ -397,7 +399,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
 
   defp empty?(document, id) do
-    not Enum.any?(document.nodes, &(field(&1, :container) == id and not trigger?(&1))) and
+    not Enum.any?(document.nodes, &(field(&1, :container) == id)) and
       not Enum.any?(document.containers, &(field(&1, :parent) == id))
   end
 

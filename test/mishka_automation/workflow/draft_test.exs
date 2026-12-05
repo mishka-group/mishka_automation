@@ -232,6 +232,35 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
     end
 
+    test "the start group may hold no step: the run starts where its pipe leads" do
+      groups = [group("start"), group("decide")]
+
+      {:ok, plain} =
+        Draft.definition(
+          draft(groups, [ask("ok", "decide")], [%{"from" => "start", "to" => "decide"}])
+        )
+
+      assert %{id: "ok"} = Definition.start(plain)
+
+      checked = [
+        %{
+          "from" => "start",
+          "to" => "decide",
+          "condition" => %{"value" => "input.go", "is" => "eq", "compared_with" => "yes"}
+        }
+      ]
+
+      {:ok, gated} = Draft.definition(draft(groups, [ask("ok", "decide")], checked))
+      assert %{type: "condition"} = Definition.start(gated)
+
+      into = [%{"from" => "decide", "to" => "later"}]
+
+      {:error, errors} =
+        Draft.definition(draft([group("decide"), group("later")], [ask("ok", "decide")], into))
+
+      assert Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == "later"))
+    end
+
     test "a bad item of each list is named, not only the first" do
       bad = %{"key" => "Bad Key", "name" => "x"}
 

@@ -207,7 +207,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{level: :ok, message: "Every loop has a cap"}] = ruled(found, "ready_loops")
   end
 
-  test "Remove the group clears an empty group, and the first group offers none", ctx do
+  test "Remove the group clears an empty group; the group holding the trigger is never empty",
+       ctx do
     groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
     doc = @draft["steps"] |> with_steps(groups) |> document()
 
@@ -219,8 +220,30 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     lone = document(%{@draft | "steps" => [], "pipes" => []})
 
-    assert [%{container: "collect", fixes: []} | _] =
+    assert [%{container: "decide", fixes: [%{fix: "remove"}]}] =
              ruled(Audit.findings(lone, ctx(ctx)), "empty_group")
+  end
+
+  test "a start group holding only the trigger, piped to an approval with no form, is clean",
+       ctx do
+    approve = %{
+      "id" => "approve",
+      "group" => "decide",
+      "type" => "approval",
+      "name" => "Approve the post",
+      "settings" => %{
+        "prompt" => "Approve the post?",
+        "answered_by" => ["role:editor"],
+        "timeout_hours" => 1,
+        "form" => %{"fields" => []}
+      }
+    }
+
+    doc = [approve] |> with_steps() |> document()
+    found = Audit.findings(doc, ctx(ctx))
+
+    assert problems(found) |> Enum.reject(&(&1.rule == "sandbox")) == []
+    assert MishkaAutomationWeb.Builder.Library.set_up?(approve)
   end
 
   test "a question's prompt and its answerers name the Setup field a row press focuses", ctx do
