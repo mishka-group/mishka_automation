@@ -263,13 +263,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           {@workflow && @workflow.name}
         </span>
         <span class="block truncate text-[11px] font-medium text-[#6f6d68]">
-          <span
+          <Components.site_label
             :if={SiteCell.shown?(@state)}
-            data-testid="run-site"
-            class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#17161a] bg-[#17161a] px-[7px] py-px text-[10.5px] font-semibold text-white"
-          >
-            {SiteCell.name(@record)}
-          </span>
+            name={SiteCell.name(@record)}
+            testid="run-site"
+            class="mr-1.5"
+          />
           {@workflow && @workflow.project && @workflow.project.name}
         </span>
       </span>

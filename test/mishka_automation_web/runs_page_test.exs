@@ -307,7 +307,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     view = open(ctx.conn)
     assert length(numbers(view)) == 2
-    assert has_element?(view, "[data-testid=run-site]", "shop")
+    assert has_element?(view, "[data-testid=run-site][data-role=site-label]", "shop")
 
     view = open(log_in(build_conn_for_host(), ctx.admin))
     assert numbers(view) == ["#1"]

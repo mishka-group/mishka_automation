@@ -255,7 +255,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn)
 
     assert Enum.sort(names(view)) == ["Here", "There"]
-    assert has_element?(view, "[data-testid=workflow-site]", "shop")
+    assert has_element?(view, "[data-testid=workflow-site][data-role=site-label]", "shop")
+    assert has_element?(view, "[data-testid=workflow-site] svg")
 
     sites = length(MishkaCmsCore.Runtime.States.SiteState.get_active_sites())
     assert render(view) =~ "Every workflow of the #{sites} sites in one list"

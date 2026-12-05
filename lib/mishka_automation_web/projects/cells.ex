@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Templates.SiteCell
 
-  @doc "The name cell: the folder mark, the name, what it is for and, across sites, the site chip."
+  @doc "The name cell: the folder mark, the name, what it is for and, across sites, its site."
   @spec name(map(), map()) :: Phoenix.LiveView.Rendered.t()
   def name(record, state) do
     assigns = %{
@@ -33,9 +33,7 @@ defmodule MishkaAutomationWeb.Projects.Cells do
       <span class="flex min-w-0 flex-col">
         <span class="flex min-w-0 items-center gap-1.5">
           <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
-          <Components.chip :if={@site} testid="project-site">
-            {@site}
-          </Components.chip>
+          <Components.site_label :if={@site} name={@site} testid="project-site" />
         </span>
         <span :if={@description} class="truncate text-[11.5px] font-medium text-[#6f6d68]">
           {@description}

@@ -210,6 +210,6 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     view = open(ctx.conn)
 
     assert "Content" in names(view)
-    assert has_element?(view, "[data-testid=project-site]", "localhost")
+    assert has_element?(view, "[data-testid=project-site][data-role=site-label]", "localhost")
   end
 end

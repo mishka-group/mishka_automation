@@ -292,13 +292,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
               {@record.project && @record.project.name}
             </span>
-            <span
+            <Components.site_label
               :if={SiteCell.shown?(@state)}
-              data-testid="workflow-site"
-              class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#17161a] bg-[#17161a] px-[7px] py-px text-[10.5px] font-semibold text-white"
-            >
-              {SiteCell.name(@record)}
-            </span>
+              name={SiteCell.name(@record)}
+              testid="workflow-site"
+              class="mr-1.5"
+            />
             {Parts.where(@record)} · {Parts.owner_short(@record)}
           </span>
         </span>
