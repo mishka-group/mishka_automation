@@ -89,3 +89,6 @@
 - Two events of one workflow arriving at the same instant start one run: a trigger's checks and start hold a Postgres advisory lock on the workflow.
 - The trigger form on One workflow's Triggers tab asks "Discard your changes?" before Escape, the backdrop, the close button or Cancel closes it with changes in it.
 - A question card whose form is not one choice is answered through a gervaz form, a control per field of its form, each refused field said under it.
+- A pipe's end carried to another group is judged where the whole pipe goes: no pipe to its own group or back to an earlier group without a loop's cap, and no second pipe between two groups a pipe already joins.
+- Typing a pipe's name or stepping its rounds is one History row; "Cap it at 2" and a loop's "Make it always" write the loop's badge at once.
+- A pipe kind of another extension may say its own menu and History words, be a kind for a pipe that goes back (`back?/0`) and offer the Pipe tab's outcome select (`outcomes/1`); its ctx names the workflow's own site, a master's edit too.
