@@ -29,9 +29,11 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:node, :map, required: true)
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
+  attr(:tree?, :boolean, default: false)
 
   @doc """
-  A step: its tile, its name, its small line and its dot. What it shows is held as `face`, never
+  A step: its tile, its name, its small line and its dot. On a Layers row (`tree?`) the dot is
+  left out: the row draws its own run dot beside it. What it shows is held as `face`, never
   written back over `node`: the canvas hands `node` with its earlier value as the change to compare
   against, and that value's line is the stored one, so a face put in its place would look unchanged
   when it comes back to that line (an undo) and stay as it was drawn.
@@ -70,6 +72,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         </span>
       </span>
       <span
+        :if={!@tree?}
         data-testid="automation-step-dot"
         data-state={@dot.state}
         class={["size-2 flex-none rounded-full", @dot.class]}
