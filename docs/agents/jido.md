@@ -1,11 +1,11 @@
-# Jido 3, ash_jido and Ash AI: where to read them
+# Jido 3, ash_jido, Ash AI and Lua: where to read them
 
 Jido 3 is a beta that moves every week, and Mishka Automation builds on it (ADR 0002). Code here
 follows the source and the examples of the exact commits in `mix.lock`, never memory or older docs.
 
 ## Fetch and refresh the sources
 
-`tmp/` is gitignored. Clone once, and pull before a task that touches Jido, ash_jido or Ash AI:
+`tmp/` is gitignored. Clone once, and pull before a task that touches Jido, ash_jido, Ash AI or Lua:
 
 ```bash
 mkdir -p tmp/refs && cd tmp/refs
@@ -13,6 +13,8 @@ git clone https://github.com/agentjido/jido        # main = Jido 3
 git clone https://github.com/agentjido/ash_jido    # release/v3 = ash_jido for Jido 3
 git clone https://github.com/ash-project/ash_ai
 git clone https://github.com/agentjido/skills      # the Jido Work System skills
+git clone https://github.com/tv-labs/lua           # Lua 5.3 VM in Elixir, sandboxed (#94)
+git clone https://github.com/ash-project/ash_lua   # Ash resources to Lua, with actor and tenant (#94)
 ```
 
 ```bash
@@ -33,6 +35,8 @@ Then check out the commits `mix.lock` names, so what you read is what runs.
 | AI agents and reasoning | `examples/15_ai_agents` to `22_application_evaluation` (Jido AI is inside Jido 3) |
 | Ash resources as Jido actions and agent state | ash_jido `release/v3`: `guides/`, `lib/ash_jido/`; the Ash-backed agent state is on the branch `feat/ash-row-agent-state` (`AshJido.State.DSL`, `guides/agent-state.md`), not merged yet |
 | CMS tools, MCP, vectors | `ash_ai/README.md`, `ash_ai/documentation/`, `ash_ai/lib/ash_ai/mcp/` |
+| Lua scripts in a sandbox (#94) | `lua/README.md` (sandbox, `Lua.API` and `deflua`), `lua/lib/` |
+| Ash resources from Lua, with actor and tenant | `ash_lua/README.md`, `ash_lua/documentation/`, `AshLua.Docs` in `ash_lua/lib/` |
 
 ## Known facts (2026-11-30)
 
