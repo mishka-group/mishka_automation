@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Builder.PipeRule do
   operators are a Choose a path rule's (`MishkaAutomation.StepTypes.Condition.operators/0`), each
   written as a sign: `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `one of`, and `is empty`,
   `is not empty` after the path. A path starts
-  with `input`, `trigger` or `steps`, and a step it names is one of the workflow's. `text/1` writes
+  with `input` (what the trigger brought, the only trigger data a run holds) or `steps`, and a step
+  it names is one of the workflow's. `text/1` writes
   a condition back as its line.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -195,7 +196,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   defp path(%{"value" => value}, step_ids) do
     case String.split(value, ".") do
-      [root | _rest] when root in ["input", "trigger"] ->
+      ["input" | _rest] ->
         :ok
 
       ["steps", id | _rest] ->
@@ -206,7 +207,10 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
       _other ->
         {:error,
-         gettext("A rule reads %{path}; a path starts with input, trigger or steps.", path: value)}
+         gettext(
+           "A rule reads %{path}; a path starts with input, which holds what the trigger brought, or steps.",
+           path: value
+         )}
     end
   end
 

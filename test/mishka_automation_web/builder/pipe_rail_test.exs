@@ -262,6 +262,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert {:error, sentence} = PipeRule.read("fetch is fine", ["fetch"])
       assert sentence =~ "Write it as"
       assert {:error, _} = PipeRule.read(~s(other.x == "1"), ["fetch"])
+      assert {:error, trigger} = PipeRule.read(~s(trigger.title == "1"), ["fetch"])
+      assert trigger =~ "input"
+      assert {:ok, _} = PipeRule.read(~s(input.title == "1"), ["fetch"])
     end
 
     test "a condition typed on and on is one History row", %{conn: conn, workflow: workflow} do

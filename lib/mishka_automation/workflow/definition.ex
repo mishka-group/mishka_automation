@@ -535,7 +535,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     |> listed()
   end
 
-  defp path_error([root | _], _path, _step, _by_id) when root in ["input", "trigger"], do: nil
+  defp path_error(["input" | _], _path, _step, _by_id), do: nil
   defp path_error(["steps", id | _], _path, _step, by_id) when is_map_key(by_id, id), do: nil
 
   defp path_error(["steps", id | _], _path, step, _by_id),
@@ -546,7 +546,10 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp path_error(_parts, path, step, _by_id) do
     message =
-      gettext("A rule reads %{path}; a path starts with input, trigger or steps.", path: path)
+      gettext(
+        "A rule reads %{path}; a path starts with input, which holds what the trigger brought, or steps.",
+        path: path
+      )
 
     error(:steps, message, step: step.id)
   end

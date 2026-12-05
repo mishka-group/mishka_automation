@@ -183,6 +183,21 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
              Definition.builder(definition(%{"steps" => [fetch(), outside, ask()]}))
   end
 
+  test "a condition rule reads the trigger's data as input, the only root a run holds for it" do
+    by_input =
+      put_in(check(), ["settings", "rules"], [%{"path" => "input.title", "op" => "empty"}])
+
+    assert {:ok, _} = Definition.builder(definition(%{"steps" => [fetch(), by_input, ask()]}))
+
+    by_trigger =
+      put_in(check(), ["settings", "rules"], [%{"path" => "trigger.title", "op" => "empty"}])
+
+    assert {:error, [%{step: "check", message: message}]} =
+             Definition.builder(definition(%{"steps" => [fetch(), by_trigger, ask()]}))
+
+    assert message =~ "input"
+  end
+
   test "checks the trigger by its type" do
     for {trigger, ok?} <- [
           {%{"type" => "manual"}, true},
