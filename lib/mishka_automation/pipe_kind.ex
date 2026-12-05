@@ -26,6 +26,7 @@ defmodule MishkaAutomation.PipeKind do
     * `:outcomes`: the outcomes of its group's last step, `"error"` among them.
     * `:failures`: those of them that mean it did not go well (`MishkaAutomation.StepType.failures/1`).
     * `:labels`: the words of each outcome, by its name, for a badge ("If approved").
+    * `:step_ids`: the ids of the draft's steps, for a kind that reads a condition.
     * `:document`, `:site_id` and `:actor`, for a plugin kind that reads more.
   """
 
@@ -38,6 +39,7 @@ defmodule MishkaAutomation.PipeKind do
           optional(:outcomes) => [String.t()],
           optional(:failures) => [String.t()],
           optional(:labels) => %{String.t() => String.t()},
+          optional(:step_ids) => [String.t()],
           optional(:document) => map(),
           optional(:site_id) => String.t() | nil,
           optional(:actor) => map() | nil
