@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.PutOwner do
   @moduledoc """
   The owner a new workflow is given (`owner_id`), in place of the person who makes it. The owner
   hears about its failures and may change it, so they must hold a role in its project; anyone
-  else is refused.
+  else is refused. A master, who manages every site's workflows, may give it to anyone of its site
+  or to a master.
   """
 
   use Ash.Resource.Change
@@ -32,7 +33,8 @@ defmodule MishkaAutomation.Resources.Changes.PutOwner do
       |> Ash.Query.filter(project_id == ^project_id and user_id == ^owner_id)
       |> Ash.exists?(tenant: changeset.tenant, authorize?: false)
 
-    case member? or owner_id == (context.actor && context.actor.id) do
+    case member? or owner_id == (context.actor && context.actor.id) or
+           master_gives?(context.actor, owner_id, changeset.tenant) do
       true ->
         Changeset.force_change_attribute(changeset, :owner_id, owner_id)
 
@@ -43,4 +45,12 @@ defmodule MishkaAutomation.Resources.Changes.PutOwner do
         )
     end
   end
+
+  defp master_gives?(%{site_id: nil, id: id}, owner_id, tenant) when is_binary(id) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(id == ^owner_id and (site_id == ^tenant or is_nil(site_id)))
+    |> Ash.exists?(authorize?: false)
+  end
+
+  defp master_gives?(_actor, _owner_id, _tenant), do: false
 end

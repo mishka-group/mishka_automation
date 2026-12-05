@@ -789,30 +789,6 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         |> new_window()
         |> pick_site(ctx.site)
         |> pick_project(ctx.project)
-        |> go_to("trust")
-
-      for level <- ~w(3 4),
-          do: assert(has_element?(view, "input[name='form[level]'][value='#{level}'][disabled]"))
-
-      refute has_element?(view, "input[name='form[level]'][value='2'][disabled]")
-
-      view
-      |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => %{"name" => "Level two", "level" => "2"}})
-
-      assert [%{level: 2}] =
-               Workflow
-               |> Ash.Query.filter_input(%{name: "Level two"})
-               |> Ash.read!(opts(ctx))
-    end
-
-    test "a signal's name starts empty with an example to follow, so what is typed is all it holds",
-         ctx do
-      view =
-        ctx.conn
-        |> new_window()
-        |> pick_site(ctx.site)
-        |> pick_project(ctx.project)
         |> go_to("trigger")
 
       view
@@ -832,6 +808,43 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                Workflow
                |> Ash.Query.filter_input(%{name: "On deploy"})
                |> Ash.read!(opts(ctx))
+    end
+
+    test "levels 3 and 4 are shown but closed, and level 2 can be picked", ctx do
+      view =
+        ctx.conn
+        |> new_window()
+        |> pick_site(ctx.site)
+        |> pick_project(ctx.project)
+        |> go_to("trust")
+
+      for level <- ~w(3 4),
+          do: assert(has_element?(view, "input[name='form[level]'][value='#{level}'][disabled]"))
+
+      refute has_element?(view, "input[name='form[level]'][value='2'][disabled]")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "Level two", "level" => "2"}})
+
+      assert [%{level: 2}] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Level two"})
+               |> Ash.read!(opts(ctx))
+    end
+
+    test "the window's body keeps one height on every tab, so its footer stays put", ctx do
+      view = new_window(ctx.conn)
+
+      for step <- ~w(start basics trigger trust people) do
+        go_to(view, step)
+
+        assert view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("#new-workflow-window [class*='sm:h-[min(460px']")
+               |> Enum.count() == 1
+      end
     end
 
     test "who owns it and who answers its cards search the site's people, many answerers at once",
@@ -860,6 +873,40 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                "#new-workflow-form-0-field-answered_by",
                to_string(stranger.email)
              )
+    end
+
+    test "a master in one site reads the owner as an email, and finds that site's people and the masters",
+         ctx do
+      boss =
+        MishkaCmsCore.Accounts.User
+        |> Ash.Query.filter_input(%{email: "boss@example.com"})
+        |> Ash.read_one!(authorize?: false)
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(boss, ctx.site.id)
+      chief = create_user!(email: "chief@example.com")
+      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+
+      stranger =
+        create_user!(site_id: create_site!(name: "elsewhere").id, email: "mate@else.test")
+
+      view = ctx.conn |> new_window() |> go_to("people")
+      owner = "#new-workflow-form-0-field-owner_id"
+
+      assert has_element?(view, owner <> " input[name=owner_id][value='#{boss.id}']")
+
+      assert has_element?(
+               view,
+               owner <> " input[name=_search_owner_id][value='boss@example.com']"
+             )
+
+      for {typed, found} <- [{"mate", mate}, {"chief", chief}] do
+        view
+        |> element("[id^=search-select-new-workflow-form][id$=-owner_id]")
+        |> render_hook("relation_search", %{"filter" => "owner_id", "value" => typed})
+
+        assert has_element?(view, owner, to_string(found.email))
+        refute has_element?(view, owner, to_string(stranger.email))
+      end
     end
   end
 

@@ -13,18 +13,22 @@ defmodule MishkaAutomationWeb.Pickers do
         display_field :email
         search_field :email
         mode :search
+        load_action :picker_read
         load &MishkaAutomationWeb.Pickers.people/2
       end
 
-  gervaz reads a picker's options without policies, so the scope here is the read's filter:
+  gervaz reads a picker's options without policies, so the scope here is the read's filter. A
+  picker of people reads `MishkaCmsCore.Accounts.User`'s `:picker_read`, which no tenant narrows,
+  so it can offer a master beside the site's people:
 
     * the site the form works in is `site_id/1`: the Site picked in a master's form (a `:relation`
       field `site_id`, restricted to masters), else the one the page put in `defaults`
       (`site_id`), else the person's own site. No site reads nothing;
-    * `people/2`: the accounts of that site, and the person on the page;
+    * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
-    * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`);
+    * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
+      its owner now; `people/2` for a master;
     * `newcomers/2`: the site's people who hold no role in that project yet;
     * `sites/2`: the active sites, for a master's Site field.
 
@@ -55,35 +59,57 @@ defmodule MishkaAutomationWeb.Pickers do
   defp own_site(%{site_id: site_id}), do: site_id
   defp own_site(_nobody), do: nil
 
-  @doc "A picker of people: the accounts of the form's site and the person on the page, by email."
+  @doc """
+  A picker of people: the accounts of the form's site and the person on the page, and for a master
+  the masters too (they belong to no site), by email. Before a master picks a site it offers the
+  person on the page and the masters, so the owner the form starts with reads as an email.
+  """
   @spec people(Ash.Query.t(), map()) :: Ash.Query.t()
   def people(query, state) do
     me = user_id(state)
+    masters? = master?(state)
 
-    case site_id(state) do
-      nil ->
-        Ash.Query.filter(query, false)
+    filtered =
+      case site_id(state) do
+        nil ->
+          Ash.Query.filter(query, id == ^me or (^masters? and is_nil(site_id)))
 
-      site_id ->
-        query
-        |> Ash.Query.filter(site_id == ^site_id or id == ^me)
-        |> Ash.Query.sort(email: :asc, id: :asc)
-    end
+        site_id ->
+          Ash.Query.filter(
+            query,
+            site_id == ^site_id or id == ^me or (^masters? and is_nil(site_id))
+          )
+      end
+
+    Ash.Query.sort(filtered, email: :asc, id: :asc)
   end
 
-  @doc "A picker of the form's project's people (`defaults`, `project_id`), by email."
+  @doc """
+  A picker of a workflow's owner: the people who hold a role in the form's project (`defaults`,
+  `project_id`) and the owner it has now (`defaults`, `owner_id`); for a master, who may give it to
+  anyone, `people/2`.
+  """
   @spec members(Ash.Query.t(), map()) :: Ash.Query.t()
   def members(query, state) do
-    case member_ids(state) do
-      [] ->
+    owner = state |> Map.get(:defaults, %{}) |> value(:owner_id)
+
+    case {master?(state), Enum.reject([owner | member_ids(state)], &is_nil/1)} do
+      {true, _user_ids} ->
+        people(query, state)
+
+      {false, []} ->
         Ash.Query.filter(query, false)
 
-      user_ids ->
+      {false, user_ids} ->
         query
         |> Ash.Query.filter(id in ^user_ids)
         |> Ash.Query.sort(email: :asc, id: :asc)
     end
   end
+
+  defp master?(%{master_user?: true}), do: true
+  defp master?(%{current_user: user}), do: MishkaCmsCore.Accounts.AdminSite.master?(user)
+  defp master?(_state), do: false
 
   @doc """
   A picker of the people a project may take: the accounts of the form's site that hold no role in

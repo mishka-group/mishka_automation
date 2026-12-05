@@ -741,7 +741,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           display_field &WorkflowParts.email/1
           search_field :email
           mode :search
-          load_action :read
+          load_action :picker_read
           depends_on :site_id
           load &Pickers.people/2
 
@@ -762,7 +762,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           display_field &WorkflowParts.email/1
           search_field :email
           mode :search_multi
-          load_action :read
+          load_action :picker_read
           depends_on :site_id
           load &Pickers.people/2
 

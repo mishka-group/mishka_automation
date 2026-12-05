@@ -124,7 +124,7 @@ defmodule MishkaAutomation.Workflow.SettingsForm do
           display_field &WorkflowParts.email/1
           search_field :email
           mode :search
-          load_action :read
+          load_action :picker_read
           load &Pickers.members/2
 
           ui do
