@@ -310,7 +310,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert {:ops, ops, "Fixed: capped a loop at 2"} =
              Audit.fix("loop_cap", "cap", [{:edge, edge}], doc, ctx(ctx))
 
-    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "loop_cap") == []
+    fixed = applied(doc, ops)
+    assert ruled(Audit.findings(fixed, ctx(ctx)), "loop_cap") == []
+
+    assert %{label: "Go back, max 2", max_visits: 2, data: %{"kind" => "loop"}} =
+             Enum.find(fixed.edges, &(&1.id == edge))
   end
 
   test "a question with no field gets an answer field", ctx do

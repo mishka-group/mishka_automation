@@ -605,16 +605,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     {:ops, ops, label}
   end
 
-  defp fixed("loop_cap", "cap", found, _document, _ctx) do
+  defp fixed("loop_cap", "cap", found, document, ctx) do
     cap = loop_cap()
-
-    ops =
-      Enum.flat_map(found, fn %{edge: edge} ->
-        [
-          %{kind: :set_edge, id: edge, item: %{"max_visits" => cap, "tone" => "loop"}},
-          %{kind: :set_data, id: edge, path: ["kind"], value: "loop"}
-        ]
-      end)
+    ops = Enum.flat_map(found, &loop_ops(document, &1.edge, %{"max_visits" => cap}, ctx))
 
     label =
       ngettext(
@@ -683,14 +676,31 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         ops
 
       {:error, _loop} ->
+        loop_ops(document, id, %{}, ctx)
+    end
+  end
+
+  defp always_ops(_document, _gone, _ctx), do: []
+
+  # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
+  # tone and the words on its badge change together; a cap the kind refuses is set as it is.
+  defp loop_ops(document, id, params, ctx) do
+    case Document.convert(document, id, "loop", params, fix_extra(ctx)) do
+      {:ops, ops, _words} ->
+        ops
+
+      {:error, _refused} ->
         [
+          %{
+            kind: :set_edge,
+            id: id,
+            item: %{"max_visits" => params["max_visits"] || loop_cap(), "tone" => "loop"}
+          },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
           %{kind: :set_data, id: id, path: ["kind"], value: "loop"}
         ]
     end
   end
-
-  defp always_ops(_document, _gone, _ctx), do: []
 
   defp fix_extra(ctx), do: %{actor: ctx[:actor], workflow_id: ctx[:id]}
 
