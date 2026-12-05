@@ -52,4 +52,11 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
 
     refute render_component(&Nodes.pipe_label/1, edge: plain, selected?: false) =~ "Always"
   end
+
+  test "a step's face on a Layers row leaves its run dot to the row, the card keeps it" do
+    node = %MishkaCmsBuilder.Graph.Node{id: "wait", type: "delay", label: "Wait", data: %{}}
+
+    assert render_component(&Nodes.step/1, node: node) =~ "automation-step-dot"
+    refute render_component(&Nodes.step/1, node: node, tree?: true) =~ "automation-step-dot"
+  end
 end
