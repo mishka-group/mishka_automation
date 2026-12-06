@@ -96,3 +96,7 @@
 - Each tab keeps its own chosen part, view and zoom; a workflow left open in the editor takes the draft someone saved after it, with Undo bringing the unsaved one back.
 - The editor reads the stage once per save, off the page; an extension's pipe kind item is hidden on a pipe that is its kind already.
 - Every plugin kind (group modes, join rules, failure rules, fallbacks, step families, card classes, connection kinds, trigger types, pipe kinds, templates) is a guarded_struct contract (`GuardedStruct.Contract`): a plugin is `use Kind, key: ..., label: ...`, its values are checked when it compiles, and `info/0` returns them with the text translated.
+- A plugin is handed its kind's core modules and answers the list to use, so it can replace a core module (same key) or drop one; `Plugins.values/1` and `Plugins.key/1` read a module's values with no gettext, for lookups.
+- The key, label, summary and settings every plugin declares come from one Spark fragment (`MishkaAutomation.Fragments.Plugin`).
+- A template's need is either a connection (with its kind) or an extension (with its app), each shape checked when the template compiles.
+- Signing a request with a connection is the `:sign` action of `MishkaAutomation.Connection` (`MishkaAutomation.sign_connection/4`), and the connections a step may send are its `:sendable` read; `MishkaAutomation.Connections` is gone.

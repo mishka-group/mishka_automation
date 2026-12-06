@@ -12,7 +12,7 @@ defmodule MishkaAutomation.ConnectionTest do
   # One test registers a plugin on a global event.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{Connection, Connections, Plugins}
+  alias MishkaAutomation.{Connection, Plugins}
   alias MishkaAutomationWeb.Settings.Parts
   alias MishkaCmsCore.Sidebar.Counts
   alias MishkaCmsCore.Test.Installer
@@ -151,10 +151,8 @@ defmodule MishkaAutomation.ConnectionTest do
     assert {:ok, connection} = create(ctx, %{name: "Signed", kind: "test_extension.signed"})
     assert connection.options == %{}
 
-    assert Connections.choices(ctx.site.id, ctx.admin) == [
-             {"Signed", "Signed"},
-             {"Warehouse API", "Warehouse API"}
-           ]
+    sendable = MishkaAutomation.list_sendable_connections!(tenant: ctx.site.id, actor: ctx.admin)
+    assert Enum.map(sendable, &to_string(&1.name)) == ["Signed", "Warehouse API"]
   end
 
   test "the Settings menu reads the count from memory, put on every create and remove", ctx do

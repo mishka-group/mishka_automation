@@ -190,11 +190,15 @@ defmodule MishkaAutomation.Plugins do
   defp implements?(_module, _behaviour), do: false
 
   @doc """
-  The key of a module of any kind, read from the values it declared (no gettext runs, so
-  matching modules by key stays cheap).
+  The values a module of any kind declared, as written: no gettext runs, so code that only reads
+  a key, a flag or a settings module stays cheap. A page that shows its words calls `info/0`.
   """
+  @spec values(module()) :: struct()
+  def values(module), do: module.__contract_values__()
+
+  @doc "The key of a module of any kind (`values/1`)."
   @spec key(module()) :: String.t()
-  def key(module), do: module.__contract_values__().key
+  def key(module), do: values(module).key
 
   @doc "The module of `kind` with `key`, after the kind's plugins had their say."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error

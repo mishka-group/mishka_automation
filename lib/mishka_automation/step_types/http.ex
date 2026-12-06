@@ -11,7 +11,7 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   A step that signs in names a `connection` of its site (`MishkaAutomation.Connection`): its `url`
   may then be only a path under the connection's address (`/orders`), and the headers the
-  connection's kind adds are put on the request while it runs (`MishkaAutomation.Connections.sign/3`),
+  connection's kind adds are put on the request while it runs (`MishkaAutomation.sign_connection/4`),
   never into the settings, the step's log or its output. A header whose name reads like a secret
   (`Authorization`, `X-Api-Key`, a token, a cookie) is refused in the settings: it belongs in a
   connection. The builder's Setup offers the site's connections by name (`setup_keys/1`).
@@ -24,7 +24,6 @@ defmodule MishkaAutomation.StepTypes.Http do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepTypes.Http.Settings
 
-  alias MishkaAutomation.Connections
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepTypes.Net
 
@@ -199,12 +198,12 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   @doc """
   The Setup's keys in the builder: the settings' own, with Connection a choice of the site's
-  connections that may be sent (`MishkaAutomation.Connections.choices/2`), first.
+  connections that may be sent (`MishkaAutomation.list_sendable_connections/1`), first.
   """
   @impl MishkaAutomation.StepType
   @spec setup_keys(map()) :: [keyword()]
   def setup_keys(context) do
-    choices = Connections.choices(context[:site_id], context[:actor])
+    choices = sendable(context[:site_id], context[:actor])
 
     connection = [
       name: :connection,
@@ -219,6 +218,14 @@ defmodule MishkaAutomation.StepTypes.Http do
       |> Enum.reject(&(&1[:name] == :connection))
 
     [connection | rest]
+  end
+
+  defp sendable(nil, _actor), do: []
+
+  defp sendable(site_id, actor) do
+    [tenant: site_id, actor: actor]
+    |> MishkaAutomation.list_sendable_connections!()
+    |> Enum.map(&{to_string(&1.name), to_string(&1.name)})
   end
 
   @impl Jido.Action
@@ -236,13 +243,13 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   defp send_request(request, %{connection: name} = settings, context)
        when is_binary(name) and name != "" do
-    case Connections.sign(context[:run_id], name, request.url) do
-      {:ok, %{url: url, headers: signed}, connection} ->
+    case MishkaAutomation.sign_connection(context[:run_id], name, request.url, authorize?: false) do
+      {:ok, %{url: url, headers: signed, connection: connection}} ->
         response = Net.request(%{request | url: url, headers: Map.merge(request.headers, signed)})
-        Connections.used(connection, status(response))
+        used(connection, status(response))
         answered(response, settings.expect_status)
 
-      {:error, sentence} ->
+      {:error, %Ash.Error.Invalid{errors: [%{message: sentence} | _]}} ->
         {:error, sentence}
     end
   end
@@ -251,6 +258,13 @@ defmodule MishkaAutomation.StepTypes.Http do
     request
     |> Net.request()
     |> answered(settings.expect_status)
+  end
+
+  defp used(connection, status) do
+    MishkaAutomation.connection_used!(connection, status in [401, 403],
+      tenant: connection.site_id,
+      authorize?: false
+    )
   end
 
   defp status({:ok, %{status: status}}), do: status

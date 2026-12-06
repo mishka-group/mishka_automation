@@ -49,6 +49,14 @@ defmodule MishkaAutomation.ConnectionKind do
              doc:
                "The headers it adds to one request, from its built settings and its opened secret."
   end
+
+  @doc "The keys of the kinds a step may send, after the kind's plugins had their say."
+  @spec sent_keys() :: [String.t()]
+  def sent_keys do
+    for module <- MishkaAutomation.Plugins.all(:connection_kinds),
+        MishkaAutomation.Plugins.values(module).sends?,
+        do: MishkaAutomation.Plugins.key(module)
+  end
 end
 
 defmodule MishkaAutomation.ConnectionKinds.ApiKey do

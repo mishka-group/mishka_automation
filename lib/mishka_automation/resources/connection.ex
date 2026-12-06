@@ -45,6 +45,8 @@ defmodule MishkaAutomation.Connection do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Changes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -114,6 +116,27 @@ defmodule MishkaAutomation.Connection do
       primary? true
     end
 
+    read :sendable do
+      description "The connections a step may send, by name: of a kind that is sent."
+
+      prepare fn query, _context ->
+        query
+        |> Ash.Query.filter(kind in ^MishkaAutomation.ConnectionKind.sent_keys())
+        |> Ash.Query.sort(name: :asc)
+        |> Ash.Query.select([:name])
+      end
+    end
+
+    action :sign, :map do
+      description "A running step's request, signed with the connection of its run's site named `name`."
+
+      argument :run_id, :uuid, allow_nil?: false
+      argument :name, :string, allow_nil?: false
+      argument :url, :string
+
+      run MishkaAutomation.Resources.Actions.Sign
+    end
+
     update :used do
       description "The engine writes the last use, and whether the other side refused it."
       require_atomic? false
@@ -132,7 +155,7 @@ defmodule MishkaAutomation.Connection do
   end
 
   policies do
-    policy action(:used) do
+    policy action([:used, :sign]) do
       forbid_if always()
     end
 

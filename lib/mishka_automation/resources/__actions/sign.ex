@@ -2,84 +2,61 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Connections do
+defmodule MishkaAutomation.Resources.Actions.Sign do
   @moduledoc """
-  The one place a connection's secret is sealed and opened (`MishkaAutomation.Connection`).
+  The `:sign` action of `MishkaAutomation.Connection`, and the one place a connection's secret is
+  sealed and opened.
 
     * `seal/1` seals a secret with the core's `MishkaCmsCore.Settings.seal/2`, the way a `:secret`
-      setting is kept, under the connections' own purpose. Rotating `secret_key_base` makes saved
-      secrets unreadable; they are typed again.
-    * `sign/3` is called by a step while it runs, and only then: it finds the run's connection by
-      its name, checks it may be used (not paused, not ended, of a kind that is sent, the request
-      going to its own host) and answers the request's address and the headers its kind adds. What
-      it answers goes on that one request; it is never written to a row, a line or a page.
-    * `used/2` writes down, after the request, when it was used and whether the other side
-      refused it (401 or 403), which the Settings part shows as its health.
+      setting is kept, under the connections' own purpose
+      (`MishkaAutomation.Resources.Changes.ConnectionSetup` calls it). Rotating `secret_key_base`
+      makes saved secrets unreadable; they are typed again.
+    * The action is run by a step while it runs, and only then (`MishkaAutomation.sign_connection/4`):
+      it finds the run's connection by its `name`, checks it may be used (not paused, not ended, of
+      a kind that is sent, the request going to its own host) and answers `%{url:, headers:,
+      connection:}`, the request's address and the headers its kind adds. What it answers goes on
+      that one request; it is never written to a row, a line or a page. A refusal is an
+      `Ash.Error.Invalid` whose message is the sentence a person reads.
 
-  A sandbox run never reaches `sign/3`: `MishkaAutomation.Engine.Sandbox` answers in place of a
-  step with an outside effect, so a recorded call opens no secret.
+  A sandbox run never reaches it: `MishkaAutomation.Engine.Sandbox` answers in place of a step
+  with an outside effect, so a recorded call opens no secret.
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_connection, :opened]` each time a step opens a secret, with
       `:site_id`, `:run_id` and `:connection` (its name, never the secret).
-    * `[:mishka_cms, :automation_connection, :refused]` when `sign/3` refuses, with `:site_id`,
+    * `[:mishka_cms, :automation_connection, :refused]` when it refuses, with `:site_id`,
       `:run_id`, `:connection` and `:why` (`:missing`, `:paused`, `:ended`, `:not_sent`,
       `:other_host`, `:unreadable`).
   """
 
+  use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.{Connection, Plugins, Run}
 
   @salt "mishka automation connection"
-
-  @typedoc "What a step sends with a connection: the full address and the headers its kind adds."
-  @type signed :: %{url: String.t(), headers: %{optional(String.t()) => String.t()}}
 
   @doc "`secret` sealed for a connection's row (`MishkaCmsCore.Settings.seal/2`, under its own purpose)."
   @spec seal(String.t()) :: String.t()
   def seal(secret) when is_binary(secret), do: MishkaCmsCore.Settings.seal(secret, @salt)
 
-  @doc """
-  The names of the connections of `site_id` a step may send, for the builder's picker, as
-  `{name, name}`; read as `actor`.
-  """
-  @spec choices(String.t() | nil, map() | nil) :: [{String.t(), String.t()}]
-  def choices(nil, _actor), do: []
-
-  def choices(site_id, actor) do
-    sent = for info <- Plugins.infos(:connection_kinds), info.module.info().sends?, do: info.key
-
-    Connection
-    |> Ash.Query.filter(kind in ^sent)
-    |> Ash.Query.sort(name: :asc)
-    |> Ash.Query.select([:name])
-    |> Ash.read!(tenant: site_id, actor: actor)
-    |> Enum.map(&{to_string(&1.name), to_string(&1.name)})
-  end
-
-  @doc """
-  The address and headers of a request a step of the run `run_id` sends with the connection
-  `name` to `url` (a full address on the connection's host, or a path under its `base_url`), or
-  the sentence that says why it may not.
-  """
-  @spec sign(String.t(), String.t(), String.t() | nil) ::
-          {:ok, signed(), Connection.t()} | {:error, String.t()}
-  def sign(run_id, name, url) do
+  @impl Ash.Resource.Actions.Implementation
+  def run(%{arguments: %{run_id: run_id, name: name} = arguments}, _opts, _context) do
     {:ok, run} = Ash.get(Run, run_id, action: :read_any, authorize?: false)
     meta = %{site_id: run.site_id, run_id: run_id, connection: name}
 
     with {:ok, connection} <- found(run.site_id, name),
          {:ok, kind} <- usable(connection),
-         {:ok, address} <- address(connection, url),
+         {:ok, address} <- address(connection, arguments[:url]),
          {:ok, secret} <- opened(connection) do
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
+      headers = kind.headers(settings(kind, connection), secret)
 
-      {:ok, %{url: address, headers: kind.headers(settings(kind, connection), secret)},
-       connection}
+      {:ok, %{url: address, headers: headers, connection: connection}}
     else
       {:error, why, sentence} ->
         :telemetry.execute(
@@ -88,18 +65,8 @@ defmodule MishkaAutomation.Connections do
           Map.put(meta, :why, why)
         )
 
-        {:error, sentence}
+        {:error, InvalidArgument.exception(field: :name, message: sentence)}
     end
-  end
-
-  @doc "Writes down that `connection` was used, refused when the other side answered `status` 401 or 403."
-  @spec used(Connection.t(), integer() | nil) :: :ok
-  def used(connection, status) do
-    connection
-    |> Ash.Changeset.for_update(:used, %{refused: status in [401, 403]}, authorize?: false)
-    |> Ash.update!(tenant: connection.site_id, authorize?: false)
-
-    :ok
   end
 
   defp found(site_id, name) do
@@ -132,7 +99,7 @@ defmodule MishkaAutomation.Connections do
 
     case Plugins.fetch(:connection_kinds, key) do
       {:ok, kind} ->
-        sent(kind, kind.info().sends?, name)
+        sent(kind, Plugins.values(kind).sends?, name)
 
       :error ->
         {:error, :not_sent,
@@ -188,7 +155,7 @@ defmodule MishkaAutomation.Connections do
   end
 
   defp settings(kind, connection) do
-    case kind.info().settings do
+    case Plugins.values(kind).settings do
       nil ->
         nil
 

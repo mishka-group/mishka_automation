@@ -136,6 +136,9 @@ defmodule MishkaAutomation do
       define :list_connections, action: :read
       define :update_connection, action: :update
       define :destroy_connection, action: :destroy
+      define :list_sendable_connections, action: :sendable
+      define :sign_connection, action: :sign, args: [:run_id, :name, :url]
+      define :connection_used, action: :used, args: [:refused]
     end
 
     resource MishkaAutomation.StepTypeSwitch do
