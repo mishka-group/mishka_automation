@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Engine.SlicesTest do
   defp start!(ctx, step) do
     draft = %{
       "meta" => %{"name" => "Slices"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         Map.merge(

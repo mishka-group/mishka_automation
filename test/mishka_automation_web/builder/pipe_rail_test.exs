@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "pause", "name" => "Pause", "x" => 40, "y" => 40},
       %{"key" => "call", "name" => "Call", "x" => 420, "y" => 40}

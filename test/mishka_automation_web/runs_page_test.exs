@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   @path "/admin/dashboard/automation/runs"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

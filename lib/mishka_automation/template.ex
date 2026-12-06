@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Template do
         def sample_input, do: %{"post" => gettext("A sample post")}
 
         @impl true
-        def draft(answers), do: %{"meta" => ..., "trigger" => ..., "groups" => ..., "steps" => ...}
+        def draft(answers), do: %{"meta" => ..., "triggers" => [...], "groups" => ..., "steps" => ...}
       end
 
   The values are checked when the template compiles, and its text (label, summary, group, source

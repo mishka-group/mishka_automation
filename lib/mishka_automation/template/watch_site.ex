@@ -70,10 +70,12 @@ defmodule MishkaAutomation.Template.WatchSite do
 
     %{
       "meta" => %{"name" => info.label, "description" => info.summary},
-      "trigger" => %{
-        "type" => "schedule",
-        "settings" => %{"cron" => "*/15 * * * *", "timezone" => "Etc/UTC"}
-      },
+      "triggers" => [
+        %{
+          "type" => "schedule",
+          "settings" => %{"cron" => "*/15 * * * *", "timezone" => "Etc/UTC"}
+        }
+      ],
       "groups" => [
         %{"key" => "watch", "name" => gettext("Check the site"), "x" => 0, "y" => 0},
         %{"key" => "tell", "name" => gettext("Tell a person"), "x" => 360, "y" => 0}

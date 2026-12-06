@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Workflow.GroupRulesTest do
   defp draft(rules, limits \\ %{}) do
     %{
       "meta" => %{"name" => "Rules"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => limits,
       "groups" => [
         %{

@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   defp card!(ctx, steps, paths, limits \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Cards"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => limits,
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),

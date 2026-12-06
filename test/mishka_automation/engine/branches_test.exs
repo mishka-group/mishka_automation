@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
   defp workflow!(ctx, group, steps, last \\ nil) do
     draft = %{
       "meta" => %{"name" => "Groups"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{"key" => "before", "name" => "Before"},
         group,

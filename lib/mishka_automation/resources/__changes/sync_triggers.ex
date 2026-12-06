@@ -4,11 +4,14 @@
 
 defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
   @moduledoc """
-  As a workflow goes live (`:publish`, `:restore`), its builder row follows its draft's trigger
-  card (`card/1`), in the same transaction: made the first time (`MishkaAutomation.Trigger :sync`),
-  then its type and settings follow the card (`:follow`); its switch, secret and times stay. A
-  card of a type that is not installed (a chat message while chat is off) hides the row. A publish
-  that cannot keep its trigger is refused.
+  As a workflow goes live (`:publish`, `:restore`), its builder rows follow its draft's triggers
+  (`starts/1`), in the same transaction: one row per start, known by `start_key`, the group the
+  trigger starts in (the main one's, when it names none, is the draft's start group,
+  `MishkaAutomation.Workflow.Draft.start_group/1`). A row is made the first time
+  (`MishkaAutomation.Trigger :sync`), then its type and settings follow its trigger (`:follow`);
+  its switch, secret and times stay. A trigger of a type that is not installed (a chat message
+  while chat is off) hides its row, and a start that left the draft gets `removed_at`. A publish
+  that cannot keep its triggers is refused.
   """
 
   use Ash.Resource.Change
@@ -17,6 +20,7 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
 
   alias Ash.Changeset
   alias MishkaAutomation.{Plugins, Trigger}
+  alias MishkaAutomation.Workflow.Draft
 
   @engine %{private: %{ash_oban?: true}}
 
@@ -30,19 +34,45 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
     end)
   end
 
-  @doc "The trigger card a draft keeps, or a trigger by hand when it keeps none."
+  @doc "The main trigger a draft keeps, the first of its `triggers`, or a trigger by hand when it keeps none."
   @spec card(map() | nil) :: map()
-  def card(%{"trigger" => %{"type" => type} = trigger}) when is_binary(type), do: trigger
+  def card(%{"triggers" => [%{"type" => type} = trigger | _]}) when is_binary(type), do: trigger
   def card(_draft), do: %{"type" => "manual"}
 
-  defp sync(workflow) do
-    card = card(workflow.draft)
+  @doc """
+  Each trigger a draft keeps with the key of the group it starts in, the main one first: its own
+  `group`, or for the main one without it the draft's start group. A draft that keeps none starts
+  by hand.
+  """
+  @spec starts(map() | nil) :: [{String.t() | nil, map()}]
+  def starts(%{"triggers" => [%{"type" => type} = main | others]} = draft) when is_binary(type) do
+    main_key = main["group"] || Draft.start_group(draft["groups"] || [])
+    [{main_key, main} | Enum.map(others, &{&1["group"], &1})]
+  end
 
-    row =
+  def starts(draft), do: [{Draft.start_group((draft || %{})["groups"] || []), card(draft)}]
+
+  defp sync(workflow) do
+    starts = starts(workflow.draft)
+
+    rows =
       Trigger
       |> Ash.Query.filter(workflow_id == ^workflow.id and from_draft == true)
-      |> Ash.read_one!(tenant: workflow.site_id, authorize?: false)
+      |> Ash.read!(tenant: workflow.site_id, authorize?: false)
 
+    by_key = Map.new(rows, &{&1.start_key, &1})
+    kept = MapSet.new(starts, &elem(&1, 0))
+
+    left =
+      for row <- rows, is_nil(row.removed_at), not MapSet.member?(kept, row.start_key), do: row
+
+    starts
+    |> Enum.map(fn {key, card} -> {key, card, by_key[key]} end)
+    |> Enum.reduce_while(:ok, fn start, :ok -> start |> sync_start(workflow) |> next() end)
+    |> remove(left)
+  end
+
+  defp sync_start({key, card, row}, workflow) do
     case {Plugins.fetch(:trigger_types, card["type"]), row} do
       {:error, nil} ->
         :ok
@@ -58,7 +88,8 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
             workflow_id: workflow.id,
             type: card["type"],
             settings: card["settings"] || %{},
-            from_draft: true
+            from_draft: true,
+            start_key: key
           },
           tenant: workflow.site_id,
           context: @engine
@@ -70,6 +101,19 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
         follow(row, %{type: card["type"], settings: card["settings"] || %{}, removed_at: nil})
     end
   end
+
+  defp remove(:ok, rows) do
+    Enum.reduce_while(rows, :ok, fn row, :ok ->
+      row
+      |> follow(%{type: row.type, settings: row.settings, removed_at: DateTime.utc_now()})
+      |> next()
+    end)
+  end
+
+  defp remove(error, _rows), do: error
+
+  defp next(:ok), do: {:cont, :ok}
+  defp next(error), do: {:halt, error}
 
   defp follow(row, attributes) do
     row

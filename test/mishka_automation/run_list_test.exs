@@ -14,7 +14,7 @@ defmodule MishkaAutomation.RunListTest do
   alias MishkaAutomation.Run.List, as: RunList
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "steps" => [
       %{
         "id" => "wait",

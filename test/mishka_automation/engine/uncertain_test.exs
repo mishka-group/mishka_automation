@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
     draft = %{
       "meta" => %{"name" => "Risky"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [step]
     }

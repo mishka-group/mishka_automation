@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
   defp draft(groups, steps, pipes \\ []) do
     %{
       "meta" => %{"name" => "Publish a post"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps,
       "pipes" => pipes

@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
   alias MishkaCmsBuilder.DocumentSession
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

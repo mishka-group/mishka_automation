@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Test.Templates.Ping do
   def draft(answers) do
     %{
       "meta" => %{"name" => info().label},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

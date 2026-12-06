@@ -16,7 +16,7 @@ defmodule MishkaAutomation.PeopleTest do
   alias MishkaCmsCore.Accounts.AdminSite
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "steps" => [
       %{
         "id" => "wait",

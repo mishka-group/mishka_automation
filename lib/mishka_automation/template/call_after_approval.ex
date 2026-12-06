@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Template.CallAfterApproval do
 
     %{
       "meta" => %{"name" => info.label, "description" => info.summary},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "inputs" => %{
         "fields" => [
           %{

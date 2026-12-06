@@ -5,13 +5,15 @@
 defmodule MishkaAutomationWeb.Builder.TriggerPart do
   @moduledoc """
   How a workflow starts, as its own part on the builder's canvas (#33): the first card of the first
-  group, drawn in the Triggers colour ("A URL arrives" in the design). It is the draft's `trigger`
-  (`MishkaAutomation.Workflow.Trigger`), never a step: the engine never runs it, it has no status of
-  its own, and it cannot be moved, removed or renamed by hand.
+  group, drawn in the Triggers colour ("A URL arrives" in the design). It is the draft's main
+  trigger, the first of its `triggers` (`MishkaAutomation.Workflow.Trigger`), never a step: the
+  engine never runs it, it has no status of its own, and it cannot be moved, removed or renamed by
+  hand.
 
   On the builder's graph it is a node with the id `"trigger"` and the type `"trigger"`, whose
-  `data` holds the trigger as the draft keeps it (`%{"trigger" => %{"type", "settings"}}`);
-  `MishkaAutomationWeb.Builder.Document` puts it there on load and takes it out on save. The
+  `data` holds that trigger as the draft keeps it, under `"trigger"`
+  (`%{"trigger" => %{"type", "settings"}}`); `MishkaAutomationWeb.Builder.Document` puts it there
+  on load and takes it out on save. The
   library's Triggers family (`entries/0`) sets it: pressing "Schedule" makes the trigger a schedule
   as one undo step (`MishkaCmsCore.Builder.Kind.Document`'s `{:ops, ops, label}`), and the Step tab
   sets up what it starts on ("Starts as").
@@ -35,9 +37,11 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   def trigger?(%{"type" => @id}), do: true
   def trigger?(_node), do: false
 
-  @doc "The trigger a draft keeps, or a trigger by hand when it keeps none."
+  @doc "The main trigger a draft keeps, the first of its `triggers`, or a trigger by hand when it keeps none."
   @spec of_draft(map()) :: map()
-  def of_draft(%{"trigger" => %{"type" => type} = trigger}) when is_binary(type), do: trigger
+  def of_draft(%{"triggers" => [%{"type" => type} = trigger | _]}) when is_binary(type),
+    do: trigger
+
   def of_draft(_draft), do: %{"type" => "manual"}
 
   @doc """
@@ -75,7 +79,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
   def of_node(node) do
     data = stringified(node)["data"] || %{}
-    of_draft(%{"trigger" => data["trigger"]})
+    of_draft(%{"triggers" => [data["trigger"]]})
   end
 
   # The graph keeps what an op put in a node's data with the keys it was given, atoms or text; the

@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
   defp workflow!(ctx, steps, groups, pipes) do
     draft = %{
       "meta" => %{"name" => "Sandbox"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps,
       "pipes" => pipes

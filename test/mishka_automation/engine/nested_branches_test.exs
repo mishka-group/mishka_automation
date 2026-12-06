@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
   defp run!(ctx, think_rules, ask_steps, input) do
     draft = %{
       "meta" => %{"name" => "Cluster"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{"key" => "think", "name" => "Think", "mode" => "together", "rules" => think_rules},
         %{

@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
   defp run!(ctx, extra) do
     draft = %{
       "meta" => %{"name" => "Ends"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "ask_group", "name" => "Ask"}],
       "steps" => [
         %{

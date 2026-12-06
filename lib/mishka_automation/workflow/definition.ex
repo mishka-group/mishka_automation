@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   ```text
   Definition
   ├── meta      name, description, tags
-  ├── trigger   one of six types, with its settings      (MishkaAutomation.Workflow.Trigger)
+  ├── triggers  1 to 20 ways in, the first the main start (MishkaAutomation.Workflow.Trigger)
   ├── inputs    an admin-made shape, or none             (MishkaAutomation.Schema)
   ├── steps     id, type, name, settings by step type,   (MishkaAutomation.Workflow.Step)
   │             retry, timeout, position on the canvas
@@ -32,6 +32,8 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   **The graph rules are part of the shape** (its main validator):
 
+    * at least one trigger, at most 20; the first is the main start, and every other one names
+      the group it starts in, no two the same;
     * at least one step, at most 500, ids unique; the first step is where a run starts;
     * every step's type is registered, and its settings build with that type's settings module
       and pass its `check_settings/1`;
@@ -43,9 +45,9 @@ defmodule MishkaAutomation.Workflow.Definition do
     * a condition rule reads `input` or `steps.<id>` of a step that exists, judged even while
       other parts do not build (`path_errors/1`).
 
-  An error of a step or an edge carries `:step` (the step's id, or its place from 1 when it has
-  no id yet) or `:edge` (its place, from 1) beside guarded_struct's keys, so the Builder shows it
-  on that step or edge.
+  An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
+  step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
+  guarded_struct's keys, so the Builder shows it on that trigger, step or edge.
 
   Every part is built by the main validator: guarded_struct hands it only the plain keys given,
   and builds a `sub_field` default only when the key was sent (`docs/agents/guarded-struct.md`).
@@ -63,6 +65,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
 
   @max_steps 500
+  @max_triggers 20
 
   defmodule Meta do
     @moduledoc "The name, description and tags of a workflow."
@@ -150,9 +153,10 @@ defmodule MishkaAutomation.Workflow.Definition do
       default: %{},
       doc: "Name, description and tags, built with `MishkaAutomation.Workflow.Definition.Meta`."
 
-    field :trigger, map(),
+    field :triggers, list(),
       enforce: true,
-      doc: "Built with `MishkaAutomation.Workflow.Trigger.build/1`."
+      doc:
+        "Each built with `MishkaAutomation.Workflow.Trigger.build/1`; the first is the main start."
 
     field :inputs, struct(),
       struct: Schema,
@@ -219,7 +223,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     built = [
       meta: part(attrs, :meta, __MODULE__.Meta),
       limits: part(attrs, :limits, __MODULE__.Limits),
-      trigger: Trigger.build(Map.get(attrs, :trigger)),
+      triggers: build_triggers(Map.get(attrs, :triggers)),
       steps: build_steps(Map.get(attrs, :steps)),
       edges: build_edges(Map.get(attrs, :edges) || []),
       groups: Draft.build_kept(Map.get(attrs, :groups), :groups),
@@ -269,6 +273,40 @@ defmodule MishkaAutomation.Workflow.Definition do
     wrapped = [%{field: key, action: :sub_field, errors: errors, message: first[:message]}]
     {:error, wrapped}
   end
+
+  defp build_triggers(triggers) when is_list(triggers) and length(triggers) in 1..@max_triggers do
+    with {:ok, built} <- triggers |> Shapes.build_all(&Trigger.build/1) |> placed(:trigger) do
+      starts(built)
+    end
+  end
+
+  defp build_triggers(triggers) when is_list(triggers) and triggers != [],
+    do: error(:triggers, gettext("A workflow has at most %{max} triggers.", max: @max_triggers))
+
+  defp build_triggers(_triggers),
+    do: error(:triggers, gettext("A workflow needs at least one trigger."))
+
+  # Every trigger after the main one names the group it starts in, and no two name the same one.
+  defp starts([_main | others] = triggers) do
+    groups = triggers |> Enum.map(& &1.group) |> Enum.reject(&is_nil/1)
+
+    others
+    |> Enum.with_index(2)
+    |> Enum.flat_map(&unnamed/1)
+    |> Kernel.++(Enum.flat_map(Enum.uniq(groups -- Enum.uniq(groups)), &twice/1))
+    |> checked(triggers)
+  end
+
+  defp unnamed({%{group: nil}, n}),
+    do:
+      found(
+        error(:triggers, gettext("Trigger %{n} names no group to start in.", n: n), trigger: n)
+      )
+
+  defp unnamed(_trigger), do: []
+
+  defp twice(group),
+    do: found(error(:triggers, gettext("Two triggers start in group %{key}.", key: group)))
 
   defp build_steps(steps) when is_list(steps) and length(steps) in 1..@max_steps do
     with {:ok, built} <- steps |> Shapes.build_all(&build_step/1) |> placed(:step) do

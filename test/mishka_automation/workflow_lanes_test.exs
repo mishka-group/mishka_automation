@@ -10,7 +10,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
   alias MishkaAutomation.Workflow
 
   @draft %{
-    "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+    "triggers" => [%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}],
     "steps" => [
       %{
         "id" => "wait",

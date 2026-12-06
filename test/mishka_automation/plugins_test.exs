@@ -91,7 +91,7 @@ defmodule MishkaAutomation.PluginsTest do
   defp draft(mode) do
     %{
       "meta" => %{"name" => "Plugins"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "share", "name" => "Share", "mode" => mode}],
       "steps" =>
         for id <- ["a", "b"] do

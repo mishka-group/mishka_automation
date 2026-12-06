@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
   defp run!(ctx, items) do
     draft = %{
       "meta" => %{"name" => "Ask"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       # no run time limit, so the card keeps its own 72 hours
       "limits" => %{"max_run_seconds" => 0},
       "groups" => [

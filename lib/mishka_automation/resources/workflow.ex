@@ -537,23 +537,23 @@ defmodule MishkaAutomation.Workflow do
               :map,
               expr(
                 if is_nil(live_version_id) do
-                  draft[:trigger]
+                  fragment("(? -> 'triggers' -> 0)", draft)
                 else
-                  live_version.definition[:trigger]
+                  fragment("(? -> 'triggers' -> 0)", live_version.definition)
                 end
               ) do
       public? true
 
-      description "How it starts: the live version's trigger, or the draft's before the first publish."
+      description "How it starts: the live version's main trigger (the first of `triggers`), or the draft's before the first publish."
     end
 
     calculate :trigger_kind,
               :string,
               expr(
                 if is_nil(live_version_id) do
-                  draft[:trigger][:type]
+                  fragment("(? -> 'triggers' -> 0 ->> 'type')", draft)
                 else
-                  live_version.definition[:trigger][:type]
+                  fragment("(? -> 'triggers' -> 0 ->> 'type')", live_version.definition)
                 end
               ) do
       public? true

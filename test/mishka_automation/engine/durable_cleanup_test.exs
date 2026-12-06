@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
 
     draft = %{
       "meta" => %{"name" => "Cleanup"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [check]
     }
@@ -81,7 +81,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
 
     draft = %{
       "meta" => %{"name" => "Late"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

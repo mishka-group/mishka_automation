@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     draft = %{
       "meta" => %{"name" => "Answers"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -177,7 +177,7 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     draft = %{
       "meta" => %{"name" => "Rounds"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "first", "name" => "First"}, %{"key" => "ask", "name" => "Ask"}],
       "steps" => [
         %{

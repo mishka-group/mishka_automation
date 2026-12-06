@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   defp draft(name, type, settings) do
     %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

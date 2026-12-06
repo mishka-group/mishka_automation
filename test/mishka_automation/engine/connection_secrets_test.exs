@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
   defp workflow!(ctx, url) do
     draft = %{
       "meta" => %{"name" => "Ask the warehouse"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.RunDraftTest do
 
   @draft %{
     "meta" => %{"name" => "Wait"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [%{"id" => "wait", "group" => "main", "type" => "test.work", "name" => "Wait"}]
   }

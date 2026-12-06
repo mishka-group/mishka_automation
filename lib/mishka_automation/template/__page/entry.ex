@@ -133,7 +133,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
     %{
       "meta" => %{"name" => label, "description" => module.info().summary},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => label}],
       "steps" => [
         %{
@@ -165,7 +165,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
   @spec with_steps(t(), map()) :: t()
   def with_steps(entry, draft) do
     steps = draft |> get("steps") |> List.wrap() |> Enum.map(&step/1)
-    trigger = draft |> get("trigger") |> get("type") || "manual"
+    trigger = draft |> get("triggers") |> List.wrap() |> List.first() |> get("type") || "manual"
 
     group_modes =
       draft |> get("groups") |> List.wrap() |> Map.new(&{get(&1, "key"), get(&1, "mode")})

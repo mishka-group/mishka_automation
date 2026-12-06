@@ -25,7 +25,7 @@ defmodule MishkaAutomation.JournalTrimTest do
   defp draft(groups \\ nil) do
     %{
       "meta" => %{"name" => "Ops"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups || [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

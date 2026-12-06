@@ -418,7 +418,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     end
   end
 
-  defp part({:node, "trigger"}, draft), do: draft["trigger"]
+  defp part({:node, "trigger"}, draft), do: List.first(draft["triggers"] || [])
 
   defp part({:node, id}, draft),
     do: draft["steps"] |> Enum.find(&(&1["id"] == id)) |> drop("group")

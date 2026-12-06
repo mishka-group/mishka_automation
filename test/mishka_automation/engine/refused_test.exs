@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Engine.RefusedTest do
 
     draft = %{
       "meta" => %{"name" => "Refused"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps,
       "pipes" => pipes

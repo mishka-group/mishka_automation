@@ -101,7 +101,7 @@ defmodule MyExtension.PingRunTest do
   defp draft(steps) do
     %{
       "meta" => %{"name" => "Ping"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => Enum.map(steps, &Map.put(&1, "group", "main"))
     }

@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
   defp workflow!(ctx, step) do
     draft = %{
       "meta" => %{"name" => "Wake"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "g", "name" => "g"}],
       "steps" => [Map.put(step, "group", "g")],
       "pipes" => []

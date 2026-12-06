@@ -28,11 +28,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A
   problem the draft names by a pipe's place is pinned on the edge at that place.
 
-  The draft's `trigger` is its own part on the canvas (`MishkaAutomationWeb.Builder.TriggerPart`):
-  the node `"trigger"`, first in the first group, which goes back to the draft's `trigger` and is
-  never a step. Its `meta`, `inputs`, `limits` and `metadata` ride in the graph's `meta` under
-  `"draft"`, untouched, and go back as they came, but for one mark: a draft the builder saved says
-  `"placed" => true` in its `metadata`. A draft without that mark whose groups all sit at the
+  The draft's main trigger, the first of its `triggers`, is its own part on the canvas
+  (`MishkaAutomationWeb.Builder.TriggerPart`): the node `"trigger"`, first in the first group,
+  which goes back as the draft's one trigger (`triggers`) and is never a step. Its `meta`,
+  `inputs`, `limits` and `metadata` ride in the graph's `meta` under `"draft"`, untouched, and go
+  back as they came, but for one mark: a draft the builder saved says `"placed" => true` in its
+  `metadata`. A draft without that mark whose groups all sit at the
   stage's corner (made in code, never placed) is laid out in columns on load
   (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
   group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
@@ -771,7 +772,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     kept
     |> Map.merge(%{
-      "trigger" => trigger(triggers, kept),
+      "triggers" => [trigger(triggers, kept)],
       "limits" => limits(triggers, kept),
       "groups" => groups,
       "steps" => steps,

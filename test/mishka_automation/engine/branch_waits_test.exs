@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Engine.BranchWaitsTest do
   defp run!(ctx, rules, steps, items) do
     draft = %{
       "meta" => %{"name" => "Waits"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

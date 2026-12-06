@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
   @draft %{
     "meta" => %{"name" => "Weekly digest", "description" => "Sends the weekly digest."},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

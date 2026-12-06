@@ -28,7 +28,7 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
   defp draft(steps) do
     %{
       "meta" => %{"name" => "Ops"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => steps
     }

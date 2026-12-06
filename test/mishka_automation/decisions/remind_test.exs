@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
     draft = %{
       "meta" => %{"name" => "Reminders"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

@@ -88,8 +88,11 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
     draft
     |> Map.put("steps", steps)
-    |> Map.update("trigger", nil, &clean_trigger/1)
+    |> Map.update("triggers", nil, &clean_triggers/1)
   end
+
+  defp clean_triggers(triggers) when is_list(triggers), do: Enum.map(triggers, &clean_trigger/1)
+  defp clean_triggers(triggers), do: triggers
 
   defp clean_trigger(%{"settings" => %{} = settings} = trigger),
     do: Map.put(trigger, "settings", clean_map(settings))

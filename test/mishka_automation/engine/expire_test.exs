@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Engine.ExpireTest do
   defp run!(ctx, groups, steps, input) do
     draft = %{
       "meta" => %{"name" => "Expire"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps
     }

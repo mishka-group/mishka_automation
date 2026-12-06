@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
   defp run!(ctx, rules, limits, items) do
     draft = %{
       "meta" => %{"name" => "Limits"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => limits,
       "groups" => [
         %{
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
 
     draft = %{
       "meta" => %{"name" => "Lowered"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

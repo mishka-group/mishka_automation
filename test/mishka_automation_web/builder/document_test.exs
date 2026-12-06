@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "mode" => "in_order", "x" => 400, "y" => 40}
@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     draft = Document.to_draft(graph)
 
-    assert draft["trigger"] == @draft["trigger"]
+    assert draft["triggers"] == @draft["triggers"]
     assert Enum.map(draft["groups"], & &1["key"]) == ["collect", "decide"]
     assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve"]
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert %{label: "Schedule"} = Graph.get(graph, "trigger")
 
     draft = Document.to_draft(Graph.dump(graph))
-    assert draft["trigger"] == %{"type" => "schedule"}
+    assert draft["triggers"] == [%{"type" => "schedule"}]
     refute Enum.any?(draft["steps"], &(&1["id"] == "trigger"))
 
     assert {:error, _} = Document.check(%{kind: :remove_node, id: "trigger"}, plain, ctx(ctx))

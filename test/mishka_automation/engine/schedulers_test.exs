@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
 
         draft = %{
           "meta" => %{"name" => "Waits"},
-          "trigger" => %{"type" => "manual"},
+          "triggers" => [%{"type" => "manual"}],
           "groups" => [%{"key" => "main", "name" => "Main"}],
           "steps" => [@delay]
         }

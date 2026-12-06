@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     draft = %{
       "meta" => %{"name" => "Journal"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => paths

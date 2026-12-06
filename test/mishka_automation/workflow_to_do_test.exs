@@ -57,7 +57,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
   defp draft(steps),
     do: %{
       "meta" => %{"name" => "Digest"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => steps
     }

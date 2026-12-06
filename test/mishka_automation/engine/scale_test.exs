@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
 
     draft = %{
       "meta" => %{"name" => "Scale"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => %{"max_steps" => 100_000, "max_items" => 10_000},
       "groups" => [
         %{

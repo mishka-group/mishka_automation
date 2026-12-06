@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
   setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Checks"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "g", "name" => "g"}],
       "steps" => [
         %{

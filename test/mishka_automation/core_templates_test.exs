@@ -66,7 +66,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})
 
-    assert workflow.draft["trigger"]["type"] == "schedule"
+    assert [%{"type" => "schedule"}] = workflow.draft["triggers"]
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]

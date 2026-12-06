@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   defp run!(ctx, name, steps, pipes \\ []) do
     draft = %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => pipes

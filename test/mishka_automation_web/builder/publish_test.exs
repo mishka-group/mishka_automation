@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
   alias MishkaAutomationWeb.Builder.FormWindow
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

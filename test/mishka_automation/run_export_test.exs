@@ -19,7 +19,7 @@ defmodule MishkaAutomation.RunExportTest do
 
   @draft %{
     "meta" => %{"name" => "Weekly digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

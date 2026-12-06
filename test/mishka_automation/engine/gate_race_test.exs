@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
 
     draft = %{
       "meta" => %{"name" => "Race"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

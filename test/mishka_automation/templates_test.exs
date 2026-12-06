@@ -27,7 +27,7 @@ defmodule MishkaAutomation.TemplatesTest do
 
     draft = %{
       "meta" => %{"name" => "Call home"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

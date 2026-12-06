@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   ```text
   Draft
-  ├── meta, trigger, inputs, limits, metadata   as the Definition takes them, passed on as given
+  ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
   └── pipes    from group, to group, kind, on, label, tone, condition, max_visits
@@ -35,9 +35,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
   group, so a loop is capped where the Definition looks for it.
 
-  The first top-level group is where a run starts (the Builder keeps the trigger there). It may
-  hold no step: its pipes then say where the run starts, at the first one's condition or at the
-  group its plain pipe enters.
+  The first top-level group is where a run starts (`start_group/1`; the Builder keeps the main
+  trigger, the first of `triggers`, there). It may hold no step: its pipes then say where the run
+  starts, at the first one's condition or at the group its plain pipe enters.
 
   An in-order group whose failure rule carries on sends a member that failed for good to the next
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
@@ -226,7 +226,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
     field :meta, map(), default: %{}
-    field :trigger, map()
+    field :triggers, list()
     field :inputs, map()
     field :limits, map(), default: %{}
     field :groups, list(), default: [], derives: "validate(list, max_len=200)"
@@ -246,7 +246,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         check_groups(groups, steps),
         check_nesting(groups, by_key, Map.get(attrs, :limits)),
         check_steps(steps, by_key),
-        check_pipes(pipes, by_key, steps, start_key(groups))
+        check_pipes(pipes, by_key, steps, start_group(groups))
       ]
       |> Enum.concat()
       |> checked(Map.merge(attrs, built))
@@ -482,8 +482,19 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, {filled, start}) end)
   end
 
-  # The group a run starts in: the first top-level one, where the Builder keeps the trigger.
-  defp start_key(groups), do: Enum.find_value(groups, &(is_nil(&1.parent) && &1.key))
+  @doc """
+  The key of the group a run from the main trigger starts in when it names none: the first
+  top-level one, where the Builder keeps that trigger. Takes built groups or stored ones; `nil`
+  when there is none.
+  """
+  @spec start_group([Group.t() | map()]) :: String.t() | nil
+  def start_group(groups) when is_list(groups), do: Enum.find_value(groups, &top_key/1)
+  def start_group(_groups), do: nil
+
+  defp top_key(%{parent: nil, key: key}), do: key
+  defp top_key(%{"key" => key} = group) when not is_map_key(group, "parent"), do: key
+  defp top_key(%{"key" => key, "parent" => nil}), do: key
+  defp top_key(_group), do: nil
 
   defp pipe_errors(pipe, n, by_key, filled) do
     [
@@ -709,7 +720,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     data = Shapes.to_data(definition)
 
     data
-    |> Map.take(["meta", "trigger", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.take(["meta", "triggers", "inputs", "limits", "metadata", "groups", "pipes"])
     |> Map.update("limits", nil, &set_limits/1)
     |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -764,7 +775,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     %{
       "meta" => draft.meta,
-      "trigger" => draft.trigger,
+      "triggers" => draft.triggers,
       "inputs" => draft.inputs,
       "limits" => draft.limits,
       "metadata" => draft.metadata,

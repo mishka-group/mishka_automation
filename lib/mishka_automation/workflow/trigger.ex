@@ -7,6 +7,11 @@ defmodule MishkaAutomation.Workflow.Trigger do
   How a workflow starts, one of the design's six ways (`MishkaAutomationWeb.Design.trigger_kind/1`),
   with the settings of that way. `builder/1` checks the type; `MishkaAutomation.Workflow.Definition`
   builds the settings with the module `settings_module/1` names.
+
+  A workflow keeps a list of them (`triggers`); the first is its main start. `group` names the
+  top-level group a run from this trigger starts in; the main one may leave it empty, which is the
+  first top-level group (`MishkaAutomation.Workflow.Draft.start_group/1`). `entry` is the id of the
+  step such a run begins at.
   """
 
   use GuardedStruct
@@ -21,6 +26,14 @@ defmodule MishkaAutomation.Workflow.Trigger do
         "sanitize(trim, downcase) validate(enum=String[manual::schedule::webhook::event::chat::signal])"
 
     dynamic_field :settings, doc: "The settings of the type, built with `settings_module/1`."
+
+    field :group, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+      doc: "The key of the top-level group it starts in; the first one when empty."
+
+    field :entry, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=120])",
+      doc: "The id of the step a run from it begins at."
   end
 
   @doc "Every trigger type."

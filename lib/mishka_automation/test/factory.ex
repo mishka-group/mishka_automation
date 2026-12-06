@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Test.Factory do
   def trigger_draft(trigger) do
     %{
       "meta" => %{"name" => "Nightly check"},
-      "trigger" => trigger,
+      "triggers" => [trigger],
       "groups" => [%{"key" => "g", "name" => "g"}],
       "steps" => [
         %{

@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Decisions.DeckTest do
 
     draft = %{
       "meta" => %{"name" => "Deck"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

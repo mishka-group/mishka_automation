@@ -10,7 +10,7 @@ defmodule MishkaAutomation.WorkflowDraftTest do
   @workflow "admin:dashboard:automation:workflow"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{

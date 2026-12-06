@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40},

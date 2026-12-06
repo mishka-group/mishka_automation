@@ -16,7 +16,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
 
   @draft %{
     "meta" => %{"name" => "Digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -256,7 +256,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert copy.keep_days == 30
       assert copy.card_wait_hours == 4
       assert copy.draft["steps"] == workflow.draft["steps"]
-      assert copy.draft["trigger"] == workflow.draft["trigger"]
+      assert copy.draft["triggers"] == workflow.draft["triggers"]
     end
 
     test "of a workflow the person may not see is refused", ctx do

@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
   defp workflow!(ctx) do
     draft = %{
       "meta" => %{"name" => "Ask first"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "ask_group", "name" => "Ask"}],
       "steps" => [
         %{

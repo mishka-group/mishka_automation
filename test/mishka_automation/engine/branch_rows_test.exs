@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Engine.BranchRowsTest do
   setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Rows"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

@@ -9,7 +9,7 @@ defmodule MishkaAutomation.RunTest do
 
   @draft %{
     "meta" => %{"name" => "Digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "inputs" => %{
       "fields" => [
         %{"name" => "topic", "type" => "string", "label" => "Topic", "required" => true}

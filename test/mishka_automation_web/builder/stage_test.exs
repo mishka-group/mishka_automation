@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   alias MishkaCmsBuilder.Graph
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "first", "name" => "First", "x" => 40, "y" => 40},
       %{"key" => "second", "name" => "Second", "x" => 400, "y" => 40}

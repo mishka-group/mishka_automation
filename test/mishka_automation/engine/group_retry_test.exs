@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
 
     %{
       "meta" => %{"name" => "Retry"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [group, %{"key" => "after", "name" => "After"}] ++ oops,
       "steps" => steps ++ [work("last", "after")] ++ handle,
       "pipes" => [%{"from" => group["key"], "to" => "after"} | pipes]

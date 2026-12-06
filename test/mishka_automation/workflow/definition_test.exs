@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     Map.merge(
       %{
         "meta" => %{"name" => "  Daily   digest ", "tags" => [" News ", "news", ""]},
-        "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        "triggers" => [%{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}}],
         "steps" => [fetch(), check(), ask()],
         "edges" => [
           %{"from" => "fetch", "to" => "check"},
@@ -56,8 +56,8 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert built.meta.name == "Daily digest"
     assert built.meta.tags == ["news"]
 
-    assert %Trigger{type: "schedule", settings: %Trigger.Schedule{cron: "0 9 * * 1"}} =
-             built.trigger
+    assert [%Trigger{type: "schedule", settings: %Trigger.Schedule{cron: "0 9 * * 1"}}] =
+             built.triggers
 
     assert [
              %Step{settings: %Http.Settings{}},
@@ -231,9 +231,57 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
           {%{"type" => "signal", "settings" => %{"name" => "billing.paid"}}, true},
           {%{"type" => "email"}, false}
         ] do
-      result = Definition.builder(definition(%{"trigger" => trigger}))
+      result = Definition.builder(definition(%{"triggers" => [trigger]}))
       assert match?({:ok, _}, result) == ok?, inspect(trigger)
     end
+  end
+
+  test "keeps a list of triggers, the first the main start, and round-trips through storage" do
+    triggers = [
+      %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+      %{"type" => "webhook", "group" => "later"}
+    ]
+
+    assert {:ok, built} = Definition.builder(definition(%{"triggers" => triggers}))
+
+    assert [
+             %Trigger{type: "schedule", group: nil, entry: nil},
+             %Trigger{type: "webhook", group: "later", settings: %Trigger.Webhook{}}
+           ] = built.triggers
+
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+    assert [%{"type" => "schedule"}, %{"group" => "later"}] = stored["triggers"]
+    assert {:ok, ^built} = Definition.builder(stored)
+  end
+
+  test "refuses no triggers, too many, and a trigger error keeps its place" do
+    for none <- [[], nil] do
+      result = Definition.builder(definition(%{"triggers" => none}))
+      assert {:error, _} = result
+      assert messages(result) =~ "A workflow needs at least one trigger."
+    end
+
+    assert {:error, _} = Definition.builder(Map.delete(definition(), "triggers"))
+
+    many = for n <- 1..21, do: %{"type" => "webhook", "group" => "g#{n}"}
+    assert messages(Definition.builder(definition(%{"triggers" => many}))) =~ "at most 20"
+
+    bad = [%{"type" => "manual"}, %{"type" => "schedule", "group" => "b", "settings" => %{}}]
+    assert {:error, errors} = Definition.builder(definition(%{"triggers" => bad}))
+    assert Enum.all?(errors, &(&1[:trigger] == 2))
+  end
+
+  test "every trigger after the main one names its own group" do
+    unnamed = [%{"type" => "manual"}, %{"type" => "webhook"}]
+    assert {:error, [%{trigger: 2}]} = Definition.builder(definition(%{"triggers" => unnamed}))
+
+    twice = [
+      %{"type" => "manual", "group" => "a"},
+      %{"type" => "webhook", "group" => "a"}
+    ]
+
+    result = Definition.builder(definition(%{"triggers" => twice}))
+    assert messages(result) =~ "Two triggers start in group a."
   end
 
   test "needs a name" do

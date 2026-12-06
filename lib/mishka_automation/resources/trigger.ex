@@ -8,14 +8,15 @@ defmodule MishkaAutomation.Trigger do
   named signal, or a type another extension adds (`MishkaAutomation.TriggerType`). A trigger is a
   live row outside the workflow's versions: switching it off works at once, with no publish.
 
-  ## The builder's trigger and the rows
+  ## The builder's triggers and the rows
 
-  The builder's trigger card (the draft's `trigger`) is where a workflow's first trigger is
-  designed. Each time the workflow goes live (`:publish`, `:restore`), that card is copied onto
-  one row with `from_draft: true` (`MishkaAutomation.Resources.Changes.SyncTriggers`): made the
-  first time, then its type and settings follow the card, while its switch, its secret and when it
-  last fired stay. The Triggers tab edits that row only through the builder; it can switch it off.
-  Every other row is added on the Triggers tab and is never touched by a publish. A draft that
+  The draft's `triggers` are designed in the builder; the first is the main start. Each time the
+  workflow goes live (`:publish`, `:restore`), each one is copied onto its own row with
+  `from_draft: true` (`MishkaAutomation.Resources.Changes.SyncTriggers`), known by `start_key`, the
+  group it starts in: made the first time, then its type and settings follow the draft, while its
+  switch, its secret and when it last fired stay; a start that left the draft gets `removed_at`.
+  The Triggers tab edits those rows only through the builder; it can switch them off. Every other
+  row is added on the Triggers tab, has no `start_key`, and is never touched by a publish. A draft that
   was never published has no row from the builder yet, and nothing fires for a workflow that is not
   active (`MishkaAutomation.Resources.Changes.StartRun` refuses it).
 
@@ -80,6 +81,8 @@ defmodule MishkaAutomation.Trigger do
       reference :workflow, on_delete: :delete
       reference :created_by, on_delete: :nilify
     end
+
+    identity_wheres_to_sql one_per_start: "from_draft = true"
 
     custom_indexes do
       index [:workflow_id]
@@ -203,8 +206,8 @@ defmodule MishkaAutomation.Trigger do
     end
 
     create :sync do
-      description "The engine copies the builder's trigger card onto the workflow's first row as it goes live."
-      accept [:workflow_id, :type, :settings, :from_draft]
+      description "The engine copies one of the draft's triggers onto its own row as the workflow goes live."
+      accept [:workflow_id, :type, :settings, :from_draft, :start_key]
       change Changes.BuildTrigger
     end
 
@@ -382,7 +385,14 @@ defmodule MishkaAutomation.Trigger do
       allow_nil? false
       public? true
       default false
-      description "The builder's trigger card, copied here each time the workflow goes live."
+      description "One of the draft's triggers, copied here each time the workflow goes live."
+    end
+
+    attribute :start_key, :string do
+      public? true
+      constraints max_length: 80
+
+      description "The group a draft's trigger starts in; the row follows that trigger. Empty on a row added on the Triggers tab."
     end
 
     attribute :secret, :string do
@@ -415,6 +425,13 @@ defmodule MishkaAutomation.Trigger do
       public? true
       read_action :related
       sortable? false
+    end
+  end
+
+  identities do
+    identity :one_per_start, [:workflow_id, :start_key] do
+      where expr(from_draft == true)
+      message dgettext_noop("errors", "Two of the workflow's triggers start in one group.")
     end
   end
 end

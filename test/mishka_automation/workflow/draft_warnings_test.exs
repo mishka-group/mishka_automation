@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
   defp draft(rules) do
     %{
       "meta" => %{"name" => "Pay"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Checkout", "rules" => rules}],
       "steps" => [%{"id" => "pay", "group" => "main", "type" => "test.pay", "name" => "Pay"}]
     }

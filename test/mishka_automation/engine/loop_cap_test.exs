@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
   defp draft(at_cap) do
     %{
       "meta" => %{"name" => "Loops"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{"key" => "check", "name" => "Check"},
         %{"key" => "ask", "name" => "Ask"}

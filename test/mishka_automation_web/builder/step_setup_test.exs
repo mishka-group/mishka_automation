@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => []
   }
@@ -515,7 +515,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   describe "a group inside a group" do
     setup %{site: site, workflow: workflow} do
       draft = %{
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [
           %{"key" => "main", "name" => "Main"},
           %{"key" => "each", "name" => "Each"},

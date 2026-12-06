@@ -66,7 +66,7 @@ defmodule MishkaAutomation.RunPageTest do
 
     draft = %{
       "meta" => %{"name" => "Three steps"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => pipes
@@ -210,7 +210,7 @@ defmodule MishkaAutomation.RunPageTest do
          ctx do
       draft = %{
         "meta" => %{"name" => "Wait a minute"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
         "steps" => [
           %{
@@ -244,7 +244,7 @@ defmodule MishkaAutomation.RunPageTest do
     test "a step inside a for-each group shows its gate's state and counts", ctx do
       draft = %{
         "meta" => %{"name" => "Each"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [
           %{
             "key" => "each",

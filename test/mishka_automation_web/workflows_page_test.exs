@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   @area "admin:dashboard:automation:workflow"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -802,7 +802,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         "form" => %{"name" => "On deploy", "trigger_type" => "signal", "signal" => "deploy.done"}
       })
 
-      assert [%{draft: %{"trigger" => %{"settings" => %{"name" => "deploy.done"}}}}] =
+      assert [%{draft: %{"triggers" => [%{"settings" => %{"name" => "deploy.done"}}]}}] =
                Workflow
                |> Ash.Query.filter_input(%{name: "On deploy"})
                |> Ash.read!(opts(ctx))

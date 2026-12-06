@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   keys; the rest is kept as given.
 
   A workflow started empty from the "New workflow" form also gets the form's answers: the
-  sentence of what it does (`meta.description`), its trigger (`trigger_type` and the answers of
-  that type), its level (`limits.level`), who answers its cards (`metadata.cards`), kept until the
+  sentence of what it does (`meta.description`), its main trigger, the first of `triggers`
+  (`trigger_type` and the answers of that type), its level (`limits.level`), who answers its cards (`metadata.cards`), kept until the
   steps that ask read them, and how it was started (`metadata.started`). How long a card waits
   and what happens then are the workflow's own settings (`card_wait_hours`, `card_then`).
 
@@ -50,23 +50,23 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp then(_answer), do: nil
 
   defp first_draft(%{} = draft) when map_size(draft) > 0, do: stringify(draft)
-  defp first_draft(_draft), do: %{"trigger" => %{"type" => "manual"}, "steps" => []}
+  defp first_draft(_draft), do: %{"triggers" => [%{"type" => "manual"}], "steps" => []}
 
   defp answered(draft, given, _arguments) when is_map(given) and map_size(given) > 0, do: draft
 
   defp answered(draft, _given, arguments) do
     draft
-    |> put_in_draft(["trigger"], trigger(arguments))
+    |> put_in_draft(["triggers"], triggers(arguments))
     |> put_in_draft(["meta", "description"], arguments[:description])
     |> put_in_draft(["limits", "level"], arguments[:level])
     |> put_in_draft(["metadata", "cards"], cards(arguments))
     |> put_in_draft(["metadata", "started"], arguments[:start_with])
   end
 
-  defp trigger(%{trigger_type: type} = arguments) when is_binary(type),
-    do: %{"type" => type} |> put_in_draft(["settings"], settings(type, arguments))
+  defp triggers(%{trigger_type: type} = arguments) when is_binary(type),
+    do: [%{"type" => type} |> put_in_draft(["settings"], settings(type, arguments))]
 
-  defp trigger(_arguments), do: nil
+  defp triggers(_arguments), do: nil
 
   defp settings("schedule", arguments) do
     %{

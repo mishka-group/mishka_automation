@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Engine.GateTest do
   setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Gate"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

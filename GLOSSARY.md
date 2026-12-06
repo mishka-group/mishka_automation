@@ -57,7 +57,8 @@ _Avoid_: CMS tool, command
 
 **Trigger**:
 What starts a run: schedule, webhook, CMS event, chat message, button or MCP client, turned into one
-signal shape.
+signal shape. A workflow keeps a list of them (`triggers`); the first is its main start, and each
+other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
 ## Running

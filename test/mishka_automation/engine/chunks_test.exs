@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Engine.ChunksTest do
   defp run!(ctx, rules, steps, items) do
     draft = %{
       "meta" => %{"name" => "Chunks"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

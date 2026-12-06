@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
     draft = %{
       "meta" => %{"name" => "Hooks"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(ids, &%{"key" => &1, "name" => &1}),
       "steps" => steps,
       "pipes" =>

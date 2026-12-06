@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   @moduledoc """
   What a `MishkaAutomation.Version` changed against the one before it, as the chips of a version
   card say (#56): steps added, removed and changed (by their id: a new name, type, settings or
-  group), the trigger, and the pipes. The first version has every step added. The versions before
+  group), the triggers, and the pipes. The first version has every step added. The versions before
   are read in one query for every version being loaded, and a draft is compared the same way
   with `diff/2`.
   """
@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
       steps_removed: length(Map.keys(old) -- Map.keys(new)),
       steps_changed: Enum.count(kept, &(old[&1] != new[&1])),
       trigger_changed:
-        if(before && field(before, "trigger") != field(now, "trigger"), do: 1, else: 0),
+        if(before && field(before, "triggers") != field(now, "triggers"), do: 1, else: 0),
       pipes_changed:
         if(before && length(list(before, "pipes")) != length(list(now, "pipes")), do: 1, else: 0)
     ]

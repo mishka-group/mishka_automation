@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   defp workflow!(ctx, steps, paths) do
     draft = %{
       "meta" => %{"name" => "Engine"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => paths
@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     draft = %{
       "meta" => %{"name" => "Together"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "share", "name" => "Share", "mode" => "together"}],
       "steps" => [
         Map.put(http("blog"), "group", "share"),

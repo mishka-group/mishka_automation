@@ -26,7 +26,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   defp draft(name) do
     %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{

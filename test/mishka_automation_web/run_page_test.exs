@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     draft = %{
       "meta" => %{"name" => "Three steps"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => pipes
@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   test "Config draws the step type's own form as it ran, every field disabled", ctx do
     draft = %{
       "meta" => %{"name" => "Wait a minute"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -254,7 +254,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     setup ctx do
       draft = %{
         "meta" => %{"name" => "Ask first"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
         "steps" => [
           %{

@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Engine.ChunkHooksTest do
   test "every item of a chunk meets the step's plugins, and a stopped item never runs", ctx do
     draft = %{
       "meta" => %{"name" => "Hooks"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

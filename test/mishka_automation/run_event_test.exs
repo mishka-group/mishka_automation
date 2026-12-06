@@ -18,7 +18,7 @@ defmodule MishkaAutomation.RunEventTest do
 
   @draft %{
     "meta" => %{"name" => "Digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "steps" => [
       %{
         "id" => "fetch",

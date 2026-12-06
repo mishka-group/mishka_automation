@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
   defp run!(ctx, groups, steps, input \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Jobs"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps
     }

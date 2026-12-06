@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
   defp start!(ctx, limits) do
     draft = %{
       "meta" => %{"name" => "Time"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => limits,
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [

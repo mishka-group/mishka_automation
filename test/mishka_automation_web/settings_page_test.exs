@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       draft = %{
         "meta" => %{"name" => "Digest"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
         "steps" => [
           %{

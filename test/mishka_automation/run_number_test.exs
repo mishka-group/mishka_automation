@@ -15,7 +15,7 @@ defmodule MishkaAutomation.RunNumberTest do
 
   @draft %{
     "meta" => %{"name" => "Digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "steps" => [
       %{
         "id" => "fetch",

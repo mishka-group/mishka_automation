@@ -128,7 +128,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   # Ask (an approval) → Ship, Ask → Fix, and Fix → Ask back.
   @draft %{
     "meta" => %{"name" => "Kinds"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "ask", "name" => "Ask", "x" => 40, "y" => 40},
       %{"key" => "ship", "name" => "Ship", "x" => 420, "y" => 40},

@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Engine.BranchCancelTest do
   defp start!(ctx, steps, items) do
     draft = %{
       "meta" => %{"name" => "Cancel"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{
           "key" => "each",

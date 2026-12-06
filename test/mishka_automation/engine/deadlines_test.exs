@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
   defp start!(ctx, groups, steps, limits, input \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Time"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => limits,
       "groups" => groups,
       "steps" => steps,
