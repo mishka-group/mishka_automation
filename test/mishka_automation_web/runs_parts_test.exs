@@ -4,21 +4,21 @@
 
 defmodule MishkaAutomationWeb.RunsPartsColumnTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :column
 end
 
 defmodule MishkaAutomationWeb.RunsPartsRowActionTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :row_action
 end
 
 defmodule MishkaAutomationWeb.RunsPartsFilterTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :filter
 end
@@ -26,7 +26,7 @@ end
 defmodule MishkaAutomationWeb.RunsPartsTest do
   @moduledoc """
   Another extension adds to the Runs page (#29) a column, a filter, a row action and a header
-  action (`MishkaAutomation.Test.Plugins.RunsParts`): each is drawn, the filter keeps the runs its
+  action (`MishkaAutomation.Test.Hooks.RunsParts`): each is drawn, the filter keeps the runs its
   plugin asks for and stays in the address, and the actions run their plugin's `handle`.
   """
   # serve_localhost!/1 caches the master site, and the plugins join global events.
@@ -57,11 +57,11 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
   setup :serve_localhost!
 
   setup %{site: site} do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.RunsParts, PageParts.event())
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.RunsParts, PageParts.event())
 
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.RunsFilter,
+        MishkaAutomation.Test.Hooks.RunsFilter,
         MishkaAutomation.Run.List.filters_event()
       )
 

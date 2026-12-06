@@ -153,24 +153,24 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   test "older runs that fail to load show the error bar, and the rows stay", ctx do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.RunsLoads,
+        MishkaAutomation.Test.Hooks.RunsLoads,
         MishkaCmsCoreWeb.Live.Admin.PageParts.event()
       )
 
-    on_exit(fn -> :persistent_term.erase(MishkaAutomation.Test.Plugins.RunsLoads) end)
+    on_exit(fn -> :persistent_term.erase(MishkaAutomation.Test.Hooks.RunsLoads) end)
 
     for _ <- 1..16, do: run(ctx)
     view = open(ctx.conn)
     assert length(numbers(view)) == 14
 
-    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [:not_a_field])
+    :persistent_term.put(MishkaAutomation.Test.Hooks.RunsLoads, [:not_a_field])
     view |> element("[data-role=gervaz-load-more]") |> render_click()
     render_async(view)
 
     assert has_element?(view, "[data-testid=runs-more-error]", "Older runs could not be loaded")
     assert length(numbers(view)) == 14
 
-    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [])
+    :persistent_term.put(MishkaAutomation.Test.Hooks.RunsLoads, [])
     view |> element("[data-testid=runs-more-retry]") |> render_click()
     render_async(view)
 

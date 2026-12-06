@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.PaidPlanLimits do
+defmodule MishkaAutomation.Test.Hooks.PaidPlanLimits do
   @moduledoc false
   def call(%{groups: groups, ceilings: ceilings} = data),
     do:
@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Workflow.GroupRulesTest do
   end
 
   test "a plugin on automation:limits changes the defaults and ceilings" do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.PaidPlanLimits, Defaults.event())
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.PaidPlanLimits, Defaults.event())
     assert %{groups: %{max_parallel: 7}, ceilings: %{max_parallel: 8}} = Defaults.get()
     assert join(draft(%{}))["max_parallel"] == 7
     assert {:error, [_]} = Draft.compile(draft(%{"max_parallel" => 9}))

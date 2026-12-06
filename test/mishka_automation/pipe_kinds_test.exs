@@ -2,19 +2,19 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.OtherwisePipe do
+defmodule MishkaAutomation.Test.Hooks.OtherwisePipe do
   @moduledoc false
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.Otherwise]}}
 end
 
-defmodule MishkaAutomation.Test.Plugins.SitePipe do
+defmodule MishkaAutomation.Test.Hooks.SitePipe do
   @moduledoc false
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PipeKindsTest.SiteProbe]}}
 end
 
-defmodule MishkaAutomation.Test.Plugins.OwnWordsPipes do
+defmodule MishkaAutomation.Test.Hooks.OwnWordsPipes do
   @moduledoc false
   def call(%{modules: modules} = data),
     do:
@@ -37,8 +37,8 @@ defmodule MishkaAutomation.PipeKindsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
+  alias MishkaAutomation.Hooks.PipeMenu
   alias MishkaAutomation.{PipeKind, Plugins}
-  alias MishkaAutomation.Plugins.PipeMenu
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
@@ -467,7 +467,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   end
 
   test "a menu item makes an extension's kind in the workflow's own site, a master's too" do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.SitePipe, "automation:pipe_kinds")
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.SitePipe, "automation:pipe_kinds")
     graph = graph()
 
     {:ok, session} =
@@ -493,7 +493,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   test "an extension's kind says its own words, a kind for a pipe back is offered only there, " <>
          "and the outcome select follows a kind's outcomes" do
     :ok =
-      Installer.register!(MishkaAutomation.Test.Plugins.OwnWordsPipes, "automation:pipe_kinds")
+      Installer.register!(MishkaAutomation.Test.Hooks.OwnWordsPipes, "automation:pipe_kinds")
 
     graph = graph()
 
@@ -521,7 +521,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
   test "an extension's kind is offered in the switch and the menu, draws its badge and compiles" do
     :ok =
-      Installer.register!(MishkaAutomation.Test.Plugins.OtherwisePipe, "automation:pipe_kinds")
+      Installer.register!(MishkaAutomation.Test.Hooks.OtherwisePipe, "automation:pipe_kinds")
 
     graph = graph()
 

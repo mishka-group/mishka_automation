@@ -54,11 +54,12 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
-  @before_run "automation:step:before_run"
-  @after_run "automation:step:after_run"
-  @on_error "automation:step:on_error"
+  @before_run Events.step_before_run()
+  @after_run Events.step_after_run()
+  @on_error Events.step_on_error()
 
   @typedoc "One act around a step, as `of_event/1` lists it."
   @type hook :: %{

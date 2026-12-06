@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             :for={version <- found.versions}
             version={version}
             workflow={@workflow}
-            publisher?={MishkaAutomation.Plugins.WorkflowPage.publisher?(@context)}
+            publisher?={MishkaAutomation.Hooks.WorkflowPage.publisher?(@context)}
           />
           <div
             :if={found.total > 0}

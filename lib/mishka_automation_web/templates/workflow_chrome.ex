@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Workflow.Lanes
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaGervaz.Table.Templates.Shared

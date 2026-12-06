@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
   use MishkaAutomation.DataCase, async: false
 
   alias MishkaAutomation.Decisions.Settings
-  alias MishkaAutomation.Plugins.CardSettings
+  alias MishkaAutomation.Hooks.CardSettings
   alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Sidebar.Counts
 

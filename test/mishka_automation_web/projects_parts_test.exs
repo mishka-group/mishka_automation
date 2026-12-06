@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.ProjectsPartsTest do
   @moduledoc "The Projects page's own button and drawer card keep the contract another extension's parts keep."
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Plugins.ProjectsPage,
+    plugin: MishkaAutomation.Hooks.ProjectsPage,
     page: "automation.projects",
     kind: :panel,
     own: true

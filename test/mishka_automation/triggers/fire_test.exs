@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   alias MishkaAutomation.{Run, Signal, Trigger, Triggers}
 
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaCmsCore.Settings
 
   @engine %{private: %{ash_oban?: true}}

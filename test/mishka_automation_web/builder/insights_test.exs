@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Builder.InsightsTest do
   """
   use MishkaAutomation.DataCase, async: true
 
-  alias MishkaAutomation.Plugins.BuilderAuditInsights
+  alias MishkaAutomation.Hooks.BuilderAuditInsights
   alias MishkaAutomationWeb.Builder.{Insights, WorkflowKind}
 
   @document %{

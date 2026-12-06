@@ -28,7 +28,47 @@ defmodule MishkaAutomation.MixProject do
         main: "readme",
         source_ref: "v#{@version}",
         extras: ["README.md", "CHANGELOG.md", LICENSE: [title: "License"]],
-        source_url: @source_url
+        source_url: @source_url,
+        groups_for_modules: [
+          Public: [
+            MishkaAutomation,
+            MishkaAutomation.Application,
+            MishkaAutomation.Plugins,
+            MishkaAutomation.Provision,
+            MishkaAutomation.Topics,
+            MishkaAutomation.Triggers,
+            MishkaAutomation.Branch,
+            MishkaAutomation.Connection,
+            MishkaAutomation.DurableRecord,
+            MishkaAutomation.LevelChange,
+            MishkaAutomation.Project,
+            MishkaAutomation.ProjectMember,
+            MishkaAutomation.Run,
+            MishkaAutomation.RunEvent,
+            MishkaAutomation.RunExport,
+            MishkaAutomation.SavedTemplate,
+            MishkaAutomation.Signal,
+            MishkaAutomation.StepRun,
+            MishkaAutomation.StepTypeSwitch,
+            MishkaAutomation.Trigger,
+            MishkaAutomation.Version,
+            MishkaAutomation.Wait,
+            MishkaAutomation.Workflow,
+            MishkaAutomation.WorkflowDraft,
+            MishkaAutomationWeb.Routes,
+            MishkaAutomationWeb.SidebarMenu
+          ],
+          SDK: [
+            ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind)(\.[A-Za-z]+)?$/,
+            ~r/^MishkaAutomation\.Workflow\.(Definition|Draft|Edge|GroupRules|Parts|Step|ToDo|Trigger)$/,
+            ~r/^MishkaAutomation\.(Schema|Test)(\..+)?$/,
+            ~r/^MishkaAutomationWeb\.(Components|Design)(\..+)?$/,
+            MishkaAutomation.Events,
+            MishkaAutomation.Fragments.Plugin,
+            MishkaAutomation.Shapes
+          ],
+          Internal: ~r/.*/
+        ]
       ],
       # `test/support` is compiled in the test env, where `mix ci` runs dialyzer. It calls `Mix`
       # and, from `mix mishka_automation.credence`, Credence; neither is in the default PLT.

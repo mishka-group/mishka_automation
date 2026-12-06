@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
-  @page "automation.decisions"
+  @page MishkaAutomation.Events.decisions_page()
   @areas [
     "admin:dashboard:automation:decision",
     "admin:dashboard:automation:workflow"

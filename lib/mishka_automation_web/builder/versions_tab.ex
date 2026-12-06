@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       the open editor takes as one undo step; the publish button and the version pill are read
       again, and the table again with the new version on top.
 
-  It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Plugins.BuilderSheetTabs`).
+  It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Hooks.BuilderSheetTabs`).
 
   ## Telemetry
 

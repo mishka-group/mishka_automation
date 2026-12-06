@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   load what a row draws (`MishkaAutomation.Run.List.loads/0`). Unless the query is already sorted,
   they sort as #29 orders the list: a run the reader started by hand in the last minute first,
   then the runs that are going or waiting, then the rest, newest first (`list_rank`). The page
-  reads 14 rows, then 8 more at each "Load older runs" (`MishkaAutomationWeb.Runs.Pages`).
+  reads 14 rows, then 8 more at each "Load older runs" (`MishkaAutomationWeb.Run.TablePages`).
 
   ## The table
 
@@ -177,7 +177,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
 
       hooks do
         on_load fn query, state ->
-          Ash.Query.load(query, MishkaAutomationWeb.Runs.Table.loads(state.current_user))
+          Ash.Query.load(query, MishkaAutomationWeb.Run.Table.loads(state.current_user))
         end
       end
 
@@ -195,7 +195,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       end
 
       data_loader do
-        pagination MishkaAutomationWeb.Runs.Pages
+        pagination MishkaAutomationWeb.Run.TablePages
       end
 
       url_sync do

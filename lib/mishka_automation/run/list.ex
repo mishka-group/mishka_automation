@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Run.List do
 
   @ranges ~w(today week month)
   @tiles_event [:mishka_cms, :automation_runs, :tiles]
-  @filters_event "automation:runs:filters"
+  @filters_event MishkaAutomation.Events.runs_filters()
 
   @doc "The words of the State filter, in the order the select lists them."
   @spec states() :: [String.t()]

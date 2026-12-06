@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.PaymentCards do
+defmodule MishkaAutomation.Test.Hooks.PaymentCards do
   @moduledoc false
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Decisions.CardTest.Payment]}}
@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   test "an extension's class wins for the steps it claims", ctx do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.PaymentCards,
+        MishkaAutomation.Test.Hooks.PaymentCards,
         Plugins.event(:card_classes)
       )
 

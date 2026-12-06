@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
   in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
   right its facts. A part of `automation.workflow`'s `:tab` slot
-  (`MishkaAutomation.Plugins.WorkflowPage`).
+  (`MishkaAutomation.Hooks.WorkflowPage`).
   """
 
   use Phoenix.LiveComponent
@@ -34,8 +34,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       socket
       |> assign(workflow: workflow, lane: Page.lane(workflow), context: assigns.context)
       |> assign(
-        facts: PageParts.all("automation.workflow", :fact, assigns.context),
-        panels: PageParts.all("automation.workflow", :panel, assigns.context)
+        facts: PageParts.all(MishkaAutomation.Events.workflow_page(), :fact, assigns.context),
+        panels: PageParts.all(MishkaAutomation.Events.workflow_page(), :panel, assigns.context)
       )
       |> read_once()
 

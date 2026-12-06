@@ -15,10 +15,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Settings.TriggerForm
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.Triggers.TriggerForm
 
   @path "/admin/dashboard/automation/settings?section=triggers"
 

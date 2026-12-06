@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepType.Fields
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -121,7 +121,9 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-runs-today]", "0")
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [MishkaAutomation.StepType.Numbers.event()])
+      :telemetry_test.attach_event_handlers(self(), [
+        MishkaAutomation.StepType.Page.Numbers.event()
+      ])
 
     MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
     Oban.drain_queue(queue: :automation)

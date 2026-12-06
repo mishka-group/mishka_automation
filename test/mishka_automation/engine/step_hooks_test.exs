@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
+        MishkaAutomation.Test.Hooks.WorkSteps,
         MishkaAutomation.Plugins.event(:step_types)
       )
 

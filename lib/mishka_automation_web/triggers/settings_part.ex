@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
       "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
-      form (`MishkaAutomation.Settings.TriggerDefaultsForm`).
+      form (`MishkaAutomation.Triggers.DefaultsForm`).
     * **Signals, as they arrive**: the site's stored signals (`MishkaAutomation.Signal :log`),
       newest on top, live on `automation:signal:<site>:created`, with the count of today; All,
       Started something, Started nothing; Hold stops the log and counts what arrives, Follow again
@@ -27,9 +27,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   require Ash.Query
 
-  alias MishkaAutomation.Settings.TriggerDefaultsForm
   alias MishkaAutomation.{Signal, Topics}
   alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaCmsCore.Localized
@@ -149,12 +149,12 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     end
   end
 
-  defp heard(socket, {:form_saved, :create, %TriggerDefaultsForm{}}) do
+  defp heard(socket, {:form_saved, :create, %DefaultsForm{}}) do
     Toast.send_toast(:ok, gettext("The defaults for triggers are saved."))
     assign(socket, defaults?: false)
   end
 
-  defp heard(socket, {:form_cancelled, TriggerDefaultsForm}), do: assign(socket, defaults?: false)
+  defp heard(socket, {:form_cancelled, DefaultsForm}), do: assign(socket, defaults?: false)
   defp heard(socket, {:settings_changed, "automation.triggers." <> _}), do: socket
   defp heard(socket, _message), do: socket
 
@@ -430,7 +430,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={"trigger-defaults-#{@round}"}
-          resource={TriggerDefaultsForm}
+          resource={DefaultsForm}
           current_user={@context.actor}
           submit={:external}
           defaults={defaults_values(@context[:site_id])}

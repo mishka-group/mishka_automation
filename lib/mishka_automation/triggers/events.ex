@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   require Logger
 
-  @event "automation:trigger_events"
+  @event MishkaAutomation.Events.trigger_events()
 
   @core [
     %{
@@ -119,44 +119,4 @@ defmodule MishkaAutomation.Triggers.Events do
   @doc "The choices as a select's options, `{label, key}`."
   @spec options() :: [{String.t(), String.t()}]
   def options, do: Enum.map(all(), &{&1.label, &1.key})
-end
-
-defmodule MishkaAutomation.Triggers.Listeners do
-  @moduledoc """
-  One mishka_installer plugin for each installer event of the core's CMS events
-  (`MishkaAutomation.Triggers.Events.core/0`): each hands the record to
-  `MishkaAutomation.Triggers.heard/3` under its choice's key and lets it go on unchanged. They are
-  started by `MishkaAutomation.Application` (`all/0`).
-  """
-
-  @listeners (for %{key: key, heard: heard} <- MishkaAutomation.Triggers.Events.core(),
-                  event <- heard do
-                name =
-                  event
-                  |> String.replace(":", "_")
-                  |> Macro.camelize()
-
-                {Module.concat(__MODULE__, name), event, key}
-              end)
-
-  @doc "Every listener module."
-  @spec all() :: [module()]
-  def all, do: Enum.map(@listeners, &elem(&1, 0))
-
-  for {module, event, key} <- @listeners do
-    Module.create(
-      module,
-      quote do
-        @moduledoc false
-        use MishkaInstaller.Event.Hook, event: unquote(event), initial: %{priority: 90}
-
-        @impl true
-        def call(record, meta) do
-          MishkaAutomation.Triggers.heard(unquote(key), record, meta)
-          {:reply, record}
-        end
-      end,
-      Macro.Env.location(__ENV__)
-    )
-  end
 end

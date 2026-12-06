@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   last and when, and Open, Save as a copy and Delete (asked first). "Save a named draft" on top
   opens the builder's own window (`draft_save_as`, ⌘S).
 
-  It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Plugins.BuilderSheetTabs`), with
+  It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Hooks.BuilderSheetTabs`), with
   `config: %{drafts: true}`: the builder saves a named draft through `save/1`, between its
   `builder:draft:before_save` and `builder:draft:after_save` gates, and asks Update it or Save as a
   copy when `save/1` answers that the name is taken. Open is the builder's `snapshot_use` with

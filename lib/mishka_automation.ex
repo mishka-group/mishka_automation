@@ -146,12 +146,12 @@ defmodule MishkaAutomation do
       define :turn_step_type_on, action: :turn_on, args: [:key]
     end
 
-    resource MishkaAutomation.StepType.TryForm
+    resource MishkaAutomation.StepType.Page.TryForm
 
-    resource MishkaAutomation.Workflow.SettingsForm
-    resource MishkaAutomation.Workflow.LowerForm
-    resource MishkaAutomation.Workflow.LowerManyForm
-    resource MishkaAutomation.Workflow.MoveForm
+    resource MishkaAutomation.Workflow.Page.SettingsForm
+    resource MishkaAutomation.Workflow.Page.LowerForm
+    resource MishkaAutomation.Workflow.Page.LowerManyForm
+    resource MishkaAutomation.Workflow.Page.MoveForm
 
     # Projects page: "Add people" of a project's People
     resource MishkaAutomation.Project.PeopleForm
@@ -173,8 +173,8 @@ defmodule MishkaAutomation do
       define :signal_log, action: :log
     end
 
-    resource MishkaAutomation.Settings.TriggerForm
-    resource MishkaAutomation.Settings.TriggerDefaultsForm
+    resource MishkaAutomation.Triggers.TriggerForm
+    resource MishkaAutomation.Triggers.DefaultsForm
 
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable
@@ -182,7 +182,7 @@ defmodule MishkaAutomation do
       define :destroy_saved_template, action: :destroy
     end
 
-    resource MishkaAutomation.Template.AnswersForm
+    resource MishkaAutomation.Template.Page.AnswersForm
   end
 
   @doc """

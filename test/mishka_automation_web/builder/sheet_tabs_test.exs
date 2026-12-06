@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Plugins.BuilderSheetTabs
+  alias MishkaAutomation.Hooks.BuilderSheetTabs
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState

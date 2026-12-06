@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.Insights do
   @moduledoc """
   The workflow editor's card over its Audit (`builder:audit:insights`, registered by
-  `MishkaAutomation.Plugins.BuilderAuditInsights`): what the workflow's own runs say about the
+  `MishkaAutomation.Hooks.BuilderAuditInsights`): what the workflow's own runs say about the
   draft, read once when the Audit opens.
 
     * **Last runs**: of its last 20 runs, how many finished, the share that went well, the usual

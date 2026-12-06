@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). It asks before it
   acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why), opens the forms in
   windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
-  gervaz forms `MishkaAutomation.Workflow.LowerManyForm` and `MoveForm`, whose answer the page
+  gervaz forms `MishkaAutomation.Workflow.Page.LowerManyForm` and `MoveForm`, whose answer the page
   acts on) and says what happened in toasts with Undo
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
   realtime (`MishkaGervaz.Table.Realtime`).
@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Project, Run, Workflow}
-  alias MishkaAutomation.Workflow.{LowerManyForm, MoveForm}
+  alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter

@@ -66,9 +66,9 @@ defmodule MishkaAutomation.Dev.SeedsTest do
     payload = %{key: "mishka_automation", part: "roles", site_id: ctx.site.id, reports: []}
 
     assert {:reply, %{reports: [%{accounts: [_email]}]}} =
-             MishkaAutomation.Plugins.Seed.call(payload)
+             MishkaAutomation.Hooks.Seed.call(payload)
 
     other = %{payload | key: "mishka_blog"}
-    assert {:reply, ^other} = MishkaAutomation.Plugins.Seed.call(other)
+    assert {:reply, ^other} = MishkaAutomation.Hooks.Seed.call(other)
   end
 end

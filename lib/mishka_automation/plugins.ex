@@ -48,14 +48,18 @@ defmodule MishkaAutomation.Plugins do
   values checked when it compiles, and `info/0` returns them with `key`, `label` and `summary`
   (translated) and `settings` (the guarded_struct module of its own options, or nil), so a page
   draws its choice and its form from `infos/1` alone.
+
+  The events' names are `MishkaAutomation.Events`'s (`event/1` reads them from there). A plugin is
+  a module of one of these kinds; the extension's own `use MishkaInstaller.Event.Hook` modules
+  (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
-  alias MishkaAutomation.{CardClass, ConnectionKind, FailureRule, Fallback, GroupMode}
+  alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
   alias MishkaAutomation.{JoinRule, PipeKind, StepFamily, StepType, Template, TriggerType}
 
   @kinds %{
     step_types: %{
-      event: "automation:step_types",
+      event: Events.step_types(),
       behaviour: StepType,
       core: [
         StepType.Http,
@@ -72,27 +76,27 @@ defmodule MishkaAutomation.Plugins do
       ]
     },
     group_modes: %{
-      event: "automation:group_modes",
+      event: Events.group_modes(),
       behaviour: GroupMode,
       core: [GroupMode.InOrder, GroupMode.Together, GroupMode.ForEach]
     },
     join_rules: %{
-      event: "automation:join_rules",
+      event: Events.join_rules(),
       behaviour: JoinRule,
       core: [JoinRule.All, JoinRule.Count]
     },
     failure_rules: %{
-      event: "automation:failure_rules",
+      event: Events.failure_rules(),
       behaviour: FailureRule,
       core: [FailureRule.Fail, FailureRule.Continue]
     },
     fallbacks: %{
-      event: "automation:fallbacks",
+      event: Events.fallbacks(),
       behaviour: Fallback,
       core: [Fallback.Pipe, Fallback.CarryOn, Fallback.Fail, Fallback.Ask]
     },
     step_families: %{
-      event: "automation:step_families",
+      event: Events.step_families(),
       behaviour: StepFamily,
       core: [
         StepFamily.Triggers,
@@ -103,12 +107,12 @@ defmodule MishkaAutomation.Plugins do
       ]
     },
     card_classes: %{
-      event: "automation:card_classes",
+      event: Events.card_classes(),
       behaviour: CardClass,
       core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub]
     },
     connection_kinds: %{
-      event: "automation:connection_kinds",
+      event: Events.connection_kinds(),
       behaviour: ConnectionKind,
       core: [
         ConnectionKind.ApiKey,
@@ -118,7 +122,7 @@ defmodule MishkaAutomation.Plugins do
       ]
     },
     trigger_types: %{
-      event: "automation:trigger_types",
+      event: Events.trigger_types(),
       behaviour: TriggerType,
       core: [
         TriggerType.Manual,
@@ -129,12 +133,12 @@ defmodule MishkaAutomation.Plugins do
       ]
     },
     templates: %{
-      event: "automation:templates",
+      event: Events.templates(),
       behaviour: Template,
       core: Template.Core.templates()
     },
     pipe_kinds: %{
-      event: "automation:pipe_kinds",
+      event: Events.pipe_kinds(),
       behaviour: PipeKind,
       core: [
         PipeKind.Always,

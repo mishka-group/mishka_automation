@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
 
-  @page "automation.settings"
+  @page MishkaAutomation.Events.settings_page()
   @path "/admin/dashboard/automation/settings"
   @section_id "settings-section"
 

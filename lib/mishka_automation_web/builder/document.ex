@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   (`MishkaAutomation.PipeKind.read_kind/2`). `convert/5` makes a pipe another kind as one undo
   step, from the Pipe tab (`MishkaAutomation.Builder.PipeSetup`), its "When" line
   (`MishkaAutomation.Builder.PipeRule`) and the right-press menu
-  (`MishkaAutomation.Plugins.PipeMenu`).
+  (`MishkaAutomation.Hooks.PipeMenu`).
 
   A pipe keeps its edge's id for the whole session and across a save: the draft's `metadata` holds
   the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A

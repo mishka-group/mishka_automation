@@ -34,29 +34,40 @@ lib/mishka_automation.ex                      MishkaAutomation: the Ash domain (
 lib/mishka_automation/application.ex          plugins/0 + start/2 (below)
 lib/mishka_automation/repo.ex                 AshPostgres.Repo; installed_extensions matches the host's
 lib/mishka_automation/provision.ex            manifest/0 + ensure!/3 through ExtensionProvision
-lib/mishka_automation/plugins/installer.ex    "installer:extension:install"
+lib/mishka_automation/plugins.ex              the 11 plugin kinds (step types, templates, ...)
+lib/mishka_automation/events.ex               every "automation:*" event name and page key
+lib/mishka_automation/hooks/                  the hooks (use MishkaInstaller.Event.Hook): page parts,
+                                              settings, seed, builder entries
+lib/mishka_automation/<area>/__page/          one page's own forms and reads (StepType.Page.*, ...)
 lib/mishka_automation_web/routes.ex           @behaviour MishkaCmsCore.ExtensionRouter
 lib/mishka_automation_web/sidebar_menu.ex     "sidebar:menus": the link and every page's gate
 lib/mishka_automation_web/live/admin/dashboard/<page>/index.ex + index.html.heex
 lib/mishka_automation_web/templates/          custom mishka_gervaz templates
-test/support/                                 test router, endpoint, ConnCase, DataCase, factory
+lib/mishka_automation/test/                   the test kit: PluginCase, StepTypeCase, Engine, Factory
+lib/mishka_automation/dev/                    Generator (Ash.Generator) and Seeds
+test/support/                                 test router, endpoint, ConnCase, DataCase, test step
+                                              types, test hooks (hooks/), one module per file
 ```
 
-## 1. The application: every plugin in one list
+A **plugin** is a module of one of the 11 kinds (`MishkaAutomation.Plugins`); a **hook** is a
+`use MishkaInstaller.Event.Hook` module (`GLOSSARY.md`). Every hook is listed in
+`Application.plugins/0`.
+
+## 1. The application: every hook in one list
 
 ```elixir
 defmodule MishkaAutomation.Application do
   use Application
 
   # Sets Automation up on a site when an admin asks for it (`installer:extension:install`).
-  @provision_plugins [MishkaAutomation.Plugins.Installer]
+  @provision [MishkaAutomation.Hooks.Installer]
   # The entry in the admin sidebar (`sidebar:menus`).
   @sidebar_menus [MishkaAutomationWeb.SidebarMenu]
   # One group per event, each with a comment naming it.
 
   @doc "Every mishka_installer plugin this extension ships; one left out never registers."
   @spec plugins() :: [module()]
-  def plugins, do: @provision_plugins ++ @sidebar_menus
+  def plugins, do: @provision ++ @sidebar_menus
 
   @impl true
   def start(_type, _args) do
@@ -67,8 +78,8 @@ end
 
 Rules:
 
-- A plugin works only once it is in `plugins/0`.
-- Group the plugins by the event they listen on, with one comment per group.
+- A hook works only once it is in `plugins/0`.
+- Group the hooks by the event they listen on, with one comment per group.
 - Oban and its queues belong to the host (`AshOban.config/2` over the host's `:ash_domains`). The
   extension never starts Oban.
 
@@ -219,7 +230,7 @@ end
    removing the package removes it all.
 2. A new page means a route in `Routes`, an item in `SidebarMenu` (`nav: false` if it is not a
    link), and `on_mount` reading its gate from `SidebarMenu.permissions/1`.
-3. A new plugin goes into its group in `Application.plugins/0`, with a comment naming the event.
+3. A new hook goes into its group in `Application.plugins/0`, with a comment naming the event.
 4. Install is idempotent and runs only on an admin's request.
 5. The host's config lines for Automation stay local; only the extension's own files are committed.
 6. The test host in `test/support/` mirrors the CMS router and pipelines, so tests exercise real

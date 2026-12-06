@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.ExtraGroupRules do
+defmodule MishkaAutomation.Test.Hooks.ExtraGroupRules do
   @moduledoc false
   alias MishkaAutomation.PluginsTest.{Majority, Race, Tolerate}
 
@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Test.Plugins.ExtraGroupRules do
     do: {:reply, %{data | modules: modules ++ [Race, Majority, Tolerate]}}
 end
 
-defmodule MishkaAutomation.Test.Plugins.ReplaceJoinRules do
+defmodule MishkaAutomation.Test.Hooks.ReplaceJoinRules do
   @moduledoc false
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.PluginsTest.StrictAll
@@ -170,7 +170,7 @@ defmodule MishkaAutomation.PluginsTest do
 
   test "a plugin replaces a core module by its key and drops another" do
     :ok =
-      Installer.register!(MishkaAutomation.Test.Plugins.ReplaceJoinRules, "automation:join_rules")
+      Installer.register!(MishkaAutomation.Test.Hooks.ReplaceJoinRules, "automation:join_rules")
 
     assert {:ok, StrictAll} = Plugins.fetch(:join_rules, "all")
     assert :error = Plugins.fetch(:join_rules, "count")
@@ -179,7 +179,7 @@ defmodule MishkaAutomation.PluginsTest do
 
   test "an extension's modes and rules come through their events, after the core's" do
     for {kind, event, module} <- @events do
-      :ok = Installer.register!(MishkaAutomation.Test.Plugins.ExtraGroupRules, event)
+      :ok = Installer.register!(MishkaAutomation.Test.Hooks.ExtraGroupRules, event)
       assert {:ok, ^module} = Plugins.fetch(kind, Plugins.key(module))
       assert List.last(Plugins.infos(kind)).key == Plugins.key(module)
     end

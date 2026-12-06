@@ -11,7 +11,7 @@
     repo: MishkaAutomation.Repo,
     endpoint: MishkaAutomation.TestEndpoint,
     plugins: MishkaCmsCore.Application.plugins() ++ MishkaAutomation.Application.plugins(),
-    sweep: ["Elixir.MishkaAutomation.Test.Plugins."]
+    sweep: ["Elixir.MishkaAutomation.Test.Hooks."]
   )
 
 # The scale benchmark runs only when asked (`--include scale`).

@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Engine.BeforeStart do
 
   alias MishkaInstaller.Event.Hook
 
-  @event "automation:run:before_start"
+  @event MishkaAutomation.Events.run_before_start()
   @going [:queued, :running, :waiting]
 
   @doc "The event a plugin refuses a start on."

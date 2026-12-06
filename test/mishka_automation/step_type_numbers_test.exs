@@ -11,7 +11,7 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
   use MishkaAutomation.DataCase, async: true
 
   alias MishkaAutomation.{StepRun, Workflow}
-  alias MishkaAutomation.StepType.Numbers
+  alias MishkaAutomation.StepType.Page.Numbers
 
   setup do
     site = create_site!()

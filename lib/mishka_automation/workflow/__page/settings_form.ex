@@ -1,0 +1,397 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.Page.SettingsForm do
+  @moduledoc """
+  The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
+  workflow's name, its sentence, its project and owner, and how it runs. It holds nothing of its
+  own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
+  `:update_settings`, as the person, and says whether anything changed.
+
+  The page opens it with `defaults`: the workflow's id, site (`site_id`) and current values, and
+  `run_limits` (the run limit's choices). Project and Owner are search comboboxes that read one
+  page at a time (`MishkaAutomationWeb.Pickers`): the site's projects the person may make a
+  workflow in, and the people of the workflow's project. A changed project is not saved here: the
+  save stops (`before_save`) and the page asks "Move …?" first, then moves it and saves the rest
+  (`save/3`).
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  @fields [
+    :name,
+    :description,
+    :owner_id,
+    :remind_after_minutes,
+    :card_wait_hours,
+    :tell_owner,
+    :max_parallel_runs,
+    :step_retries,
+    :max_run_seconds,
+    :keep_days
+  ]
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :workflow_settings
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :settings do
+          fields [
+            :name,
+            :description,
+            :project_id,
+            :owner_id,
+            :remind_after_minutes,
+            :card_wait_hours,
+            :tell_owner,
+            :max_parallel_runs,
+            :step_retries,
+            :max_run_seconds,
+            :keep_days
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :workflow_id, :hidden
+
+        field :name, :text do
+          required true
+          max_length 120
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Name") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Shown in lists, on cards and in the activity log.")
+            end
+          end
+        end
+
+        field :description, :text do
+          max_length 200
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "What it does") end
+            description fn -> dgettext("mishka_gervaz", "One sentence.") end
+          end
+        end
+
+        field :project_id, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Pickers.projects/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of yours matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Decides who may see, run and change it.")
+            end
+          end
+        end
+
+        field :owner_id, :relation do
+          resource MishkaCmsCore.Accounts.User
+          display_field &WorkflowParts.email/1
+          search_field :email
+          mode :search
+          load_action :picker_read
+          load &Pickers.members/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Owner") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of its project matches") end
+            description fn -> dgettext("mishka_gervaz", "Hears about failures.") end
+          end
+        end
+
+        field :remind_after_minutes, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "The site default, 30 minutes"), ""},
+              {dgettext("mishka_gervaz", "15 minutes"), "15"},
+              {dgettext("mishka_gervaz", "2 hours"), "120"},
+              {dgettext("mishka_gervaz", "Never"), "0"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Remind the people who answer after") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "For the cards of this workflow. The site default is in Decisions."
+              )
+            end
+          end
+        end
+
+        field :card_wait_hours, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "1 hour"), "1"},
+              {dgettext("mishka_gervaz", "4 hours"), "4"},
+              {dgettext("mishka_gervaz", "24 hours"), "24"},
+              {dgettext("mishka_gervaz", "3 days"), "72"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Then the run stops as \"nobody answered\".")
+            end
+          end
+        end
+
+        field :tell_owner, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "In the admin"), "admin"},
+              {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Tell the owner") end
+            description fn -> dgettext("mishka_gervaz", "About failures and held runs.") end
+          end
+        end
+
+        field :max_parallel_runs, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "1, one after another"), "1"},
+              {"5", "5"},
+              {"20", "20"},
+              {"100", "100"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Runs at the same time, at most") end
+            description fn -> dgettext("mishka_gervaz", "More runs wait in a queue.") end
+          end
+        end
+
+        field :step_retries, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "Stop at once"), "0"},
+              {dgettext("mishka_gervaz", "Try 2 more times, waiting longer each time"), "2"},
+              {dgettext("mishka_gervaz", "Try 5 more times"), "5"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "When a step fails") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Only for steps that are safe to repeat.")
+            end
+          end
+        end
+
+        field :max_run_seconds, :select do
+          options fn state -> state.defaults[:run_limits] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A run may take at most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Also set in the builder, beside the trigger: both are the same value."
+              )
+            end
+          end
+        end
+
+        field :keep_days, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "30 days"), "30"},
+              {dgettext("mishka_gervaz", "90 days"), "90"},
+              {dgettext("mishka_gervaz", "1 year"), "365"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Keep run records for") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Inputs, outputs and logs of each step.")
+            end
+          end
+        end
+      end
+
+      hooks do
+        before_save &__MODULE__.before_save/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:workflow_id, :project_id | @fields]
+      manual __MODULE__.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :workflow_id, :uuid, public?: true
+    attribute :name, :string, public?: true, constraints: [max_length: 120]
+    attribute :description, :string, public?: true, constraints: [max_length: 200]
+    attribute :project_id, :uuid, public?: true
+    attribute :owner_id, :uuid, public?: true
+    attribute :remind_after_minutes, :integer, public?: true
+    attribute :card_wait_hours, :integer, public?: true
+    attribute :tell_owner, :atom, public?: true, constraints: [one_of: [:admin, :email, :chat]]
+    attribute :max_parallel_runs, :integer, public?: true
+    attribute :step_retries, :integer, public?: true
+    attribute :max_run_seconds, :integer, public?: true
+    attribute :keep_days, :integer, public?: true
+
+    attribute :changed?, :boolean do
+      public? true
+      default false
+      description "Whether the save changed anything."
+    end
+  end
+
+  @doc "The fields `:update_settings` saves, every one but the project."
+  @spec fields() :: [atom()]
+  def fields, do: @fields
+
+  @doc """
+  The form's `before_save`: a changed project is not saved here. It tells the page
+  (`{:workflow_settings_move, values}`, the typed values with the comboboxes' picks), which asks
+  first, and the save stops.
+  """
+  @spec before_save(map(), map()) :: map() | {:halt, String.t()}
+  def before_save(%{"form" => form} = params, state) do
+    values = Map.merge(form, picks(state))
+    project = values["project_id"]
+
+    case project not in [nil, ""] and project != state.defaults[:project_id] do
+      true ->
+        send(self(), {:workflow_settings_move, values})
+        {:halt, dgettext("mishka_gervaz", "Moving it to another project asks first.")}
+
+      false ->
+        params
+    end
+  end
+
+  def before_save(params, _state), do: params
+
+  defp picks(state) do
+    for field <- [:project_id, :owner_id],
+        value = Map.get(state.field_values || %{}, field),
+        value not in [nil, ""],
+        into: %{},
+        do: {to_string(field), to_string(value)}
+  end
+
+  @doc """
+  Saves `values` (the form's, string keys) on `workflow` through `:update_settings` as `opts`'
+  actor, and answers whether anything changed.
+  """
+  @spec save(MishkaAutomation.Workflow.t(), map(), keyword()) ::
+          {:ok, boolean()} | {:error, term()}
+  def save(workflow, values, opts) do
+    params =
+      Map.new(@fields, fn field ->
+        {field, blank(Map.get(values, to_string(field), Map.get(values, field)))}
+      end)
+
+    current = %{
+      name: workflow.name,
+      description: get_in(workflow.draft, ["meta", "description"]),
+      owner_id: workflow.owner_id
+    }
+
+    changed? =
+      Enum.any?(@fields, fn field ->
+        to_string(Map.get(params, field)) !=
+          to_string(Map.get(current, field, Map.get(workflow, field)))
+      end)
+
+    case changed? do
+      false ->
+        {:ok, false}
+
+      true ->
+        with {:ok, _saved} <- MishkaAutomation.update_workflow_settings(workflow, params, opts),
+             do: {:ok, true}
+    end
+  end
+
+  defp blank(""), do: nil
+  defp blank(value), do: value
+
+  defmodule Save do
+    @moduledoc "The settings form's create: it saves the workflow (`MishkaAutomation.Workflow.Page.SettingsForm.save/3`)."
+    use Ash.Resource.ManualCreate
+
+    alias MishkaAutomation.Workflow.Page.SettingsForm
+
+    @impl true
+    def create(changeset, _opts, context) do
+      values = Map.new(SettingsForm.fields(), &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+      id = Ash.Changeset.get_attribute(changeset, :workflow_id)
+
+      with {:ok, workflow} <-
+             Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: context.actor),
+           {:ok, changed?} <-
+             SettingsForm.save(workflow, values, actor: context.actor, tenant: workflow.site_id) do
+        {:ok,
+         struct(changeset.resource, %{
+           id: Ash.UUID.generate(),
+           workflow_id: id,
+           changed?: changed?
+         })}
+      end
+    end
+  end
+end

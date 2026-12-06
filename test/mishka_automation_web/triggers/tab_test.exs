@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Test.Factory, as: Setup
 
   setup :serve_localhost!
 

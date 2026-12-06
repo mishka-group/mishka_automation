@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.PermanentSteps do
+defmodule MishkaAutomation.Test.Hooks.PermanentSteps do
   @moduledoc false
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Workflow.DraftWarningsTest.Pay]}}
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
   setup do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.PermanentSteps,
+        MishkaAutomation.Test.Hooks.PermanentSteps,
         MishkaAutomation.Plugins.event(:step_types)
       )
   end

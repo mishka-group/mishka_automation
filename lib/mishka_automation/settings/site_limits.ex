@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   Another extension adds a row on the mishka_installer event `"automation:settings:limits"`,
   handed `%{site_id: site_id, rows: rows}`; a row is a `MishkaAutomation.Settings.SiteLimits.Row` or the map
   its builder takes, and its `key` starts with `automation.` so the same settings area gates it
-  (`MishkaAutomation.Plugins.AutomationSettings`). Automation's rows come first, one per `name`:
+  (`MishkaAutomation.Hooks.AutomationSettings`). Automation's rows come first, one per `name`:
 
       defmodule MyExtension.CardLimit do
         use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 50}
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Settings
 
-  @event "automation:settings:limits"
+  @event MishkaAutomation.Events.settings_limits()
   @saved [:mishka_cms, :automation_settings, :saved]
   @journal_days "automation.journal.days"
   @journal_shipped 90

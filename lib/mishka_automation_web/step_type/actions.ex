@@ -5,15 +5,15 @@
 defmodule MishkaAutomationWeb.StepType.Actions do
   @moduledoc """
   What the buttons of the One step type page (#63) do, each the `handle` of its
-  `:header_action` part (`MishkaAutomation.Plugins.StepTypePage`), called with the page's socket:
+  `:header_action` part (`MishkaAutomation.Hooks.StepTypePage`), called with the page's socket:
 
-    * `open_try/2` opens "Try its form" (`MishkaAutomation.StepType.TryForm`);
+    * `open_try/2` opens "Try its form" (`MishkaAutomation.StepType.Page.TryForm`);
     * `ask_off/2` asks why first, and the page's `"do_turn_off"` turns it off with Undo;
     * `turn_on/2` turns it on at once (also the banner's "Turn it on" and the Undo);
     * `new_workflow/2` sets up a new workflow that holds one step of the type, on the Templates
       page (`MishkaAutomation.Template.step_key/1`): its draft is made with that step.
 
-  The page assigns `record` (the `MishkaAutomation.StepType.Record`) and `current_user`; a write
+  The page assigns `record` (the `MishkaAutomation.StepType.Page.Record`) and `current_user`; a write
   is the person's, on the record's site.
   """
 

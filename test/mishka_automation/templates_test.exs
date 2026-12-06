@@ -8,7 +8,8 @@ defmodule MishkaAutomation.TemplatesTest do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Template
-  alias MishkaAutomation.Template.{Core, Entry}
+  alias MishkaAutomation.Template.Core
+  alias MishkaAutomation.Template.Page.Entry
   alias MishkaCmsCore.Test.Installer
 
   @area "admin:dashboard:automation:workflow"
@@ -93,7 +94,7 @@ defmodule MishkaAutomation.TemplatesTest do
   end
 
   test "a plugin's template is listed after the core's, with its source and group", ctx do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, "automation:templates")
 
     entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
     keys = Enum.map(entries, & &1.key)
@@ -161,7 +162,7 @@ defmodule MishkaAutomation.TemplatesTest do
   end
 
   test "the chips count each group, and a search keeps what holds every word", ctx do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, "automation:templates")
     {:ok, _saved} = save(ctx, ctx.admin, %{name: "Call home"})
     entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
 
@@ -175,7 +176,7 @@ defmodule MishkaAutomation.TemplatesTest do
   end
 
   test "answers are built by the template's questions, with the page's sentences" do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, "automation:templates")
     {:ok, entry} = Template.fetch("test_ext.ping", %{})
 
     assert {:ok, %{approver: "role:editor", seconds: 1}} = Template.answers(entry, %{})

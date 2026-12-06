@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.KilledStepTypes do
+defmodule MishkaAutomation.Test.Hooks.KilledStepTypes do
   @moduledoc false
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Engine.UncertainTest.DiesOnce]}}
@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.KilledStepTypes,
+        MishkaAutomation.Test.Hooks.KilledStepTypes,
         MishkaAutomation.Plugins.event(:step_types)
       )
 

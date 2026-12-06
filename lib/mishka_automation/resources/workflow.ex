@@ -136,7 +136,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Lanes.site_loads())
+      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
 
     read :master_read do
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Workflow do
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
+      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
     end
 
     read :read_any do

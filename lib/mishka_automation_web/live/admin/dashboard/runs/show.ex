@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   Through `MishkaCmsCoreWeb.Live.Admin.PageParts`, page `automation.run`, every part given the
   context `%{actor:, site_id:, record: run}`:
 
-    * `:tab`: the step record's tabs (ours are `MishkaAutomation.Plugins.RunPage`'s); an unknown
+    * `:tab`: the step record's tabs (ours are `MishkaAutomation.Hooks.RunPage`'s); an unknown
       `tab=` opens the first, and the tab stays when another step is picked;
     * `:fact`: rows after the page's own facts;
     * `:panel`: cards in the right column, under the facts;
@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.AsyncResult
 
-  @page "automation.run"
+  @page MishkaAutomation.Events.run_page()
   @run_window "run-window"
   @journal 9
 

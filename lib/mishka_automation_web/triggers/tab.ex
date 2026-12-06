@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
   once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person), Edit and
   the trash (with Undo); "Add a trigger" opens the trigger form
-  (`MishkaAutomation.Settings.TriggerForm`) in a window the page keeps
+  (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
   (`MishkaCmsCoreWeb.Live.Admin.Windows`, opened and closed with
   `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
   "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
@@ -29,8 +29,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.TriggerForm
   alias MishkaAutomation.{Topics, Trigger, Triggers}
+  alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaAutomationWeb.UIAdapter

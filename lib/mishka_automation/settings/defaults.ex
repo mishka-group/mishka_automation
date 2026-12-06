@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Settings.Defaults do
   makes an old version stop building.
   """
 
-  @event "automation:limits"
+  @event MishkaAutomation.Events.limits()
 
   @groups %{
     on_failure: "fail",

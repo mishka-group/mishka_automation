@@ -20,8 +20,11 @@ defmodule MishkaAutomationWeb.Triggers.Parts do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 45}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  @workflow_page MishkaAutomation.Events.workflow_page()
+  @settings_page MishkaAutomation.Events.settings_page()
+
   @impl true
-  def call(%{page: "automation.workflow", kind: :tab, parts: parts} = data) do
+  def call(%{page: @workflow_page, kind: :tab, parts: parts} = data) do
     tab = %{
       key: "triggers",
       label: gettext_noop("Triggers"),
@@ -35,7 +38,7 @@ defmodule MishkaAutomationWeb.Triggers.Parts do
     {:reply, %{data | parts: parts ++ [tab]}}
   end
 
-  def call(%{page: "automation.settings", kind: :section, parts: parts} = data) do
+  def call(%{page: @settings_page, kind: :section, parts: parts} = data) do
     section = %{
       key: "triggers",
       label: gettext_noop("Triggers"),

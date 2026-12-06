@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.ExtraStepTypes do
+defmodule MishkaAutomation.Test.Hooks.ExtraStepTypes do
   @moduledoc false
   alias MishkaAutomation.StepTypesPluginTest.{FakeHttp, Ping}
 
@@ -46,7 +46,7 @@ defmodule MishkaAutomation.StepTypesPluginTest do
   test "an extension's step type comes through the event, after the core's, and never replaces one" do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.ExtraStepTypes,
+        MishkaAutomation.Test.Hooks.ExtraStepTypes,
         MishkaAutomation.Plugins.event(:step_types)
       )
 

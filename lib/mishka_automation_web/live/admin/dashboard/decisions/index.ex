@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
-  @page "automation.decisions"
+  @page MishkaAutomation.Events.decisions_page()
   @path "/admin/dashboard/automation/decisions"
   @drawer "card-drawer"
   @reject "reject-window"

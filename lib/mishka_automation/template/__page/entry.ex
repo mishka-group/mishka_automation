@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Template.Page.Entry do
+  @moduledoc """
+  One template as the Templates page (#34) reads it, whatever it came from
+  (`MishkaAutomation.Template`): what its card shows, its questions, what it needs, and the steps
+  of the draft it makes with its default answers.
+
+    * `steps`: `%{id:, name:, type:, kind:, effect:}` in the draft's order, `kind` the step type's
+      (`MishkaAutomation.StepType`), `:auto` for a type no plugin brings;
+    * `trigger`: how the draft starts (`"manual"`, `"schedule"`, …);
+    * `mix`: one entry per bar of the card, the trigger first (`:trigger`), then `:ai`, `:human`
+      or `:other` per step;
+    * `shape`: the words under the bars, such as "schedule · check · approval";
+    * `questions`: the guarded_struct of its questions, or nil; `keys_from`, the module whose
+      `setup_keys/1` names the form's keys, or nil when the keys come from the struct itself;
+    * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
+
+  alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Questions
+
+  @enforce_keys [:key, :name, :origin]
+  defstruct [
+    :key,
+    :name,
+    :description,
+    :group,
+    :source,
+    :icon,
+    :tint,
+    :questions,
+    :keys_from,
+    :trigger,
+    :shape,
+    :origin,
+    needs: [],
+    sample_input: %{},
+    steps: [],
+    mix: [],
+    saved?: false,
+    every_site?: false
+  ]
+
+  @type t :: %__MODULE__{}
+
+  @doc "The entry of a template module (`MishkaAutomation.Template`)."
+  @spec of_module(module()) :: t()
+  def of_module(module) do
+    info = module.info()
+
+    %__MODULE__{
+      key: info.key,
+      name: info.label,
+      description: info.summary,
+      group: info.group,
+      source: info.source,
+      icon: info.icon,
+      tint: info.tint,
+      needs: Enum.map(info.needs, &Map.from_struct/1),
+      questions: info.settings,
+      keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
+      sample_input: sample_input(module),
+      origin: {:module, module}
+    }
+    |> with_steps(module.draft(defaults(info.settings)))
+  end
+
+  defp sample_input(module) do
+    case function_exported?(module, :sample_input, 0) do
+      true -> module.sample_input()
+      false -> %{}
+    end
+  end
+
+  @doc """
+  The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
+  you" for `actor`'s own, else the person's name.
+  """
+  @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil) :: t()
+  def of_saved(row, actor) do
+    questions = if "approver" in (row.asks || []), do: Questions.Saved
+
+    %__MODULE__{
+      key: "saved." <> row.id,
+      name: row.name,
+      description: row.description,
+      group: Template.saved_group(),
+      source: saved_by(row, actor),
+      icon: "grid",
+      tint: :peach,
+      needs: Questions.connections(row.draft),
+      questions: questions,
+      keys_from: questions && Questions,
+      sample_input: row.sample_input || %{},
+      saved?: true,
+      every_site?: is_nil(row.site_id),
+      origin: {:saved, row}
+    }
+    |> with_steps(row.draft)
+  end
+
+  defp saved_by(%{saved_by_id: id}, %{id: id}) when not is_nil(id), do: gettext("Saved by you")
+  defp saved_by(%{saved_by: %{email: %Ash.CiString{} = email}}, _actor), do: to_string(email)
+  defp saved_by(%{saved_by: %{email: email}}, _actor) when is_binary(email), do: email
+  defp saved_by(_row, _actor), do: gettext("Saved here")
+
+  @doc "The entry that makes a draft with one step of the step type `module`."
+  @spec of_step_type(module()) :: t()
+  def of_step_type(module) do
+    %__MODULE__{
+      key: Template.step_key(Plugins.values(module).key),
+      name: module.info().label,
+      description: module.info().summary,
+      source: gettext("Step type"),
+      icon: "plus",
+      tint: :lavender,
+      origin: {:step_type, module}
+    }
+    |> with_steps(one_step(module))
+  end
+
+  @doc "A draft started by hand, with one step of the step type `module` in one group."
+  @spec one_step(module()) :: map()
+  def one_step(module) do
+    %{key: key} = Plugins.values(module)
+    label = module.info().label
+
+    %{
+      "meta" => %{"name" => label, "description" => module.info().summary},
+      "trigger" => %{"type" => "manual"},
+      "groups" => [%{"key" => "main", "name" => label}],
+      "steps" => [
+        %{
+          "id" => step_id(key),
+          "group" => "main",
+          "type" => key,
+          "name" => label,
+          "settings" => %{}
+        }
+      ]
+    }
+  end
+
+  defp step_id(key) do
+    id = key |> String.downcase() |> String.replace(~r/[^a-z0-9_]+/, "_") |> String.slice(0, 40)
+    if id =~ ~r/^[a-z]/, do: id, else: "step"
+  end
+
+  defp defaults(nil), do: nil
+
+  defp defaults(questions) do
+    case questions.builder(%{}) do
+      {:ok, built} -> built
+      {:error, _errors} -> nil
+    end
+  end
+
+  @doc "The entry with the steps, trigger, bars and shape line of `draft`."
+  @spec with_steps(t(), map()) :: t()
+  def with_steps(entry, draft) do
+    steps = draft |> get("steps") |> List.wrap() |> Enum.map(&step/1)
+    trigger = draft |> get("trigger") |> get("type") || "manual"
+
+    group_modes =
+      draft |> get("groups") |> List.wrap() |> Map.new(&{get(&1, "key"), get(&1, "mode")})
+
+    %{
+      entry
+      | steps: steps,
+        trigger: trigger,
+        mix: [:trigger | Enum.map(steps, &bar/1)],
+        shape: shape(trigger, steps, group_modes)
+    }
+  end
+
+  defp step(step) do
+    type = get(step, "type")
+    %{kind: kind, effect: effect} = info(type)
+
+    %{
+      id: get(step, "id"),
+      name: get(step, "name") || type,
+      type: type,
+      group: get(step, "group"),
+      kind: kind,
+      effect: effect
+    }
+  end
+
+  defp info(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module)
+      :error -> %{kind: :auto, effect: :none}
+    end
+  end
+
+  defp bar(%{kind: :ai}), do: :ai
+  defp bar(%{kind: :agent}), do: :ai
+  defp bar(%{kind: :human}), do: :human
+  defp bar(_step), do: :other
+
+  defp shape(trigger, steps, modes) do
+    words =
+      steps
+      |> Enum.map(&word(&1, modes[&1.group]))
+      |> Enum.dedup()
+
+    Enum.join([trigger_word(trigger) | words], " · ")
+  end
+
+  defp trigger_word("schedule"), do: gettext("schedule")
+  defp trigger_word("webhook"), do: gettext("webhook")
+  defp trigger_word("event"), do: gettext("CMS event")
+  defp trigger_word("signal"), do: gettext("signal")
+  defp trigger_word("chat"), do: gettext("chat")
+  defp trigger_word(_manual), do: gettext("by hand")
+
+  defp word(step, "for_each"), do: gettext("for each") <> " " <> word(step, nil)
+  defp word(%{kind: :check}, _mode), do: gettext("check")
+  defp word(%{kind: :human, type: "approval"}, _mode), do: gettext("approval")
+  defp word(%{kind: :human}, _mode), do: gettext("a person")
+  defp word(%{kind: :tool}, _mode), do: gettext("call")
+  defp word(%{kind: :branch}, _mode), do: gettext("condition")
+  defp word(%{kind: kind}, _mode) when kind in [:ai, :agent], do: gettext("AI step")
+  defp word(_step, _mode), do: gettext("step")
+
+  defp get(%{} = map, key), do: Map.get(map, key) || Map.get(map, String.to_existing_atom(key))
+  defp get(_other, _key), do: nil
+end

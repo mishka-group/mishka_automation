@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   alias MishkaAutomation.Resources.Changes.CountConnections
   alias MishkaAutomation.Settings.SiteLimits
 
-  @page "automation.settings"
+  @page MishkaAutomation.Events.settings_page()
 
   @doc "The key of the page whose parts these are."
   @spec page() :: String.t()

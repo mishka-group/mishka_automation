@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     * the step lane and a step's state pill are the core's `MishkaCmsCoreWeb.Live.Admin.Stepper`
       (#57's eight states), drawn from `MishkaAutomationWeb.Run.Page.lane/1`;
     * `record_head/1`, the head of the step record;
-    * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Plugins.RunPage`
+    * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Hooks.RunPage`
       registers them as `automation.run` `:tab` parts);
     * `steps_table/1`, "What each step did", one line per attempt;
     * `facts/1` and `journal/1`, the right column.

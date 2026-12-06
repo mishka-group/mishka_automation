@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Settings.Switch do
 
   A write goes through `MishkaCmsCore.Settings.put_as/4` with the person as the actor, so the
   setting's own policies decide: writing an `automation.` key takes the settings area of
-  Automation (`MishkaAutomation.Plugins.AutomationSettings`), and a site admin writes only their own
+  Automation (`MishkaAutomation.Hooks.AutomationSettings`), and a site admin writes only their own
   site. Reading is two lookups in the settings cache, no query.
 
   ## Telemetry

@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
   alias MishkaAutomation.Resources.Changes.Draft
 
-  @event "automation:workflow:to_do"
+  @event MishkaAutomation.Events.workflow_to_do()
   @listed [:mishka_cms, :automation_to_do, :listed]
 
   guardedstruct do

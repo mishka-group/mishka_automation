@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   setup %{site: site} do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
+        MishkaAutomation.Test.Hooks.WorkSteps,
         MishkaAutomation.Plugins.event(:step_types)
       )
 

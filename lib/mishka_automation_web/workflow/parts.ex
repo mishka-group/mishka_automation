@@ -756,7 +756,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
-        resource={MishkaAutomation.Workflow.LowerForm}
+        resource={MishkaAutomation.Workflow.Page.LowerForm}
         current_user={@user}
         submit={:external}
         notify_dirty

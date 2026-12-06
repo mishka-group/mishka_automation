@@ -28,9 +28,17 @@ A package the host installs and wires through Mishka Installer; Mishka Automatio
 _Avoid_: module, app, add-on
 
 **Plugin**:
-A module registered on a Mishka Installer event (`use MishkaInstaller.Event.Hook`) that adds or
-changes behaviour without touching the code that fires the event.
-_Avoid_: hook (for the module), callback, integration
+A module of one of the 11 kinds `MishkaAutomation.Plugins` lists (a step type, a group mode, a
+join rule, a failure rule, a fallback, a step family, a card class, a connection kind, a trigger
+type, a template, a pipe kind): it uses the kind's contract and is handed back on the kind's event.
+_Avoid_: hook (for a plugin), add-on, integration
+
+**Hook**:
+A `use MishkaInstaller.Event.Hook` module: it registers on a Mishka Installer event and adds or
+changes behaviour (a page's parts, a setting, a seed, a builder entry) without touching the code
+that fires the event. Automation's own live in `lib/mishka_automation/hooks/`; the event names are
+in `MishkaAutomation.Events`.
+_Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 
 ## Building
 

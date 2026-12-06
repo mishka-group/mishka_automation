@@ -11,7 +11,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
   @area "admin:dashboard:automation:workflow"
 
   setup do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, "automation:templates")
 
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)

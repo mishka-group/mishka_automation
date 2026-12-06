@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   def render(assigns) do
     assigns =
       assign(assigns,
-        may?: MishkaAutomation.Plugins.WorkflowPage.publisher?(assigns.context),
+        may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         rows: rows()
       )
 

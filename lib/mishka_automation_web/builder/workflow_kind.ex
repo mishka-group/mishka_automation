@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
 
   It opens at Automation's own address, `/admin/dashboard/automation/workflows/:id/edit`
   (`MishkaAutomationWeb.Routes`), for whom holds the workflow area; it is added on `builder:kinds`
-  by `MishkaAutomation.Plugins.BuilderKind`. One person edits a draft at a time (`editing
+  by `MishkaAutomation.Hooks.BuilderKind`. One person edits a draft at a time (`editing
   :single`): the first to open it holds it, the rest watch, and ten idle minutes free it.
 
   Another extension adds a rail tab, a ⌘K command, a toolbar button or a check to this editor

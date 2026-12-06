@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Template do
 
   `settings` is the guarded_struct of its questions, or nil for a template that asks none. Every
   field has a default, so a card's steps are drawn from `draft/1` of the defaults. Its fields are
-  drawn as one gervaz form (`MishkaAutomation.Template.AnswersForm`) the way a step's settings
+  drawn as one gervaz form (`MishkaAutomation.Template.Page.AnswersForm`) the way a step's settings
   are: an optional `setup_keys/1`, given `%{site_id:, actor:}`, names the keys itself, so a
   question offers the site's people or connections (`MishkaAutomation.Template.Questions`).
 
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Template do
   (connected when that OTP application is loaded).
 
   The rest of this module is the gallery the Templates page reads: every template in the one shape
-  `MishkaAutomation.Template.Entry` says, whatever it came from:
+  `MishkaAutomation.Template.Page.Entry` says, whatever it came from:
 
     * a template module: the core's (`MishkaAutomation.Template.Core`) and every extension's on
       `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), found without a
@@ -153,7 +153,8 @@ defmodule MishkaAutomation.Template do
   require Logger
 
   alias MishkaAutomation.{Plugins, SavedTemplate}
-  alias MishkaAutomation.Template.{Entry, Questions}
+  alias MishkaAutomation.Template.Page.Entry
+  alias MishkaAutomation.Template.Questions
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   @listed [:mishka_cms, :automation_templates, :listed]

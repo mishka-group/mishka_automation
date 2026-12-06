@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @moduledoc """
   What a workflow row of the Workflows page (#28) shows, read from the row the list loaded
-  (`MishkaAutomation.Workflow.Lanes.loads/0`), shared by the Lanes and the Board
+  (`MishkaAutomation.Workflow.Page.Lanes.loads/0`), shared by the Lanes and the Board
   (`MishkaAutomationWeb.Templates.WorkflowLanes`, `MishkaAutomationWeb.Templates.WorkflowBoard`)
   and the page: the step segments of its newest run, the line under them, its last 20 results,
   its owner, and who may do what with it. It reads nothing of its own.

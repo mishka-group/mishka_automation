@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Signal
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Triggers.Secret
 
   setup :serve_localhost!

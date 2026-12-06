@@ -159,7 +159,7 @@ defmodule MishkaAutomation.RunExportTest do
   test "another extension adds a column group", ctx do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.ExportColumns,
+        MishkaAutomation.Test.Hooks.ExportColumns,
         MishkaAutomation.Run.Export.event()
       )
 

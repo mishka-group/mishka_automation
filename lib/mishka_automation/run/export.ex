@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Run.Export do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Run.Words
 
-  @event "automation:export:columns"
+  @event MishkaAutomation.Events.export_columns()
   @kept_days 7
   @batch 500
 

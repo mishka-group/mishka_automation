@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
 
   test "both are Automation's settings, gated by its settings area and not on the CMS's page" do
-    assert MishkaAutomation.Plugins.AutomationSettings in MishkaAutomation.Application.plugins()
+    assert MishkaAutomation.Hooks.AutomationSettings in MishkaAutomation.Application.plugins()
 
     for key <- [@keys.max_seconds, @keys.count_waiting] do
       assert Settings.definition(key) == nil

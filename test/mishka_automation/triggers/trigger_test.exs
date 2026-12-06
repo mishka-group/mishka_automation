@@ -12,7 +12,7 @@ defmodule MishkaAutomation.TriggerTest do
   # The settings cache is every test's.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.{Defaults, Secret}
   alias MishkaCmsCore.Settings

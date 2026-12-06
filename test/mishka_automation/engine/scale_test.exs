@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
   setup do
     :ok =
       MishkaCmsCore.Test.Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
+        MishkaAutomation.Test.Hooks.WorkSteps,
         MishkaAutomation.Plugins.event(:step_types)
       )
 
