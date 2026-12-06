@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       socket
       |> Windows.close(@new_window)
       |> put_flash(:info, gettext("\"%{name}\" was created as a draft.", name: workflow.name))
-      |> push_navigate(to: Routes.editor_path(workflow.id))
+      |> Routes.open_editor(workflow.id)
 
     {:noreply, new_socket}
   end

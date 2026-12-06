@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-version-chip]", "never published")
     assert has_element?(view, "[data-testid=workflow-publish]", "Publish version 1")
     assert has_element?(view, "[data-testid=workflow-open-builder]")
+    refute has_element?(view, "[data-testid=workflow-open-builder][data-phx-link]")
     refute has_element?(view, "[data-testid=workflow-run-now]")
     refute has_element?(view, "[data-testid=workflow-pause]")
 

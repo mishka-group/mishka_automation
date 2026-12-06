@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               </div>
             </div>
             <.link
-              navigate={Routes.builder_path(@workflow.id)}
+              href={Routes.builder_path(@workflow.id)}
               class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
               data-testid="lane-builder"
             >

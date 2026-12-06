@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
             icon="edit"
-            navigate={
+            href={
               MishkaAutomationWeb.Routes.builder_path(@run.workflow_id,
                 step: @at.id,
                 group: @at.group
@@ -372,7 +372,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <Components.action_button
           :if={@builder}
           icon="edit"
-          navigate={@builder}
+          href={@builder}
           data-testid="run-change-step"
         >
           {gettext("Change this step in the builder")}

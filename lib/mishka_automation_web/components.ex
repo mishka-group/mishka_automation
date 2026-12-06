@@ -487,26 +487,29 @@ defmodule MishkaAutomationWeb.Components do
   `:secondary` the white one, `:icon` the small square with only an icon (it needs `label` for the
   screen reader), `:danger` the rose one for an action that removes.
 
-  With `navigate` or `patch` it is a link; otherwise a `<button>`, and `rest` carries `phx-click`.
+  With `navigate`, `patch` or `href` it is a link (`href` loads the page, as a link into the builder
+  must); otherwise a `<button>`, and `rest` carries `phx-click`.
   """
   attr(:variant, :atom, default: :secondary, values: [:primary, :secondary, :icon, :danger])
   attr(:icon, :string, default: nil)
   attr(:label, :string, default: nil)
   attr(:navigate, :string, default: nil)
   attr(:patch, :string, default: nil)
+  attr(:href, :string, default: nil)
   attr(:type, :string, default: "button")
   attr(:class, :any, default: nil)
   attr(:rest, :global, include: ~w(disabled form name value aria-pressed aria-expanded))
   slot(:inner_block)
 
-  def action_button(%{navigate: nav, patch: patch} = assigns)
-      when is_binary(nav) or is_binary(patch) do
+  def action_button(%{navigate: nav, patch: patch, href: href} = assigns)
+      when is_binary(nav) or is_binary(patch) or is_binary(href) do
     assigns = assign(assigns, :classes, button_classes(assigns.variant))
 
     ~H"""
     <.link
       navigate={@navigate}
       patch={@patch}
+      href={@href}
       class={[@classes, @class]}
       aria-label={@variant == :icon && @label}
       {@rest}

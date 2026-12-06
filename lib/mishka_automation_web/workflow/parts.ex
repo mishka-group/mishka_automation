@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     <%= if @workflow.shown_state == :draft do %>
       <Components.action_button
         :if={@may.edit}
-        navigate={Routes.builder_path(@workflow.id)}
+        href={Routes.builder_path(@workflow.id)}
         data-testid="workflow-open-builder"
       >
         {gettext("Open the builder")}
@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         :if={@may.edit}
         variant={:primary}
         icon="edit"
-        navigate={Routes.builder_path(@workflow.id)}
+        href={Routes.builder_path(@workflow.id)}
         data-testid="workflow-edit"
       >
         {gettext("Edit in the builder")}
@@ -370,7 +370,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     ~H"""
     <Components.action_button
       :if={@may.edit}
-      navigate={Routes.builder_path(@workflow.id)}
+      href={Routes.builder_path(@workflow.id)}
       data-testid={"workflow-to-do-#{@item.key}-action"}
     >
       {gettext("Open the builder")}
@@ -628,7 +628,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <Components.action_button
           :if={@it}
           variant={:primary}
-          navigate={Routes.builder_path(@workflow.id, step: @it.id)}
+          href={Routes.builder_path(@workflow.id, step: @it.id)}
           data-testid="step-drawer-builder"
         >
           {gettext("Open this step in the builder")}
@@ -700,7 +700,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         </Components.action_button>
         <Components.action_button
           variant={:primary}
-          navigate={Routes.builder_path(@workflow.id)}
+          href={Routes.builder_path(@workflow.id)}
           data-testid="version-drawer-builder"
         >
           {gettext("Open in the builder")}

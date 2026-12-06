@@ -227,7 +227,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         socket
         |> assign(workflow: kept, created: true)
         |> put_flash(:info, message)
-        |> push_navigate(to: Routes.editor_path(kept.id))
+        |> Routes.open_editor(kept.id)
 
       {:error, error} ->
         assign(socket, :try_error, sentence(error, MishkaAutomation.Workflow))
