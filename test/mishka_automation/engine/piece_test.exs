@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Engine.PieceTest do
     assert :counters.get(counter, 1) == 1
   end
 
+  @tag :capture_log
   test "a step that fails answers failed, and a new attempt is a new execution" do
     stub_net(&Plug.Conn.send_resp(&1, 500, "down"))
     piece = piece(http("GET"))
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Engine.PieceTest do
              Piece.run(%{piece | resume: %{"answer" => "approved"}})
   end
 
+  @tag :capture_log
   test "an unknown step type fails the piece" do
     assert {:failed, message} =
              Piece.run(piece(%{"id" => "x", "type" => "teleport", "settings" => %{}}))

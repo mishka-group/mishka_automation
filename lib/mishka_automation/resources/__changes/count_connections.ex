@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Changes.CountConnections do
   Keeps the number beside "Connections" in the Settings page's side menu (#31) in memory: after a
   connection is made or removed, its site's connections are counted once, after the commit, and
   put in the core's `MishkaCmsCore.Sidebar.Counts` under `automation.connections`, as
-  `MishkaAutomation.Resources.Changes.CountCards` does for decisions. A render of the page then
+  `MishkaAutomation.Resources.Notifiers.CountCards` does for decisions. A render of the page then
   reads the number with no query (`MishkaAutomationWeb.Settings.Parts.connection_count/1`); only a
   site this node has not counted yet, after a restart, is counted once on its first read.
 

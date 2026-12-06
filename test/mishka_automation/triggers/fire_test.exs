@@ -227,6 +227,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
         assert Events.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
       end)
 
+    Logger.configure(level: level)
+
     assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 0},
                      %{site_id: ^site_id, kind: "event", name: "blog:blog_post:after_publish"}}
 

@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   # `register!/3` rebuilds a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Test.Work
 
@@ -135,10 +137,12 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
         [:mishka_cms, :automation_step_hook, :stopped]
       ])
 
-    run = run!(ctx, ["a"])
+    {run, log} = with_log(fn -> run!(ctx, ["a"]) end)
 
     assert run.state == :failed
     assert run.error =~ "A plugin of this step failed"
+    assert log =~ ~s(a plugin of event "automation:step:after_run" raised)
+    assert log =~ "boom"
     assert_received {[:mishka_cms, :automation_step_hook, :stopped], ^ref, _, %{why: :raised}}
   end
 

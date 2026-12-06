@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
   setup :automation_site
 
+  @tag :capture_log
   test "a step whose process is killed ends uncertain, and its next attempt sends the same key",
        ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]

@@ -45,6 +45,7 @@ defmodule MishkaAutomation.RunExport do
   postgres do
     table "mishka_automation_run_exports"
     repo Application.compile_env!(:mishka_cms_core, :repo)
+    migration_defaults columns: ~S|["steps"]|
 
     references do
       reference :site, on_delete: :delete

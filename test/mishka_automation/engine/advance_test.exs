@@ -179,6 +179,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
                      %{run_id: ^run_id, state: :succeeded, steps_done: 1}}
   end
 
+  @tag :capture_log
   test "a failed step is tried again after its backoff, then the run goes on", ctx do
     calls = :counters.new(1, [])
 
@@ -205,6 +206,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
            ]
   end
 
+  @tag :capture_log
   test "a step that keeps failing follows its error edge, or fails the run", ctx do
     stub_net(&Plug.Conn.send_resp(&1, 500, ""))
 

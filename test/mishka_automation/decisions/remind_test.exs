@@ -94,6 +94,19 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     assert Counts.for_viewer(ctx.site.id)["automation.decisions"] in [nil, {0, :plain}]
   end
 
+  test "a cancelled run's card leaves the menu count once the cancel commits", ctx do
+    ref = watch_telemetry([[:mishka_cms, :automation_card, :counted]])
+    site_id = ctx.site.id
+    run = MishkaAutomation.get_run!(ctx.card.run_id, actor: ctx.admin, tenant: site_id)
+
+    MishkaAutomation.cancel_run!(run, actor: ctx.admin, tenant: site_id)
+
+    assert_receive {[:mishka_cms, :automation_card, :counted], ^ref, %{waiting: 0},
+                    %{site_id: ^site_id}}
+
+    assert Counts.for_viewer(site_id)["automation.decisions"] == {0, :plain}
+  end
+
   test "the card settings are registered for the Settings page, with their checks" do
     keys = CardSettings.definitions() |> Enum.map(& &1.key) |> MapSet.new()
 

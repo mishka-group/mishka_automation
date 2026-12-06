@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
         String.starts_with?(key, "#{run.id}:#{prefix}")
       end)
 
+  @tag :capture_log
   test "a for-each that fails once passes on its retry, and only what failed runs again", ctx do
     ref =
       watch_telemetry([[:mishka_cms, :automation_group, :retried]])
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
                      %{run_id: ^run_id, group: "Each"}}
   end
 
+  @tag :capture_log
   test "a for-each that fails twice takes its fallback: fail stops the run with the group's sentence",
        ctx do
     ref =
@@ -97,6 +99,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
     assert_received {[:mishka_cms, :automation_group, :fell_back], ^ref, _, %{group: "Each"}}
   end
 
+  @tag :capture_log
   test "carry on goes on along the group's pipes, handing the failure on", ctx do
     group = each(%{"times" => 0, "then" => "carry_on"})
     run = run!(ctx, draft(group, [work("get", "each")]), %{"items" => [%{"fail" => true}]})
@@ -106,6 +109,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
     assert run.data["steps"]["each__join"]["outcome"] == "error"
   end
 
+  @tag :capture_log
   test "pipe takes the group's If-it-fails pipe after the retries", ctx do
     group = each(%{"times" => 1})
     oops = [%{"from" => "each", "to" => "oops", "on" => "error"}]
@@ -116,6 +120,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
     refute Map.has_key?(run.data["steps"], "last")
   end
 
+  @tag :capture_log
   test "an in-order group starts over at its first step", ctx do
     group = %{"key" => "main", "name" => "Main", "rules" => %{"retry" => %{"times" => 1}}}
     steps = [work("one", "main"), work("two", "main")]
@@ -135,6 +140,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
              Draft.compile(draft(each(%{"then" => "nobody.knows"}), [work("get", "each")]))
   end
 
+  @tag :capture_log
   test "an in-order group that carries on hands a failed step on and goes to its next one", ctx do
     group = %{"key" => "main", "name" => "Main", "rules" => %{"on_failure" => "continue"}}
     steps = [work("one", "main"), work("two", "main")]

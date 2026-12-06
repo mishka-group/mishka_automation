@@ -119,6 +119,7 @@ defmodule MishkaAutomation.Engine.BranchWaitsTest do
     assert branch_of(ctx, wait).state == :ready
   end
 
+  @tag :capture_log
   test "a retry's backoff inside a branch is a wait of the branch, and its end tries again",
        ctx do
     step = %{

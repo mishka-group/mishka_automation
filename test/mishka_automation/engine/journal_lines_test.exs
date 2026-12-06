@@ -93,6 +93,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     assert Enum.map(log, & &1.kind) == ["step_started", "step_done"]
   end
 
+  @tag :capture_log
   test "a retried step has two step runs and its second says round 2", ctx do
     calls = :counters.new(1, [])
 

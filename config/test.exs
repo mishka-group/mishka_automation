@@ -91,6 +91,23 @@ config :bcrypt_elixir, log_rounds: 1
 config :logger, level: :warning
 config :phoenix, :plug_init_mode, :runtime
 
+# The core's runtime asset compilers read these even when a test never invokes the binaries; without
+# them the suite logs "esbuild/tailwind version is not configured". The profile names follow
+# `:"#{host_app}_js"` / `:"#{host_app}_css"`, as `mishka_blog` and `mishka_document` name theirs.
+config :esbuild,
+  version: "0.28.2",
+  mishka_automation_js: [
+    args: [],
+    env: %{"NODE_PATH" => Path.expand("../priv/static/temp/js_assets/node_modules", __DIR__)}
+  ]
+
+config :tailwind,
+  version: "4.3.5",
+  mishka_automation_css: [
+    args: ~w(),
+    cd: Path.expand("..", __DIR__)
+  ]
+
 # Swoosh boots an HTTP client for real delivery and refuses to start without one. Tests neither send
 # nor need it — the test adapter captures what would have been sent.
 config :swoosh, api_client: false

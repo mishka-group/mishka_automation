@@ -118,6 +118,7 @@ defmodule MishkaAutomation.RunPageTest do
   end
 
   describe "starting a failed run again from its failed step" do
+    @tag :capture_log
     test "the steps before it are kept, not run again, and the run finishes from there", ctx do
       workflow = workflow!(ctx, ["a", "b", "c"])
 

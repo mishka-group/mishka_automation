@@ -117,6 +117,7 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
         {"continue", :succeeded, :succeeded},
         {"fail", :failed, :failed}
       ] do
+    @tag :capture_log
     test "a group past its time limit under #{rule} closes as #{closed_as}, and is not retried",
          ctx do
       ref =

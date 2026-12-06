@@ -85,6 +85,20 @@ defmodule MishkaAutomation.FirstProjectTest do
       assert workflow.project_id == ops.id
       assert role(ctx.site, ops, maker) == :publisher
     end
+
+    test "a name the site already has makes a second project with a slug of its own", ctx do
+      shop =
+        MishkaAutomation.create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      workflow =
+        MishkaAutomation.create_workflow!(%{name: "Digest", new_project: "Shop"},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert workflow.project_id != shop.id
+      assert ctx.site |> projects() |> Enum.map(& &1.slug) |> Enum.sort() == ["shop", "shop-2"]
+    end
   end
 
   describe "the first workflow of a site" do

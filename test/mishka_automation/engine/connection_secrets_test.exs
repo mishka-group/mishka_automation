@@ -140,6 +140,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     assert is_nil(MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts).last_used_at)
   end
 
+  @tag :capture_log
   test "a connection is sent only to its own host", ctx do
     run = start!(ctx, workflow!(ctx, "http://8.8.8.8/steal"))
 
@@ -148,6 +149,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     assert run.error =~ "may be sent only to 93.184.215.14"
   end
 
+  @tag :capture_log
   test "a paused connection is not used, and a refusal shows as its health", ctx do
     paused = MishkaAutomation.update_connection!(ctx.connection, %{paused: true}, ctx.opts)
     run = start!(ctx, workflow!(ctx, "/stock"))

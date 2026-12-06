@@ -20,6 +20,8 @@ defmodule MishkaAutomation.WorkflowToDoTest do
   # One test registers a plugin on a global mishka_installer event.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.Workflow.ToDo
 
   @step %{
@@ -116,10 +118,11 @@ defmodule MishkaAutomation.WorkflowToDoTest do
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
-    keys =
-      ctx.workflow |> Ash.load!([:to_do], ctx.opts) |> Map.fetch!(:to_do) |> Enum.map(& &1.key)
+    {workflow, log} = with_log(fn -> Ash.load!(ctx.workflow, [:to_do], ctx.opts) end)
+    keys = Enum.map(workflow.to_do, & &1.key)
 
     assert keys == ["steps", "set_up", "answers", "sandbox", "test_extension.seo"]
+    assert log =~ ~s(dropped a malformed to-do item of a workflow: %{label: "no key"})
 
     workflow_id = ctx.workflow.id
     assert_receive {:listed, %{total: 5, open: 4}, %{workflow_id: ^workflow_id}}

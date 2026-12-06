@@ -163,6 +163,8 @@ defmodule MishkaAutomation.Workflow do
       description "Starts a workflow as a draft: a name, and a draft from a template or an import."
       primary? true
       accept [:name, :project_id]
+      allow_nil_input [:project_id]
+      allow_post_action_authorization? true
 
       argument :draft, :map do
         description "A definition to start from, as data; a manual trigger and no steps when empty."

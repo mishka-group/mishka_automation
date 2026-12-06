@@ -2,12 +2,16 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Resources.Changes.CountCards do
+defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   @moduledoc """
   Keeps the number beside "Decisions" in the admin menu (#30): after a decision card is made or
   changes, its site's open cards are counted once, after the commit, and put in the core's
   `MishkaCmsCore.Sidebar.Counts` (`automation.decisions`, amber above zero). A new card also tells
   the people who may answer it (`MishkaAutomation.Decisions.Notices.new_card/1`).
+
+  It is an Ash notifier, so it runs after the outermost transaction commits, even when the card
+  changes inside another action's transaction (a cancelled run closes its open cards with
+  `:close`, inline in the cancel), and never for a change that was rolled back.
 
   ## Telemetry
 
@@ -15,29 +19,24 @@ defmodule MishkaAutomation.Resources.Changes.CountCards do
   `:waiting`.
   """
 
-  use Ash.Resource.Change
+  use Ash.Notifier
 
   require Ash.Query
 
+  alias Ash.Notifier.Notification
   alias MishkaAutomation.Decisions.Notices
 
   @key "automation.decisions"
 
   @impl true
-  def change(changeset, _opts, _context) do
-    Ash.Changeset.after_transaction(changeset, fn
-      changeset, {:ok, %{kind: :decision} = wait} ->
-        if changeset.action_type == :create, do: Notices.new_card(wait)
-        count(wait.site_id)
-        {:ok, wait}
-
-      _changeset, result ->
-        result
-    end)
+  def notify(%Notification{action: %{type: type}, data: %{kind: :decision} = wait})
+      when type in [:create, :update] do
+    if type == :create, do: Notices.new_card(wait)
+    count(wait.site_id)
+    :ok
   end
 
-  @impl true
-  def atomic(changeset, opts, context), do: {:ok, change(changeset, opts, context)}
+  def notify(_notification), do: :ok
 
   @doc "Counts the open cards of `site_id` and puts the number beside the menu entry."
   @spec count(String.t()) :: non_neg_integer()

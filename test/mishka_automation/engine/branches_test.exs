@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     assert run.data["steps"]["last"] == %{"outcome" => "true", "output" => %{"holds" => true}}
   end
 
+  @tag :capture_log
   test "together, one fails under the default rule: the join fails the run, the rest is skipped or done",
        ctx do
     workflow =
@@ -145,6 +146,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     refute Map.has_key?(run.data["steps"], "last")
   end
 
+  @tag :capture_log
   test "together, carry on: the failure is handed on and the run goes on", ctx do
     workflow =
       workflow!(ctx, together(%{"on_failure" => "continue"}), [
@@ -211,6 +213,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     assert [%{step_id: "get"}, %{step_id: "get"}] = in_branches
   end
 
+  @tag :capture_log
   test "an item that fails fails the join by default", ctx do
     run =
       start!(ctx, workflow!(ctx, each(%{"max_parallel" => 1}), [work("get", "each")]), %{

@@ -86,6 +86,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 
+  @tag :capture_log
   test "a failed group asks a person, who may try it again", ctx do
     run = run!(ctx, [%{"fail_once" => "x"}])
     assert run.state == :waiting
@@ -101,12 +102,14 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.data["steps"]["last"]["outcome"] == "ok"
   end
 
+  @tag :capture_log
   test "carry on goes on past the failed group", ctx do
     run = ctx |> run!([%{"fail" => true}]) |> then(&answer!(ctx, &1, %{"answer" => "carry_on"}))
     assert run.state == :succeeded
     assert run.data["steps"]["last"]["outcome"] == "ok"
   end
 
+  @tag :capture_log
   test "stop fails the run with the person's note", ctx do
     run = run!(ctx, [%{"fail" => true}])
     run = answer!(ctx, run, %{"answer" => "stop", "note" => "Not today."})
@@ -114,6 +117,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.error =~ "Not today."
   end
 
+  @tag :capture_log
   test "trying again past the loop ceiling fails the run with the group's sentence", ctx do
     Application.put_env(:mishka_automation, :loops, max: 1)
     run = run!(ctx, [%{"fail" => true}])
@@ -124,6 +128,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.error =~ "Group Each failed"
   end
 
+  @tag :capture_log
   test "nobody answering in time fails the run", ctx do
     run = run!(ctx, [%{"fail" => true}])
 

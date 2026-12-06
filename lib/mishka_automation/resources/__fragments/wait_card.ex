@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
   (`MishkaAutomation.Resources.Changes.Remind`), and after any change the site's open cards are
-  counted for the menu (`MishkaAutomation.Resources.Changes.CountCards`).
+  counted for the menu, after the commit (`MishkaAutomation.Resources.Notifiers.CountCards`).
 
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
@@ -40,12 +40,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   for a master on All sites; a site user still reads only their own site's.
   """
 
-  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshOban]
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [AshOban],
+    notifiers: [MishkaAutomation.Resources.Notifiers.CountCards]
 
   changes do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
     change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
-    change MishkaAutomation.Resources.Changes.CountCards, on: [:create, :update]
   end
 
   oban do

@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   # one test registers a plugin on a global event.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   alias MishkaCmsCore.Test.Installer
@@ -161,8 +162,14 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert length(numbers(view)) == 14
 
     :persistent_term.put(MishkaAutomation.Test.Hooks.RunsLoads, [:not_a_field])
-    view |> element("[data-role=gervaz-load-more]") |> render_click()
-    render_async(view)
+
+    log =
+      capture_log(fn ->
+        view |> element("[data-role=gervaz-load-more]") |> render_click()
+        render_async(view)
+      end)
+
+    assert log =~ "Failed to load page 1 of MishkaAutomation.Run"
 
     assert has_element?(view, "[data-testid=runs-more-error]", "Older runs could not be loaded")
     assert length(numbers(view)) == 14

@@ -164,6 +164,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-log-line]")
   end
 
+  @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
