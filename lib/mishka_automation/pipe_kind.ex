@@ -5,12 +5,13 @@
 defmodule MishkaAutomation.PipeKind do
   @moduledoc """
   What a pipe of the Builder is: always taken, taken when a condition holds, the success or the
-  failure path of its group's last step, or a loop back. The pipe stores its kind's key
+  failure path of its group's last step, a loop back, or the way one trigger's line joins
+  another's. The pipe stores its kind's key
   (`MishkaAutomation.Workflow.Draft.Pipe` `kind`) and its tone, which only the kind writes; every
   kind compiles to the `on`, `condition`, `max_visits` and `at_cap` the engine already runs, so
   the engine never sees a kind.
 
-  The core's are `always`, `condition`, `success`, `failure` and `loop`; an extension adds its own
+  The core's are `always`, `condition`, `success`, `failure`, `loop` and `meet`; an extension adds its own
   on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as "Otherwise" or "On timeout",
   with one hook and one module:
 
@@ -36,14 +37,16 @@ defmodule MishkaAutomation.PipeKind do
   (`GuardedStruct.Contract`).
 
   A kind may also say its own menu and History words (`make_words`, `made_words`), be a kind for a
-  pipe that goes back as the loop is (`back?`), and offer the Pipe tab's outcome select
-  (`outcomes/1`); `make_words/1`, `made_words/1`, `back?/1` and `outcomes/2` read them with the
-  builder's defaults for a kind that leaves them out. Its tone is one of the four the workflow kind
+  pipe that goes back as the loop is (`back?`) or for one that joins another trigger's line as the
+  meet is (`meets?`), and offer the Pipe tab's outcome select (`outcomes/1`); `make_words/1`,
+  `made_words/1`, `back?/1`, `meets?/1` and `outcomes/2` read them with the builder's defaults for
+  a kind that leaves them out. Its tone is one of the four the workflow kind
   draws.
 
   `ctx` is what the Builder knows about the pipe where it stands:
 
     * `:back?`: the pipe goes back to a group a run already passed (a loop's place).
+    * `:meets?`: the pipe goes from one trigger's line into another's (a meet's place).
     * `:outcomes`: the outcomes of its group's last step, `"error"` among them.
     * `:failures`: those of them that mean it did not go well (`MishkaAutomation.StepType.failures/1`).
     * `:labels`: the words of each outcome, by its name, for a badge ("If approved").
@@ -59,6 +62,7 @@ defmodule MishkaAutomation.PipeKind do
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
   | `loop` | `max_visits`, `at_cap` | `loop` | "Go back, max 2" |
+  | `meet` | nothing | `plain` | "Joins another line" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what
   `MishkaAutomation.Workflow.Draft` compiles. The words of an outcome on a badge are `words/2`,
@@ -72,6 +76,7 @@ defmodule MishkaAutomation.PipeKind do
   @typedoc "What the Builder knows about a pipe where it stands; see the moduledoc."
   @type ctx :: %{
           optional(:back?) => boolean(),
+          optional(:meets?) => boolean(),
           optional(:outcomes) => [String.t()],
           optional(:failures) => [String.t()],
           optional(:labels) => %{String.t() => String.t()},
@@ -120,6 +125,16 @@ defmodule MishkaAutomation.PipeKind do
       Whether it is a kind for a pipe that goes back to a group a run already passed, as the loop
       is: such a kind is the only one offered for a pipe back, never for one forwards, and the
       right-press menu leaves it out (a pipe back is drawn with "Add a loop").
+      """
+
+    field :meets?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: """
+      Whether it is a kind for a pipe that joins one trigger's line into another's, as the meet
+      is: such a kind is the only one offered for a pipe across lines, never for one inside a
+      line, the right-press menu leaves it out (a pipe across lines is drawn), and the draft
+      counts no group it enters in the line it leaves (`MishkaAutomation.Workflow.Draft.lines/1`).
       """
 
     callback :offered?, [pipe :: map(), ctx :: ctx()], boolean(),
@@ -171,6 +186,10 @@ defmodule MishkaAutomation.PipeKind do
   @doc "Whether `kind` is a kind for a pipe that goes back."
   @spec back?(module()) :: boolean()
   def back?(kind), do: kind.info().back?
+
+  @doc "Whether `kind` is a kind for a pipe that joins another trigger's line."
+  @spec meets?(module()) :: boolean()
+  def meets?(kind), do: kind.info().meets?
 
   @doc "`kind`'s `outcomes/1` for `ctx`, else none."
   @spec outcomes(module(), ctx()) :: [String.t()]

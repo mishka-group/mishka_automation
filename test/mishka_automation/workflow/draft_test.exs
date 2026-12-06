@@ -494,6 +494,104 @@ defmodule MishkaAutomation.Workflow.DraftTest do
     end
   end
 
+  describe "a line that joins another line" do
+    @meet_start %{"type" => "webhook", "key" => "refund", "group" => "b1"}
+
+    # Line A is a1 → a2 → a3 from the main trigger, line B is b1 → b2 (and b3 on b1's failure
+    # when `branch?`) from a webhook; `pipes` are added after them.
+    defp meeting(pipes, branch? \\ false) do
+      keys = ~w(a1 a2 a3 b1 b2) ++ if(branch?, do: ["b3"], else: [])
+      own = if branch?, do: [failure("b1", "b3")], else: []
+
+      keys
+      |> Enum.map(&group/1)
+      |> draft(
+        Enum.map(keys, &http(&1 <> "_step", &1)),
+        [
+          %{"from" => "a1", "to" => "a2"},
+          %{"from" => "a2", "to" => "a3"},
+          %{"from" => "b1", "to" => "b2"}
+        ] ++ own ++ pipes
+      )
+      |> Map.put("triggers", [%{"type" => "manual"}, @meet_start])
+    end
+
+    defp meet(from, to), do: %{"from" => from, "to" => to, "kind" => "meet"}
+
+    defp failure(from, to),
+      do: %{"from" => from, "to" => to, "kind" => "failure", "on" => "error"}
+
+    defp messages(errors, n), do: for(%{pipe: ^n, message: message} <- errors, do: message)
+
+    test "from one line's last group into another line it builds, and the run's line goes on there" do
+      draft = meeting([meet("b2", "a3")])
+
+      assert Draft.lines(draft) == %{
+               "trigger" => MapSet.new(~w(a1 a2 a3)),
+               "refund" => MapSet.new(~w(b1 b2))
+             }
+
+      assert {:ok, built} = Draft.definition(draft)
+
+      assert Definition.line(built, "refund") == MapSet.new(~w(b1_step b2_step a3_step))
+      assert Definition.line(built, "trigger") == MapSet.new(~w(a1_step a2_step a3_step))
+    end
+
+    test "inside one line it is refused" do
+      draft = %{
+        (meeting([])
+         |> Map.put("triggers", [%{"type" => "manual"}]))
+        | "pipes" => [
+            %{"from" => "a1", "to" => "a2"},
+            %{"from" => "a1", "to" => "a3"},
+            meet("a2", "a3")
+          ]
+      }
+
+      assert {:error, errors} = Draft.definition(draft)
+      assert [message] = messages(errors, 3)
+      assert message =~ "into a group of another trigger's line"
+    end
+
+    test "a line leaves to another line once" do
+      assert {:error, errors} =
+               Draft.definition(meeting([meet("b2", "a3"), meet("b3", "a2")], true))
+
+      assert messages(errors, 5) == []
+      assert [message] = messages(errors, 6)
+      assert message =~ "leaves to another line once"
+    end
+
+    test "it leaves its line's last group, though a failure path may leave it too" do
+      assert {:error, errors} = Draft.definition(meeting([meet("b1", "a3")]))
+      assert [message] = messages(errors, 4)
+      assert message =~ "from its last group" and message =~ "B1"
+
+      assert {:ok, _built} =
+               Draft.definition(meeting([meet("b2", "a3"), failure("b2", "b3")], true))
+    end
+
+    test "it has no rounds" do
+      capped = Map.put(meet("b2", "a3"), "max_visits", 2)
+
+      assert {:error, errors} = Draft.definition(meeting([capped]))
+      assert [message] = messages(errors, 4)
+      assert message =~ "no rounds"
+    end
+
+    test "two meets that would make a loop are refused as a loop without a cap" do
+      assert {:error, errors} = Draft.definition(meeting([meet("b2", "a3"), meet("a3", "b1")]))
+      assert Enum.any?(errors, &(&1[:rule] == "loop_cap"))
+      assert Enum.all?(errors, &(&1[:rule] == "loop_cap"))
+    end
+
+    test "a plain pipe into another line is still refused, and says what joins it" do
+      assert {:error, errors} = Draft.definition(meeting([%{"from" => "b2", "to" => "a3"}]))
+      assert [%{message: message}] = Enum.filter(errors, &(&1[:group] == "a3"))
+      assert message =~ "A1" and message =~ "B1" and message =~ "a pipe that joins another line"
+    end
+  end
+
   test "a draft survives a dump and builder round trip, and of/1 gives it back" do
     groups = [
       group("collect"),

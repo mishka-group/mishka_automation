@@ -558,6 +558,83 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     end
   end
 
+  describe "a line dragged from one trigger's line into another's" do
+    # Line A is a1 → a2 from the main trigger, line B is b1 → b2 from a webhook; `pipes` are
+    # added after them.
+    defp two_lines(pipes) do
+      keys = ~w(a1 a2 b1 b2)
+
+      {:ok, graph} =
+        %{
+          "meta" => %{"name" => "Two lines"},
+          "triggers" => [
+            %{"type" => "manual"},
+            %{"type" => "webhook", "key" => "refund", "group" => "b1"}
+          ],
+          "groups" =>
+            keys
+            |> Enum.with_index()
+            |> Enum.map(fn {key, n} ->
+              %{"key" => key, "name" => key, "x" => 40 + n * 360, "y" => 40}
+            end),
+          "steps" =>
+            Enum.map(
+              keys,
+              &%{
+                "id" => &1 <> "_step",
+                "group" => &1,
+                "type" => "delay",
+                "name" => &1,
+                "settings" => %{"seconds" => 60}
+              }
+            ),
+          "pipes" => [%{"from" => "a1", "to" => "a2"}, %{"from" => "b1", "to" => "b2"}] ++ pipes,
+          "metadata" => %{"pipe_ids" => Enum.map(1..(2 + length(pipes)), &"p#{&1}")}
+        }
+        |> Document.to_graph()
+        |> Graph.builder()
+
+      Graph.dump(graph)
+    end
+
+    test "is a pipe that joins another line, offered as that kind only" do
+      plain = two_lines([])
+
+      assert {:ok, %{"data" => %{"kind" => "meet"}, "label" => "Joins another line"} = pipe} =
+               Document.new_edge("b2", "a2", plain, %{})
+
+      assert :ok = Document.check(%{kind: :add_edge, item: pipe}, plain, %{})
+
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+
+      assert Enum.map(Document.pipe_kinds(joined, "p3"), &MishkaAutomation.Plugins.key/1) ==
+               ["meet"]
+
+      assert {:error, said} = Document.convert(joined, "p3", "always", %{})
+      assert said =~ "stays a pipe that joins another line"
+
+      assert {:error, said} = Document.convert(plain, "p1", "meet", %{})
+      assert said =~ "Only a pipe from one trigger's line"
+    end
+
+    test "a second one from the same line is refused, and one back into it would be a loop" do
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+
+      assert {:error, said} = Document.new_edge("b1", "a1", joined, %{})
+      assert said =~ "leaves to another line once"
+
+      op = %{
+        kind: :add_edge,
+        item: %{"from" => "b1", "to" => "a1", "data" => %{"kind" => "meet"}}
+      }
+
+      assert {:error, ^said} = Document.check(op, joined, %{})
+
+      assert {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop} =
+               Document.new_edge("a2", "b1", joined, %{})
+    end
+  end
+
   test "a library entry makes a step with a free id", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     plain = Graph.dump(graph)

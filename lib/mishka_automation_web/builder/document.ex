@@ -55,7 +55,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
-  made; `problems/2` is what the draft as it stands would not publish with.
+  made; `problems/2` is what the draft as it stands would not publish with. A line drawn from one
+  trigger's line into another's is a pipe that joins another line (`MishkaAutomation.PipeKind.Meet`),
+  and a line leaves to another line once.
 
   The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
   shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
@@ -103,6 +105,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Workflow.Draft
 
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
@@ -474,8 +477,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @doc """
   What the pipe kinds know about the edge `id` of `document` where it stands
   (`MishkaAutomation.PipeKind`'s ctx): whether it goes back (`back?`: to its own group, or to a
-  group that leads to the one it leaves, loops left out), the outcomes and failures of the last
-  step of the group it leaves, their words, the document, and `extra` (`site_id`, `actor`).
+  group that leads to the one it leaves, loops left out), whether it goes from one trigger's line
+  into another's (`meets?`, the lines read without it), the outcomes and failures of the last step
+  of the group it leaves, their words, the document, and `extra` (`site_id`, `actor`).
   """
   @spec pipe_ctx(map(), String.t(), map()) :: map()
   def pipe_ctx(document, id, extra \\ %{}) do
@@ -487,6 +491,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> labelled()
     |> Map.merge(%{
       back?: back?(document, edge),
+      meets?: meets?(document, edge),
       document: document,
       step_ids: Enum.map(document.nodes, &field(&1, :id))
     })
@@ -533,6 +538,37 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp back_kind?(_none), do: false
 
+  defp meets?(_document, edge) when edge == %{}, do: false
+
+  defp meets?(document, edge) do
+    id = field(edge, :id)
+    without = %{document | edges: Enum.reject(document.edges, &(field(&1, :id) == id))}
+    crosses?(lines(without), field(edge, :from), field(edge, :to))
+  end
+
+  # Each start's line of `document` as the draft reads it (`MishkaAutomation.Workflow.Draft.lines/1`):
+  # its groups along every pipe but those that join another line.
+  defp lines(document), do: document |> to_draft() |> Draft.lines()
+
+  defp line_key(lines, group),
+    do: Enum.find_value(lines, fn {key, line} -> MapSet.member?(line, group) && key end)
+
+  defp crosses?(lines, from, to) do
+    case {line_key(lines, from), line_key(lines, to)} do
+      {nil, _to} -> false
+      {_from, nil} -> false
+      {same, same} -> false
+      {_from, _to} -> true
+    end
+  end
+
+  defp meet_kind?(edge) do
+    case Plugins.fetch(:pipe_kinds, stored(field(edge, :data))["kind"] || "always") do
+      {:ok, kind} -> PipeKind.meets?(kind)
+      :error -> false
+    end
+  end
+
   @doc """
   The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
   `condition`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
@@ -574,10 +610,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
     )
   end
 
-  # A kind for a pipe that goes back (`PipeKind.back?/1`) is offered only for one that does, any
-  # other only for one that goes forwards, and then as the kind's own `offered?/2` says.
+  # A kind for a pipe that goes back (`PipeKind.back?/1`) is offered only for one that does, a kind
+  # for a pipe that joins another line (`PipeKind.meets?/1`) only for one across lines, any other
+  # only for one that goes forwards inside a line, and then as the kind's own `offered?/2` says.
   defp fits?(kind, pipe, ctx),
-    do: PipeKind.back?(kind) == (ctx[:back?] == true) and kind.offered?(pipe, ctx)
+    do:
+      PipeKind.back?(kind) == (ctx[:back?] == true) and
+        PipeKind.meets?(kind) == (ctx[:meets?] == true) and kind.offered?(pipe, ctx)
 
   @doc """
   Makes the edge `id` of `document` a pipe of the kind `key`, with the kind's `params` (an
@@ -634,6 +673,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       PipeKind.back?(kind) ->
         {:error, gettext("Only a pipe that goes back to an earlier group is a loop.")}
+
+      ctx[:meets?] ->
+        {:error,
+         gettext(
+           "This pipe goes into another trigger's line, so it stays a pipe that joins another line."
+         )}
+
+      PipeKind.meets?(kind) ->
+        {:error,
+         gettext("Only a pipe from one trigger's line into another's joins another line.")}
 
       true ->
         {:error,
@@ -929,6 +978,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     with :ok <- ends_rule(pipe, document),
          :ok <- place_rule(pipe, nil, document),
          :ok <- kind_rule(pipe),
+         :ok <- meet_rule(pipe, nil, document),
          do: pipe_rule(pipe)
   end
 
@@ -940,6 +990,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     with :ok <- ends_rule(pipe, document),
          :ok <- moved_rule(pipe, stored, id, document),
          :ok <- kind_rule(changes),
+         :ok <- meet_rule(pipe, id, document),
          do: pipe_rule(pipe)
   end
 
@@ -1031,7 +1082,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp edge_of(document, id) do
     case Enum.find(document.edges, &(field(&1, :id) == id)) do
       nil -> %{}
-      edge -> Map.take(plain(edge), ~w(from to max_visits))
+      edge -> Map.take(plain(edge), ~w(from to max_visits data))
     end
   end
 
@@ -1080,6 +1131,39 @@ defmodule MishkaAutomationWeb.Builder.Document do
         :forward
     end
   end
+
+  # A line leaves to another line once: a pipe that joins another line is refused when another
+  # one (the edge `id` left out) already leaves the same line.
+  defp meet_rule(%{"from" => from} = pipe, id, document) when is_binary(from) do
+    case meet_kind?(pipe) do
+      true -> once_rule(from, id, document)
+      false -> :ok
+    end
+  end
+
+  defp meet_rule(_pipe, _id, _document), do: :ok
+
+  defp once_rule(from, id, document) do
+    lines = lines(document)
+    line = line_key(lines, from)
+
+    taken =
+      Enum.any?(document.edges, fn edge ->
+        field(edge, :id) != id and meet_kind?(edge) and
+          line_key(lines, field(edge, :from)) == line
+      end)
+
+    case line != nil and taken do
+      true -> {:error, once_refusal()}
+      false -> :ok
+    end
+  end
+
+  defp once_refusal,
+    do:
+      gettext(
+        "A line leaves to another line once, from its last group. This line already joins another line."
+      )
 
   defp own_refusal,
     do: gettext("A pipe goes to another group. For the same group, add a loop.")
@@ -1131,7 +1215,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
-  is a plain pipe. Back to a group the run has already passed (one `from` is reached from), it
+  is a plain pipe, and from one trigger's line into another's a pipe that joins another line (the
+  first kind with `MishkaAutomation.PipeKind.meets?/1`), refused when its line already joins
+  another. Back to a group the run has already passed (one `from` is reached from), it
   would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
   with the two groups filled in. A line to its own group, to or from a group inside a group, or
   between two groups a pipe already joins that way, is refused with the rule's sentence.
@@ -1150,8 +1236,34 @@ defmodule MishkaAutomationWeb.Builder.Document do
           {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop}
 
         :forward ->
-          {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
+          forward_edge(from, to, document)
       end
+    end
+  end
+
+  defp forward_edge(from, to, document) do
+    case crosses?(lines(document), from, to) and
+           Enum.find(Plugins.all(:pipe_kinds), &PipeKind.meets?/1) do
+      kind when is_atom(kind) and kind not in [nil, false] ->
+        meet_edge(kind, from, to, document)
+
+      _inside ->
+        {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
+    end
+  end
+
+  defp meet_edge(kind, from, to, document) do
+    with :ok <- once_rule(from, nil, document) do
+      key = Plugins.key(kind)
+
+      {:ok,
+       %{
+         "from" => from,
+         "to" => to,
+         "tone" => kind.info().tone,
+         "label" => kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{meets?: true}),
+         "data" => %{"kind" => key}
+       }}
     end
   end
 

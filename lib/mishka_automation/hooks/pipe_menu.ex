@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   cannot be it where it stands. A core kind's item is hidden on a pipe that is that kind already
   (`config.shown`, `always?/1` and the others); pressed anyway, it changes nothing and says so,
   with no History row. A loop is made with "Add a loop" and stays one, so the menu offers no kind
-  for a pipe back (`MishkaAutomation.PipeKind.back?/1`). Each item's words are its kind's
+  for a pipe back (`MishkaAutomation.PipeKind.back?/1`); a pipe that joins another line is made by
+  drawing it across lines and stays one, so it offers none for that either
+  (`MishkaAutomation.PipeKind.meets?/1`). Each item's words are its kind's
   (`MishkaAutomation.PipeKind.make_words/1`).
 
   An extension's kind on `automation:pipe_kinds` gets its item too. Its `run` is `run/1` and its
@@ -35,12 +37,15 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
 
   def call(payload), do: {:reply, payload}
 
-  @doc "The menu's items, one per pipe kind but those for a pipe back (the loop), in the kinds' order."
+  @doc """
+  The menu's items, one per pipe kind but those for a pipe back (the loop) or across lines (the
+  meet), in the kinds' order.
+  """
   @spec entries() :: [Descriptor.t()]
   def entries do
     :pipe_kinds
     |> Plugins.all()
-    |> Enum.reject(&PipeKind.back?/1)
+    |> Enum.reject(&(PipeKind.back?(&1) or PipeKind.meets?(&1)))
     |> Enum.with_index(1)
     |> Enum.map(fn {kind, index} -> entry(kind, index) end)
   end

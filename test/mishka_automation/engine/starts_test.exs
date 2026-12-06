@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Engine.StartsTest do
   @moduledoc """
   A workflow with several starts (#99): each run begins at its trigger's entry and walks only
   that trigger's line, keeps the start it began at (`start_key`, `trigger.start` to a step), and
-  keeps it when it starts again from a step.
+  keeps it when it starts again from a step. A line that joins another (#101) goes on in it at
+  the group it enters, without the other line's earlier steps and without waiting for them.
   """
 
   # `register!/2` rebuilds a global event.
@@ -73,6 +74,29 @@ defmodule MishkaAutomation.Engine.StartsTest do
     published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
   end
 
+  # Line A is a1 → a2 → a3 from the main schedule; line B is b1 from a webhook keyed `refund`,
+  # whose last group joins line A at a3.
+  defp meeting!(ctx) do
+    keys = ~w(a1 a2 a3 b1)
+
+    draft = %{
+      "meta" => %{"name" => "Lines meet"},
+      "triggers" => [
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{"type" => "webhook", "key" => "refund", "group" => "b1"}
+      ],
+      "groups" => Enum.map(keys, &%{"key" => &1, "name" => &1}),
+      "steps" => Enum.map(keys, &work(&1 <> "_step", &1)),
+      "pipes" => [
+        %{"from" => "a1", "to" => "a2"},
+        %{"from" => "a2", "to" => "a3"},
+        %{"from" => "b1", "to" => "a3", "kind" => "meet"}
+      ]
+    }
+
+    published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+  end
+
   defp row(workflow, key, ctx) do
     Trigger
     |> Ash.Query.filter(workflow_id == ^workflow.id and start_key == ^key)
@@ -109,6 +133,25 @@ defmodule MishkaAutomation.Engine.StartsTest do
              {:succeeded, "refund", 4}
 
     assert Enum.sort(ran(refund_run, ctx)) == ["back", "send"]
+  end
+
+  test "a run from a line that joins another goes on there without its earlier steps or a wait",
+       ctx do
+    workflow = meeting!(ctx)
+
+    refund = fire!(row(workflow, "refund", ctx))
+    refund_run = MishkaAutomation.get_run!(refund.run_id, opts(ctx))
+
+    assert {refund_run.state, refund_run.start_key, refund_run.steps_total} ==
+             {:succeeded, "refund", 2}
+
+    assert Enum.sort(ran(refund_run, ctx)) == ["a3_step", "b1_step"]
+
+    main = fire!(row(workflow, "trigger", ctx))
+    main_run = MishkaAutomation.get_run!(main.run_id, opts(ctx))
+
+    assert {main_run.state, main_run.steps_total} == {:succeeded, 3}
+    assert Enum.sort(ran(main_run, ctx)) == ["a1_step", "a2_step", "a3_step"]
   end
 
   test "a run by hand starts at the main line, or at the start it names", ctx do

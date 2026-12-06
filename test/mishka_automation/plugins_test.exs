@@ -117,9 +117,9 @@ defmodule MishkaAutomation.PluginsTest do
   end
 
   describe "pipe kinds" do
-    test "the core's five come first, each answering its contract" do
+    test "the core's six come first, each answering its contract" do
       assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==
-               ~w(always condition success failure loop)
+               ~w(always condition success failure loop meet)
 
       for module <- Plugins.all(:pipe_kinds) do
         info = module.info()
@@ -139,6 +139,17 @@ defmodule MishkaAutomation.PluginsTest do
         assert kind.offered?(%{}, forward)
         refute kind.offered?(%{}, back)
       end
+    end
+
+    test "a meet is offered only for a pipe across lines, writes nothing and is the only kind with meets?" do
+      across = %{back?: false, meets?: true, outcomes: ["ok", "error"], failures: ["error"]}
+
+      assert PipeKind.Meet.offered?(%{}, across)
+      refute PipeKind.Meet.offered?(%{}, %{across | meets?: false})
+      refute PipeKind.Meet.offered?(%{}, %{across | back?: true})
+      assert PipeKind.Meet.apply(%{"on" => "ok"}, %{}, across) == {:ok, %{}}
+
+      assert Enum.filter(Plugins.all(:pipe_kinds), &PipeKind.meets?/1) == [PipeKind.Meet]
     end
 
     test "the success path needs a good outcome to follow" do

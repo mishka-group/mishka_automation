@@ -48,9 +48,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   first step, as the trigger's `entry`, and puts the main one's first among the steps, so the
   definition's first step stays where a run by hand begins.
 
-  A start's line is every group its start group reaches by pipes (`lines/1`). A group in the
-  lines of two starts is refused ("Group X is in the lines of A and B."), so a run from one
-  trigger never walks another's steps.
+  A start's line is every group its start group reaches by pipes (`lines/1`), a pipe that joins
+  another line (a `meet`, `MishkaAutomation.PipeKind.meets?/1`) left out. A group in the lines of
+  two starts is refused ("Group X is in the lines of A and B."), so a run from one trigger never
+  walks another's steps before the point where its line joins the other.
+
+  A line joins another line only by a meet (`MishkaAutomation.PipeKind.Meet`): it goes from one
+  start's line into another's, leaves from its line's last group (one with no other pipe onwards
+  but its failure paths and loops), once per line, and with no `max_visits`. The group it enters
+  runs for both lines' runs; nothing waits there.
 
   An in-order group whose failure rule carries on sends a member that failed for good to the next
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
@@ -71,7 +77,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
@@ -199,7 +205,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives:
           "sanitize(trim, downcase) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
         doc:
-          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
+          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `meet`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
         default: "plain",
@@ -505,8 +511,12 @@ defmodule MishkaAutomation.Workflow.Draft do
         Enum.flat_map(starts, &found(start_error(&1, by_key))) ++ shared_starts(starts)
 
     case errors do
-      [] -> line_errors(lined(starts, pipes), by_key)
-      errors -> errors
+      [] ->
+        lined = lined(starts, pipes)
+        line_errors(lined, by_key) ++ meet_errors(lined, pipes, by_key)
+
+      errors ->
+        errors
     end
   end
 
@@ -557,7 +567,8 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.uniq_by(&elem(&1, 0))
     |> Enum.flat_map(fn {group, a, b} ->
       message =
-        gettext("Group %{group} is in the lines of %{a} and %{b}.",
+        gettext(
+          "Group %{group} is in the lines of %{a} and %{b}. To go on in another trigger's line, use a pipe that joins another line.",
           group: by_key[group].name,
           a: by_key[a.group].name,
           b: by_key[b.group].name
@@ -565,6 +576,93 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       found(error(:groups, message, group: group))
     end)
+  end
+
+  # A meet goes from one start's line into another's, leaves from its line's last group, has no
+  # rounds, and is its line's only one.
+  defp meet_errors(lined, pipes, by_key) do
+    line_of = for {start, line} <- lined, group <- line, into: %{}, do: {group, start}
+
+    meets =
+      for {pipe, n} <- Enum.with_index(pipes, 1),
+          meet?(pipe),
+          do: {pipe, n, line_of[pipe.from], line_of[pipe.to]}
+
+    placed = Enum.flat_map(meets, &found(meet_error(&1, pipes, by_key)))
+
+    once =
+      meets
+      |> Enum.filter(fn {_pipe, _n, from, to} -> from != nil and to != nil and from != to end)
+      |> Enum.group_by(fn {_pipe, _n, from, _to} -> from.key end)
+      |> Enum.flat_map(fn {_key, [_first | more]} ->
+        Enum.flat_map(more, &once_error(&1, by_key))
+      end)
+
+    placed ++ once
+  end
+
+  defp meet_error({%{max_visits: cap}, n, _from, _to}, _pipes, _by_key) when is_integer(cap),
+    do:
+      error(
+        :pipes,
+        gettext("A pipe that joins another line is taken once: it has no rounds."),
+        pipe: n
+      )
+
+  defp meet_error({_pipe, n, from, to}, _pipes, _by_key)
+       when is_nil(from) or is_nil(to) or from == to,
+       do:
+         error(
+           :pipes,
+           gettext(
+             "A pipe that joins another line goes from one trigger's line into a group of another trigger's line."
+           ),
+           pipe: n
+         )
+
+  defp meet_error({pipe, n, _from, _to}, pipes, by_key) do
+    case Enum.any?(pipes, &onwards?(&1, pipe)) do
+      true ->
+        message =
+          gettext(
+            "A line joins another line from its last group, and %{group} has other pipes onwards.",
+            group: by_key[pipe.from].name
+          )
+
+        error(:pipes, message, pipe: n)
+
+      false ->
+        nil
+    end
+  end
+
+  defp once_error({_pipe, n, from, _to}, by_key) do
+    message =
+      gettext("A line leaves to another line once, and the line of %{line} already does.",
+        line: by_key[from.group].name
+      )
+
+    found(error(:pipes, message, pipe: n))
+  end
+
+  # Another pipe from the meet's group that a run may take onwards: not a failure path, a loop
+  # or a meet.
+  defp onwards?(other, meet) do
+    other != meet and other.from == meet.from and
+      case Plugins.fetch(:pipe_kinds, other.kind) do
+        {:ok, kind} ->
+          not (PipeKind.back?(kind) or PipeKind.meets?(kind) or kind.info().tone == "no")
+
+        :error ->
+          true
+      end
+  end
+
+  defp meet?(pipe) do
+    case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
+      {:ok, kind} -> PipeKind.meets?(kind)
+      :error -> false
+    end
   end
 
   @doc """
@@ -602,8 +700,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   @doc """
   Each start's line, by its key: the keys of the top-level groups a run from it may reach, its
-  start group included, along the draft's pipes (`MishkaAutomation.Workflow.Definition.reach/2`).
-  A start with no group has an empty line.
+  start group included, along the draft's pipes (`MishkaAutomation.Workflow.Definition.reach/2`)
+  but those that join another line (`MishkaAutomation.PipeKind.meets?/1`), so a group a meet
+  enters stays in its own line only. A start with no group has an empty line.
   """
   @spec lines(t() | map()) :: %{optional(String.t() | nil) => MapSet.t(String.t())}
   def lines(draft) do
@@ -614,7 +713,12 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp lined(starts, pipes) do
-    pairs = for pipe <- pipes, is_map(pipe), do: {field(pipe, :from), field(pipe, :to)}
+    pairs =
+      for pipe <- pipes,
+          is_map(pipe),
+          not meet?(pipe),
+          do: {field(pipe, :from), field(pipe, :to)}
+
     Enum.map(starts, &{&1, line_of(&1.group, pairs)})
   end
 
