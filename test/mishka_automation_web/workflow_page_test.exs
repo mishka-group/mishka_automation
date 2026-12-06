@@ -289,6 +289,22 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=fact-version]", "draft")
     end
 
+    test "the activity legend names failed runs beside a swatch in their bars' colour", ctx do
+      view = open(ctx.conn, live!(ctx))
+      render_async(view)
+      html = view |> render() |> LazyHTML.from_fragment()
+      fill = &(html |> LazyHTML.query(&1) |> LazyHTML.attribute("class") |> hd() |> bg())
+
+      assert has_element?(view, "[data-testid=activity-legend-failed]", "Failed runs")
+
+      assert fill.("[data-testid=activity-legend-swatch]") ==
+               fill.("[data-testid=activity-failed]")
+
+      refute has_element?(view, "[data-testid=activity-legend]", "Rose")
+    end
+
+    defp bg(class), do: class |> String.split() |> Enum.find(&String.starts_with?(&1, "bg-"))
+
     test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
       workflow = live!(ctx)
       run!(ctx, workflow, %{state: "succeeded"})

@@ -164,8 +164,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
             {gettext("Activity")}
           </h2>
-          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
-            {gettext("Runs each day, last 14 days. Rose is failed.")}
+          <div
+            class="mt-[3px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#6f6d68]"
+            data-testid="activity-legend"
+          >
+            <span>{gettext("Runs each day, last 14 days.")}</span>
+            <span class="inline-flex items-center gap-1.5" data-testid="activity-legend-failed">
+              <span
+                class="size-2.5 rounded-[3px] bg-[#c8546d]"
+                aria-hidden="true"
+                data-testid="activity-legend-swatch"
+              ></span>
+              {gettext("Failed runs")}
+            </span>
           </div>
           <Panel.panel :let={activity} async={@activity} key={:activity}>
             <div
@@ -229,6 +240,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 <span
                   class="rounded-t-[3px] bg-[#c8546d]"
                   style={"height: #{Page.bar(day["failed"], activity)}%"}
+                  data-testid="activity-failed"
                 ></span>
               </span>
             </div>
