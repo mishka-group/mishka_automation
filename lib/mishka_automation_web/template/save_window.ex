@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
 
   The form's `after_save` hook (`saved/2`) says so in a toast whose link opens the template under
   "Saved here", and closes the window through this component (`send_update/2`), so One workflow
-  needs no code of its own for it.
+  needs no code of its own for it. The same form renames a saved template on the Templates page
+  (`MishkaAutomationWeb.Template.RenameWindow`), where the hook does nothing.
   """
 
   use Phoenix.LiveComponent
@@ -49,6 +50,8 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   The form's `after_save` hook: a toast with the way to "Saved here", and the window closed.
   """
   @spec saved(SavedTemplate.t(), map()) :: :ok
+  def saved(_record, %{mode: :update}), do: :ok
+
   def saved(%SavedTemplate{name: name}, _state) do
     Toast.send_toast(:ok, gettext(~s("%{name}" was saved as a template.), name: name),
       navigate:

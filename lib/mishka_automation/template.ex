@@ -78,6 +78,10 @@ defmodule MishkaAutomation.Template do
 
     * `[:mishka_cms, :automation_templates, :listed]` each time the templates are listed, with the
       measurements `:total` and `:saved`, and the metadata `:site_id`.
+    * `[:mishka_cms, :automation_templates, :saved]`, `:updated` (renamed, or copied again from its
+      workflow) and `:removed` when a person saves, changes or removes a saved template, with the
+      measurement `:count` and the metadata `:id`, `:site_id` and `:action`
+      (`MishkaAutomation.Resources.Changes.TemplateEvent`).
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -162,12 +166,21 @@ defmodule MishkaAutomation.Template do
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   @listed [:mishka_cms, :automation_templates, :listed]
+  @events %{
+    saved: [:mishka_cms, :automation_templates, :saved],
+    updated: [:mishka_cms, :automation_templates, :updated],
+    removed: [:mishka_cms, :automation_templates, :removed]
+  }
   @step_prefix "step."
   @all "all"
 
   @doc "The telemetry event of a listing, see the moduledoc."
   @spec listed_event() :: [atom()]
   def listed_event, do: @listed
+
+  @doc "The telemetry event of what happened to a saved template, see the moduledoc."
+  @spec event(:saved | :updated | :removed) :: [atom()]
+  def event(name) when is_map_key(@events, name), do: Map.fetch!(@events, name)
 
   @doc "The value of the group chip that keeps every template."
   @spec all_group() :: String.t()

@@ -16,7 +16,10 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `shape`: the words under the bars, such as "schedule · check · approval";
     * `questions`: the guarded_struct of its questions, or nil; `keys_from`, the module whose
       `setup_keys/1` names the form's keys, or nil when the keys come from the struct itself;
-    * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`.
+    * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
+    * `manage?`: whether the person it was read for may rename, update and remove it (a saved
+      template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
+      the person may read it, `:gone` when it was removed, `:hidden` when they may not read it.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -44,7 +47,9 @@ defmodule MishkaAutomation.Template.Page.Entry do
     steps: [],
     mix: [],
     saved?: false,
-    every_site?: false
+    every_site?: false,
+    manage?: false,
+    source_workflow: :gone
   ]
 
   @type t :: %__MODULE__{}
@@ -80,10 +85,11 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
-  you" for `actor`'s own, else the person's name.
+  you" for `actor`'s own, else the person's name. `opts` are `:manage?` and `:source_workflow`, as
+  the struct says.
   """
-  @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil) :: t()
-  def of_saved(row, actor) do
+  @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil, keyword()) :: t()
+  def of_saved(row, actor, opts \\ []) do
     questions = if "approver" in (row.asks || []), do: Questions.Saved
 
     %__MODULE__{
@@ -100,6 +106,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
       sample_input: row.sample_input || %{},
       saved?: true,
       every_site?: is_nil(row.site_id),
+      manage?: Keyword.get(opts, :manage?, false),
+      source_workflow: Keyword.get(opts, :source_workflow, :gone),
       origin: {:saved, row}
     }
     |> with_steps(row.draft)

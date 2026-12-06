@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   value under a name that reads like a secret dropped, its site (none when it is for every site,
   which only a master may choose), and the input of its newest run as the sample its sandbox try
   uses.
+
+  `MishkaAutomation.Resources.Changes.RefreshTemplate` takes the same copy again through
+  `read_workflow/2` and `snapshot/1`.
   """
 
   use Ash.Resource.Change
@@ -31,17 +34,20 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
     every_site = Changeset.get_argument(changeset, :every_site) == true
 
     with :ok <- every_site_allowed(every_site, actor),
-         {:ok, workflow} <- workflow(Changeset.get_argument(changeset, :workflow_id), actor) do
-      Changeset.force_change_attributes(changeset, %{
+         {:ok, workflow} <- read_workflow(Changeset.get_argument(changeset, :workflow_id), actor) do
+      attributes = %{
         site_id: if(every_site, do: nil, else: workflow.site_id),
-        from_workflow_id: workflow.id,
-        draft: clean(workflow.draft || %{}),
-        sample_input: sample_input(workflow)
-      })
+        from_workflow_id: workflow.id
+      }
+
+      Changeset.force_change_attributes(changeset, Map.merge(attributes, snapshot(workflow)))
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+      :error -> Changeset.add_error(changeset, field: :workflow_id, message: not_readable())
     end
   end
+
+  defp not_readable, do: gettext("This workflow is not one you may read.")
 
   defp every_site_allowed(false, _actor), do: :ok
 
@@ -52,15 +58,23 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
     end
   end
 
-  defp workflow(id, actor) do
+  @doc "The workflow `id` of any site, read as `actor`; `:error` when it is gone or not readable."
+  @spec read_workflow(String.t() | nil, map() | nil) ::
+          {:ok, MishkaAutomation.Workflow.t()} | :error
+  def read_workflow(id, actor) do
     case Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: actor) do
-      {:ok, workflow} ->
-        {:ok, workflow}
-
-      {:error, _error} ->
-        {:error, :workflow_id, gettext("This workflow is not one you may read.")}
+      {:ok, workflow} -> {:ok, workflow}
+      {:error, _error} -> :error
     end
   end
+
+  @doc """
+  What a template keeps of `workflow`: its draft with every secret dropped, and the input of its
+  newest run as the sample its sandbox try uses.
+  """
+  @spec snapshot(MishkaAutomation.Workflow.t()) :: %{draft: map(), sample_input: map()}
+  def snapshot(workflow),
+    do: %{draft: clean(workflow.draft || %{}), sample_input: sample_input(workflow)}
 
   defp sample_input(workflow) do
     MishkaAutomation.Run

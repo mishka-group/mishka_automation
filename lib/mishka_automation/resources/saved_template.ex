@@ -22,6 +22,12 @@ defmodule MishkaAutomation.SavedTemplate do
   a name, what it is for, what its setup asks, and, for a master only, "Every site of this
   install".
 
+  The person who may change one (its maker, a person holding all of Automation on its site, a
+  master) renames it (`:rename`: name and what it is for), copies its source workflow's draft again
+  (`:refresh`, a workflow that is gone or that the person may not read refuses it) or removes it
+  (`:destroy`); every one is announced on telemetry (`MishkaAutomation.Template.event/1`). The
+  Templates page offers them in the card's menu to exactly those people.
+
   The draft never holds a secret: a value under a name that reads like one (a header named
   `Authorization`, a `token`) is dropped when it is saved (`MishkaAutomation.Engine.Lines.received/1`
   decides what reads like one), and a step that signs in keeps only its connection's name, which
@@ -37,6 +43,7 @@ defmodule MishkaAutomation.SavedTemplate do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Changes.{RefreshTemplate, TemplateEvent}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -72,15 +79,15 @@ defmodule MishkaAutomation.SavedTemplate do
       source do
         actions do
           create :save_from_workflow
+          update :rename
           read :read
         end
-
-        access :update, false
       end
 
       fields do
         field :workflow_id, :hidden do
           virtual true
+          show_on :create
         end
 
         field :name, :text do
@@ -110,6 +117,8 @@ defmodule MishkaAutomation.SavedTemplate do
         end
 
         field :asks, :multi_select do
+          show_on :create
+
           options fn ->
             [{dgettext("mishka_gervaz", "Who approves before it acts"), "approver"}]
           end
@@ -121,6 +130,7 @@ defmodule MishkaAutomation.SavedTemplate do
 
         field :every_site, :toggle do
           virtual true
+          show_on :create
           visible fn state -> MishkaCmsCore.Accounts.AdminSite.master?(state.current_user) end
 
           ui do
@@ -179,11 +189,26 @@ defmodule MishkaAutomation.SavedTemplate do
 
       change MishkaAutomation.Resources.Changes.SaveTemplate
       change relate_actor(:saved_by, allow_nil?: true)
+      change {TemplateEvent, event: :saved}
+    end
+
+    update :rename do
+      description "Changes a saved template's name and what it is for."
+      accept [:name, :description]
+      change {TemplateEvent, event: :updated}
+    end
+
+    update :refresh do
+      description "Copies the draft of the workflow it was saved from again, with no secret."
+      require_atomic? false
+      change RefreshTemplate
+      change {TemplateEvent, event: :updated}
     end
 
     destroy :destroy do
       description "Removes a saved template; workflows made from it stay."
       primary? true
+      change {TemplateEvent, event: :removed}
     end
   end
 
@@ -203,12 +228,12 @@ defmodule MishkaAutomation.SavedTemplate do
       authorize_if {ProjectRole, role: :editor, through: [:from_workflow]}
     end
 
-    policy action(:destroy) do
+    policy action([:rename, :refresh, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
-    policy action(:destroy) do
+    policy action([:rename, :refresh, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(saved_by_id == ^actor(:id))

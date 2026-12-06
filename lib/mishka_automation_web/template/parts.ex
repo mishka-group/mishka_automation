@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.Template.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Template
   alias MishkaAutomationWeb.{Components, Design}
+  alias Phoenix.LiveView.JS
 
   @tints %{
     blue: {"bg-[#eef1fb]", "text-[#3d55b8]"},
@@ -60,7 +62,11 @@ defmodule MishkaAutomationWeb.Template.Parts do
     """
   end
 
-  @doc "A template's card; the chosen one has an indigo border and reads \"In setup →\"."
+  @doc """
+  A template's card; the chosen one has an indigo border and reads "In setup →". A saved template
+  the person may change has a "⋯" menu at its corner (`card_menu/1`), drawn beside the card's own
+  button so no button holds another.
+  """
   attr(:entry, :map, required: true)
   attr(:on, :boolean, required: true)
   attr(:needs, :string, required: true, doc: "what it needs, in words")
@@ -70,44 +76,163 @@ defmodule MishkaAutomationWeb.Template.Parts do
     assigns = assign(assigns, tile: tile, ink: ink)
 
     ~H"""
+    <div class="relative flex flex-col">
+      <button
+        type="button"
+        phx-click="use"
+        phx-value-template={@entry.key}
+        aria-pressed={to_string(@on)}
+        data-testid={"template-card-#{@entry.key}"}
+        class={[
+          "mk-card mk-in flex h-full w-full cursor-pointer flex-col rounded-2xl border bg-white p-[18px] text-left text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+          @on && "border-[#8b87ea]",
+          !@on && "border-[#ecebe6]"
+        ]}
+      >
+        <span class="flex items-start justify-between gap-2">
+          <span class={[
+            "flex h-11 w-11 flex-none items-center justify-center rounded-xl",
+            @tile,
+            @ink
+          ]}>
+            <Components.glyph name={@entry.icon} size={20} />
+          </span>
+          <Components.chip testid={"template-source-#{@entry.key}"} class={@entry.manage? && "mr-8"}>
+            {@entry.source}
+          </Components.chip>
+        </span>
+        <span class={[
+          "mt-3.5 block text-base font-semibold text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {@entry.name}
+        </span>
+        <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
+          {@entry.description}
+        </span>
+        <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
+          <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
+        </span>
+        <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+          {@entry.shape}
+        </span>
+        <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
+          <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
+          <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
+            {if @on, do: gettext("In setup →"), else: gettext("Use")}
+          </span>
+        </span>
+      </button>
+      <.card_menu :if={@entry.manage?} entry={@entry} />
+    </div>
+    """
+  end
+
+  @doc """
+  The menu of a saved template's card, opened and closed in the browser (`Phoenix.LiveView.JS`; a
+  press outside or Escape closes it): "Rename and describe", "Update from its workflow" and
+  "Remove". "Update from its workflow" is disabled, with the reason under it, when the workflow
+  is gone or the person may not read it. A press sends the page `"template_rename"`,
+  `"template_refresh"` or `"template_remove"` with the card's `template` key; the page checks the
+  right again through the resource's policies.
+  """
+  attr(:entry, :map, required: true)
+
+  def card_menu(assigns) do
+    row_id = Template.saved_row(assigns.entry).id
+    id = "template-menu-" <> row_id
+
+    assigns =
+      assign(assigns, id: id, list: id <> "-list", key: assigns.entry.key, row_id: row_id)
+
+    ~H"""
+    <div class="absolute top-3 right-3" id={@id}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-controls={@list}
+        aria-label={gettext("Actions of this template")}
+        phx-click={JS.toggle_attribute({"hidden", "hidden"}, to: "##{@list}")}
+        data-testid={"template-menu-#{@row_id}"}
+        class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
+      >
+        <Components.glyph name="more" size={15} />
+      </button>
+      <div
+        id={@list}
+        role="menu"
+        hidden
+        phx-click-away={JS.set_attribute({"hidden", "hidden"}, to: "##{@list}")}
+        phx-window-keydown={JS.set_attribute({"hidden", "hidden"}, to: "##{@list}")}
+        phx-key="escape"
+        data-testid={"template-menu-list-#{@row_id}"}
+        class="absolute right-0 z-30 mt-1.5 flex w-[230px] flex-col rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_40px_rgba(23,22,26,0.14)]"
+      >
+        <.menu_item
+          event="template_rename"
+          key={@key}
+          list={@list}
+          testid={"template-rename-#{@row_id}"}
+        >
+          {gettext("Rename and describe")}
+        </.menu_item>
+        <.menu_item
+          event="template_refresh"
+          key={@key}
+          list={@list}
+          testid={"template-refresh-#{@row_id}"}
+          disabled={@entry.source_workflow != :ready}
+        >
+          {gettext("Update from its workflow")}
+          <:reason :if={@entry.source_workflow != :ready}>
+            {no_workflow(@entry.source_workflow)}
+          </:reason>
+        </.menu_item>
+        <.menu_item
+          event="template_remove"
+          key={@key}
+          list={@list}
+          testid={"template-remove-#{@row_id}"}
+          danger
+        >
+          {gettext("Remove")}
+        </.menu_item>
+      </div>
+    </div>
+    """
+  end
+
+  defp no_workflow(:gone), do: gettext("The workflow it was saved from is gone.")
+  defp no_workflow(_hidden), do: gettext("You may not read the workflow it was saved from.")
+
+  attr(:event, :string, required: true)
+  attr(:key, :string, required: true)
+  attr(:list, :string, required: true)
+  attr(:testid, :string, required: true)
+  attr(:disabled, :boolean, default: false)
+  attr(:danger, :boolean, default: false)
+  slot(:inner_block, required: true)
+  slot(:reason)
+
+  defp menu_item(assigns) do
+    ~H"""
     <button
       type="button"
-      phx-click="use"
-      phx-value-template={@entry.key}
-      aria-pressed={to_string(@on)}
-      data-testid={"template-card-#{@entry.key}"}
+      role="menuitem"
+      disabled={@disabled}
+      phx-click={
+        JS.push(@event, value: %{template: @key})
+        |> JS.set_attribute({"hidden", "hidden"}, to: "##{@list}")
+      }
+      data-testid={@testid}
       class={[
-        "mk-card mk-in flex cursor-pointer flex-col rounded-2xl border bg-white p-[18px] text-left text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
-        @on && "border-[#8b87ea]",
-        !@on && "border-[#ecebe6]"
+        "flex flex-col rounded-[9px] px-3 py-2 text-left text-[12.5px] font-semibold hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
+        (@danger && "text-[#a23a52]") || "text-[#3a382f]"
       ]}
     >
-      <span class="flex items-start justify-between gap-2">
-        <span class={["flex h-11 w-11 flex-none items-center justify-center rounded-xl", @tile, @ink]}>
-          <Components.glyph name={@entry.icon} size={20} />
-        </span>
-        <Components.chip testid={"template-source-#{@entry.key}"}>{@entry.source}</Components.chip>
-      </span>
-      <span class={[
-        "mt-3.5 block text-base font-semibold text-[#17161a]",
-        Components.space_font()
-      ]}>
-        {@entry.name}
-      </span>
-      <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
-        {@entry.description}
-      </span>
-      <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
-        <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
-      </span>
-      <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
-        {@entry.shape}
-      </span>
-      <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
-        <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
-        <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
-          {if @on, do: gettext("In setup →"), else: gettext("Use")}
-        </span>
+      {render_slot(@inner_block)}
+      <span :if={@reason != []} class="mt-0.5 text-[11px] font-medium text-[#6f6d68]">
+        {render_slot(@reason)}
       </span>
     </button>
     """
