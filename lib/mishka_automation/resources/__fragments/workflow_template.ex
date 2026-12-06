@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Template`):
 
     * `:create_from_template` makes the draft at level 1 from a template's key and the answers to
-      its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), in the project given, else
+      its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
+      template, in the project given, else
       the project named like the template's group, else the person's first project they may edit.
       `template_key` keeps which template it came from.
     * The Templates page tries the draft once in the sandbox before the person creates it, and a
@@ -48,6 +49,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       argument :template, :string do
         allow_nil? false
         constraints max_length: 200
+      end
+
+      argument :name, :string do
+        description "The workflow's name; the template's when left out, refused when blank."
+        constraints allow_empty?: true
       end
 
       argument :answers, :map, default: %{}
