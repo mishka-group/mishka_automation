@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Test.PluginCase do
       ctx = %{back?: back?, outcomes: outcomes, failures: ["error"], labels: %{}, step_ids: []}
 
       assert is_boolean(plugin.offered?(pipe, ctx))
-      assert match?(nil, plugin.badge(pipe, ctx)) or is_binary(plugin.badge(pipe, ctx))
+      badge!(plugin.badge(pipe, ctx))
 
       if plugin.offered?(pipe, ctx) do
         assert {result, _detail} = plugin.apply(pipe, %{}, ctx)
@@ -200,6 +200,9 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     registered!(for step <- draft["steps"], do: %{type: step["type"]})
   end
+
+  defp badge!(nil), do: :ok
+  defp badge!(badge), do: assert(is_binary(badge), "a badge is text or nil")
 
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})
