@@ -26,13 +26,16 @@ defmodule MishkaAutomation.Run do
   deletes its Jido.Durable records (`MishkaAutomation.Engine.DurableCleanup`).
   `:advance`, `:progress` and `:fail`
   are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
+  `:spare_waiting` is the engine's too, run by an ended card (`Changes.EmitWaitEnded`); no person
+  may call it.
 
   ## Who may do what
 
   Starting a run needs the `runner` role in its workflow's project; stopping one needs its
   workflow's owner or the `publisher` role (#57: the owner, who manages the project, a master), and
   keeps who stopped it (`stopped_by`); reading needs `viewer` (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all of
-  Automation hold every role. The person who starts a run is kept as its actor; the engine's
+  Automation hold every role. Every read, `:read_any` included, and every change keeps a site user
+  to their own site's runs. The person who starts a run is kept as its actor; the engine's
   steps act as them.
 
   Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
@@ -276,7 +279,16 @@ defmodule MishkaAutomation.Run do
       forbid_if always()
     end
 
-    policy action([:advance, :progress, :ask, :forget_pieces, :forget_again, :wake, :fail]) do
+    policy action([
+             :advance,
+             :progress,
+             :ask,
+             :spare_waiting,
+             :forget_pieces,
+             :forget_again,
+             :wake,
+             :fail
+           ]) do
       forbid_if always()
     end
 
@@ -288,7 +300,12 @@ defmodule MishkaAutomation.Run do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:read, :list, :cancel, :start_from]) do
+    policy action_type([:read, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action(:start_from) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end

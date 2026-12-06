@@ -168,7 +168,7 @@ defmodule MishkaAutomation do
       define :remove_trigger, action: :remove
       define :bring_back_trigger, action: :bring_back
       define :fire_trigger, action: :fire, args: [:trigger]
-      define :test_trigger, action: :test, args: [:trigger]
+      define :send_trigger_test, action: :send_test
       define :signal_triggers, action: :signal, args: [:name]
     end
 

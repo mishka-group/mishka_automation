@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   @moduledoc """
   One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
   the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
-  once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person), Edit and
-  the trash (with Undo); "Add a trigger" opens the trigger form
+  once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person, for a
+  runner of the project), Edit and the trash (with Undo); "Add a trigger" opens the trigger form
   (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
   (`MishkaCmsCoreWeb.Live.Admin.Windows`, opened and closed with
   `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
@@ -219,7 +219,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     case find(socket, id) do
       %Trigger{} = trigger ->
         trigger
-        |> MishkaAutomation.test_trigger(
+        |> MishkaAutomation.send_trigger_test(
           actor: socket.assigns.context.actor,
           tenant: trigger.site_id
         )
@@ -268,7 +268,16 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         gettext("The trigger \"%{title}\" is off. It starts nothing now.", title: trigger.title)
       )
 
-  defp tested({:ok, %{outcome: :started, run_id: run_id}}, workflow) do
+  defp tested({:ok, %Trigger{__metadata__: %{signal: signal}}}, workflow),
+    do: told(signal, workflow)
+
+  defp tested({:error, %Ash.Error.Forbidden{}}, _workflow),
+    do: Toast.send_toast(:error, gettext("You may not send a test of this trigger."))
+
+  defp tested(_failed, _workflow),
+    do: Toast.send_toast(:error, gettext("The test could not start."))
+
+  defp told(%{outcome: :started, run_id: run_id}, workflow) do
     Toast.send_toast(
       :ok,
       gettext("A test was sent. A sandbox run of \"%{name}\" started.", name: workflow.name),
@@ -277,10 +286,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     )
   end
 
-  defp tested({:ok, %{note: note}}, _workflow) when is_binary(note),
-    do: Toast.send_toast(:error, note)
+  defp told(%{note: note}, _workflow) when is_binary(note), do: Toast.send_toast(:error, note)
 
-  defp tested(_failed, _workflow),
+  defp told(_signal, _workflow),
     do: Toast.send_toast(:error, gettext("The test could not start."))
 
   ## Drawing

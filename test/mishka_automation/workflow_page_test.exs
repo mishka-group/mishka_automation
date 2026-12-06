@@ -323,6 +323,19 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert lowered.by_id == ctx.publisher.id
     end
 
+    test "is written only by its workflow's own action, never by a person", ctx do
+      for person <- [ctx.admin, ctx.publisher] do
+        assert {:error, %Ash.Error.Forbidden{}} =
+                 Ash.create(
+                   MishkaAutomation.LevelChange,
+                   %{workflow_id: ctx.workflow.id, level: 4, from: 2, by_id: person.id},
+                   [action: :record] ++ opts(ctx, person)
+                 )
+      end
+
+      assert [_made] = MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx, ctx.publisher))
+    end
+
     test "a lowering that changes nothing adds nothing", ctx do
       {:ok, low} =
         MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "Why", opts(ctx, ctx.publisher))

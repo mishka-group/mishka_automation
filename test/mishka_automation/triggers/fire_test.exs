@@ -38,6 +38,25 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   defp runs(ctx), do: MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
 
+  defp send_test(trigger, actor, tenant) do
+    with {:ok, %Trigger{} = sent} <-
+           MishkaAutomation.send_trigger_test(trigger, actor: actor, tenant: tenant) do
+      {:ok, sent.__metadata__.signal}
+    end
+  end
+
+  defp member(ctx, role) do
+    person =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: person.id, role: role},
+      opts(ctx)
+    )
+
+    person
+  end
+
   defp signals(ctx),
     do:
       Signal
@@ -318,7 +337,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
       )
 
     assert {:ok, %Signal{outcome: :started, source: "test", sandbox: true, run_id: run_id}} =
-             MishkaAutomation.test_trigger(trigger, actor: ctx.admin, tenant: ctx.site.id)
+             send_test(trigger, ctx.admin, ctx.site.id)
 
     run = Ash.get!(Run, run_id, actor: ctx.admin, tenant: ctx.site.id)
     assert run.sandbox and run.workflow_id == draft.id
@@ -326,6 +345,44 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert is_nil(
              Ash.get!(Trigger, trigger.id, tenant: ctx.site.id, authorize?: false).last_fired_at
            )
+  end
+
+  test "a viewer of the project may not send a test; a runner may", ctx do
+    viewer = member(ctx, :viewer)
+    runner = member(ctx, :runner)
+
+    assert {:error, %Ash.Error.Forbidden{}} = send_test(ctx.row, viewer, ctx.site.id)
+    assert [] = signals(ctx)
+
+    assert {:ok, %Signal{outcome: :started, sandbox: true, run_id: run_id}} =
+             send_test(ctx.row, runner, ctx.site.id)
+
+    assert Ash.get!(Run, run_id, opts(ctx)).started_by_id == runner.id
+  end
+
+  test "another site's admin may not send a test of this site's trigger under their own site",
+       ctx do
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    assert {:error, _refused} = send_test(ctx.row, stranger, other.id)
+    assert [] = signals(ctx)
+    assert [] = runs(ctx)
+  end
+
+  test "a master may send a test of any site's trigger", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    [topic] = MishkaAutomation.Topics.triggers(ctx.workflow.id)
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
+    assert {:ok, %Signal{outcome: :started, sandbox: true}} =
+             send_test(ctx.row, master, ctx.site.id)
+
+    refute_received %Phoenix.Socket.Broadcast{topic: ^topic},
+                    "a test writes no trigger row, so its cards are not read again"
+
+    unchanged = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
+    assert unchanged.updated_at == ctx.row.updated_at
   end
 
   test "a payload keeps no secret and no long text" do

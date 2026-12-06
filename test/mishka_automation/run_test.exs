@@ -135,6 +135,28 @@ defmodule MishkaAutomation.RunTest do
     assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.publisher))
   end
 
+  test "another site's Automation admin reads none of this site's runs, by any read", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    assert {:error, _not_found} =
+             Ash.get(MishkaAutomation.Run, run.id, action: :read_any, actor: stranger)
+
+    assert {:ok, []} = Ash.read(MishkaAutomation.Run, action: :read_any, actor: stranger)
+  end
+
+  test "moving a run's time limit for waiting is the engine's, never a person's", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+
+    for person <- [ctx.admin, ctx.people.publisher] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               run
+               |> Ash.Changeset.for_update(:spare_waiting, %{seconds: 3600}, opts(ctx, person))
+               |> Ash.update()
+    end
+  end
+
   test "someone outside the project sees no run", ctx do
     {:ok, _run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
     outsider = create_user_with_permissions!([@workflow], site_id: ctx.site.id)

@@ -32,17 +32,19 @@ defmodule MishkaAutomation.Trigger do
       that name (`MishkaAutomation.Resources.Actions.SignalTriggers`).
 
   Each one fires through `:fire` (`MishkaAutomation.Resources.Actions.Fire`), which starts the
-  run with `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`. `:test`
-  sends a sandbox run as the person on the Triggers tab.
+  run with `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`.
+  `:send_test` sends a sandbox run as the person on the Triggers tab, and hands the stored signal
+  back in the record's metadata (`:signal`); the row itself is not written, so nothing is
+  broadcast.
 
   ## Who may do what
 
   The workflow area opens it; reading needs the `viewer` role in the workflow's project, and
   adding, changing, switching and removing need `publisher`, since a trigger acts on the live
   workflow (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all
-  of Automation hold every role. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`, `:fire` and
-  `:signal` are the engine's: only AshOban's private context passes them. `:test` needs the
-  workflow area; the run it starts holds the person's own rights.
+  of Automation hold every role. `:send_test` needs `runner`, as starting a run by hand does; the
+  run it starts holds the person's own rights. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`,
+  `:fire` and `:signal` are the engine's: only AshOban's private context passes them.
 
   A webhook's secret is kept sealed (`MishkaAutomation.Triggers.Secret`) in `secret`, which no page
   reads; its first eight characters are `secret_hint`. `:add` hands the whole secret back once, in
@@ -245,11 +247,22 @@ defmodule MishkaAutomation.Trigger do
       run Actions.Fire
     end
 
-    action :test, :struct do
-      description "Sends a test of a trigger as the actor: a sandbox run of its workflow, stored as a test signal."
-      constraints instance_of: MishkaAutomation.Signal
-      argument :trigger, :struct, allow_nil?: false, constraints: [instance_of: __MODULE__]
-      run Actions.Fire
+    update :send_test do
+      description "Sends a test of the trigger as the actor: a sandbox run of its workflow, stored as a test signal (metadata `:signal`); the row itself is not written."
+      require_atomic? false
+      transaction? false
+      accept []
+
+      metadata :signal, :struct do
+        allow_nil? false
+        constraints instance_of: MishkaAutomation.Signal
+      end
+
+      change after_action(fn _changeset, trigger, context ->
+               with {:ok, signal} <- Actions.Fire.send_test(trigger, context.actor) do
+                 {:ok, Ash.Resource.put_metadata(trigger, :signal, signal)}
+               end
+             end)
     end
 
     action :signal, :integer do
@@ -303,6 +316,12 @@ defmodule MishkaAutomation.Trigger do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
+    policy action(:send_test) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+
     policy action([:add, :edit, :switch, :remove, :bring_back]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
@@ -315,7 +334,7 @@ defmodule MishkaAutomation.Trigger do
     prefix "automation:trigger"
 
     publish_all :create, [:workflow_id]
-    publish_all :update, [:workflow_id]
+    publish_all :update, [:workflow_id], except: [:send_test]
   end
 
   multitenancy do

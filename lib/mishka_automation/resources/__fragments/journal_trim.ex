@@ -45,5 +45,9 @@ defmodule MishkaAutomation.Resources.Fragments.JournalTrim do
     bypass [action([:trim, :trimmed]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
+
+    policy action([:trim, :trimmed]) do
+      forbid_if always()
+    end
   end
 end

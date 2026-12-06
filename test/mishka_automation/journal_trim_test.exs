@@ -87,4 +87,31 @@ defmodule MishkaAutomation.JournalTrimTest do
     refute old.seq in left
     assert MishkaAutomation.get_run!(run.id, opts(ctx))
   end
+
+  test "trimming the journal is the night's job, never a person's", ctx do
+    workflow = published!(ctx)
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    line =
+      Ash.create!(RunEvent, %{run_id: run.id, kind: "log", message: "A line."},
+        action: :write,
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             RunEvent
+             |> Ash.ActionInput.for_action(:trim, %{}, opts(ctx))
+             |> Ash.run_action()
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             line
+             |> Ash.Changeset.for_destroy(:trimmed, %{}, opts(ctx))
+             |> Ash.destroy()
+
+    assert [_kept] =
+             RunEvent
+             |> Ash.Query.filter(run_id == ^run.id and kind == "log")
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
 end

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Actions.Fire do
   @moduledoc """
-  The `:fire` and `:test` actions of `MishkaAutomation.Trigger`: how a trigger starts a run, the one
+  The `:fire` and `:send_test` actions of `MishkaAutomation.Trigger`: how a trigger starts a run, the one
   place every kind of trigger goes through (#15): a schedule's tick, a webhook call, a CMS event, a
   named signal, another extension's trigger type. A trigger whose type is not installed any more
   fires as a trigger by hand (`MishkaAutomation.TriggerType.Manual`).
@@ -36,9 +36,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   project may: the owner's roles and permissions hold for every step, as for a run started by
   hand.
 
-  `:test` (`MishkaAutomation.test_trigger/3`) sends a test of the trigger as the action's actor: a
-  sandbox run of its workflow (a draft's included), as that person, stored as a `test` signal. It
-  checks only the site's switch, and never moves the trigger's last time.
+  `:send_test` (`MishkaAutomation.send_trigger_test/2`, through `send_test/2`) sends a test of the
+  trigger as the action's actor: a sandbox run of its workflow (a draft's included), as that
+  person, stored as a `test` signal. It checks only the site's switch, and never moves the
+  trigger's last time.
 
   ## Telemetry
 
@@ -98,7 +99,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     end)
   end
 
-  def run(%{action: %{name: :test}, arguments: %{trigger: trigger}}, _opts, %{actor: actor}) do
+  @doc """
+  Sends a test of `trigger` as `actor`: a sandbox run of its workflow, stored as a `test` signal
+  (`MishkaAutomation.Trigger`'s `:send_test`, which has already checked that `actor` may).
+  """
+  @spec send_test(MishkaAutomation.Trigger.t(), map()) :: {:ok, Signal.t()} | {:error, term()}
+  def send_test(trigger, actor) do
     module = type_or_manual(trigger.type)
     workflow = workflow(trigger)
 

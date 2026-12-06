@@ -11,7 +11,12 @@ defmodule MishkaAutomation.SavedTemplate do
 
   It belongs to one site, or to every site of this install when `site_id` is empty: only a master
   saves such a one, and every site reads it. That is why the resource does not use Ash's
-  multitenancy: a site's read is its own rows and the global ones, filtered by the policy.
+  multitenancy: a site's read is its own rows and the global ones, filtered by the policy, and a
+  site user removes only their own site's rows.
+
+  Saving one from a workflow needs the `editor` role in the workflow's project, as changing its
+  draft does (`MishkaAutomation.Resources.Checks.ProjectRole`); a master and a person holding all of
+  Automation hold every role.
 
   "Save as a template" on One workflow is its gervaz form (`MishkaAutomationWeb.Template.SaveWindow`):
   a name, what it is for, what its setup asks, and, for a master only, "Every site of this
@@ -32,6 +37,7 @@ defmodule MishkaAutomation.SavedTemplate do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @areas [
@@ -189,6 +195,17 @@ defmodule MishkaAutomation.SavedTemplate do
     policy action_type(:read) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(is_nil(site_id) or site_id == ^actor(:site_id))
+    end
+
+    policy action(:save_from_workflow) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor, through: [:from_workflow]}
+    end
+
+    policy action(:destroy) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
     end
 
     policy action(:destroy) do

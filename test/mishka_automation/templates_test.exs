@@ -160,6 +160,43 @@ defmodule MishkaAutomation.TemplatesTest do
     assert {:error, _error} = save(ctx, ctx.stranger, %{name: "Not mine"})
   end
 
+  test "a viewer of the workflow's project may not save it as a template; an editor may", ctx do
+    [viewer, editor] =
+      for role <- [:viewer, :editor] do
+        person = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+        MishkaAutomation.add_member!(
+          %{project_id: ctx.workflow.project_id, user_id: person.id, role: role},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+        person
+      end
+
+    assert {:error, %Ash.Error.Forbidden{}} = save(ctx, viewer, %{name: "Viewer's"})
+    assert {:ok, %{site_id: site_id}} = save(ctx, editor, %{name: "Editor's"})
+    assert site_id == ctx.site.id
+  end
+
+  test "another site's admin, or a site's admin for a template of every site, may not remove it",
+       ctx do
+    {:ok, mine} = save(ctx, ctx.admin, %{name: "This site's"})
+    {:ok, everywhere} = save(ctx, ctx.master, %{name: "Everywhere", every_site: true})
+
+    other_admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.other.id)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.destroy_saved_template(mine, actor: other_admin)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.destroy_saved_template(everywhere, actor: ctx.admin)
+
+    assert :ok = MishkaAutomation.destroy_saved_template(mine, actor: ctx.admin)
+    assert :ok = MishkaAutomation.destroy_saved_template(everywhere, actor: ctx.master)
+  end
+
   test "the chips count each group, and a search keeps what holds every word", ctx do
     :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
     {:ok, _saved} = save(ctx, ctx.admin, %{name: "Call home"})

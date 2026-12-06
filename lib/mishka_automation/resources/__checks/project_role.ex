@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   `:through` is the path from the resource to the thing that belongs to the project: none for a
   `MishkaAutomation.Workflow`, `[:workflow]` for a `MishkaAutomation.Version` or a
   `MishkaAutomation.Run`, `[:run, :workflow]` for a `MishkaAutomation.StepRun` or a
-  `MishkaAutomation.Wait`. It is a filter
+  `MishkaAutomation.Wait`, `[:from_workflow]` for a `MishkaAutomation.SavedTemplate`. It is a filter
   check, so a list, a count and a search show only what the actor may see; on a create it is
   checked against the new row inside the action's transaction.
 
@@ -44,6 +44,9 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
 
   defp member([:workflow], roles),
     do: expr(exists(workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+
+  defp member([:from_workflow], roles),
+    do: expr(exists(from_workflow.project.members, user_id == ^actor(:id) and role in ^roles))
 
   defp member([:run, :workflow], roles),
     do: expr(exists(run.workflow.project.members, user_id == ^actor(:id) and role in ^roles))
