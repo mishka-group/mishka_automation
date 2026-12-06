@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Defaults do
+defmodule MishkaAutomation.Settings.Defaults do
   @moduledoc """
   The one place that knows a group rule's default and every ceiling (ADR 0006). Nothing else reads
   the config. From least to most specific: the built-in value, the app config, then the
@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Defaults do
       end
 
   A site's limits sit between the app config and the event: the values the Settings page keeps
-  for the site, or for every site (`MishkaAutomation.SiteLimits`), win over the config when they
+  for the site, or for every site (`MishkaAutomation.Settings.SiteLimits`), win over the config when they
   were set. They are `automation.runs.max_seconds` (how long a run may take),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is

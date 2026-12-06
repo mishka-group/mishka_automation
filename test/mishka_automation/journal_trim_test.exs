@@ -11,7 +11,8 @@ defmodule MishkaAutomation.JournalTrimTest do
   use MishkaAutomation.DataCase, async: false
 
   alias MishkaAutomation.Resources.Actions.TrimJournal
-  alias MishkaAutomation.{RunEvent, SiteLimits}
+  alias MishkaAutomation.RunEvent
+  alias MishkaAutomation.Settings.SiteLimits
 
   require Ash.Query
 

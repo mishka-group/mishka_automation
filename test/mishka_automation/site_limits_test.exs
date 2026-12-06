@@ -31,7 +31,9 @@ defmodule MishkaAutomation.SiteLimitsTest do
   # The settings cache and the app config are every test's; a plugin row rebuilds a global event.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{Defaults, SiteLimits}
+  alias MishkaAutomation.Settings.Defaults
+
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Test.Installer
 
   setup do

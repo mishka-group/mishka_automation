@@ -52,9 +52,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Defaults, PipeKind, Plugins, StepTypes}
+  alias MishkaAutomation.{PipeKind, Plugins, StepTypes}
   alias MishkaAutomation.PipeKind.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
 

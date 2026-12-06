@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Plugins.AutomationSettings do
 
   The settings themselves are drawn and saved on Automation's own Settings page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index`): the switch "Automation is on"
-  (`MishkaAutomation.Switch`) and the site's limits (`MishkaAutomation.SiteLimits`). A prefix
+  (`MishkaAutomation.Settings.Switch`) and the site's limits (`MishkaAutomation.Settings.SiteLimits`). A prefix
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
   """

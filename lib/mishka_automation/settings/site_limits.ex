@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.SiteLimits do
+defmodule MishkaAutomation.Settings.SiteLimits do
   @moduledoc """
   The limits a site keeps for its Automation, the rows of the Limits part of the Settings page
   (#31). Each row is one value in the core's settings (`MishkaCmsCore.Settings`), for one site, or
-  for every site when a master sets it on All sites; `MishkaAutomation.Defaults` reads them between
+  for every site when a master sets it on All sites; `MishkaAutomation.Settings.Defaults` reads them between
   the app config and the `automation:limits` event, so the engine keeps them.
 
   Automation's own rows:
@@ -21,7 +21,7 @@ defmodule MishkaAutomation.SiteLimits do
   ## Another extension's row
 
   Another extension adds a row on the mishka_installer event `"automation:settings:limits"`,
-  handed `%{site_id: site_id, rows: rows}`; a row is a `MishkaAutomation.SiteLimits.Row` or the map
+  handed `%{site_id: site_id, rows: rows}`; a row is a `MishkaAutomation.Settings.SiteLimits.Row` or the map
   its builder takes, and its `key` starts with `automation.` so the same settings area gates it
   (`MishkaAutomation.Plugins.AutomationSettings`). Automation's rows come first, one per `name`:
 
@@ -52,7 +52,7 @@ defmodule MishkaAutomation.SiteLimits do
 
   require Logger
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Settings
 
   @event "automation:settings:limits"

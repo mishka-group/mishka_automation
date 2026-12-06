@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Switch do
+defmodule MishkaAutomation.Settings.Switch do
   @moduledoc """
   The one switch of a site's Automation (#31, "Automation is on"). While it is off nothing starts
   on that site: no trigger, no "Run now", nothing another extension starts through

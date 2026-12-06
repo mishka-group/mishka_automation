@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
   test "a person's card ends with the run's time when waiting counts, and the run fails when it passes",
        ctx do
     MishkaCmsCore.Settings.put(
-      MishkaAutomation.Defaults.setting_keys().count_waiting,
+      MishkaAutomation.Settings.Defaults.setting_keys().count_waiting,
       true,
       site_id: ctx.site.id
     )

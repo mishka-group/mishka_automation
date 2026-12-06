@@ -31,8 +31,8 @@ defmodule MishkaAutomation.StepRun do
       MishkaAutomation.Resources.Fragments.StepRunKept
     ]
 
+  alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Signals
 
   postgres do
     table "mishka_automation_step_runs"

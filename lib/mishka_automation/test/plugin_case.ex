@@ -63,7 +63,9 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.{Defaults, Plugins, StepTypes}
+  alias MishkaAutomation.{Plugins, StepTypes}
+
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
 
   @doc false

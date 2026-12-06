@@ -139,7 +139,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @spec site_limit(map()) :: String.t()
   def site_limit(session) do
     site_id = (session.meta || %{})[:site_id] || session.site_id
-    duration(MishkaAutomation.Defaults.get(site_id).runs.max_seconds)
+    duration(MishkaAutomation.Settings.Defaults.get(site_id).runs.max_seconds)
   end
 
   @doc ~s(A run limit in words: "no limit", "1 day", "3 hours", "90 seconds".)

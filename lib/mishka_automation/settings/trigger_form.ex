@@ -253,7 +253,7 @@ defmodule MishkaAutomation.Settings.TriggerForm do
   def kind_options do
     for info <- MishkaAutomation.Plugins.infos(:trigger_types),
         info.key != "manual",
-        info.key != "chat" or MishkaAutomation.Features.on?(:chat) do
+        info.key != "chat" or MishkaAutomation.Settings.Features.on?(:chat) do
       [label: info.label, value: info.key, description: info.summary]
     end
   end

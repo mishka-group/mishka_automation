@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
   A group's rules with every empty one filled (ADR 0006). For a default the most specific level
   that has a value wins: the group's own `rules`, then the workflow's `limits.group_defaults`,
   then the workflow's own limit of that name (`limits.max_parallel`, `limits.max_items`), then
-  `MishkaAutomation.Defaults`. `MishkaAutomation.Workflow.Draft.compile/1` writes the result into
+  `MishkaAutomation.Settings.Defaults`. `MishkaAutomation.Workflow.Draft.compile/1` writes the result into
   the made join step's settings, so a published version keeps meaning what it meant the day it
   was published. Another extension that draws its own group form calls `resolve/3` and
   `MishkaAutomation.Plugins.infos/1` the same way the builder does.
@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
   | `join_options`, `failure_options` | `%{}` | a plugin's own options |
   """
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
 
   @keys ~w(on_failure join count lane max_parallel max_items time_limit_seconds join_options failure_options)a
   @retry %{times: 0, only: "failed", then: "pipe"}

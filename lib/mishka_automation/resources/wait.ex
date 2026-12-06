@@ -8,13 +8,13 @@ defmodule MishkaAutomation.Wait do
   pieces (ADR 0004): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
-  the run: it emits `:wait_ended` (`MishkaAutomation.Signals`), which the run listens to. `open` until then; `answered`,
+  the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after.
 
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
   closes, as the listener of `:run_cancelled`
-  (`MishkaAutomation.Signals`). Only the engine opens one. A person answers a decision when it names them
+  (`MishkaAutomation.Engine.Signals`). Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`). The engine queues a wait's `:expire` job for its own time as it opens it
   (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
   job that runs again opens no second wait (identity `:one_per_key`); every minute the `:expire` trigger's scheduler also ends
@@ -124,8 +124,8 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:answer, arg(:answer))
       change set_attribute(:answered_at, &DateTime.utc_now/0)
       change relate_actor(:answered_by, allow_nil?: true)
-      emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
-      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
 
@@ -141,8 +141,8 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       change set_attribute(:state, :expired)
       change MishkaAutomation.Resources.Changes.Expire
-      emit MishkaAutomation.Signals, :wait_ended, dynamic?: true
-      emit MishkaAutomation.Signals, :branch_wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
   end
@@ -166,14 +166,14 @@ defmodule MishkaAutomation.Wait do
 
     bypass [
       action([:open_of_run, :close]),
-      signal_in(MishkaAutomation.Signals, :run_cancelled)
+      signal_in(MishkaAutomation.Engine.Signals, :run_cancelled)
     ] do
       authorize_if always()
     end
 
     bypass [
       action([:open_of_gate, :close]),
-      signal_in(MishkaAutomation.Signals, :gate_closed)
+      signal_in(MishkaAutomation.Engine.Signals, :gate_closed)
     ] do
       authorize_if always()
     end
@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Wait do
   end
 
   signals_in do
-    from MishkaAutomation.Signals do
+    from MishkaAutomation.Engine.Signals do
       on :run_cancelled, :close, read_action: :open_of_run, args: [:run_id]
 
       on :gate_closed, :close_of_gate,

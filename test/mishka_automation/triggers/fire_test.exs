@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Triggers.FireTest do
   # The settings cache, the compiled events and the job queue are every test's.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{Run, Signal, Switch, Trigger, Triggers}
+  alias MishkaAutomation.{Run, Signal, Trigger, Triggers}
+
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.Triggers, as: Setup
   alias MishkaCmsCore.Settings
 

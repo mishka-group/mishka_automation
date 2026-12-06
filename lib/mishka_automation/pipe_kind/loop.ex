@@ -20,7 +20,7 @@ defmodule MishkaAutomation.PipeKind.Loop do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
 
   @impl true
   def offered?(_pipe, ctx), do: ctx[:back?] == true

@@ -931,7 +931,7 @@ defmodule MishkaAutomation.Builder.RunLimit do
   @moduledoc """
   The workflow's own time limit for a run (`limits.max_run_seconds`), set where its trigger is
   set up and saved as you type (`MishkaAutomation.Builder.Typed`). Empty takes the site's
-  Automation setting (`MishkaAutomation.Defaults.run_limit/2`); `0` is no limit.
+  Automation setting (`MishkaAutomation.Settings.Defaults.run_limit/2`); `0` is no limit.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext

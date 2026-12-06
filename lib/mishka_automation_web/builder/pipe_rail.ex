@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
-  alias MishkaAutomation.{Defaults, PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 

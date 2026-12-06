@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Signals do
+defmodule MishkaAutomation.Engine.Signals do
   @moduledoc """
   What the engine's resources tell each other, as Ash signals (hard rule 23,
   `docs/agents/ash.md`): the resource that acts emits, the one that reacts listens, and neither

@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Workflow do
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
 
-      emit MishkaAutomation.Signals, :level_changed,
+      emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
         values: [by_id: actor(:id)]
     end
@@ -302,7 +302,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
       change Changes.LowerLevel
 
-      emit MishkaAutomation.Signals, :level_changed,
+      emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
         values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
         where: [changing(:level)]

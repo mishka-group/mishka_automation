@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
              Code.from_code(text, document, %{})
 
     assert message =~ "Pipe 3"
-    assert message =~ "from 1 to #{MishkaAutomation.Defaults.loop_ceiling()}"
+    assert message =~ "from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
   end
 
   test "a loop's cap outside its range says the range in a sentence" do
@@ -223,7 +223,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                )
 
       assert message =~
-               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Defaults.loop_ceiling()} times."
+               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()} times."
 
       refute message =~ "max_visits field"
     end

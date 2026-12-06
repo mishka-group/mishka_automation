@@ -30,7 +30,7 @@ post <https://ash-hq.org/blog/introducing-signals/>.
   unknown signal or field. `Ash.Signals.Test.assert_emits_signal/4` in tests.
 - Fire and forget: when the caller needs a result back, call the other resource directly.
 
-**Where we use it** (`MishkaAutomation.Signals`, done 2026-11-30):
+**Where we use it** (`MishkaAutomation.Engine.Signals`, done 2026-11-30):
 
 | Signal | Emitted by | Listened by |
 |---|---|---|

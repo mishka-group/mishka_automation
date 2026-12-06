@@ -37,7 +37,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.{Defaults, SiteLimits, Switch}
+  alias MishkaAutomation.Settings.Defaults
+
+  alias MishkaAutomation.Settings.SiteLimits
+
+  alias MishkaAutomation.Settings.Switch
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 

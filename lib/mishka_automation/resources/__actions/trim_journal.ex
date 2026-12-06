@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
   @moduledoc """
   The `:trim` action of `MishkaAutomation.RunEvent` (`MishkaAutomation.Resources.Fragments.JournalTrim`):
   for the action's site, deletes every journal and log line older than the site's
-  `MishkaAutomation.SiteLimits.journal_days/1`, in one statement (and one count before it). It is also the scheduled
+  `MishkaAutomation.Settings.SiteLimits.journal_days/1`, in one statement (and one count before it). It is also the scheduled
   action's list of tenants: every active site.
 
   ## Telemetry
@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
   @impl Ash.Resource.Actions.Implementation
   def run(input, _opts, context) do
     site_id = input.tenant || context.tenant
-    days = MishkaAutomation.SiteLimits.journal_days(site_id)
+    days = MishkaAutomation.Settings.SiteLimits.journal_days(site_id)
     before = DateTime.add(DateTime.utc_now(), -days, :day)
 
     old = Ash.Query.filter(MishkaAutomation.RunEvent, at < ^before)

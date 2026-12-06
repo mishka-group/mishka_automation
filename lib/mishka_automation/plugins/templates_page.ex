@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Plugins.TemplatesPage do
 
     * `:header_action`: `start_empty` (20), "Start empty", which opens the shared "New workflow"
       form. "Describe what you want" (10) is the assistant's and is not registered until the AI
-      stage (`MishkaAutomation.Features.on?(:assistant)`).
+      stage (`MishkaAutomation.Settings.Features.on?(:assistant)`).
     * `:setup_step`: none of its own. Another extension's part is drawn in the setup panel under
       the body of the step its `area` names (`"pick"`, `"connect"`, `"fill"` or `"try"`; `"pick"`
       when empty), given the chosen template (`MishkaAutomation.Template.Entry`) as `record`.

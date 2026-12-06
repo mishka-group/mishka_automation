@@ -58,8 +58,8 @@ defmodule MishkaAutomation.Workflow.Draft do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
@@ -196,7 +196,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
         doc:
-          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
+          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Settings.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
       field :route, map(),
         doc:
@@ -583,7 +583,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   The attrs `MishkaAutomation.Workflow.Definition.builder/1` takes for a draft (a map, as stored,
   or built), or the draft's own errors. See the moduledoc for how groups and pipes compile. A
   group's rules it sets none of come from the defaults of `site_id`, the workflow's site
-  (`MishkaAutomation.Defaults.get/1`; nil is every site's).
+  (`MishkaAutomation.Settings.Defaults.get/1`; nil is every site's).
   """
   @spec compile(map() | t(), String.t() | nil) :: {:ok, map()} | {:error, [map()]}
   def compile(draft, site_id \\ nil)
@@ -703,7 +703,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   The draft a built definition was compiled from, as stored data: its groups, its pipes and the
   steps a person made. Publishing and restoring put it back on the workflow. A limit the person
   left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
-  empty keeps taking the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do

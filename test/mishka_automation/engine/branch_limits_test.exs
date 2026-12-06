@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
   import Ecto.Query
 
   alias MishkaAutomation.Repo
-  alias MishkaAutomation.SiteLimits
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Test.Work
 
   import MishkaAutomation.Test.Engine, only: [drain: 0]

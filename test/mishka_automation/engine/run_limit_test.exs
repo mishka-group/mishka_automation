@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
 
   import MishkaAutomation.Test.Engine, only: [drain: 0]
 
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Settings
 
   @workflow "admin:dashboard:automation:workflow"

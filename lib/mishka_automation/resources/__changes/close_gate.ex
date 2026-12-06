@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.{FailureRule, JoinRule, Plugins, Signals}
+  alias MishkaAutomation.{FailureRule, JoinRule, Plugins}
+
+  alias MishkaAutomation.Engine.Signals
 
   @impl true
   def change(changeset, _opts, _context) do

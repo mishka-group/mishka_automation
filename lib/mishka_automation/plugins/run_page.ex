@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Plugins.RunPage do
   extension's, so the page draws ours and theirs the same way.
 
   `:tab`, the tabs of the step record: `log` (10), `io` (20, "Input and output") and `config`
-  (30). "Cost" is AI and not registered (`MishkaAutomation.Features`). A plugin's tab is a
+  (30). "Cost" is AI and not registered (`MishkaAutomation.Settings.Features`). A plugin's tab is a
   function component or a LiveComponent given `record`: `%{run:, step:, definition:, log:,
   config_note:, all:}`, the step the record shows (`step.step_run` its newest attempt, nil before
   it ran) and that step in the run's definition.

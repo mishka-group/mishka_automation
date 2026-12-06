@@ -543,7 +543,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def facts_of(run, user) do
-    days = MishkaAutomation.SiteLimits.journal_days(run.site_id)
+    days = MishkaAutomation.Settings.SiteLimits.journal_days(run.site_id)
     until = DateTime.add(run.inserted_at, days * 86_400, :second)
 
     [

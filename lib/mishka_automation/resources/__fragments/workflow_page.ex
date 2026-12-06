@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
     * `max_run_seconds`: how long a run may take. Empty takes the site's Automation setting, `0`
       is no limit, and the workflow's own wins over the site's, the config's and the built-in
-      (`MishkaAutomation.Defaults.run_limit/2`, read when a run starts). The builder sets the same
+      (`MishkaAutomation.Settings.Defaults.run_limit/2`, read when a run starts). The builder sets the same
       value beside the trigger: it rides in the draft it saves as `limits.max_run_seconds`, and
       `:save_draft` moves it here (`MishkaAutomation.Resources.Changes.SaveDraft`);
     * `remind_after_minutes`: when the people who answer its cards are reminded, empty for the
@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
   ## Its level history
 
-  Making it and lowering its level emit `:level_changed` (`MishkaAutomation.Signals`), which
+  Making it and lowering its level emit `:level_changed` (`MishkaAutomation.Engine.Signals`), which
   `MishkaAutomation.LevelChange` keeps as its history.
   """
 
@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       change Changes.Duplicate
       change relate_actor(:created_by, allow_nil?: true)
 
-      emit MishkaAutomation.Signals, :level_changed,
+      emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
         values: [by_id: actor(:id)]
     end

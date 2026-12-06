@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Triggers do
   what happened:
 
     1. the trigger is on and not removed, else `skipped`;
-    2. Automation is on for the site (`MishkaAutomation.Switch`), else `skipped`;
+    2. Automation is on for the site (`MishkaAutomation.Settings.Switch`), else `skipped`;
     3. the workflow is live (active), else `skipped`;
     4. the same event id did not start a run within the site's hours (`dedupe_hours`, when the
        trigger keeps `dedupe`), else `repeated`;
@@ -50,7 +50,8 @@ defmodule MishkaAutomation.Triggers do
   require Logger
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.{Plugins, Run, Signal, Switch, Trigger}
+  alias MishkaAutomation.{Plugins, Run, Signal, Trigger}
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.{Defaults, Events, OnlyWhen}
 
   @engine %{private: %{ash_oban?: true}}

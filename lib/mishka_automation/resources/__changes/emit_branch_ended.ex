@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
   @moduledoc """
-  Emits `:branch_ended` (`MishkaAutomation.Signals`) once a `MishkaAutomation.Branch` has ended,
+  Emits `:branch_ended` (`MishkaAutomation.Engine.Signals`) once a `MishkaAutomation.Branch` has ended,
   with how many of its items succeeded and failed: one item for a branch, each entry of its
   `output["items"]` for a chunk of a for-each. Its gate counts them in this transaction.
 
@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Signals
+  alias MishkaAutomation.Engine.Signals
 
   @impl true
   def change(changeset, _opts, _context) do

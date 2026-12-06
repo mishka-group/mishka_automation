@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
        the text changed build with the step type's own settings, and every loop has a cap. A ring
        of pipes none of which has `max_visits` is named on the pipe the text added that closes it,
        else on the pipe that goes back in the flow's order (groups in their order, pipes in
-       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`. A step the text
+       theirs); the cap's range is `MishkaAutomation.Settings.Defaults.loop_ceiling/0`. A step the text
        adds (or whose type it changes) must be one the person's library offers
        (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` with the editor's ctx), as a paste or a
        duplicate must, so a step type switched off for the site, or one another extension keeps
@@ -41,8 +41,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Defaults, StepTypes}
+  alias MishkaAutomation.StepTypes
+
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph

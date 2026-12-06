@@ -15,8 +15,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Engine.Limits do
   @moduledoc """
   The three times that keep every Automation job inside Oban's Lifeline (ADR 0006), from
-  `MishkaAutomation.Defaults` (`engine:` in the app config):
+  `MishkaAutomation.Settings.Defaults` (`engine:` in the app config):
 
   | Name | Default | Meaning |
   |---|---|---|
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine.Limits do
   `[:mishka_cms, :automation_engine, :unsafe_limits]` when `check/1` refuses, with `:reason`.
   """
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
 
   @rescue_after_seconds 1800
 

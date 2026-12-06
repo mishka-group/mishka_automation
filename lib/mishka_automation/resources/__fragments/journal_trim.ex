@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Fragments.JournalTrim do
   @moduledoc """
   A run's journal and its steps' logs (`MishkaAutomation.RunEvent`) are kept for as many days as
-  the site says (`MishkaAutomation.SiteLimits.journal_days/1`, "Keep the journal for" on the
+  the site says (`MishkaAutomation.Settings.SiteLimits.journal_days/1`, "Keep the journal for" on the
   Settings page), then trimmed; the run's own row stays.
 
   Every night at 03:17 AshOban runs `:trim` once for each active site

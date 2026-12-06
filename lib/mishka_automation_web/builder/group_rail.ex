@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.{Defaults, Plugins}
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
   alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Features do
+defmodule MishkaAutomation.Settings.Features do
   @moduledoc """
   Whether a part of Automation that is not built yet is shown: the AI parts every workflow page
   leaves out until the AI stage (#56, #57, #29, #30, #34, #63). A page hides, never disables, what

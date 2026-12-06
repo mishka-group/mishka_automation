@@ -45,7 +45,9 @@ defmodule MishkaAutomation.Run.List do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.{Features, Run, Wait, Workflow}
+  alias MishkaAutomation.{Run, Wait, Workflow}
+
+  alias MishkaAutomation.Settings.Features
 
   @states %{
     "running" => [:run],
@@ -85,7 +87,7 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The words of the Started by filter with the kind each keeps, in the select's order. "A chat
-  message" is left out while chat is off (`MishkaAutomation.Features`).
+  message" is left out while chat is off (`MishkaAutomation.Settings.Features`).
   """
   @spec starters() :: [{String.t(), atom()}]
   def starters do

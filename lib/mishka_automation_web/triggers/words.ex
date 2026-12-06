@@ -11,7 +11,9 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Features, Plugins, Triggers}
+  alias MishkaAutomation.{Plugins, Triggers}
+
+  alias MishkaAutomation.Settings.Features
   alias MishkaCmsCore.Localized
 
   @doc "Every installed trigger type a page shows (chat only while it is on)."

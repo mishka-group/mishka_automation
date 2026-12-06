@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Engine.Branches do
   The run's cursor reaches the fan-out. It checks the limits (`max_items` for a list,
   `limits.max_steps` as a budget: the steps done so far plus every branch's steps, and
   `max_branches` for every gate of the run together), with the defaults and ceilings of the
-  run's site as they are now (`MishkaAutomation.Defaults.get/1`): a site's lowered "Items in one
+  run's site as they are now (`MishkaAutomation.Settings.Defaults.get/1`): a site's lowered "Items in one
   loop" holds a run already going, even one whose group took the old value at publish. It opens
   the gate
   (the fan-out's own `MishkaAutomation.StepRun`, with its counters and the join's rule), and makes
@@ -64,10 +64,10 @@ defmodule MishkaAutomation.Engine.Branches do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Branch
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Engine.{Advance, Chunks, Data, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepTypes.Condition
   alias MishkaAutomation.Workflow.{Definition, Parts}
@@ -298,7 +298,7 @@ defmodule MishkaAutomation.Engine.Branches do
     Defaults.clamp(value, key, defaults)
   end
 
-  # A site's "Items in one loop" (`MishkaAutomation.SiteLimits`) is filled into a group at publish
+  # A site's "Items in one loop" (`MishkaAutomation.Settings.SiteLimits`) is filled into a group at publish
   # and holds as a limit afterwards: lowered, it holds the runs already going too.
   defp site_items(value, site_id) do
     case MishkaCmsCore.Settings.get(Defaults.setting_keys().max_items, nil, site_id) do

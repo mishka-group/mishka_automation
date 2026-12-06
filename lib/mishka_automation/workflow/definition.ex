@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       field :max_run_seconds, integer(),
         derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
         doc:
-          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Defaults.run_limit/2`)."
+          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`)."
 
       field :card_hours, integer(),
         derives: "validate(optional=[integer, min_len=1, max_len=720])",

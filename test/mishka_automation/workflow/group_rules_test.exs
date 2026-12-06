@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Workflow.GroupRulesTest do
   # The app config and the `automation:limits` event are global.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft, GroupRules}
   alias MishkaCmsCore.Test.Installer
 

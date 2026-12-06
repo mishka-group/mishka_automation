@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Engine.BranchWaitsTest do
   import MishkaAutomation.Test.Engine, only: [drain: 0]
 
   alias MishkaAutomation.Engine.Data
-  alias MishkaAutomation.Signals
+  alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Test.Work
   alias MishkaCmsCore.Test.Installer
 

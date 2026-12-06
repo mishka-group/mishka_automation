@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
   one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
   workflow's level, the number of steps, its time limit (the workflow's own `max_run_seconds`,
-  else the site's, `MishkaAutomation.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
+  else the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
   nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
@@ -22,8 +22,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Schema
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  # The workflow's own limit, else the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  # The workflow's own limit, else the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
   defp deadline(own, defaults) do
     case Defaults.run_limit(own, defaults) do
       nil -> nil

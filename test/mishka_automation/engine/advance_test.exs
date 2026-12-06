@@ -367,7 +367,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     assert {:ok, %{state: :cancelled}} =
              assert_emits_signal(
-               MishkaAutomation.Signals,
+               MishkaAutomation.Engine.Signals,
                :run_cancelled,
                %{run_id: ^run_id},
                fn ->
@@ -399,7 +399,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run_id = run.id
 
     assert_emits_signal(
-      MishkaAutomation.Signals,
+      MishkaAutomation.Engine.Signals,
       :wait_ended,
       %{run_id: ^run_id, step_id: "ask", payload: %{"answer" => "approved"}},
       fn ->

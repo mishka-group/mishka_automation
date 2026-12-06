@@ -5,18 +5,18 @@
 defmodule MishkaAutomation.Settings.LimitsForm do
   @moduledoc """
   The form of a site's limits on the Settings page (#31): one gervaz form over a resource with no
-  table, its one `:key_map` field drawing a control per row of `MishkaAutomation.SiteLimits`
+  table, its one `:key_map` field drawing a control per row of `MishkaAutomation.Settings.SiteLimits`
   (Automation's and every extension's), so a row a plugin adds is drawn and saved with the rest.
 
   The form is opened with `rows` (the rows to draw) and `limits` (what each holds now, by name) in
   its `defaults`. Saving it saves every row at once for the actor's site, or for every site when a
-  master looks at All sites (`MishkaAutomation.SiteLimits.save/4`); a value out of its range
+  master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range
   refuses the save with one sentence per row under the field, and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.SiteLimits
+  alias MishkaAutomation.Settings.SiteLimits
 
   mishka_gervaz do
     form do
@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.SiteLimits
+  alias MishkaAutomation.Settings.SiteLimits
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do

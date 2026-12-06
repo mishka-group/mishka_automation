@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   In order:
 
     1. **Permission**: the `:start` action's own policy (a runner of the project, a master).
-    2. **Site switch**: Automation is switched off on the site (`MishkaAutomation.Switch`):
+    2. **Site switch**: Automation is switched off on the site (`MishkaAutomation.Settings.Switch`):
        "Automation is switched off on this site." `MishkaAutomation.Run`'s own validation
        (`Validations.SiteOn`) refuses every create on such a site too; this check answers first
        for a caller that asks before it creates (a trigger).
@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   end
 
   defp site_switch(workflow) do
-    case MishkaAutomation.Switch.on?(workflow.site_id) do
+    case MishkaAutomation.Settings.Switch.on?(workflow.site_id) do
       true ->
         :ok
 

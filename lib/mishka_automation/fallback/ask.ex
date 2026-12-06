@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Fallback.Ask do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Parts
 
   @answered_by ["role:publisher"]

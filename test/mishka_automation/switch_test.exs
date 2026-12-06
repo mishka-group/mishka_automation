@@ -10,7 +10,7 @@ defmodule MishkaAutomation.SwitchTest do
   # The settings cache and the app config are every test's.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.Switch
+  alias MishkaAutomation.Settings.Switch
 
   setup do
     site = create_site!()

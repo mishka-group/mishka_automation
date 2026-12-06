@@ -6,7 +6,7 @@ defmodule MishkaAutomation.LevelChange do
   @moduledoc """
   One entry of a workflow's level history (#56, the Trust tab): the level it was made at, or a
   change of its level, with why and who. A row is written only as the listener of
-  `:level_changed` (`MishkaAutomation.Signals`), inline in the workflow's own action, so a level
+  `:level_changed` (`MishkaAutomation.Engine.Signals`), inline in the workflow's own action, so a level
   that changes always leaves its row and a row is never written alone.
 
   It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
@@ -111,7 +111,7 @@ defmodule MishkaAutomation.LevelChange do
   end
 
   signals_in do
-    from MishkaAutomation.Signals do
+    from MishkaAutomation.Engine.Signals do
       on :level_changed, :record
     end
   end

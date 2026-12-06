@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.CountConnections
-  alias MishkaAutomation.SiteLimits
+  alias MishkaAutomation.Settings.SiteLimits
 
   @page "automation.settings"
 

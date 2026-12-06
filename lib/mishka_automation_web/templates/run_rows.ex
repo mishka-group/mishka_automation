@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   reads the older rows again. The footer says how many rows are shown of how many, and holds
   "Load older runs".
 
-  There is no Cost column: no run records a cost yet (`MishkaAutomation.Features.on?(:spend)`).
+  There is no Cost column: no run records a cost yet (`MishkaAutomation.Settings.Features.on?(:spend)`).
   """
 
   use MishkaCmsCoreWeb.TableTemplate

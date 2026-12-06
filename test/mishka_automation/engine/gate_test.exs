@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Engine.GateTest do
 
   import Ash.Signals.Test
 
-  alias MishkaAutomation.{Branch, Signals, StepRun}
+  alias MishkaAutomation.{Branch, StepRun}
+
+  alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes.CloseGate
 
   setup do

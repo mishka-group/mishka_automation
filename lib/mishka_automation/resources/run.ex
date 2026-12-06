@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Run do
 
   Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
   job per run), which runs it as far as it goes (`MishkaAutomation.Engine.Advance`). A wait that
-  ends emits `:wait_ended` (`MishkaAutomation.Signals`); the run listens with `:wake`, which
+  ends emits `:wait_ended` (`MishkaAutomation.Engine.Signals`); the run listens with `:wake`, which
   queues the job again. Every five minutes the trigger's scheduler queues a job for a run that is
   queued or running and has none, so a run a crashed node left behind goes on: one query over
   every site (`:engine_read`, keyset on `id` through a partial index on live runs), each job with
@@ -248,7 +248,7 @@ defmodule MishkaAutomation.Run do
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
-      emit MishkaAutomation.Signals, :run_cancelled, fields: [run_id: :id]
+      emit MishkaAutomation.Engine.Signals, :run_cancelled, fields: [run_id: :id]
     end
   end
 
@@ -257,11 +257,11 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    bypass [action_type(:read), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+    bypass [action_type(:read), signal_in(MishkaAutomation.Engine.Signals, :wait_ended)] do
       authorize_if always()
     end
 
-    bypass [action(:wake), signal_in(MishkaAutomation.Signals, :wait_ended)] do
+    bypass [action(:wake), signal_in(MishkaAutomation.Engine.Signals, :wait_ended)] do
       authorize_if always()
     end
 
@@ -379,7 +379,7 @@ defmodule MishkaAutomation.Run do
     attribute :deadline_at, :utc_datetime_usec,
       public?: true,
       description:
-        "When its time limit passes (`MishkaAutomation.Defaults.run_limit/2`); nil for no limit."
+        "When its time limit passes (`MishkaAutomation.Settings.Defaults.run_limit/2`); nil for no limit."
 
     attribute :waiting_counts, :boolean,
       allow_nil?: false,
@@ -418,7 +418,7 @@ defmodule MishkaAutomation.Run do
   end
 
   signals_in do
-    from MishkaAutomation.Signals do
+    from MishkaAutomation.Engine.Signals do
       on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
     end
   end
