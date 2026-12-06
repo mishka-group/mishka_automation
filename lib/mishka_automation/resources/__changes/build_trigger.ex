@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   defp build(changeset, module) do
     given = changeset |> Changeset.get_attribute(:settings) |> given(changeset, module)
 
-    case settings(module.settings(), given) do
+    case settings(module.info().settings, given) do
       {:ok, settings} ->
         changeset
         |> signed(module, settings)
@@ -64,7 +64,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
 
   defp given(settings, %{action_type: :create, tenant: site_id}, module) do
     shipped =
-      case module.key() do
+      case module.info().key do
         "schedule" ->
           %{
             "timezone" => Defaults.get("timezone", site_id),
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   defp stringify(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 
   defp signed(changeset, module, %{"verify" => "none"}) do
-    case module.key() == "webhook" and changeset.action.name in @people and
+    case module.info().key == "webhook" and changeset.action.name in @people and
            Defaults.get("signed", changeset.tenant) do
       true ->
         Changeset.add_error(changeset,
@@ -116,7 +116,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   defp signed(changeset, _module, _settings), do: changeset
 
   defp secret(changeset, module) do
-    case {module.key(), Changeset.get_attribute(changeset, :secret)} do
+    case {module.info().key, Changeset.get_attribute(changeset, :secret)} do
       {"webhook", nil} ->
         secret = Secret.new()
 

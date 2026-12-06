@@ -83,7 +83,7 @@ defmodule MishkaAutomation.Builder.Edits do
 
   defp added(_item), do: gettext("The pipe was added to the draft.")
 
-  # A pipe of the kind `kind` (`MishkaAutomation.PipeKinds`): "+ Condition" a `condition` pipe
+  # A pipe of the kind `kind` (`MishkaAutomation.PipeKind`): "+ Condition" a `condition` pipe
   # (`always` when it was given no condition), "+ Loop" a `loop` with its cap; drawn in its
   # kind's tone.
   defp pipe(args, kind, cap) do
@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Builder.Edits do
       "from" => args.from,
       "to" => args.to,
       "label" => label,
-      "tone" => module.tone(),
+      "tone" => module.info().tone,
       "max_visits" => cap,
       "data" => %{
         "kind" => kind,

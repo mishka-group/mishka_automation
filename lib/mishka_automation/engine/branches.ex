@@ -682,7 +682,9 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   # Carrying on means the group never fails the run: it hands on what it has (owner's answer 3)
-  defp timed_out_as({:ok, rule}), do: if(rule.chain() == :skip, do: :succeeded, else: :failed)
+  defp timed_out_as({:ok, rule}),
+    do: if(rule.info().chain == :skip, do: :succeeded, else: :failed)
+
   defp timed_out_as(:error), do: :failed
 
   defp time_out(nil, _state), do: :skipped

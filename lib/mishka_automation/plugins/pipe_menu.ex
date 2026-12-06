@@ -46,15 +46,17 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
   end
 
   defp entry(kind, index) do
+    info = kind.info()
+
     {:ok, entry} =
       Descriptor.builder(%{
         kind: :context_action,
-        key: "pipe_kind:" <> kind.key(),
+        key: "pipe_kind:" <> info.key,
         label: PipeKind.make_words(kind),
-        icon: kind.icon(),
+        icon: info.icon,
         priority: 80 + index,
-        run: {__MODULE__, run_of(kind.key())},
-        config: menu_config(kind.key()),
+        run: {__MODULE__, run_of(info.key)},
+        config: menu_config(info.key),
         editors: [WorkflowKind.key()]
       })
 
@@ -150,6 +152,6 @@ defmodule MishkaAutomation.Plugins.PipeMenu do
 
   defp already(key) do
     {:ok, kind} = Plugins.fetch(:pipe_kinds, key)
-    gettext(~s(This pipe is "%{kind}" already.), kind: kind.label())
+    gettext(~s(This pipe is "%{kind}" already.), kind: kind.info().label)
   end
 end

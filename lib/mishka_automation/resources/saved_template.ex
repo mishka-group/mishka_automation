@@ -7,7 +7,7 @@ defmodule MishkaAutomation.SavedTemplate do
   A template a person saved from a workflow (#34 "Saved here", #56 "Save as a template"): the
   workflow's draft as it was, its name, what it is for, whether its setup asks who approves, and
   the input its sandbox try uses. The Templates page lists it beside the templates of the plugins
-  (`MishkaAutomation.Templates`), in the group "Saved here".
+  (`MishkaAutomation.Template`), in the group "Saved here".
 
   It belongs to one site, or to every site of this install when `site_id` is empty: only a master
   saves such a one, and every site reads it. That is why the resource does not use Ash's

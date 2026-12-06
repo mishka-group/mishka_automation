@@ -839,7 +839,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp carry_on_edges(group, part, rules, pipes, by_key) do
     with false <- gate?(part),
          {:ok, rule} <- Plugins.fetch(:failure_rules, rules["on_failure"] || "fail"),
-         :skip <- rule.chain() do
+         :skip <- rule.info().chain do
       links = Enum.map(part.members, &Parts.link/1)
       targets = pipe_targets(group, part, pipes, by_key)
       after_last = if targets.error_pipe, do: nil, else: targets.carry_on

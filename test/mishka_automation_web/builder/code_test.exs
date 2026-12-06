@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   test "the code read back is the same draft, for the sample and every template" do
     drafts =
       for template <- [WatchSite, CallAfterApproval, CheckAddresses] do
-        {:ok, answers} = template.settings() |> then(&(&1 && &1.builder(%{}))) |> answers()
+        {:ok, answers} = template.info().settings |> then(&(&1 && &1.builder(%{}))) |> answers()
         template.draft(answers)
       end
 

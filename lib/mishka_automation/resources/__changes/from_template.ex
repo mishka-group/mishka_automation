@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   @moduledoc """
   The draft a template makes (`:create_from_template`, #34 "What Create the workflow does"): the
-  template (`MishkaAutomation.Templates.fetch/2`) builds its answers with its questions and puts
+  template (`MishkaAutomation.Template.fetch/2`) builds its answers with its questions and puts
   them where they belong (`MishkaAutomation.Template.draft/1`); the workflow takes the template's
   name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`.
 
@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
          {:ok, project_id} <- project(changeset, entry, context.actor) do
       draft =
         entry
-        |> Templates.draft(answers)
+        |> Template.draft(answers)
         |> leveled(entry)
 
       changeset
@@ -56,14 +56,14 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   end
 
   defp template(changeset, context) do
-    case Templates.fetch(Changeset.get_argument(changeset, :template), context) do
+    case Template.fetch(Changeset.get_argument(changeset, :template), context) do
       {:ok, entry} -> {:ok, entry}
       :error -> {:error, field: :template, message: gettext("There is no such template.")}
     end
   end
 
   defp answers(entry, given) do
-    case Templates.answers(entry, given || %{}) do
+    case Template.answers(entry, given || %{}) do
       {:ok, answers} ->
         {:ok, answers}
 

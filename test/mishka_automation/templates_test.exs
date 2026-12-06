@@ -6,8 +6,8 @@ defmodule MishkaAutomation.TemplatesTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.Templates
-  alias MishkaAutomation.Templates.Entry
+  alias MishkaAutomation.Template
+  alias MishkaAutomation.Templates.{Core, Entry}
   alias MishkaCmsCore.Test.Installer
 
   @area "admin:dashboard:automation:workflow"
@@ -68,13 +68,13 @@ defmodule MishkaAutomation.TemplatesTest do
   test "a plugin's template is listed after the core's, with its source and group", ctx do
     :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
 
-    entries = Templates.list(%{actor: ctx.admin, site_id: ctx.site.id})
+    entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
     keys = Enum.map(entries, & &1.key)
 
     assert List.last(keys) == "test_ext.ping"
 
-    assert Enum.take(keys, length(Templates.Core.templates())) ==
-             Enum.map(Templates.Core.templates(), & &1.key())
+    assert Enum.take(keys, length(Core.templates())) ==
+             Enum.map(Core.templates(), & &1.info().key)
 
     ping = Enum.find(entries, &(&1.key == "test_ext.ping"))
     assert %Entry{source: "Test extension", group: "Testing", trigger: "manual"} = ping
@@ -83,9 +83,9 @@ defmodule MishkaAutomation.TemplatesTest do
     assert ping.shape =~ "by hand"
 
     assert %{value: "Testing", count: 1} =
-             Enum.find(Templates.groups(entries), &(&1.value == "Testing"))
+             Enum.find(Template.groups(entries), &(&1.value == "Testing"))
 
-    assert {:ok, ^ping} = Templates.fetch("test_ext.ping", %{actor: ctx.admin})
+    assert {:ok, ^ping} = Template.fetch("test_ext.ping", %{actor: ctx.admin})
   end
 
   test "a site's saved template keeps no secret and is seen only on its site", ctx do
@@ -97,21 +97,21 @@ defmodule MishkaAutomation.TemplatesTest do
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}
-      |> Templates.list()
+      |> Template.list()
       |> Enum.filter(& &1.saved?)
 
-    assert entry.group == Templates.saved_group()
+    assert entry.group == Template.saved_group()
     assert entry.source == "Saved by you"
     assert [%{kind: :connection, name: "Home API"}] = entry.needs
     assert entry.questions == MishkaAutomation.Templates.Questions.Saved
 
     assert [] ==
              %{actor: ctx.stranger, site_id: ctx.other.id}
-             |> Templates.list()
+             |> Template.list()
              |> Enum.filter(& &1.saved?)
 
     assert :error =
-             Templates.fetch("saved." <> saved.id, %{actor: ctx.stranger, site_id: ctx.other.id})
+             Template.fetch("saved." <> saved.id, %{actor: ctx.stranger, site_id: ctx.other.id})
   end
 
   test "a template for every site is seen by every site and saved only by a master", ctx do
@@ -123,7 +123,7 @@ defmodule MishkaAutomation.TemplatesTest do
 
     seen =
       %{actor: ctx.stranger, site_id: ctx.other.id}
-      |> Templates.list()
+      |> Template.list()
       |> Enum.filter(& &1.saved?)
 
     assert [%{name: "Everywhere", every_site?: true}] = seen
@@ -136,38 +136,38 @@ defmodule MishkaAutomation.TemplatesTest do
   test "the chips count each group, and a search keeps what holds every word", ctx do
     :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
     {:ok, _saved} = save(ctx, ctx.admin, %{name: "Call home"})
-    entries = Templates.list(%{actor: ctx.admin, site_id: ctx.site.id})
+    entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
 
-    [all | _] = groups = Templates.groups(entries)
+    [all | _] = groups = Template.groups(entries)
     assert all == %{value: "all", label: "All", count: length(entries)}
     assert List.last(groups) == %{value: "Saved here", label: "Saved here", count: 1}
 
-    assert [%{key: "test_ext.ping"}] = Templates.filter(entries, "all", "PING test")
-    assert [] = Templates.filter(entries, "Saved here", "ping")
-    assert length(Templates.filter(entries, "Testing", nil)) == 1
+    assert [%{key: "test_ext.ping"}] = Template.filter(entries, "all", "PING test")
+    assert [] = Template.filter(entries, "Saved here", "ping")
+    assert length(Template.filter(entries, "Testing", nil)) == 1
   end
 
   test "answers are built by the template's questions, with the page's sentences" do
     :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
-    {:ok, entry} = Templates.fetch("test_ext.ping", %{})
+    {:ok, entry} = Template.fetch("test_ext.ping", %{})
 
-    assert {:ok, %{approver: "role:editor", seconds: 1}} = Templates.answers(entry, %{})
-    assert {:ok, %{seconds: 5}} = Templates.answers(entry, %{"seconds" => "5"})
+    assert {:ok, %{approver: "role:editor", seconds: 1}} = Template.answers(entry, %{})
+    assert {:ok, %{seconds: 5}} = Template.answers(entry, %{"seconds" => "5"})
 
     assert {:error, [%{field: :approver, message: message}]} =
-             Templates.answers(entry, %{"approver" => "anyone"})
+             Template.answers(entry, %{"approver" => "anyone"})
 
     assert byte_size(message) > 0
-    assert %{"approver" => "role:editor", "seconds" => 1} = Templates.default_answers(entry)
+    assert %{"approver" => "role:editor", "seconds" => 1} = Template.default_answers(entry)
   end
 
   test "a step type's template makes a draft with one step of it", ctx do
-    assert {:ok, entry} = Templates.fetch(Templates.step_key("health_check"), %{actor: ctx.admin})
+    assert {:ok, entry} = Template.fetch(Template.step_key("health_check"), %{actor: ctx.admin})
     assert [%{type: "health_check"}] = entry.steps
 
     assert %{"steps" => [%{"type" => "health_check", "id" => "health_check"}]} =
-             Templates.draft(entry, nil)
+             Template.draft(entry, nil)
 
-    assert :error = Templates.fetch(Templates.step_key("nope.missing"), %{actor: ctx.admin})
+    assert :error = Template.fetch(Template.step_key("nope.missing"), %{actor: ctx.admin})
   end
 end

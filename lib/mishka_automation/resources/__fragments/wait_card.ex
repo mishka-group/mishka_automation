@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   engine locks, wakes on and expires is the card. What the deck filters, sorts and counts on is a
   column of its own; the rest is the `decision` map (`MishkaAutomation.Decisions.Card`).
 
-    * `card_class`: the kind of card, a key of `MishkaAutomation.CardClasses` (`pub`, `out`,
+    * `card_class`: the kind of card, a key of a `MishkaAutomation.CardClass` (`pub`, `out`,
       `risk`, `ask`, or an extension's);
     * `title`: the card's title;
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     attribute :card_class, :string do
       public? true
       constraints max_length: 80
-      description "The kind of card, a key of `MishkaAutomation.CardClasses`."
+      description "The kind of card, a key of a `MishkaAutomation.CardClass`."
     end
 
     attribute :title, :string do

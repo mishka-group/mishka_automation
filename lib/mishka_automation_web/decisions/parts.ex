@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.CardClasses
+  alias MishkaAutomation.CardClass
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -85,9 +85,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc "The pill of a card's class: its word in its tone."
   @spec class_entry(String.t() | nil) :: map()
   def class_entry(key) do
-    module = CardClasses.fetch(key)
-    tone = %{amber: :warn, indigo: :info, rose: :bad, grey: :mute}[module.tone()] || :mute
-    Map.merge(Design.tone(tone), %{label: module.label(), pulse: nil})
+    class = CardClass.fetch(key).info()
+    tone = %{amber: :warn, indigo: :info, rose: :bad, grey: :mute}[class.tone] || :mute
+    Map.merge(Design.tone(tone), %{label: class.label, pulse: nil})
   end
 
   @doc "The answer's pill: approved green, asked for changes purple, rejected red, answered green."

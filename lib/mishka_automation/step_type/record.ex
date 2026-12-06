@@ -92,7 +92,7 @@ defmodule MishkaAutomation.StepType.Record do
     |> Enum.find(& &1.member?(info))
     |> case do
       nil -> nil
-      family -> family.label()
+      family -> family.info().label
     end
   end
 

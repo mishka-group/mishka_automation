@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{CardClasses, Run, RunEvent, Topics}
+  alias MishkaAutomation.{CardClass, Run, RunEvent, Topics}
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
@@ -440,8 +440,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   def handle_event("approve", _params, %{assigns: %{run: run}} = socket) do
     case Page.card(run) do
-      nil -> {:noreply, socket}
-      card -> {:noreply, ask_approve(socket, card, CardClasses.fetch(card.card_class).confirm())}
+      nil ->
+        {:noreply, socket}
+
+      card ->
+        {:noreply, ask_approve(socket, card, CardClass.fetch(card.card_class).info().confirm)}
     end
   end
 

@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   defp kind_icon(kind) do
     with {:ok, module} <- Plugins.fetch(:pipe_kinds, kind),
-         icon when is_binary(icon) <- module.icon(),
+         icon when is_binary(icon) <- module.info().icon,
          path when is_binary(path) <- Icons.path(icon) do
       icon
     else

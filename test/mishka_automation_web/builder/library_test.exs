@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
   test "the families are plugins, the core's five first" do
     assert ~w(triggers ai logic actions people) ==
-             :step_families |> Plugins.core() |> Enum.map(& &1.key())
+             :step_families |> Plugins.core() |> Enum.map(& &1.info().key)
   end
 
   test "a step's dot follows the run drawn over it, and is grey when the run is hidden" do

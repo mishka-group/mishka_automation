@@ -10,34 +10,17 @@ defmodule MishkaAutomation.Templates.CheckAddresses do
   gathers the answers in one list. Plain automation with fixed steps: it asks no question.
   """
 
-  @behaviour MishkaAutomation.Template
+  use MishkaAutomation.Template,
+    key: "check_addresses",
+    label: "Check a list of addresses",
+    summary:
+      "Give it a list of web addresses. It checks each one and keeps which answered well and which did not.",
+    group: "Monitoring",
+    source: "Core",
+    icon: "globe",
+    tint: :blue
 
   use Gettext, backend: MishkaCmsCore.Gettext
-
-  @impl true
-  def key, do: "check_addresses"
-  @impl true
-  def label, do: gettext("Check a list of addresses")
-
-  @impl true
-  def summary,
-    do:
-      gettext(
-        "Give it a list of web addresses. It checks each one and keeps which answered well and which did not."
-      )
-
-  @impl true
-  def settings, do: nil
-  @impl true
-  def group, do: gettext("Monitoring")
-  @impl true
-  def source, do: gettext("Core")
-  @impl true
-  def icon, do: "globe"
-  @impl true
-  def tint, do: :blue
-  @impl true
-  def needs, do: []
 
   @impl true
   def sample_input,
@@ -50,8 +33,10 @@ defmodule MishkaAutomation.Templates.CheckAddresses do
 
   @impl true
   def draft(_answers) do
+    info = info()
+
     %{
-      "meta" => %{"name" => label(), "description" => summary()},
+      "meta" => %{"name" => info.label, "description" => info.summary},
       "trigger" => %{"type" => "manual"},
       "inputs" => %{
         "fields" => [

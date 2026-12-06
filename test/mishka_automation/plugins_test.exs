@@ -20,35 +20,39 @@ defmodule MishkaAutomation.PluginsTest do
   alias MishkaCmsCore.Test.Installer
 
   defmodule Race do
-    @behaviour MishkaAutomation.GroupMode
-    def key, do: "test.race"
-    def label, do: "Race"
-    def summary, do: "Every step at once; the first good answer wins."
-    def settings, do: nil
+    use MishkaAutomation.GroupMode,
+      key: "test.race",
+      label: "Race",
+      summary: "Every step at once; the first good answer wins."
 
+    @impl true
     def compile(group, members, %{rules: rules}),
       do: Parts.together(group, members, Map.merge(rules, %{"join" => "count", "count" => 1}))
   end
 
   defmodule Majority do
-    @behaviour MishkaAutomation.JoinRule
-    def key, do: "test.majority"
-    def label, do: "More than half"
-    def summary, do: "Done once more than half succeeded."
-    def settings, do: nil
+    use MishkaAutomation.JoinRule,
+      key: "test.majority",
+      label: "More than half",
+      summary: "Done once more than half succeeded."
+
+    @impl true
     def met?(%{ok: ok, total: total}, _options), do: ok * 2 > total
+
+    @impl true
     def unmet(_counts, _options), do: :failed
   end
 
   defmodule Tolerate do
-    @behaviour MishkaAutomation.FailureRule
-    def key, do: "test.tolerate"
-    def label, do: "Tolerate one"
-    def summary, do: "One failure is handed on; two stop the group."
-    def settings, do: nil
+    use MishkaAutomation.FailureRule,
+      key: "test.tolerate",
+      label: "Tolerate one",
+      summary: "One failure is handed on; two stop the group.",
+      chain: :skip
+
+    @impl true
     def on_failed(%{failed: failed}, _options) when failed > 1, do: :close
     def on_failed(_counts, _options), do: :open
-    def chain, do: :skip
   end
 
   @events [
@@ -91,8 +95,9 @@ defmodule MishkaAutomation.PluginsTest do
                ~w(always condition success failure loop)
 
       for module <- Plugins.all(:pipe_kinds) do
-        assert module.tone() in ~w(plain ok no loop)
-        assert is_binary(module.icon()) and is_binary(module.label())
+        info = module.info()
+        assert info.tone in ~w(plain ok no loop)
+        assert is_binary(info.icon) and is_binary(info.label)
       end
     end
 
@@ -141,8 +146,8 @@ defmodule MishkaAutomation.PluginsTest do
   test "an extension's modes and rules come through their events, after the core's, never replacing one" do
     for {kind, event, module} <- @events do
       :ok = Installer.register!(MishkaAutomation.Test.Plugins.ExtraGroupRules, event)
-      assert {:ok, ^module} = Plugins.fetch(kind, module.key())
-      assert List.last(Plugins.infos(kind)).key == module.key()
+      assert {:ok, ^module} = Plugins.fetch(kind, module.info().key)
+      assert List.last(Plugins.infos(kind)).key == module.info().key
     end
 
     assert {:ok, MishkaAutomation.GroupModes.Together} = Plugins.fetch(:group_modes, "together")

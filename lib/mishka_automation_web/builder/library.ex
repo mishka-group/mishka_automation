@@ -67,11 +67,12 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
     for family <- families,
         entry <- own(family) ++ Enum.map(Map.get(by_family, family, []), &step_entry/1) do
-      {tile, ink} = Map.get(@colours, family.tone(), @colours.action)
+      info = family.info()
+      {tile, ink} = Map.get(@colours, info.tone, @colours.action)
 
       Map.merge(entry, %{
-        section: family.key(),
-        section_label: family.label(),
+        section: info.key,
+        section_label: info.label,
         tile: tile,
         ink: ink
       })
@@ -93,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   # The Triggers family holds the ways a workflow starts, which set its trigger
   # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
   defp own(family) do
-    case family.key() do
+    case family.info().key do
       "triggers" -> TriggerPart.entries()
       _other -> []
     end

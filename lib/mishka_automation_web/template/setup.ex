@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Connection, Templates}
+  alias MishkaAutomation.{Connection, Template}
   alias MishkaAutomation.Templates.{AnswersForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
@@ -88,14 +88,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
     |> assign(
       entry: entry,
       done: [],
-      answers: Templates.default_answers(entry),
+      answers: Template.default_answers(entry),
       round: socket.assigns.round + 1,
       workflow: nil,
       run: nil,
       created: false,
       try_error: nil
     )
-    |> assign(:needs, Templates.needs(entry, site_id(socket), socket.assigns.context.actor))
+    |> assign(:needs, Template.needs(entry, site_id(socket), socket.assigns.context.actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
   end
 
@@ -121,7 +121,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     send(self(), {:templates_window, :close, @connect})
     Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
-    needs = Templates.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
+    needs = Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
     assign(socket, needs: needs, connecting: nil)
   end
 

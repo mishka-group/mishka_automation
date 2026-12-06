@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
   words on its badge ("If approved"; an approval's failure path "If rejected or expired", since a
   card nobody answers in time ends as rejected); a stored pipe that names no kind is read from what it holds
-  (`MishkaAutomation.PipeKinds.read_kind/2`). `convert/5` makes a pipe another kind as one undo
+  (`MishkaAutomation.PipeKind.read_kind/2`). `convert/5` makes a pipe another kind as one undo
   step, from the Pipe tab (`MishkaAutomation.Builder.PipeSetup`), its "When" line
   (`MishkaAutomation.Builder.PipeRule`) and the right-press menu
   (`MishkaAutomation.Plugins.PipeMenu`).
@@ -102,7 +102,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.{
     Defaults,
     PipeKind,
-    PipeKinds,
     Plugins,
     Shapes,
     StepType,
@@ -395,7 +394,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp edge(pipe, id, places) do
     pipe = stringified(pipe)
     place = Map.get(places, pipe["from"], place(nil, nil))
-    kind = PipeKinds.read_kind(pipe, place.failures)
+    kind = PipeKind.read_kind(pipe, place.failures)
     pipe = Map.put(pipe, "kind", kind)
 
     %{
@@ -446,11 +445,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: Map.put(place, :labels, Map.new(place.outcomes, &{&1, outcome_words(&1, place)}))
 
   defp outcome_words("rejected", %{expires?: true}), do: gettext("If rejected or expired")
-  defp outcome_words(outcome, _place), do: PipeKinds.words(outcome)
+  defp outcome_words(outcome, _place), do: PipeKind.words(outcome)
 
   defp kind_tone(kind, stored) do
     case Plugins.fetch(:pipe_kinds, kind) do
-      {:ok, module} -> module.tone()
+      {:ok, module} -> module.info().tone
       :error -> stored || "plain"
     end
   end
@@ -568,7 +567,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
     pipe = pipe_of(document, id) || %{}
     ctx = pipe_ctx(document, id, extra)
 
-    Enum.filter(Plugins.all(:pipe_kinds), &(&1.key() == pipe["kind"] or fits?(&1, pipe, ctx)))
+    Enum.filter(
+      Plugins.all(:pipe_kinds),
+      &(&1.info().key == pipe["kind"] or fits?(&1, pipe, ctx))
+    )
   end
 
   # A kind for a pipe that goes back (`PipeKind.back?/1`) is offered only for one that does, any
@@ -622,7 +624,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp offered(kind, pipe, ctx) do
     cond do
-      kind.key() == pipe["kind"] or fits?(kind, pipe, ctx) ->
+      kind.info().key == pipe["kind"] or fits?(kind, pipe, ctx) ->
         :ok
 
       ctx.back? ->
@@ -634,7 +636,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       true ->
         {:error,
-         gettext(~s(The step before this pipe has no outcome for "%{kind}".), kind: kind.label())}
+         gettext(~s(The step before this pipe has no outcome for "%{kind}".),
+           kind: kind.info().label
+         )}
     end
   end
 
@@ -654,7 +658,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "id" => id,
         "item" => %{
           "on" => next["on"],
-          "tone" => kind.tone(),
+          "tone" => kind.info().tone,
           "max_visits" => next["max_visits"],
           "label" => pipe_words(next, ctx)
         }
@@ -672,7 +676,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp made_words(was, kind) do
-    case was == kind.key() do
+    case was == kind.info().key do
       true -> gettext("Changed the pipe")
       false -> PipeKind.made_words(kind)
     end
@@ -718,7 +722,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def mode_label(key) do
     case Plugins.fetch(:group_modes, key) do
-      {:ok, mode} -> String.downcase(mode.label())
+      {:ok, mode} -> String.downcase(mode.info().label)
       :error -> key
     end
   end

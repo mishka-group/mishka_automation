@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Templates.Entry do
   @moduledoc """
   One template as the Templates page (#34) reads it, whatever it came from
-  (`MishkaAutomation.Templates`): what its card shows, its questions, what it needs, and the steps
+  (`MishkaAutomation.Template`): what its card shows, its questions, what it needs, and the steps
   of the draft it makes with its default answers.
 
     * `steps`: `%{id:, name:, type:, kind:, effect:}` in the draft's order, `kind` the step type's
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Templates.Entry do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.StepTypes
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
   alias MishkaAutomation.Templates.Questions
 
   @enforce_keys [:key, :name, :origin]
@@ -52,24 +52,34 @@ defmodule MishkaAutomation.Templates.Entry do
   @doc "The entry of a template module (`MishkaAutomation.Template`)."
   @spec of_module(module()) :: t()
   def of_module(module) do
-    questions = module.settings()
+    info = module.info()
 
     %__MODULE__{
-      key: module.key(),
-      name: module.label(),
-      description: module.summary(),
-      group: module.group(),
-      source: module.source(),
-      icon: module.icon(),
-      tint: module.tint(),
-      needs: module.needs(),
-      questions: questions,
+      key: info.key,
+      name: info.label,
+      description: info.summary,
+      group: info.group,
+      source: info.source,
+      icon: info.icon,
+      tint: info.tint,
+      needs: Enum.map(info.needs, &need/1),
+      questions: info.settings,
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
-      sample_input: module.sample_input(),
+      sample_input: sample_input(module),
       origin: {:module, module}
     }
-    |> with_steps(module.draft(defaults(questions)))
+    |> with_steps(module.draft(defaults(info.settings)))
   end
+
+  defp sample_input(module) do
+    case function_exported?(module, :sample_input, 0) do
+      true -> module.sample_input()
+      false -> %{}
+    end
+  end
+
+  defp need(need),
+    do: need |> Map.from_struct() |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
@@ -83,7 +93,7 @@ defmodule MishkaAutomation.Templates.Entry do
       key: "saved." <> row.id,
       name: row.name,
       description: row.description,
-      group: Templates.saved_group(),
+      group: Template.saved_group(),
       source: saved_by(row, actor),
       icon: "grid",
       tint: :peach,
@@ -107,7 +117,7 @@ defmodule MishkaAutomation.Templates.Entry do
   @spec of_step_type(module()) :: t()
   def of_step_type(module) do
     %__MODULE__{
-      key: Templates.step_key(module.__step_type__().key),
+      key: Template.step_key(module.__step_type__().key),
       name: module.label(),
       description: module.summary(),
       source: gettext("Step type"),

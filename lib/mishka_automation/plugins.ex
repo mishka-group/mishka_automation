@@ -33,10 +33,11 @@ defmodule MishkaAutomation.Plugins do
           do: {:reply, %{data | modules: modules ++ [MyExtension.JoinRules.Majority]}}
       end
 
-  An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every module
-  of every kind answers `key/0`, `label/0`, `summary/0` (through gettext) and `settings/0`
-  (the guarded_struct module of its own options, or nil), so a page draws its choice and its form
-  from `infos/1` alone.
+  An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every kind is
+  a contract (`GuardedStruct.Contract`): a module of it is `use Kind, key: ..., label: ...`, its
+  values checked when it compiles, and `info/0` returns them with `key`, `label` and `summary`
+  (translated) and `settings` (the guarded_struct module of its own options, or nil), so a page
+  draws its choice and its form from `infos/1` alone.
   """
 
   alias MishkaAutomation.{CardClass, CardClasses}
@@ -163,7 +164,7 @@ defmodule MishkaAutomation.Plugins do
 
     (core ++ added)
     |> Enum.filter(&implements?(&1, behaviour))
-    |> Enum.uniq_by(& &1.key())
+    |> Enum.uniq_by(& &1.info().key)
   end
 
   defp added(%{modules: modules}) when is_list(modules), do: modules
@@ -179,7 +180,8 @@ defmodule MishkaAutomation.Plugins do
   @doc "The module of `kind` with `key`: a core one without asking the event."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error
   def fetch(kind, key) when is_binary(key) do
-    case Enum.find(core(kind), &(&1.key() == key)) || Enum.find(all(kind), &(&1.key() == key)) do
+    case Enum.find(core(kind), &(&1.info().key == key)) ||
+           Enum.find(all(kind), &(&1.info().key == key)) do
       nil -> :error
       module -> {:ok, module}
     end
@@ -191,11 +193,13 @@ defmodule MishkaAutomation.Plugins do
   @spec infos(kind()) :: [info()]
   def infos(kind) do
     Enum.map(all(kind), fn module ->
+      info = module.info()
+
       %{
-        key: module.key(),
-        label: module.label(),
-        summary: module.summary(),
-        settings: module.settings(),
+        key: info.key,
+        label: info.label,
+        summary: info.summary,
+        settings: info.settings,
         module: module
       }
     end)

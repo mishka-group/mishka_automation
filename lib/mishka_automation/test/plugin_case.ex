@@ -11,30 +11,27 @@ defmodule MishkaAutomation.Test.PluginCase do
         use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRules.Majority
       end
 
-  Every kind is checked for its key (a core key, or an extension's with its name and a dot), its
-  label and summary, and its settings module. Then by kind:
+  Every kind is a guarded_struct contract (`GuardedStruct.Contract`), so a module's key, label,
+  summary, settings and the data fields of its kind are checked when it compiles. This case reads
+  its `info/0` and checks that its settings module builds, then the behaviour of its code
+  callbacks by kind:
 
     * `:join_rules`: `met?/2` answers a boolean and `unmet/2` (when given) `:succeeded` or
       `:failed`, for a spread of counts, a thousand times with no database query, since the gate
       asks it under its row lock.
-    * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way, and `chain/0` is
-      `:stop` or `:skip`.
+    * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way.
     * `:group_modes`: `compile/3` of a group of two steps answers a part whose entry and exit are
       among its steps, every edge joins two of its steps, and every step it makes has a
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
-    * `:card_classes`: `tone/0` is one of the design's, `confirm/0` is nil or a title and a
-      button, and `claims?/1` answers a boolean for an approval and a question before steps of
+    * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
-    * `:connection_kinds`: `sends?/0` is a boolean, and a kind that is sent answers `headers/2`
-      with header names and values, all text, from its settings as they build with nothing typed
-      (when they do) and a secret.
-    * `:trigger_types`: `icon/0`, `source/0` and `example/0` are text, `started_by/0` is a kind
-      `MishkaAutomation.Run` keeps, `title/1` and `code/2` answer text for its settings built
-      from nothing (or for none), and `next_at/2`, when given, answers a later time or nil.
-    * `:templates`: its group, source and icon are words, its tint one of the design's, its needs
-      well formed, every question has a default, and the draft of the default answers builds
+    * `:connection_kinds`: a kind that sends answers `headers/2` with header names and values,
+      all text, from its settings as they build with nothing typed (when they do) and a secret.
+    * `:trigger_types`: `title/1` and `code/2` answer text for its settings built from nothing (or
+      for none), and `next_at/2`, when given, answers a later time or nil.
+    * `:templates`: every question has a default, and the draft of the default answers builds
       (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
       registered step type.
   """
@@ -64,16 +61,12 @@ defmodule MishkaAutomation.Test.PluginCase do
   alias MishkaAutomation.{Defaults, StepTypes}
   alias MishkaAutomation.Workflow.GroupRules
 
-  @key ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
-
   @doc false
   def check_names!(plugin) do
-    assert is_binary(plugin.key()) and Regex.match?(@key, plugin.key()),
-           "a key like \"all\" or \"ext.name\""
+    info = plugin.info()
 
-    assert is_binary(plugin.label())
-    assert is_binary(plugin.summary())
-    settings!(plugin.settings())
+    assert is_binary(info.key) and is_binary(info.label) and is_binary(info.summary)
+    settings!(info.settings)
   end
 
   defp settings!(nil), do: :ok
@@ -103,12 +96,16 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:failure_rules, plugin) do
-    assert plugin.chain() in [:stop, :skip]
     pure!(fn counts -> assert plugin.on_failed(counts, %{}) in [:close, :open] end)
   end
 
   def check!(:group_modes, plugin) do
-    group = %{key: "probe", name: "Probe", mode: plugin.key(), rules: %{items: "input.items"}}
+    group = %{
+      key: "probe",
+      name: "Probe",
+      mode: plugin.info().key,
+      rules: %{items: "input.items"}
+    }
 
     members =
       for id <- ["one", "two"],
@@ -134,13 +131,6 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:card_classes, plugin) do
-    assert plugin.tone() in [:amber, :indigo, :rose, :grey], "a tone of the design"
-
-    case plugin.confirm() do
-      nil -> :ok
-      confirm -> assert is_binary(confirm.title) and is_binary(confirm.ok)
-    end
-
     for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
         type <- ["approval", "question"] do
       assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
@@ -148,10 +138,10 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:connection_kinds, plugin) do
-    assert is_boolean(plugin.sends?())
+    info = plugin.info()
 
-    with true <- plugin.sends?(),
-         {:ok, settings} <- built_or_nil(plugin.settings()) do
+    with true <- info.sends?,
+         {:ok, settings} <- built_or_nil(info.settings) do
       headers = plugin.headers(settings, "a-secret-for-the-contract")
       assert is_map(headers) and map_size(headers) > 0
       assert Enum.all?(headers, fn {name, value} -> is_binary(name) and is_binary(value) end)
@@ -159,11 +149,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:trigger_types, plugin) do
-    assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
-
-    assert plugin.started_by() in [:person, :schedule, :event, :webhook, :chat, :signal, :source]
-
-    settings = trigger_settings(plugin.settings())
+    settings = trigger_settings(plugin.info().settings)
     assert is_binary(plugin.title(settings))
     assert is_binary(plugin.code(settings, %{host: "site.test"}))
 
@@ -178,12 +164,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:templates, plugin) do
-    assert is_binary(plugin.group()) and is_binary(plugin.source()) and is_binary(plugin.icon())
-    assert plugin.tint() in MishkaAutomation.Template.tints(), "a tint of the design"
-    assert is_map(plugin.sample_input())
-    Enum.each(plugin.needs(), &need!/1)
-
-    {:ok, answers} = built_or_nil(plugin.settings())
+    {:ok, answers} = built_or_nil(plugin.info().settings)
     draft = plugin.draft(answers)
 
     assert {:ok, _definition} = MishkaAutomation.Workflow.Draft.definition(draft),
@@ -191,14 +172,6 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     registered!(for step <- draft["steps"], do: %{type: step["type"]})
   end
-
-  defp need!(%{kind: :connection, name: name, help: help, connection_kind: kind}),
-    do: assert(is_binary(name) and is_binary(help) and is_binary(kind))
-
-  defp need!(%{kind: :extension, app: app, name: name, help: help}),
-    do: assert(is_atom(app) and is_binary(name) and is_binary(help))
-
-  defp need!(need), do: flunk("a need of a connection or an extension, not #{inspect(need)}")
 
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})

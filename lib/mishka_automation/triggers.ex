@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Triggers do
   def fire(%Trigger{} = trigger, given) do
     {:ok, module} = type_or_manual(trigger.type)
     workflow = workflow(trigger)
-    source = given[:source] || module.source()
+    source = given[:source] || module.info().source
 
     locked(workflow, fn ->
       result =
@@ -246,7 +246,7 @@ defmodule MishkaAutomation.Triggers do
   end
 
   defp started_by(_module, %{sandbox: true}), do: :person
-  defp started_by(module, _given), do: module.started_by()
+  defp started_by(module, _given), do: module.info().started_by
 
   defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &Exception.message/1)
   defp sentence(error) when is_exception(error), do: Exception.message(error)

@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Connections do
   def choices(nil, _actor), do: []
 
   def choices(site_id, actor) do
-    sent = for info <- Plugins.infos(:connection_kinds), info.module.sends?(), do: info.key
+    sent = for info <- Plugins.infos(:connection_kinds), info.module.info().sends?, do: info.key
 
     Connection
     |> Ash.Query.filter(kind in ^sent)
@@ -132,7 +132,7 @@ defmodule MishkaAutomation.Connections do
 
     case Plugins.fetch(:connection_kinds, key) do
       {:ok, kind} ->
-        sent(kind, kind.sends?(), name)
+        sent(kind, kind.info().sends?, name)
 
       :error ->
         {:error, :not_sent,
@@ -188,7 +188,7 @@ defmodule MishkaAutomation.Connections do
   end
 
   defp settings(kind, connection) do
-    case kind.settings() do
+    case kind.info().settings do
       nil ->
         nil
 

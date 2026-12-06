@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Templates.AnswersForm do
   gervaz form, drawn from its guarded_struct the way a step's settings are
   (`MishkaAutomation.Builder.Typed.setup_keys/1`: the template's `setup_keys/1` when it has one,
   else every field of its questions). The resource has no table: `:check` builds the answers with
-  the template (`MishkaAutomation.Templates.answers/2`) and keeps nothing, so a refused answer is
+  the template (`MishkaAutomation.Template.answers/2`) and keeps nothing, so a refused answer is
   shown under the questions with the page's sentence ("This is needed.").
 
   The page opens it with `template` (the key), `site_id`, `actor` and the answers so far
@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Templates.AnswersForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
   alias MishkaGervaz.Form.Types.Field.KeyMap
 
   mishka_gervaz do
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Templates.AnswersForm do
   """
   @spec keys(map()) :: [keyword()]
   def keys(defaults) do
-    case Templates.fetch(defaults[:template], Map.take(defaults, [:site_id, :actor])) do
+    case Template.fetch(defaults[:template], Map.take(defaults, [:site_id, :actor])) do
       {:ok, %{questions: nil}} ->
         []
 
@@ -138,13 +138,13 @@ defmodule MishkaAutomation.Templates.AnswersForm do
 
   defmodule Answers do
     @moduledoc """
-    Builds the answers with the form's template (`MishkaAutomation.Templates.answers/2`): each
+    Builds the answers with the form's template (`MishkaAutomation.Template.answers/2`): each
     refused answer is one error on `:answers`, named by its question when there are several.
     """
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
 
-    alias MishkaAutomation.Templates
+    alias MishkaAutomation.Template
 
     @impl true
     def validate(changeset, _opts, context) do
@@ -152,8 +152,8 @@ defmodule MishkaAutomation.Templates.AnswersForm do
       answers = Ash.Changeset.get_attribute(changeset, :answers) || %{}
       site_id = Ash.Changeset.get_attribute(changeset, :site_id)
 
-      with {:ok, entry} <- Templates.fetch(key, %{actor: context.actor, site_id: site_id}),
-           {:ok, _built} <- Templates.answers(entry, answers) do
+      with {:ok, entry} <- Template.fetch(key, %{actor: context.actor, site_id: site_id}),
+           {:ok, _built} <- Template.answers(entry, answers) do
         :ok
       else
         :error ->

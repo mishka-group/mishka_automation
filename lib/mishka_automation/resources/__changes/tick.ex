@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
         true ->
           id = "#{trigger.id}:#{DateTime.to_iso8601(due)}"
           payload = %{"scheduled_for" => DateTime.to_iso8601(due)}
-          Triggers.fire(trigger, %{source: module.source(), event_id: id, payload: payload})
+          Triggers.fire(trigger, %{source: module.info().source, event_id: id, payload: payload})
 
         false ->
           nil

@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp heard(socket, {:form_saved, :create, %TriggerForm{} = saved}) do
     Toast.send_toast(
       :ok,
-      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).label())
+      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).info().label)
     )
 
     socket
@@ -285,11 +285,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp draft_card(workflow) do
     card = Triggers.card(workflow.draft)
     module = Words.module(card["type"])
+    info = module.info()
 
     %{
       title: module.title(card["settings"] || %{}),
-      label: module.label(),
-      icon: module.icon()
+      label: info.label,
+      icon: info.icon
     }
   end
 
@@ -393,11 +394,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       >
         <div class="flex flex-wrap items-center gap-3">
           <.head
-            icon={Words.module(trigger.type).icon()}
+            icon={Words.module(trigger.type).info().icon}
             title={trigger.title}
             detail={Words.detail(trigger)}
           >
-            <Components.chip>{Words.module(trigger.type).label()}</Components.chip>
+            <Components.chip>{Words.module(trigger.type).info().label}</Components.chip>
             <Components.chip :if={trigger.from_draft} testid="trigger-from-builder">
               {gettext("From the builder")}
             </Components.chip>

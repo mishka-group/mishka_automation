@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
 
   @draft %{
     "meta" => %{"name" => "Weekly digest", "description" => "Sends the weekly digest."},
@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}
-      |> Templates.list()
+      |> Template.list()
       |> Enum.filter(& &1.saved?)
 
     assert entry.name == "Digest, ready made"
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     assert [%{name: "Digest everywhere", every_site?: true}] =
              %{actor: ctx.admin, site_id: ctx.site.id}
-             |> Templates.list()
+             |> Template.list()
              |> Enum.filter(& &1.saved?)
   end
 end

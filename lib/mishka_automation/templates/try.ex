@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Templates.Try do
   require Ash.Query
 
   alias MishkaAutomation.{Run, StepRun, Workflow}
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
   alias MishkaAutomation.Templates.Entry
 
   @tried [:mishka_cms, :automation_template, :tried]
@@ -80,8 +80,8 @@ defmodule MishkaAutomation.Templates.Try do
     do: MishkaAutomation.create_from_template(entry.key, %{answers: answers, try: true}, opts)
 
   defp tried(entry, answers, %Workflow{} = workflow, opts) do
-    with {:ok, built} <- Templates.answers(entry, answers) do
-      draft = entry |> Templates.draft(built) |> Map.put("meta", workflow.draft["meta"])
+    with {:ok, built} <- Template.answers(entry, answers) do
+      draft = entry |> Template.draft(built) |> Map.put("meta", workflow.draft["meta"])
       MishkaAutomation.save_draft(workflow, Map.merge(workflow.draft, draft), opts)
     end
   end

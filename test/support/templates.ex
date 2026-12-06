@@ -13,8 +13,6 @@ defmodule MishkaAutomation.Test.Templates.Ping do
   A template of a test extension: by hand, ask who it names, then wait a second. It asks for the
   approver and a note, and needs a connection named "Probe API".
   """
-  @behaviour MishkaAutomation.Template
-
   alias MishkaAutomation.Templates.Questions
 
   defmodule Asks do
@@ -31,34 +29,21 @@ defmodule MishkaAutomation.Test.Templates.Ping do
     end
   end
 
-  @impl true
-  def key, do: "test_ext.ping"
-  @impl true
-  def label, do: "Ping a person"
-  @impl true
-  def summary, do: "Asks a person, then waits a moment."
-  @impl true
-  def settings, do: __MODULE__.Asks
-  @impl true
-  def group, do: "Testing"
-  @impl true
-  def source, do: "Test extension"
-  @impl true
-  def icon, do: "bell"
-  @impl true
-  def tint, do: :blue
-
-  @impl true
-  def needs,
-    do: [%{kind: :connection, name: "Probe API", help: "To probe.", connection_kind: "bearer"}]
-
-  @impl true
-  def sample_input, do: %{}
+  use MishkaAutomation.Template,
+    key: "test_ext.ping",
+    label: "Ping a person",
+    summary: "Asks a person, then waits a moment.",
+    settings: __MODULE__.Asks,
+    group: "Testing",
+    source: "Test extension",
+    icon: "bell",
+    tint: :blue,
+    needs: [%{kind: :connection, name: "Probe API", help: "To probe.", connection_kind: "bearer"}]
 
   @impl true
   def draft(answers) do
     %{
-      "meta" => %{"name" => label()},
+      "meta" => %{"name" => info().label},
       "trigger" => %{"type" => "manual"},
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [

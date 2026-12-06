@@ -12,18 +12,19 @@ defmodule MishkaAutomation.Decisions.CardTest do
   # One test registers a card class plugin, which rebuilds a global event.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{CardClasses, Plugins}
+  alias MishkaAutomation.{CardClass, Plugins}
   alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Test.Installer
 
   defmodule Payment do
-    @behaviour MishkaAutomation.CardClass
-    def key, do: "test.payment"
-    def label, do: "Payment"
-    def summary, do: "Money leaves the site."
-    def settings, do: nil
-    def tone, do: :rose
-    def confirm, do: %{title: "Send this payment?", ok: "Yes, pay"}
+    use MishkaAutomation.CardClass,
+      key: "test.payment",
+      label: "Payment",
+      summary: "Money leaves the site.",
+      tone: :rose,
+      confirm: %{title: "Send this payment?", ok: "Yes, pay"}
+
+    @impl true
     def claims?(%{after: after_steps}), do: Enum.any?(after_steps, &(&1.key == "http"))
   end
 
@@ -98,13 +99,13 @@ defmodule MishkaAutomation.Decisions.CardTest do
     publish = %{key: "post", effect: :undoable, publishes: true}
     own = %{key: "note", effect: :none}
 
-    assert CardClasses.classify(%{step: %{type: "question"}, after: [permanent]}) == "ask"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [out, permanent]}) == "risk"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "out"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
-    assert CardClasses.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "out"
+    assert CardClass.classify(%{step: %{type: "question"}, after: [permanent]}) == "ask"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [out, permanent]}) == "risk"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "out"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "out"
   end
 
   test "a card is classed, titled and given its next steps when its wait opens", ctx do
@@ -161,7 +162,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
       ])
 
     assert wait.card_class == "test.payment"
-    assert CardClasses.fetch("test.payment") == Payment
-    assert CardClasses.fetch("gone") == MishkaAutomation.CardClasses.Out
+    assert CardClass.fetch("test.payment") == Payment
+    assert CardClass.fetch("gone") == MishkaAutomation.CardClasses.Out
   end
 end

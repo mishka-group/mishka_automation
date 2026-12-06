@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def kinds do
     for info <- Plugins.infos(:trigger_types),
         info.key != "chat" or Features.on?(:chat),
-        do: Map.merge(info, %{icon: info.module.icon(), example: info.module.example()})
+        do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
 
   @doc "The type module of a trigger, the manual one when its type is not installed any more."
@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
-  def detail(%{type: type}), do: module(type).summary()
+  def detail(%{type: type}), do: module(type).info().summary
 
   @doc "The \"last\" line of a trigger card."
   @spec last(MishkaAutomation.Trigger.t()) :: String.t()

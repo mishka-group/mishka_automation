@@ -678,7 +678,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp connect_op(document, group, ctx) do
     with from when is_binary(from) <- before(document, group),
          {:ok, item} <- Document.new_edge(from, group, document, ctx) do
-      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => Always.key()})}}
+      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => Always.info().key})}}
     else
       {:error, sentence} ->
         {:error, sentence}
@@ -693,7 +693,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp always_ops(document, %{} = edge, ctx) do
     id = field(edge, :id)
 
-    case Document.convert(document, id, Always.key(), %{}, fix_extra(ctx)) do
+    case Document.convert(document, id, Always.info().key, %{}, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -707,7 +707,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
   # tone and the words on its badge change together; a cap the kind refuses is set as it is.
   defp loop_ops(document, id, params, ctx) do
-    case Document.convert(document, id, Loop.key(), params, fix_extra(ctx)) do
+    case Document.convert(document, id, Loop.info().key, params, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -716,10 +716,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           %{
             kind: :set_edge,
             id: id,
-            item: %{"max_visits" => params["max_visits"] || loop_cap(), "tone" => Loop.tone()}
+            item: %{
+              "max_visits" => params["max_visits"] || loop_cap(),
+              "tone" => Loop.info().tone
+            }
           },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
-          %{kind: :set_data, id: id, path: ["kind"], value: Loop.key()}
+          %{kind: :set_data, id: id, path: ["kind"], value: Loop.info().key}
         ]
     end
   end

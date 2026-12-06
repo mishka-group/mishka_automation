@@ -10,12 +10,6 @@ defmodule MishkaAutomation.Templates.CallAfterApproval do
   template holds its name, never its secret. Asks for who approves and the path it calls.
   """
 
-  @behaviour MishkaAutomation.Template
-
-  use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.Templates.Questions
-
   @connection "The service"
 
   defmodule Asks do
@@ -34,44 +28,32 @@ defmodule MishkaAutomation.Templates.CallAfterApproval do
     end
   end
 
-  @doc "The name of the connection it calls the service with."
-  @spec connection() :: String.t()
-  def connection, do: @connection
-
-  @impl true
-  def key, do: "call_after_approval"
-  @impl true
-  def label, do: gettext("Call a service after one approval")
-
-  @impl true
-  def summary,
-    do:
-      gettext(
-        "Started by hand with a message. A person approves it, then it sends the message to another service."
-      )
-
-  @impl true
-  def settings, do: Asks
-  @impl true
-  def group, do: gettext("Operations")
-  @impl true
-  def source, do: gettext("Core")
-  @impl true
-  def icon, do: "send"
-  @impl true
-  def tint, do: :lavender
-
-  @impl true
-  def needs do
-    [
+  use MishkaAutomation.Template,
+    key: "call_after_approval",
+    label: "Call a service after one approval",
+    summary:
+      "Started by hand with a message. A person approves it, then it sends the message to another service.",
+    settings: Asks,
+    group: "Operations",
+    source: "Core",
+    icon: "send",
+    tint: :lavender,
+    needs: [
       %{
         kind: :connection,
         name: @connection,
-        help: gettext("The address of the service and its token"),
+        help: "The address of the service and its token",
         connection_kind: "bearer"
       }
     ]
-  end
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Templates.Questions
+
+  @doc "The name of the connection it calls the service with."
+  @spec connection() :: String.t()
+  def connection, do: @connection
 
   @impl true
   def sample_input, do: %{"message" => gettext("A message to try it with")}
@@ -92,8 +74,10 @@ defmodule MishkaAutomation.Templates.CallAfterApproval do
 
   @impl true
   def draft(answers) do
+    info = info()
+
     %{
-      "meta" => %{"name" => label(), "description" => summary()},
+      "meta" => %{"name" => info.label, "description" => info.summary},
       "trigger" => %{"type" => "manual"},
       "inputs" => %{
         "fields" => [

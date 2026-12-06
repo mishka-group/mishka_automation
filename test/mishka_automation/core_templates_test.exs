@@ -54,8 +54,9 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   test "every core template builds, publishes and lists its steps", ctx do
     for module <- MishkaAutomation.Templates.Core.templates() do
-      workflow = make(ctx, module.key(), %{})
-      assert workflow.draft_problems == [], "#{module.key()}: #{inspect(workflow.draft_problems)}"
+      key = module.info().key
+      workflow = make(ctx, key, %{})
+      assert workflow.draft_problems == [], "#{key}: #{inspect(workflow.draft_problems)}"
 
       assert {:ok, %{state: :active}} =
                MishkaAutomation.publish_workflow(workflow, %{}, ctx.opts)
@@ -93,7 +94,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     workflow = make(ctx, "call_after_approval", %{"path" => "/hooks/in"})
 
     assert [%{kind: :connection, name: "The service"}] =
-             MishkaAutomation.Templates.CallAfterApproval.needs()
+             MishkaAutomation.Templates.CallAfterApproval.info().needs
 
     call = Enum.find(workflow.draft["steps"], &(&1["id"] == "call"))
     assert call["settings"]["connection"] == "The service"
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     end)
 
     workflow = make(ctx, "check_addresses")
-    assert MishkaAutomation.Templates.CheckAddresses.settings() == nil
+    assert MishkaAutomation.Templates.CheckAddresses.info().settings == nil
 
     {run, _steps} =
       try!(ctx, workflow, %{"addresses" => [%{"address" => @public}, %{"address" => @other}]})

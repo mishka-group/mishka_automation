@@ -40,13 +40,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   defmodule Refund do
-    @behaviour MishkaAutomation.CardClass
-    def key, do: "test.refund"
-    def label, do: "Refund"
-    def summary, do: "Money goes back."
-    def settings, do: nil
-    def tone, do: :rose
-    def confirm, do: %{title: "Approve this refund?", ok: "Yes, refund"}
+    use MishkaAutomation.CardClass,
+      key: "test.refund",
+      label: "Refund",
+      summary: "Money goes back.",
+      tone: :rose,
+      confirm: %{title: "Approve this refund?", ok: "Yes, refund"}
+
+    @impl true
     def claims?(%{after: after_steps}), do: Enum.any?(after_steps, &(&1.key == "condition"))
   end
 

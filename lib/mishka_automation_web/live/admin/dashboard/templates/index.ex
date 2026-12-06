@@ -8,10 +8,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   the gallery of ready workflows on the left, the setup panel of the chosen one on the right
   (`MishkaAutomationWeb.Template.Setup`).
 
-  The page is thin. The templates are `MishkaAutomation.Templates.list/1` (the plugins' with no
+  The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
   query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
-  skeletons; the group chips and their counts (`Templates.groups/1`) and the search
-  (`Templates.filter/3`, applied on Enter and when the field is left) work on that one list.
+  skeletons; the group chips and their counts (`Template.groups/1`) and the search
+  (`Template.filter/3`, applied on Enter and when the field is left) work on that one list.
   Nine cards show first, then "Show {n} more of {total}", which a group or a search hides. The
   group, the search, the chosen template and the step are in the address, so a shared link opens
   the same view; an unknown template opens the first one.
@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Templates, Topics}
+  alias MishkaAutomation.{Template, Topics}
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, Setup}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> Panel.read(:gallery, fn -> {:ok, Templates.list(context)} end)
+      |> Panel.read(:gallery, fn -> {:ok, Template.list(context)} end)
 
     {:ok, new_socket}
   end
@@ -93,15 +93,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   end
 
   defp choose(socket, key) do
-    case Templates.fetch(key, socket.assigns.context) do
+    case Template.fetch(key, socket.assigns.context) do
       {:ok, entry} -> assign(socket, :entry, entry)
       :error -> assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
     end
   end
 
   defp first(context) do
-    with [module | _rest] <- Templates.Core.templates(),
-         {:ok, entry} <- Templates.fetch(module.key(), context) do
+    with [module | _rest] <- MishkaAutomation.Templates.Core.templates(),
+         {:ok, entry} <- Template.fetch(module.info().key, context) do
       entry
     else
       _none -> nil
@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp blank_all(value) do
-    case value == Templates.all_group() do
+    case value == Template.all_group() do
       true -> nil
       false -> value
     end
@@ -268,17 +268,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   attr(:setup_parts, :list, required: true)
 
   defp gallery(assigns) do
-    cat = assigns.params["cat"] || Templates.all_group()
+    cat = assigns.params["cat"] || Template.all_group()
     q = assigns.params["q"]
-    list = Templates.filter(assigns.entries, cat, q)
-    narrowed = cat != Templates.all_group() or q not in [nil, ""]
+    list = Template.filter(assigns.entries, cat, q)
+    narrowed = cat != Template.all_group() or q not in [nil, ""]
     shown = if narrowed or assigns.more, do: list, else: Enum.take(list, @first)
 
     assigns =
       assign(assigns,
         cat: cat,
         q: q,
-        groups: Templates.groups(assigns.entries),
+        groups: Template.groups(assigns.entries),
         shown: shown,
         total: length(list),
         can_more: not narrowed and not assigns.more and length(list) > @first

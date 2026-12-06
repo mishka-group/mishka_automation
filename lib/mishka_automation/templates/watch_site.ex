@@ -9,12 +9,6 @@ defmodule MishkaAutomation.Templates.WatchSite do
   address and who is told.
   """
 
-  @behaviour MishkaAutomation.Template
-
-  use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.Templates.Questions
-
   defmodule Asks do
     @moduledoc "Its questions: the address it watches and who is told."
     use GuardedStruct
@@ -41,32 +35,20 @@ defmodule MishkaAutomation.Templates.WatchSite do
     def check(attrs), do: {:ok, attrs}
   end
 
-  @impl true
-  def key, do: "watch_site"
-  @impl true
-  def label, do: gettext("Watch a site and tell a person")
+  use MishkaAutomation.Template,
+    key: "watch_site",
+    label: "Watch a site and tell a person",
+    summary:
+      "Every 15 minutes it checks a web address. When the answer is slow or wrong, a person is asked to look.",
+    settings: Asks,
+    group: "Monitoring",
+    source: "Core",
+    icon: "pulse",
+    tint: :green
 
-  @impl true
-  def summary,
-    do:
-      gettext(
-        "Every 15 minutes it checks a web address. When the answer is slow or wrong, a person is asked to look."
-      )
+  use Gettext, backend: MishkaCmsCore.Gettext
 
-  @impl true
-  def settings, do: Asks
-  @impl true
-  def group, do: gettext("Monitoring")
-  @impl true
-  def source, do: gettext("Core")
-  @impl true
-  def icon, do: "pulse"
-  @impl true
-  def tint, do: :green
-  @impl true
-  def needs, do: []
-  @impl true
-  def sample_input, do: %{}
+  alias MishkaAutomation.Templates.Questions
 
   @impl true
   def setup_keys(context) do
@@ -84,8 +66,10 @@ defmodule MishkaAutomation.Templates.WatchSite do
 
   @impl true
   def draft(answers) do
+    info = info()
+
     %{
-      "meta" => %{"name" => label(), "description" => summary()},
+      "meta" => %{"name" => info.label, "description" => info.summary},
       "trigger" => %{
         "type" => "schedule",
         "settings" => %{"cron" => "*/15 * * * *", "timezone" => "Etc/UTC"}

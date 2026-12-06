@@ -42,7 +42,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   defp kind(changeset) do
     case Plugins.fetch(:connection_kinds, Changeset.get_attribute(changeset, :kind)) do
       {:ok, module} ->
-        changeset |> options(module.settings()) |> base_url(module.sends?())
+        info = module.info()
+        changeset |> options(info.settings) |> base_url(info.sends?)
 
       :error ->
         refuse(changeset, :kind, gettext("Choose how it signs in."))

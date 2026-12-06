@@ -37,7 +37,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.{PipeKinds, Plugins}
+  alias MishkaAutomation.{PipeKind, PipeKinds, Plugins}
   alias MishkaAutomation.Plugins.PipeMenu
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Document
@@ -47,68 +47,81 @@ defmodule MishkaAutomation.PipeKindsTest do
   alias MishkaCmsCore.Test.Installer
 
   defmodule Otherwise do
-    @behaviour MishkaAutomation.PipeKind
-    def key, do: "test.otherwise"
-    def label, do: "Otherwise"
-    def summary, do: "Taken when no other pipe of its group is."
-    def settings, do: nil
-    def tone, do: "plain"
-    def icon, do: "route"
+    use MishkaAutomation.PipeKind,
+      key: "test.otherwise",
+      label: "Otherwise",
+      summary: "Taken when no other pipe of its group is.",
+      tone: "plain",
+      icon: "route"
+
+    @impl true
     def offered?(_pipe, ctx), do: ctx[:back?] != true
+    @impl true
     def apply(_pipe, _params, _ctx), do: {:ok, %{}}
+    @impl true
     def badge(_pipe, _ctx), do: "Otherwise"
   end
 
   defmodule SiteProbe do
     @moduledoc "A pipe kind that tells the test the site its ctx names."
-    @behaviour MishkaAutomation.PipeKind
-    def key, do: "test.site_probe"
-    def label, do: "Site probe"
-    def summary, do: "Says the site it is made in."
-    def settings, do: nil
-    def tone, do: "plain"
-    def icon, do: "route"
+    use MishkaAutomation.PipeKind,
+      key: "test.site_probe",
+      label: "Site probe",
+      summary: "Says the site it is made in.",
+      tone: "plain",
+      icon: "route"
+
+    @impl true
     def offered?(_pipe, ctx), do: ctx[:back?] != true
 
+    @impl true
     def apply(_pipe, _params, ctx) do
       send(self(), {:site_probe, ctx[:site_id]})
       {:ok, %{}}
     end
 
+    @impl true
     def badge(_pipe, _ctx), do: nil
   end
 
   defmodule OnTimeout do
     @moduledoc "An extension's kind with its own words and outcome select."
-    @behaviour MishkaAutomation.PipeKind
-    def key, do: "test.on_timeout"
-    def label, do: "On timeout"
-    def summary, do: "Taken when the step before it timed out."
-    def settings, do: nil
-    def tone, do: "no"
-    def icon, do: "clock"
+    use MishkaAutomation.PipeKind,
+      key: "test.on_timeout",
+      label: "On timeout",
+      summary: "Taken when the step before it timed out.",
+      tone: "no",
+      icon: "clock",
+      make_words: "Make it the timeout path",
+      made_words: "Made it the timeout path"
+
+    @impl true
     def offered?(_pipe, _ctx), do: true
+    @impl true
     def apply(_pipe, %{"on" => on}, _ctx), do: {:ok, %{on: on}}
     def apply(_pipe, _params, _ctx), do: {:ok, %{on: "error"}}
+    @impl true
     def badge(_pipe, _ctx), do: "If it times out"
-    def make_words, do: "Make it the timeout path"
-    def made_words, do: "Made it the timeout path"
+    @impl true
     def outcomes(_ctx), do: ["error"]
   end
 
   defmodule While do
     @moduledoc "An extension's kind for a pipe that goes back."
-    @behaviour MishkaAutomation.PipeKind
-    def key, do: "test.while"
-    def label, do: "While"
-    def summary, do: "Goes back while a condition holds."
-    def settings, do: nil
-    def tone, do: "loop"
-    def icon, do: "loop"
+    use MishkaAutomation.PipeKind,
+      key: "test.while",
+      label: "While",
+      summary: "Goes back while a condition holds.",
+      tone: "loop",
+      icon: "loop",
+      back?: true
+
+    @impl true
     def offered?(_pipe, _ctx), do: true
+    @impl true
     def apply(pipe, _params, _ctx), do: {:ok, %{max_visits: pipe["max_visits"] || 2}}
+    @impl true
     def badge(_pipe, _ctx), do: "While"
-    def back?, do: true
   end
 
   # Ask (an approval) → Ship, Ask → Fix, and Fix → Ask back.
@@ -190,7 +203,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       assert PipeKinds.Failure.badge(%{"on" => "rejected"}, @approval) == "If rejected"
       assert PipeKinds.Failure.badge(%{"on" => "error"}, @approval) == "If it fails"
-      assert PipeKinds.failing(@approval) == ["rejected", "error"]
+      assert PipeKind.failing(@approval) == ["rejected", "error"]
     end
 
     test "a condition is kept or taken, and its badge is its line cut to 28 letters" do
@@ -237,13 +250,13 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       for kind <- Plugins.all(:pipe_kinds) do
         {forward, ctx} =
-          case kind.key() do
+          case kind.info().key do
             "loop" -> {back, %{ctx | back?: true}}
             _other -> {%{"from" => "ask", "to" => "ship"}, ctx}
           end
 
         params =
-          if kind.key() == "condition",
+          if kind.info().key == "condition",
             do: %{
               "condition" => %{
                 "value" => "steps.approve.output.answer",
@@ -258,7 +271,7 @@ defmodule MishkaAutomation.PipeKindsTest do
         pipe =
           forward
           |> Map.merge(Map.new(fields, fn {key, value} -> {to_string(key), value} end))
-          |> Map.merge(%{"kind" => kind.key(), "tone" => kind.tone()})
+          |> Map.merge(%{"kind" => kind.info().key, "tone" => kind.info().tone})
           |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
         loop = %{
@@ -270,7 +283,7 @@ defmodule MishkaAutomation.PipeKindsTest do
         }
 
         pipes =
-          if kind.key() == "loop",
+          if kind.info().key == "loop",
             do: [
               %{"from" => "ask", "to" => "ship"},
               %{"from" => "ask", "to" => "fix", "on" => "rejected"},
@@ -279,7 +292,7 @@ defmodule MishkaAutomation.PipeKindsTest do
             else: [pipe, %{"from" => "ask", "to" => "fix", "on" => "changes"}, loop]
 
         assert {:ok, _definition} = Draft.definition(%{@draft | "pipes" => pipes}),
-               "the #{kind.key()} pipe did not compile"
+               "the #{kind.info().key} pipe did not compile"
       end
     end
   end
@@ -334,7 +347,7 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
 
     test "a forward pipe is offered every kind but the loop; a pipe back only the loop" do
-      offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> kind.key() end)
+      offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> kind.info().key end)
 
       assert offered.("go") == ~w(always condition success failure)
       assert offered.("back") == ~w(loop)
@@ -484,8 +497,8 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     graph = graph()
 
-    forward = Enum.map(Document.pipe_kinds(graph, "go"), & &1.key())
-    back = Enum.map(Document.pipe_kinds(graph, "back"), & &1.key())
+    forward = Enum.map(Document.pipe_kinds(graph, "go"), & &1.info().key)
+    back = Enum.map(Document.pipe_kinds(graph, "back"), & &1.info().key)
     assert "test.on_timeout" in forward
     refute "test.while" in forward
     assert "test.while" in back
@@ -512,7 +525,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     graph = graph()
 
-    assert "test.otherwise" in Enum.map(Document.pipe_kinds(graph, "go"), & &1.key())
+    assert "test.otherwise" in Enum.map(Document.pipe_kinds(graph, "go"), & &1.info().key)
 
     assert %{run: {PipeMenu, :run}} =
              Enum.find(PipeMenu.entries(), &(&1.key == "pipe_kind:test.otherwise"))

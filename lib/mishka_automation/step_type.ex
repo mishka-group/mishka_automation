@@ -43,7 +43,7 @@ defmodule MishkaAutomation.StepType do
     * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
       for-each one branch per item, never in the chunk lane. `false` when not given.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
-      card before it is a Public change (`MishkaAutomation.CardClasses`). `false` when not given.
+      card before it is a Public change (`MishkaAutomation.CardClass`). `false` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -62,7 +62,7 @@ defmodule MishkaAutomation.StepType do
       card on the Decisions page shows (#30), each optional: `title`, `subject`, `body`, `chips`
       (short words from the thing it asks about), `look` (`%{label:, title:, text:}` or
       `code:`, the exact thing the run will use), `next` (`[%{text:, effect:}]`, else read from
-      the steps after it), `why` and `card_class` (a key of `MishkaAutomation.CardClasses`).
+      the steps after it), `why` and `card_class` (a key of a `MishkaAutomation.CardClass`).
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step

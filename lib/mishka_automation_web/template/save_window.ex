@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
     Toast.send_toast(:ok, gettext(~s("%{name}" was saved as a template.), name: name),
       navigate:
         "/admin/dashboard/automation/templates?" <>
-          URI.encode_query(%{"cat" => MishkaAutomation.Templates.saved_group()}),
+          URI.encode_query(%{"cat" => MishkaAutomation.Template.saved_group()}),
       link_label: gettext("See it")
     )
 

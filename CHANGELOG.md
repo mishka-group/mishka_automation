@@ -95,3 +95,4 @@
 - A page that only watches, looks at a version or runs a preview changes nothing from the Inspector's forms; Publish is refused while the last change is not saved yet, so only the canvas goes live.
 - Each tab keeps its own chosen part, view and zoom; a workflow left open in the editor takes the draft someone saved after it, with Undo bringing the unsaved one back.
 - The editor reads the stage once per save, off the page; an extension's pipe kind item is hidden on a pipe that is its kind already.
+- Every plugin kind (group modes, join rules, failure rules, fallbacks, step families, card classes, connection kinds, trigger types, pipe kinds, templates) is a guarded_struct contract (`GuardedStruct.Contract`): a plugin is `use Kind, key: ..., label: ...`, its values are checked when it compiles, and `info/0` returns them with the text translated.

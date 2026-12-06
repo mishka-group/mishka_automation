@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
-  alias MishkaAutomation.{Defaults, PipeKind, PipeKinds, Shapes}
+  alias MishkaAutomation.{Defaults, PipeKind, Shapes}
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 
@@ -81,6 +81,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     }
 
     kinds = Document.pipe_kinds(graph, pipe.id, extra)
+    infos = Enum.map(kinds, & &1.info())
     ctx = Document.pipe_ctx(graph, pipe.id, extra)
     stored = Document.pipe_of(graph, pipe.id)
 
@@ -94,10 +95,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       max_visits: stored["max_visits"],
       at_cap: stored["at_cap"] || "pipe",
       name: stored["label"],
-      kinds: Enum.map(kinds, &%{label: &1.label(), value: &1.key(), description: &1.summary()}),
-      outcomes: Map.new(kinds, &{&1.key(), worded(PipeKind.outcomes(&1, ctx), ctx)}),
+      kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),
+      outcomes: Map.new(kinds, &{&1.info().key, worded(PipeKind.outcomes(&1, ctx), ctx)}),
       settings_modules:
-        for(kind <- kinds, kind.settings(), into: %{}, do: {kind.key(), kind.settings()})
+        for(info <- infos, info.settings, into: %{}, do: {info.key, info.settings})
     }
 
     form_id =
@@ -111,7 +112,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     })
   end
 
-  defp worded(outcomes, ctx), do: Enum.map(outcomes, &{PipeKinds.words(&1, ctx.labels), &1})
+  defp worded(outcomes, ctx), do: Enum.map(outcomes, &{PipeKind.words(&1, ctx.labels), &1})
 
   @impl true
   def handle_event(event, params, socket), do: {:noreply, edit(socket, event, params)}

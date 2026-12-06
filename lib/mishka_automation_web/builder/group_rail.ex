@@ -317,7 +317,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   defp label(kind, key) when is_binary(key) do
     case Plugins.fetch(kind, key) do
-      {:ok, module} -> String.downcase(module.label())
+      {:ok, module} -> String.downcase(module.info().label)
       :error -> key
     end
   end

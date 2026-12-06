@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     * `ask_off/2` asks why first, and the page's `"do_turn_off"` turns it off with Undo;
     * `turn_on/2` turns it on at once (also the banner's "Turn it on" and the Undo);
     * `new_workflow/2` sets up a new workflow that holds one step of the type, on the Templates
-      page (`MishkaAutomation.Templates.step_key/1`): its draft is made with that step.
+      page (`MishkaAutomation.Template.step_key/1`): its draft is made with that step.
 
   The page assigns `record` (the `MishkaAutomation.StepType.Record`) and `current_user`; a write
   is the person's, on the record's site.
@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
   """
   @spec new_workflow(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def new_workflow(%{assigns: %{record: record}} = socket, _params) do
-    query = URI.encode_query(%{"template" => MishkaAutomation.Templates.step_key(record.key)})
+    query = URI.encode_query(%{"template" => MishkaAutomation.Template.step_key(record.key)})
     Phoenix.LiveView.push_navigate(socket, to: "/admin/dashboard/automation/templates?" <> query)
   end
 

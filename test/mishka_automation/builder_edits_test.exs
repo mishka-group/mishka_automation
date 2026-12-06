@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
       item = edit.op["item"]
 
       assert item["label"] ==
-               MishkaAutomation.PipeKinds.fit(~s(steps.fetch.output.status == "200"))
+               MishkaAutomation.PipeKind.fit(~s(steps.fetch.output.status == "200"))
 
       refute item["data"]["name"]
       refute edit.said =~ "If approved"

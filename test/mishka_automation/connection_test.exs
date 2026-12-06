@@ -21,13 +21,13 @@ defmodule MishkaAutomation.ConnectionTest do
 
   defmodule Signed do
     @moduledoc false
-    @behaviour MishkaAutomation.ConnectionKind
+    use MishkaAutomation.ConnectionKind,
+      key: "test_extension.signed",
+      label: "A signed request",
+      summary: "Signs each request.",
+      sends?: true
 
-    def key, do: "test_extension.signed"
-    def label, do: "A signed request"
-    def summary, do: "Signs each request."
-    def settings, do: nil
-    def sends?, do: true
+    @impl true
     def headers(_settings, secret), do: %{"x-signature" => "sig:" <> secret}
   end
 
