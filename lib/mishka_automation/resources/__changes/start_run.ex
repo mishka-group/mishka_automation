@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
-         {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
+         {:ok, definition} <- stored |> build(version_id, workflow) |> built(),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
@@ -101,8 +101,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  defp build(draft, nil, site_id), do: Draft.definition(draft, site_id)
-  defp build(stored, _version_id, _site_id), do: Definition.builder(stored)
+  defp build(draft, nil, workflow),
+    do: Draft.definition(draft, workflow.site_id, step_retries: workflow.step_retries)
+
+  defp build(stored, _version_id, _workflow), do: Definition.builder(stored)
 
   defp snapshot(nil, definition), do: Definition.dump(definition)
   defp snapshot(_version_id, _definition), do: nil

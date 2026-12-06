@@ -83,6 +83,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
 
   @made "__"
+  @tried "tries_from_workflow"
 
   defmodule Group do
     @moduledoc "One group of the Builder: a stage of the workflow whose steps run one way."
@@ -871,9 +872,18 @@ defmodule MishkaAutomation.Workflow.Draft do
   that does not compile still says each step that is not set up and each rule path that reads
   nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
   is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
+
+  `step_retries:` in `opts` is the workflow's "When a step fails": a step of a stored draft that
+  sets no `retry.max_attempts` is tried that many times again (`step_retries + 1` tries), and the
+  steps it filled are named in the definition's `metadata`, so `of/1` gives the draft back
+  without them. A step that sets its own keeps it; without the option, a step takes
+  `MishkaAutomation.Workflow.Step.Retry`'s default.
   """
-  @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
-  def definition(draft, site_id \\ nil) do
+  @spec definition(map() | t(), String.t() | nil, keyword()) ::
+          {:ok, Definition.t()} | {:error, [map()]}
+  def definition(draft, site_id \\ nil, opts \\ []) do
+    draft = tried(draft, opts[:step_retries])
+
     case {compile(draft, site_id), starts_errors(draft, site_id)} do
       {{:ok, attrs}, []} ->
         built(Definition.builder(attrs), attrs)
@@ -885,6 +895,33 @@ defmodule MishkaAutomation.Workflow.Draft do
         {:error, errors ++ over ++ settings_errors(draft, errors) ++ path_errors(draft)}
     end
   end
+
+  defp tried(%{} = draft, retries)
+       when is_integer(retries) and retries >= 0 and not is_struct(draft) do
+    data = Shapes.to_data(draft)
+
+    case Enum.map_reduce(data["steps"] || [], [], &tried_step(&1, &2, retries + 1)) do
+      {_steps, []} ->
+        data
+
+      {steps, filled} ->
+        metadata = Map.put(data["metadata"] || %{}, @tried, Enum.reverse(filled))
+        Map.merge(data, %{"steps" => steps, "metadata" => metadata})
+    end
+  end
+
+  defp tried(draft, _retries), do: draft
+
+  defp tried_step(%{"retry" => %{"max_attempts" => attempts}} = step, filled, _tries)
+       when not is_nil(attempts),
+       do: {step, filled}
+
+  defp tried_step(%{"id" => id} = step, filled, tries) when is_binary(id) do
+    retry = Map.put(step["retry"] || %{}, "max_attempts", tries)
+    {Map.put(step, "retry", retry), [id | filled]}
+  end
+
+  defp tried_step(step, filled, _tries), do: {step, filled}
 
   # More triggers than the site allows (`MishkaAutomation.Settings.Defaults.max_starts/1`).
   defp starts_errors(draft, site_id) do
@@ -1006,19 +1043,37 @@ defmodule MishkaAutomation.Workflow.Draft do
   The draft a built definition was compiled from, as stored data: its groups, its pipes and the
   steps a person made. Publishing and restoring put it back on the workflow. A limit the person
   left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
-  empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
+  empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`), and a step's
+  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it.
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do
     data = Shapes.to_data(definition)
+    filled = get_in(data, ["metadata", @tried]) || []
 
     data
     |> Map.take(["meta", "triggers", "inputs", "limits", "metadata", "groups", "pipes"])
     |> Map.update("limits", nil, &set_limits/1)
     |> Map.update("triggers", nil, &unentered/1)
-    |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
+    |> Map.update("metadata", nil, &untried_metadata/1)
+    |> Map.put(
+      "steps",
+      for(step <- data["steps"] || [], not made?(step), do: untried(step, filled))
+    )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  defp untried_metadata(%{} = metadata), do: Map.delete(metadata, @tried)
+  defp untried_metadata(metadata), do: metadata
+
+  defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do
+    case id in filled do
+      true -> Map.put(step, "retry", Map.delete(retry, "max_attempts"))
+      false -> step
+    end
+  end
+
+  defp untried(step, _filled), do: step
 
   defp set_limits(%{} = limits), do: Map.reject(limits, fn {_key, value} -> is_nil(value) end)
   defp set_limits(limits), do: limits

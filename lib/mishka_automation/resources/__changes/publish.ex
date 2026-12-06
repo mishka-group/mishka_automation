@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   transaction. With `source: :draft` it publishes the draft; with `source: :version` it publishes
   the version named by the `:version_id` argument again, which also becomes the draft.
 
-  A draft is compiled and built with `MishkaAutomation.Workflow.Draft.definition/1`, a version
+  A draft is compiled and built with `MishkaAutomation.Workflow.Draft.definition/3`, a step that
+  sets no tries taking the workflow's `step_retries` ("When a step fails"), a version
   again with `MishkaAutomation.Workflow.Definition.builder/1`; when it does not build, the action
   fails with its problems, each an error on `:draft` so a form shows them where the Builder does,
   and nothing is made. The version stores the definition with its groups and pipes, and the
@@ -89,8 +90,10 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     {:error, refused}
   end
 
-  defp build(:draft, stored, changeset),
-    do: built(Workflow.Draft.definition(stored, changeset.tenant), changeset)
+  defp build(:draft, stored, changeset) do
+    retries = Changeset.get_attribute(changeset, :step_retries)
+    built(Workflow.Draft.definition(stored, changeset.tenant, step_retries: retries), changeset)
+  end
 
   defp build(:version, stored, changeset), do: built(Definition.builder(stored), changeset)
 

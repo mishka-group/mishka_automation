@@ -100,6 +100,48 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert saved.draft["steps"] == ctx.workflow.draft["steps"]
     end
 
+    test "When a step fails gives its tries to every step that sets none, when published", ctx do
+      steps = [
+        hd(@draft["steps"]),
+        %{
+          "id" => "pause",
+          "group" => "main",
+          "type" => "delay",
+          "name" => "Pause",
+          "settings" => %{"seconds" => 1},
+          "retry" => %{"max_attempts" => 2}
+        }
+      ]
+
+      opts = opts(ctx, ctx.publisher)
+
+      workflow =
+        create_workflow!(
+          %{
+            name: "Tries",
+            project_id: ctx.workflow.project_id,
+            draft: %{@draft | "steps" => steps}
+          },
+          opts
+        )
+        |> MishkaAutomation.update_workflow_settings!(%{step_retries: 5}, opts)
+        |> MishkaAutomation.publish_workflow!(opts)
+
+      tries = fn steps -> Map.new(steps, &{&1["id"], get_in(&1, ["retry", "max_attempts"])}) end
+      version = MishkaAutomation.get_version!(workflow.live_version_id, opts)
+
+      assert tries.(version.definition["steps"]) == %{"fetch" => 6, "pause" => 2}
+      assert tries.(workflow.draft["steps"]) == %{"fetch" => nil, "pause" => 2}
+
+      again =
+        workflow
+        |> MishkaAutomation.update_workflow_settings!(%{step_retries: 0}, opts)
+        |> MishkaAutomation.publish_workflow!(opts)
+
+      version = MishkaAutomation.get_version!(again.live_version_id, opts)
+      assert tries.(version.definition["steps"]) == %{"fetch" => 1, "pause" => 2}
+    end
+
     test "each is refused outside the choices the page offers, and nothing is saved", ctx do
       for {field, value} <- [
             card_wait_hours: 5,
