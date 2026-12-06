@@ -78,6 +78,10 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_path(workflow_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/workflows/#{workflow_id}", tab)
 
+  @doc "The address of the Workflows list."
+  @spec workflows_path() :: String.t()
+  def workflows_path, do: "/admin/dashboard/automation/workflows"
+
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()
   def projects_path, do: "/admin/dashboard/automation/projects"

@@ -12,12 +12,69 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
   setup :serve_localhost!
 
+  defp home(user) do
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), "/admin/dashboard/automation")
+    render_async(view)
+    view
+  end
+
   test "the sidebar entry opens the Automation dashboard for an admin", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
+    render_async(view)
 
     assert has_element?(view, "[data-testid=automation-home]")
     assert has_element?(view, "h1", "Everything that is working for you")
     assert has_element?(view, "[data-testid=list-empty]", "No workflow yet")
+  end
+
+  describe "how many workflows" do
+    test "a site with no workflow is told it has none", %{site: site} do
+      user = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+      view = home(user)
+
+      assert has_element?(view, "[data-testid=automation-home-empty]", "No workflow yet")
+      refute has_element?(view, "[data-testid=automation-home-workflows]")
+    end
+
+    test "a site with drafts is told how many, with a link to Workflows", %{site: site} do
+      user = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+      opts = [actor: user, tenant: site.id]
+      project = create_project!(%{name: "Content"}, opts)
+
+      for name <- ["One", "Two"],
+          do: create_workflow!(%{project_id: project.id, name: name}, opts)
+
+      view = home(user)
+
+      assert {{:ok, %{workflows: 2, drafts: 2}}, ["mishka_automation_workflows"]} =
+               queries(fn -> MishkaAutomation.Workflow.Page.Lanes.totals(user) end)
+
+      refute has_element?(view, "[data-testid=automation-home-empty]")
+      assert has_element?(view, "[data-testid=automation-home-workflows]", "2 workflows")
+      assert has_element?(view, "[data-testid=automation-home-workflows]", "2 drafts")
+
+      assert has_element?(
+               view,
+               "[data-testid=automation-home-workflows-more][href='/admin/dashboard/automation/workflows']"
+             )
+    end
+
+    test "a master counts every site on All sites and one site once it is picked", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      other = create_site!(name: "elsewhere")
+
+      for site <- [ctx.site, other] do
+        opts = [actor: master, tenant: site.id]
+        project = create_project!(%{name: "Content"}, opts)
+        create_workflow!(%{project_id: project.id, name: "Watch"}, opts)
+      end
+
+      assert has_element?(home(master), "[data-testid=automation-home-workflows]", "2 workflows")
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      assert has_element?(home(master), "[data-testid=automation-home-workflows]", "1 workflow")
+    end
   end
 
   test "Templates in the head opens the gallery", %{conn: conn} do
