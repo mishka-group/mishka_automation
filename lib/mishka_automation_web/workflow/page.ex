@@ -54,6 +54,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :to_do,
       :recent,
       :trigger,
+      :start_count,
       :step_count,
       :owner_text,
       site: [:name],

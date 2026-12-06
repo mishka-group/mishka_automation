@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Workflow do
   and an active workflow by its newest run: `running` (queued or running), `waiting`, `failing`
   (it failed), else `healthy`. The Workflows list reads it with the newest run (`latest_run`), the
   last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
-  `trigger_kind`) and its steps (`step_count`), all in the page's own read: aggregates and
+  `trigger_kind`, `start_count`) and its steps (`step_count`), all in the page's own read: aggregates and
   calculations, and two relationship loads for the whole page.
 
   The list reads with `:lanes` (one site) or `:master_read` (every site, for a master on All
@@ -557,6 +557,23 @@ defmodule MishkaAutomation.Workflow do
                 end
               ) do
       public? true
+    end
+
+    calculate :start_count,
+              :integer,
+              expr(
+                if is_nil(live_version_id) do
+                  fragment("jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))", draft)
+                else
+                  fragment(
+                    "jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))",
+                    live_version.definition
+                  )
+                end
+              ) do
+      public? true
+
+      description "How many starts it has: the live version's triggers, or the draft's before the first publish."
     end
 
     calculate :step_count,

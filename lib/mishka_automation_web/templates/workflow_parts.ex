@@ -195,12 +195,25 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     "#{shown}%"
   end
 
-  @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\"."
+  @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()
   def where(workflow) do
     steps = ngettext("%{count} step", "%{count} steps", workflow.step_count || 0)
-    Design.trigger_text(workflow.trigger) <> " · " <> steps
+    starts(workflow) <> " · " <> steps
   end
+
+  @doc """
+  How it starts: its main trigger, and when it has more starts (`start_count`) how many more,
+  \"On a schedule · 0 2 * * * +1 start\".
+  """
+  @spec starts(map()) :: String.t()
+  def starts(%{start_count: count} = workflow) when is_integer(count) and count > 1,
+    do:
+      Design.trigger_text(workflow.trigger) <>
+        " " <>
+        ngettext("+1 start", "+%{count} starts", count - 1)
+
+  def starts(workflow), do: Design.trigger_text(workflow.trigger)
 
   ## People
 

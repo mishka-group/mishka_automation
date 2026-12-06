@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       :shown_state,
       :trigger,
       :trigger_kind,
+      :start_count,
       :step_count,
       :well_share,
       :run_count,

@@ -14,9 +14,10 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
   "By hand" card.
 
-  The builder's trigger card is designed in the builder; its row here follows it each time the
-  workflow goes live. Its card says so, opens the builder instead of the form, cannot be removed,
-  and says when the builder holds a change that is not live yet. A draft never published shows
+  The builder's trigger cards are designed in the builder, one per start; each row here follows
+  its start (`start_key`) each time the workflow goes live. Its card says so, names its start
+  (its start group's name in the draft), opens the builder instead of the form, cannot be
+  removed, and says when the builder holds a change to that start that is not live yet. A draft never published shows
   the builder's card as it will be, dashed.
 
   A webhook's secret is shown once, right after the trigger is added, with the whole address.
@@ -32,6 +33,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.{Topics, Trigger}
   alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaAutomationWeb.UIAdapter
@@ -308,10 +310,17 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     }
   end
 
-  defp card_changed?(_draft, nil), do: false
+  # Each start's name, by its key, as the draft names its start group.
+  defp start_names(draft) do
+    draft = draft || %{}
+    Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
+  end
 
   defp card_changed?(draft, row) do
-    card = SyncTriggers.card(draft)
+    card =
+      Enum.find_value(SyncTriggers.starts(draft), %{"type" => row.type}, fn {key, trigger} ->
+        key == row.start_key && trigger
+      end)
 
     card["type"] != row.type or
       Map.reject(card["settings"] || %{}, fn {_key, value} -> is_nil(value) end) !=
@@ -323,7 +332,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     assigns =
       assign(assigns,
         builder: builder_row(assigns.triggers || []),
-        changed?: card_changed?(assigns.record.draft, builder_row(assigns.triggers || []))
+        starts: start_names(assigns.record.draft)
       )
 
     ~H"""
@@ -425,6 +434,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             <Components.chip :if={trigger.from_draft} testid="trigger-from-builder">
               {gettext("From the builder")}
             </Components.chip>
+            <Components.chip
+              :if={trigger.from_draft and is_binary(@starts[trigger.start_key])}
+              testid="trigger-start"
+            >
+              {gettext("Start: %{start}", start: @starts[trigger.start_key])}
+            </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]">
             {Words.last(trigger)}<br />{Words.next(trigger)}
@@ -452,7 +467,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           </button>
         </div>
         <p
-          :if={trigger.from_draft and @changed?}
+          :if={trigger.from_draft and card_changed?(@record.draft, trigger)}
           class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
           data-testid="trigger-builder-changed"
         >

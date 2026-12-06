@@ -313,7 +313,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
             <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
             <.fact label={gettext("Site")} testid="fact-site">{site_name(@workflow)}</.fact>
             <.fact label={gettext("Starts")} testid="fact-starts">
-              {Design.trigger_text(@workflow.trigger)}
+              {WorkflowParts.starts(@workflow)}
             </.fact>
             <.fact label={gettext("Version")} testid="fact-version">
               {Page.version_fact(@workflow)}
