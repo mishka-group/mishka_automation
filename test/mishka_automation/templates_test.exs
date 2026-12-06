@@ -6,6 +6,7 @@ defmodule MishkaAutomation.TemplatesTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.DataCase, async: false
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Template
   alias MishkaAutomation.Templates.{Core, Entry}
   alias MishkaCmsCore.Test.Installer
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.TemplatesTest do
     assert List.last(keys) == "test_ext.ping"
 
     assert Enum.take(keys, length(Core.templates())) ==
-             Enum.map(Core.templates(), & &1.info().key)
+             Enum.map(Core.templates(), &Plugins.key(&1))
 
     ping = Enum.find(entries, &(&1.key == "test_ext.ping"))
     assert %Entry{source: "Test extension", group: "Testing", trigger: "manual"} = ping

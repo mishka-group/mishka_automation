@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.{Defaults, StepTypes}
+  alias MishkaAutomation.{Defaults, Plugins, StepTypes}
   alias MishkaAutomation.Workflow.GroupRules
 
   @doc false
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Test.PluginCase do
     group = %{
       key: "probe",
       name: "Probe",
-      mode: plugin.info().key,
+      mode: Plugins.key(plugin),
       rules: %{items: "input.items"}
     }
 

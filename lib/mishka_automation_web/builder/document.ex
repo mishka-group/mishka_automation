@@ -569,7 +569,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     Enum.filter(
       Plugins.all(:pipe_kinds),
-      &(&1.info().key == pipe["kind"] or fits?(&1, pipe, ctx))
+      &(Plugins.key(&1) == pipe["kind"] or fits?(&1, pipe, ctx))
     )
   end
 
@@ -624,7 +624,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp offered(kind, pipe, ctx) do
     cond do
-      kind.info().key == pipe["kind"] or fits?(kind, pipe, ctx) ->
+      Plugins.key(kind) == pipe["kind"] or fits?(kind, pipe, ctx) ->
         :ok
 
       ctx.back? ->
@@ -676,7 +676,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp made_words(was, kind) do
-    case was == kind.info().key do
+    case was == Plugins.key(kind) do
       true -> gettext("Changed the pipe")
       false -> PipeKind.made_words(kind)
     end

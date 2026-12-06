@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   # The Triggers family holds the ways a workflow starts, which set its trigger
   # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
   defp own(family) do
-    case family.info().key do
+    case Plugins.key(family) do
       "triggers" -> TriggerPart.entries()
       _other -> []
     end

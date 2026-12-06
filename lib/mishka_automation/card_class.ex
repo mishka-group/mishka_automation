@@ -83,9 +83,10 @@ defmodule MishkaAutomation.CardClass do
   def classify(facts, named \\ nil) do
     modules = ordered()
 
-    case Enum.find(modules, &(&1.info().key == named)) || Enum.find(modules, & &1.claims?(facts)) do
+    case Enum.find(modules, &(Plugins.key(&1) == named)) ||
+           Enum.find(modules, & &1.claims?(facts)) do
       nil -> @fallback
-      module -> module.info().key
+      module -> Plugins.key(module)
     end
   end
 

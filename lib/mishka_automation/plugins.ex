@@ -23,14 +23,21 @@ defmodule MishkaAutomation.Plugins do
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Templates.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop` |
 
-  A plugin adds its modules to the list it is handed:
+  A plugin is handed the list, the core modules first, and answers the one to use: it adds its
+  own, replaces a core one with a module of the same key, or drops one:
 
       defmodule MyExtension.AutomationJoinRules do
         use MishkaInstaller.Event.Hook, event: "automation:join_rules", initial: %{priority: 50}
 
         @impl true
-        def call(%{modules: modules} = data),
-          do: {:reply, %{data | modules: modules ++ [MyExtension.JoinRules.Majority]}}
+        def call(%{modules: modules} = data) do
+          new_modules =
+            modules
+            |> Enum.reject(&(MishkaAutomation.Plugins.key(&1) == "count"))
+            |> Kernel.++([MyExtension.JoinRules.Majority])
+
+          {:reply, %{data | modules: new_modules}}
+        end
       end
 
   An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every kind is
@@ -152,23 +159,28 @@ defmodule MishkaAutomation.Plugins do
   @spec event(kind()) :: String.t()
   def event(kind), do: @kinds[kind].event
 
-  @doc "The core modules of `kind`, which come first and are found without asking the event."
+  @doc "The core modules of `kind`: the list its event starts from."
   @spec core(kind()) :: [module()]
   def core(kind), do: @kinds[kind].core
 
-  @doc "Every module of `kind`, core first, one per key."
+  @doc """
+  Every module of `kind`, one per key. The kind's event is handed the core modules and answers
+  the final list, so a plugin adds a module, replaces a core one (same key, its own module) or
+  drops one; when two modules have one key the first one wins.
+  """
   @spec all(kind()) :: [module()]
   def all(kind) do
     %{event: event, behaviour: behaviour, core: core} = @kinds[kind]
-    added = event |> MishkaInstaller.Event.Hook.call(%{modules: []}) |> added()
 
-    (core ++ added)
+    event
+    |> MishkaInstaller.Event.Hook.call(%{modules: core})
+    |> modules(core)
     |> Enum.filter(&implements?(&1, behaviour))
-    |> Enum.uniq_by(& &1.info().key)
+    |> Enum.uniq_by(&key/1)
   end
 
-  defp added(%{modules: modules}) when is_list(modules), do: modules
-  defp added(_reply), do: []
+  defp modules(%{modules: modules}, _core) when is_list(modules), do: modules
+  defp modules(_reply, core), do: core
 
   defp implements?(module, behaviour) when is_atom(module) do
     Code.ensure_loaded?(module) and
@@ -177,11 +189,17 @@ defmodule MishkaAutomation.Plugins do
 
   defp implements?(_module, _behaviour), do: false
 
-  @doc "The module of `kind` with `key`: a core one without asking the event."
+  @doc """
+  The key of a module of any kind, read from the values it declared (no gettext runs, so
+  matching modules by key stays cheap).
+  """
+  @spec key(module()) :: String.t()
+  def key(module), do: module.__contract_values__().key
+
+  @doc "The module of `kind` with `key`, after the kind's plugins had their say."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error
   def fetch(kind, key) when is_binary(key) do
-    case Enum.find(core(kind), &(&1.info().key == key)) ||
-           Enum.find(all(kind), &(&1.info().key == key)) do
+    case Enum.find(all(kind), &(key(&1) == key)) do
       nil -> :error
       module -> {:ok, module}
     end

@@ -9,6 +9,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   import MishkaAutomation.Test.Engine, only: [drain: 0]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.StepTypes.Net
 
@@ -54,7 +55,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   test "every core template builds, publishes and lists its steps", ctx do
     for module <- MishkaAutomation.Templates.Core.templates() do
-      key = module.info().key
+      key = Plugins.key(module)
       workflow = make(ctx, key, %{})
       assert workflow.draft_problems == [], "#{key}: #{inspect(workflow.draft_problems)}"
 

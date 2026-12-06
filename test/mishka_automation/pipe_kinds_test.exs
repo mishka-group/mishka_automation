@@ -250,13 +250,13 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       for kind <- Plugins.all(:pipe_kinds) do
         {forward, ctx} =
-          case kind.info().key do
+          case Plugins.key(kind) do
             "loop" -> {back, %{ctx | back?: true}}
             _other -> {%{"from" => "ask", "to" => "ship"}, ctx}
           end
 
         params =
-          if kind.info().key == "condition",
+          if Plugins.key(kind) == "condition",
             do: %{
               "condition" => %{
                 "value" => "steps.approve.output.answer",
@@ -271,7 +271,7 @@ defmodule MishkaAutomation.PipeKindsTest do
         pipe =
           forward
           |> Map.merge(Map.new(fields, fn {key, value} -> {to_string(key), value} end))
-          |> Map.merge(%{"kind" => kind.info().key, "tone" => kind.info().tone})
+          |> Map.merge(%{"kind" => Plugins.key(kind), "tone" => kind.info().tone})
           |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
         loop = %{
@@ -283,7 +283,7 @@ defmodule MishkaAutomation.PipeKindsTest do
         }
 
         pipes =
-          if kind.info().key == "loop",
+          if Plugins.key(kind) == "loop",
             do: [
               %{"from" => "ask", "to" => "ship"},
               %{"from" => "ask", "to" => "fix", "on" => "rejected"},
@@ -292,7 +292,7 @@ defmodule MishkaAutomation.PipeKindsTest do
             else: [pipe, %{"from" => "ask", "to" => "fix", "on" => "changes"}, loop]
 
         assert {:ok, _definition} = Draft.definition(%{@draft | "pipes" => pipes}),
-               "the #{kind.info().key} pipe did not compile"
+               "the #{Plugins.key(kind)} pipe did not compile"
       end
     end
   end
@@ -347,7 +347,7 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
 
     test "a forward pipe is offered every kind but the loop; a pipe back only the loop" do
-      offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> kind.info().key end)
+      offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> Plugins.key(kind) end)
 
       assert offered.("go") == ~w(always condition success failure)
       assert offered.("back") == ~w(loop)
@@ -497,8 +497,8 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     graph = graph()
 
-    forward = Enum.map(Document.pipe_kinds(graph, "go"), & &1.info().key)
-    back = Enum.map(Document.pipe_kinds(graph, "back"), & &1.info().key)
+    forward = Enum.map(Document.pipe_kinds(graph, "go"), &Plugins.key(&1))
+    back = Enum.map(Document.pipe_kinds(graph, "back"), &Plugins.key(&1))
     assert "test.on_timeout" in forward
     refute "test.while" in forward
     assert "test.while" in back
@@ -525,7 +525,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     graph = graph()
 
-    assert "test.otherwise" in Enum.map(Document.pipe_kinds(graph, "go"), & &1.info().key)
+    assert "test.otherwise" in Enum.map(Document.pipe_kinds(graph, "go"), &Plugins.key(&1))
 
     assert %{run: {PipeMenu, :run}} =
              Enum.find(PipeMenu.entries(), &(&1.key == "pipe_kind:test.otherwise"))

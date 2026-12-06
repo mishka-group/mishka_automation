@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
-  alias MishkaAutomation.{Defaults, PipeKind, Shapes}
+  alias MishkaAutomation.{Defaults, PipeKind, Plugins, Shapes}
   alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaCmsBuilder.Graph
 
@@ -96,7 +96,11 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       at_cap: stored["at_cap"] || "pipe",
       name: stored["label"],
       kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),
-      outcomes: Map.new(kinds, &{&1.info().key, worded(PipeKind.outcomes(&1, ctx), ctx)}),
+      outcomes:
+        Map.new(
+          kinds,
+          &{Plugins.key(&1), worded(PipeKind.outcomes(&1, ctx), ctx)}
+        ),
       settings_modules:
         for(info <- infos, info.settings, into: %{}, do: {info.key, info.settings})
     }

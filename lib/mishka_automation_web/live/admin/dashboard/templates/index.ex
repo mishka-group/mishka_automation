@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Template, Topics}
+  alias MishkaAutomation.{Plugins, Template, Topics}
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, Setup}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   defp first(context) do
     with [module | _rest] <- MishkaAutomation.Templates.Core.templates(),
-         {:ok, entry} <- Template.fetch(module.info().key, context) do
+         {:ok, entry} <- Template.fetch(Plugins.key(module), context) do
       entry
     else
       _none -> nil

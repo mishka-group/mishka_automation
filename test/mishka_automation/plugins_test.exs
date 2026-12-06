@@ -10,6 +10,21 @@ defmodule MishkaAutomation.Test.Plugins.ExtraGroupRules do
     do: {:reply, %{data | modules: modules ++ [Race, Majority, Tolerate]}}
 end
 
+defmodule MishkaAutomation.Test.Plugins.ReplaceJoinRules do
+  @moduledoc false
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.PluginsTest.StrictAll
+
+  def call(%{modules: modules} = data) do
+    new_modules =
+      modules
+      |> Enum.map(&if(Plugins.key(&1) == "all", do: StrictAll, else: &1))
+      |> Enum.reject(&(Plugins.key(&1) == "count"))
+
+    {:reply, %{data | modules: new_modules}}
+  end
+end
+
 defmodule MishkaAutomation.PluginsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
@@ -41,6 +56,16 @@ defmodule MishkaAutomation.PluginsTest do
 
     @impl true
     def unmet(_counts, _options), do: :failed
+  end
+
+  defmodule StrictAll do
+    use MishkaAutomation.JoinRule,
+      key: "all",
+      label: "Every branch, none open",
+      summary: "Waits for every branch and nothing still open."
+
+    @impl true
+    def met?(%{ok: ok, total: total, open: open}, _options), do: ok >= total and open == 0
   end
 
   defmodule Tolerate do
@@ -143,11 +168,20 @@ defmodule MishkaAutomation.PluginsTest do
     refute_received {[:mishka_automation, :repo, :query], ^ref, _, _}
   end
 
-  test "an extension's modes and rules come through their events, after the core's, never replacing one" do
+  test "a plugin replaces a core module by its key and drops another" do
+    :ok =
+      Installer.register!(MishkaAutomation.Test.Plugins.ReplaceJoinRules, "automation:join_rules")
+
+    assert {:ok, StrictAll} = Plugins.fetch(:join_rules, "all")
+    assert :error = Plugins.fetch(:join_rules, "count")
+    assert Enum.map(Plugins.infos(:join_rules), & &1.key) == ["all"]
+  end
+
+  test "an extension's modes and rules come through their events, after the core's" do
     for {kind, event, module} <- @events do
       :ok = Installer.register!(MishkaAutomation.Test.Plugins.ExtraGroupRules, event)
-      assert {:ok, ^module} = Plugins.fetch(kind, module.info().key)
-      assert List.last(Plugins.infos(kind)).key == module.info().key
+      assert {:ok, ^module} = Plugins.fetch(kind, Plugins.key(module))
+      assert List.last(Plugins.infos(kind)).key == Plugins.key(module)
     end
 
     assert {:ok, MishkaAutomation.GroupModes.Together} = Plugins.fetch(:group_modes, "together")

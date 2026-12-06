@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers
   alias MishkaAutomation.Triggers.{Defaults, Secret}
 
@@ -64,7 +65,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
 
   defp given(settings, %{action_type: :create, tenant: site_id}, module) do
     shipped =
-      case module.info().key do
+      case Plugins.key(module) do
         "schedule" ->
           %{
             "timezone" => Defaults.get("timezone", site_id),
@@ -96,7 +97,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   defp stringify(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 
   defp signed(changeset, module, %{"verify" => "none"}) do
-    case module.info().key == "webhook" and changeset.action.name in @people and
+    case Plugins.key(module) == "webhook" and changeset.action.name in @people and
            Defaults.get("signed", changeset.tenant) do
       true ->
         Changeset.add_error(changeset,
@@ -116,7 +117,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   defp signed(changeset, _module, _settings), do: changeset
 
   defp secret(changeset, module) do
-    case {module.info().key, Changeset.get_attribute(changeset, :secret)} do
+    case {Plugins.key(module), Changeset.get_attribute(changeset, :secret)} do
       {"webhook", nil} ->
         secret = Secret.new()
 
