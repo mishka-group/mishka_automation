@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
 
   use Ash.Resource.Actions.Implementation
 
+  @behaviour AshOban.ListTenants
+
   require Ash.Query
 
   @trimmed [:mishka_cms, :automation_journal, :trimmed]
@@ -54,8 +56,11 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
     end
   end
 
-  @doc "Every active site: the tenants the nightly trim runs for."
-  @spec list_tenants() :: [String.t()]
-  def list_tenants,
+  @doc """
+  Every active site: the tenants the nightly trims and the release of held runs run for
+  (`AshOban.ListTenants`).
+  """
+  @impl AshOban.ListTenants
+  def list_tenants(_opts),
     do: Enum.map(MishkaCmsCore.Runtime.States.SiteState.get_active_sites(), & &1.id)
 end

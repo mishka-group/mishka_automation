@@ -37,9 +37,8 @@ defmodule MishkaAutomation.RunEvent do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
-      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
-      # Track H
-      MishkaAutomation.Resources.Fragments.JournalTrim
+      MishkaAutomation.Resources.Fragments.JournalTrim,
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies
     ]
 
   @journal_kinds [

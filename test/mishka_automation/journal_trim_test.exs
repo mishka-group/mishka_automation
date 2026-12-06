@@ -44,6 +44,14 @@ defmodule MishkaAutomation.JournalTrimTest do
     |> published_workflow!(opts(ctx))
   end
 
+  test "the nightly trims run as jobs for every active site", _ctx do
+    AshOban.schedule(RunEvent, :trim)
+    AshOban.schedule(MishkaAutomation.Signal, :trim)
+
+    assert %{failure: 0, discard: 0} =
+             Oban.drain_queue(queue: :automation, with_safety: false, with_recursion: true)
+  end
+
   test "the nightly trim takes a site's journal lines older than its days, and the runs stay",
        ctx do
     workflow = published!(ctx)
