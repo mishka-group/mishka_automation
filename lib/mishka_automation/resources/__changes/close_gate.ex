@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.{FailureRules, JoinRules, Plugins, Signals}
+  alias MishkaAutomation.{FailureRule, JoinRule, Plugins, Signals}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -56,8 +56,8 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
       open: gate.branches_total - gate.branches_ok - gate.branches_failed
     }
 
-    failure = rule(:failure_rules, gate.on_failure, FailureRules.Fail, gate)
-    join = rule(:join_rules, gate.join, JoinRules.All, gate)
+    failure = rule(:failure_rules, gate.on_failure, FailureRule.Fail, gate)
+    join = rule(:join_rules, gate.join, JoinRule.All, gate)
     join_options = options(gate, "join")
 
     cond do

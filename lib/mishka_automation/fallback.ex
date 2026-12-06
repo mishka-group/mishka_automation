@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Fallback do
   for example "page the person on call, then wait for a reply": steps of its own step types and
   their edges.
 
-      defmodule MyExtension.Fallbacks.PageOnCall do
+      defmodule MyExtension.Fallback.PageOnCall do
         use MishkaAutomation.Fallback,
           key: "my_extension.page_on_call",
           label: "Page the person on call",
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Fallback do
   end
 end
 
-defmodule MishkaAutomation.Fallbacks.Pipe do
+defmodule MishkaAutomation.Fallback.Pipe do
   @moduledoc "The core fallback `pipe` (the default): the group's \"If it fails\" pipe; with none, the run fails with the group's error."
   use MishkaAutomation.Fallback,
     key: "pipe",
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Fallbacks.Pipe do
   def compile(group, context), do: Parts.stop(group, context)
 end
 
-defmodule MishkaAutomation.Fallbacks.CarryOn do
+defmodule MishkaAutomation.Fallback.CarryOn do
   @moduledoc "The core fallback `carry_on`: goes on along the group's normal pipes, handing the failure on."
   use MishkaAutomation.Fallback,
     key: "carry_on",
@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Fallbacks.CarryOn do
   end
 end
 
-defmodule MishkaAutomation.Fallbacks.Fail do
+defmodule MishkaAutomation.Fallback.Fail do
   @moduledoc "The core fallback `fail`: the run fails now, even when an \"If it fails\" pipe exists."
   use MishkaAutomation.Fallback,
     key: "fail",
@@ -98,7 +98,7 @@ defmodule MishkaAutomation.Fallbacks.Fail do
   def compile(group, context), do: Parts.stop(group, context)
 end
 
-defmodule MishkaAutomation.Fallbacks.Ask do
+defmodule MishkaAutomation.Fallback.Ask do
   @moduledoc """
   The core fallback `ask`: a card for a person (`MishkaAutomation.StepTypes.Recover`): **Try
   again**, **Carry on**, or **Stop the run**. By default the publishers of the workflow's project
@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Fallbacks.Ask do
   @impl true
   def compile(group, context) do
     stop = Parts.stop(group, context)
-    carry = MishkaAutomation.Fallbacks.CarryOn.compile(group, context)
+    carry = MishkaAutomation.Fallback.CarryOn.compile(group, context)
 
     ask =
       group

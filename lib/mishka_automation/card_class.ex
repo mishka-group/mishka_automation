@@ -9,7 +9,7 @@ defmodule MishkaAutomation.CardClass do
   extension adds its own on `"automation:card_classes"` (`MishkaAutomation.Plugins`), and its
   classes are asked before the core's.
 
-      defmodule MyExtension.CardClasses.Payment do
+      defmodule MyExtension.CardClass.Payment do
         use MishkaAutomation.CardClass,
           key: "my_extension.payment",
           label: "Payment",
@@ -81,7 +81,7 @@ defmodule MishkaAutomation.CardClass do
   def fetch(key) do
     case Plugins.fetch(:card_classes, key) do
       {:ok, module} -> module
-      :error -> MishkaAutomation.CardClasses.Out
+      :error -> MishkaAutomation.CardClass.Out
     end
   end
 
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.CardClass do
   def effect_in?(after_steps, effects), do: Enum.any?(after_steps, &(&1.effect in effects))
 end
 
-defmodule MishkaAutomation.CardClasses.Ask do
+defmodule MishkaAutomation.CardClass.Ask do
   @moduledoc "The core card class `ask`: a question to a person, with options to pick from."
   use MishkaAutomation.CardClass,
     key: "ask",
@@ -109,7 +109,7 @@ defmodule MishkaAutomation.CardClasses.Ask do
   def claims?(_facts), do: false
 end
 
-defmodule MishkaAutomation.CardClasses.Risk do
+defmodule MishkaAutomation.CardClass.Risk do
   @moduledoc "The core card class `risk`: what follows cannot be taken back."
   use MishkaAutomation.CardClass,
     key: "risk",
@@ -125,7 +125,7 @@ defmodule MishkaAutomation.CardClasses.Risk do
   def claims?(_facts), do: false
 end
 
-defmodule MishkaAutomation.CardClasses.Out do
+defmodule MishkaAutomation.CardClass.Out do
   @moduledoc "The core card class `out`: what follows reaches another system."
   use MishkaAutomation.CardClass,
     key: "out",
@@ -140,7 +140,7 @@ defmodule MishkaAutomation.CardClasses.Out do
   def claims?(_facts), do: false
 end
 
-defmodule MishkaAutomation.CardClasses.Pub do
+defmodule MishkaAutomation.CardClass.Pub do
   @moduledoc "The core card class `pub`: what follows makes something public."
   use MishkaAutomation.CardClass,
     key: "pub",

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.JoinRule do
   gate's row lock (`MishkaAutomation.Resources.Changes.CloseGate`). The core's are `all` and
   `count`; an extension adds its own on `"automation:join_rules"` (`MishkaAutomation.Plugins`).
 
-      defmodule MyExtension.JoinRules.Majority do
+      defmodule MyExtension.JoinRule.Majority do
         use MishkaAutomation.JoinRule,
           key: "my_extension.majority",
           label: "More than half",
@@ -51,7 +51,7 @@ defmodule MishkaAutomation.JoinRule do
   end
 end
 
-defmodule MishkaAutomation.JoinRules.All do
+defmodule MishkaAutomation.JoinRule.All do
   @moduledoc "The core join rule `all` (the default): the group is done when every branch succeeded."
   use MishkaAutomation.JoinRule,
     key: "all",
@@ -62,7 +62,7 @@ defmodule MishkaAutomation.JoinRules.All do
   def met?(%{ok: ok, total: total}, _options), do: ok >= total
 end
 
-defmodule MishkaAutomation.JoinRules.Count do
+defmodule MishkaAutomation.JoinRule.Count do
   @moduledoc """
   The core join rule `count`: the group is done when `needed` branches **succeeded** (the
   join's `count`, owner 2026-12-01); the branches still running are then skipped. When every

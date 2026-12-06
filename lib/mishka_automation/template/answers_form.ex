@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.AnswersForm do
+defmodule MishkaAutomation.Template.AnswersForm do
   @moduledoc """
   "A few questions", step 3 of the Templates page's setup (#34): a template's questions as one
   gervaz form, drawn from its guarded_struct the way a step's settings are
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Templates.AnswersForm do
 
         field :answers, :key_map do
           live_errors true
-          options fn state -> MishkaAutomation.Templates.AnswersForm.keys(state.defaults) end
+          options fn state -> MishkaAutomation.Template.AnswersForm.keys(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A few questions") end
@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Templates.AnswersForm do
       end
 
       hooks do
-        on_validate &MishkaAutomation.Templates.AnswersForm.changed/2
+        on_validate &MishkaAutomation.Template.AnswersForm.changed/2
       end
 
       submit do
@@ -76,8 +76,8 @@ defmodule MishkaAutomation.Templates.AnswersForm do
       description "Checks the answers to a template's questions; nothing is saved."
       accept [:template, :site_id, :answers]
 
-      validate MishkaAutomation.Templates.AnswersForm.Answers
-      manual MishkaAutomation.Templates.AnswersForm.Checked
+      validate MishkaAutomation.Template.AnswersForm.Answers
+      manual MishkaAutomation.Template.AnswersForm.Checked
     end
   end
 

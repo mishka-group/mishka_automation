@@ -6,16 +6,16 @@ defmodule MishkaAutomation.Template do
   @moduledoc """
   A ready workflow a person starts from on the Templates page (#34): its name, the group and
   source its card shows, the questions it asks, what it needs, and the draft it makes from the
-  answers. The core's are in `MishkaAutomation.Templates.Core`; an extension adds its own on
+  answers. The core's are in `MishkaAutomation.Template.Core`; an extension adds its own on
   `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), the way it adds a
   step type:
 
-      defmodule MyExtension.Templates.SharePost do
+      defmodule MyExtension.Template.SharePost do
         use MishkaAutomation.Template,
           key: "my_extension.share_post",
           label: "Share a published post",
           summary: "When a post goes live, sends it to your channels after one approval.",
-          settings: MyExtension.Templates.SharePost.Questions,
+          settings: MyExtension.Template.SharePost.Questions,
           group: "Content",
           source: "My extension",
           icon: "send",
@@ -41,9 +41,9 @@ defmodule MishkaAutomation.Template do
 
   `settings` is the guarded_struct of its questions, or nil for a template that asks none. Every
   field has a default, so a card's steps are drawn from `draft/1` of the defaults. Its fields are
-  drawn as one gervaz form (`MishkaAutomation.Templates.AnswersForm`) the way a step's settings
+  drawn as one gervaz form (`MishkaAutomation.Template.AnswersForm`) the way a step's settings
   are: an optional `setup_keys/1`, given `%{site_id:, actor:}`, names the keys itself, so a
-  question offers the site's people or connections (`MishkaAutomation.Templates.Questions`).
+  question offers the site's people or connections (`MishkaAutomation.Template.Questions`).
 
   `draft/1` is given the built answers and returns the Builder's draft
   (`MishkaAutomation.Workflow.Draft`) with the answers put where they belong: who answers its
@@ -55,9 +55,9 @@ defmodule MishkaAutomation.Template do
   (connected when that OTP application is loaded).
 
   The rest of this module is the gallery the Templates page reads: every template in the one shape
-  `MishkaAutomation.Templates.Entry` says, whatever it came from:
+  `MishkaAutomation.Template.Entry` says, whatever it came from:
 
-    * a template module: the core's (`MishkaAutomation.Templates.Core`) and every extension's on
+    * a template module: the core's (`MishkaAutomation.Template.Core`) and every extension's on
       `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), found without a
       query;
     * a template a person saved from a workflow (`MishkaAutomation.SavedTemplate`), of the site or
@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Template do
   require Logger
 
   alias MishkaAutomation.{Plugins, SavedTemplate, StepTypes}
-  alias MishkaAutomation.Templates.{Entry, Questions}
+  alias MishkaAutomation.Template.{Entry, Questions}
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   @listed [:mishka_cms, :automation_templates, :listed]

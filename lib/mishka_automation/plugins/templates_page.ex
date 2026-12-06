@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Plugins.TemplatesPage do
       stage (`MishkaAutomation.Features.on?(:assistant)`).
     * `:setup_step`: none of its own. Another extension's part is drawn in the setup panel under
       the body of the step its `area` names (`"pick"`, `"connect"`, `"fill"` or `"try"`; `"pick"`
-      when empty), given the chosen template (`MishkaAutomation.Templates.Entry`) as `record`.
+      when empty), given the chosen template (`MishkaAutomation.Template.Entry`) as `record`.
 
   The context of every part is `%{actor:, site_id:}`.
   """

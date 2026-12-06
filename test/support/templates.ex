@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Test.Templates.Ping do
   A template of a test extension: by hand, ask who it names, then wait a second. It asks for the
   approver and a note, and needs a connection named "Probe API".
   """
-  alias MishkaAutomation.Templates.Questions
+  alias MishkaAutomation.Template.Questions
 
   defmodule Asks do
     @moduledoc false

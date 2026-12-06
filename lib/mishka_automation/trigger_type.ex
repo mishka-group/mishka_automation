@@ -9,12 +9,12 @@ defmodule MishkaAutomation.TriggerType do
   `"automation:trigger_types"` (`MishkaAutomation.Plugins`), and the Triggers tab, its form and
   the Settings page draw it from this module alone.
 
-      defmodule MyExtension.TriggerTypes.Inbox do
+      defmodule MyExtension.TriggerType.Inbox do
         use MishkaAutomation.TriggerType,
           key: "my_extension.inbox",
           label: "A new email",
           summary: "An email reaches the inbox.",
-          settings: MyExtension.TriggerTypes.Inbox.Settings,
+          settings: MyExtension.TriggerType.Inbox.Settings,
           icon: "chat",
           started_by: :source,
           source: "inbox",
@@ -81,7 +81,7 @@ defmodule MishkaAutomation.TriggerType do
   end
 end
 
-defmodule MishkaAutomation.TriggerTypes.Manual do
+defmodule MishkaAutomation.TriggerType.Manual do
   @moduledoc "The core trigger type `manual`: a person presses Run now. It never fires by itself."
   use MishkaAutomation.TriggerType,
     key: "manual",
@@ -100,7 +100,7 @@ defmodule MishkaAutomation.TriggerTypes.Manual do
   def code(_settings, _context), do: gettext("Run now, in the admin")
 end
 
-defmodule MishkaAutomation.TriggerTypes.Schedule do
+defmodule MishkaAutomation.TriggerType.Schedule do
   @moduledoc """
   The core trigger type `schedule`: a cron line in a time zone (`MishkaAutomation.Workflow.Trigger.Schedule`),
   fired by `MishkaAutomation.Trigger`'s `:tick` (`MishkaAutomation.Triggers.Clock`), with what to
@@ -176,7 +176,7 @@ defmodule MishkaAutomation.TriggerTypes.Schedule do
   def next_at(_settings, _from), do: nil
 end
 
-defmodule MishkaAutomation.TriggerTypes.Webhook do
+defmodule MishkaAutomation.TriggerType.Webhook do
   @moduledoc """
   The core trigger type `webhook`: another service calls the trigger's own address,
   `/webhooks/automation/<id>/<token>` (`MishkaAutomationWeb.WebhookController`). Its secret is
@@ -208,7 +208,7 @@ defmodule MishkaAutomation.TriggerTypes.Webhook do
   def code(_settings, _context), do: "/webhooks/automation/<id>/<token>"
 end
 
-defmodule MishkaAutomation.TriggerTypes.Event do
+defmodule MishkaAutomation.TriggerType.Event do
   @moduledoc """
   The core trigger type `event`: a CMS event (`MishkaAutomation.Triggers.Events`), such as a post
   being published, when its "Only when" holds (`MishkaAutomation.Triggers.OnlyWhen`).
@@ -246,7 +246,7 @@ defmodule MishkaAutomation.TriggerTypes.Event do
   def code(_settings, _context), do: ""
 end
 
-defmodule MishkaAutomation.TriggerTypes.Signal do
+defmodule MishkaAutomation.TriggerType.Signal do
   @moduledoc """
   The core trigger type `signal`: a named signal another workflow or an extension sends with
   `MishkaAutomation.Triggers.signal/4` (`MishkaAutomation.signal/4`).

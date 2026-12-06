@@ -163,6 +163,6 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert wait.card_class == "test.payment"
     assert CardClass.fetch("test.payment") == Payment
-    assert CardClass.fetch("gone") == MishkaAutomation.CardClasses.Out
+    assert CardClass.fetch("gone") == MishkaAutomation.CardClass.Out
   end
 end

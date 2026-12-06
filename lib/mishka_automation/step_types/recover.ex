@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.StepTypes.Recover do
   @moduledoc """
-  The card a failed group's `ask` fallback stops on (`MishkaAutomation.Fallbacks.Ask`): a person
+  The card a failed group's `ask` fallback stops on (`MishkaAutomation.Fallback.Ask`): a person
   answers `again` (the group runs again), `carry_on` (the run goes on, handing the failure on)
   or `stop` (the run fails with the person's note). Nobody answering in time fails the run.
   """

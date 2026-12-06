@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.Questions do
+defmodule MishkaAutomation.Template.Questions do
   @moduledoc """
   The questions templates share (#34, "Questions of step 3"), so every template asks them the same
   way and puts the answer in the same place:
@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Templates.Questions do
   (`error/1`), and lists the connections a draft names (`connections/1`), so a template saved
   from a workflow asks to connect them.
 
-  `MishkaAutomation.Templates.Questions.Saved` is the questions of a template a person saved: the
+  `MishkaAutomation.Template.Questions.Saved` is the questions of a template a person saved: the
   approver only, asked when its maker chose so.
   """
 

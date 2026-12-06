@@ -29,7 +29,7 @@ defmodule MishkaAutomation.PluginsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.PipeKinds
+  alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Workflow.{Draft, Parts}
   alias MishkaCmsCore.Test.Installer
@@ -130,18 +130,18 @@ defmodule MishkaAutomation.PluginsTest do
       back = %{back?: true, outcomes: ["approved", "rejected", "error"], failures: ["error"]}
       forward = %{back | back?: false}
 
-      assert PipeKinds.Loop.offered?(%{}, back)
-      refute PipeKinds.Loop.offered?(%{}, forward)
+      assert PipeKind.Loop.offered?(%{}, back)
+      refute PipeKind.Loop.offered?(%{}, forward)
 
-      for kind <- [PipeKinds.Always, PipeKinds.Condition, PipeKinds.Success, PipeKinds.Failure] do
+      for kind <- [PipeKind.Always, PipeKind.Condition, PipeKind.Success, PipeKind.Failure] do
         assert kind.offered?(%{}, forward)
         refute kind.offered?(%{}, back)
       end
     end
 
     test "the success path needs a good outcome to follow" do
-      refute PipeKinds.Success.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
-      assert PipeKinds.Failure.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
+      refute PipeKind.Success.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
+      assert PipeKind.Failure.offered?(%{}, %{outcomes: ["error"], failures: ["error"]})
     end
 
     test "a pipe is always unless it says, and its kind is a key" do
@@ -159,10 +159,10 @@ defmodule MishkaAutomation.PluginsTest do
     counts = %{total: 5, needed: 2, ok: 2, failed: 1, open: 2}
 
     for _ <- 1..1000 do
-      assert MishkaAutomation.JoinRules.All.met?(counts, %{}) == false
-      assert MishkaAutomation.JoinRules.Count.met?(counts, %{}) == true
-      assert MishkaAutomation.FailureRules.Fail.on_failed(counts, %{}) == :close
-      assert MishkaAutomation.FailureRules.Continue.on_failed(counts, %{}) == :open
+      assert MishkaAutomation.JoinRule.All.met?(counts, %{}) == false
+      assert MishkaAutomation.JoinRule.Count.met?(counts, %{}) == true
+      assert MishkaAutomation.FailureRule.Fail.on_failed(counts, %{}) == :close
+      assert MishkaAutomation.FailureRule.Continue.on_failed(counts, %{}) == :open
     end
 
     refute_received {[:mishka_automation, :repo, :query], ^ref, _, _}
@@ -184,7 +184,7 @@ defmodule MishkaAutomation.PluginsTest do
       assert List.last(Plugins.infos(kind)).key == Plugins.key(module)
     end
 
-    assert {:ok, MishkaAutomation.GroupModes.Together} = Plugins.fetch(:group_modes, "together")
+    assert {:ok, MishkaAutomation.GroupMode.Together} = Plugins.fetch(:group_modes, "together")
 
     assert {:ok, attrs} = Draft.compile(draft("test.race"))
     assert Enum.map(attrs["steps"], & &1["id"]) == ["share__together", "a", "b", "share__join"]

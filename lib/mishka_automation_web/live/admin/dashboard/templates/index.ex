@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   end
 
   defp first(context) do
-    with [module | _rest] <- MishkaAutomation.Templates.Core.templates(),
+    with [module | _rest] <- MishkaAutomation.Template.Core.templates(),
          {:ok, entry} <- Template.fetch(Plugins.key(module), context) do
       entry
     else

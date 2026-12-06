@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def module(key) do
     case Triggers.type(key) do
       {:ok, module} -> module
-      :error -> MishkaAutomation.TriggerTypes.Manual
+      :error -> MishkaAutomation.TriggerType.Manual
     end
   end
 

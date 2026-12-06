@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.CheckAddresses do
+defmodule MishkaAutomation.Template.CheckAddresses do
   @moduledoc """
   "Check a list of addresses": started by hand with a list of web addresses, it checks each one
   (a group that runs for each item, its health check reading the address from the item's

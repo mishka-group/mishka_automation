@@ -135,7 +135,7 @@ defmodule MishkaAutomation.Triggers do
   defp type_or_manual(key) do
     case type(key) do
       {:ok, module} -> {:ok, module}
-      :error -> {:ok, MishkaAutomation.TriggerTypes.Manual}
+      :error -> {:ok, MishkaAutomation.TriggerType.Manual}
     end
   end
 

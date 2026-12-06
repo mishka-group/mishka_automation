@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.CallAfterApproval do
+defmodule MishkaAutomation.Template.CallAfterApproval do
   @moduledoc """
   "Call a service after one approval": started by hand with a message, it asks a person, and once
   they approve it sends the message to another service. The service signs in through the site's
@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Templates.CallAfterApproval do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Templates.Questions
+  alias MishkaAutomation.Template.Questions
 
   @doc "The name of the connection it calls the service with."
   @spec connection() :: String.t()

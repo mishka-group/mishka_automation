@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Defaults, PipeKind, Plugins, StepTypes}
-  alias MishkaAutomation.PipeKinds.{Always, Loop}
+  alias MishkaAutomation.PipeKind.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}

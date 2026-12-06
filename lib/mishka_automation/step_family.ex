@@ -9,7 +9,7 @@ defmodule MishkaAutomation.StepFamily do
   an extension adds its own on `"automation:step_families"` (`MishkaAutomation.Plugins`), for
   example "SEO" holding its `seo.*` step types:
 
-      defmodule MyExtension.StepFamilies.Seo do
+      defmodule MyExtension.StepFamily.Seo do
         use MishkaAutomation.StepFamily,
           key: "my_extension.seo",
           label: "SEO",
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.StepFamily do
   end
 end
 
-defmodule MishkaAutomation.StepFamilies.Triggers do
+defmodule MishkaAutomation.StepFamily.Triggers do
   @moduledoc "The core step family `triggers`: what starts a run. It holds the step types whose kind is a trigger's."
   use MishkaAutomation.StepFamily,
     key: "triggers",
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.StepFamilies.Triggers do
   def member?(_info), do: false
 end
 
-defmodule MishkaAutomation.StepFamilies.Ai do
+defmodule MishkaAutomation.StepFamily.Ai do
   @moduledoc "The core step family `ai`: steps a model or an agent does."
   use MishkaAutomation.StepFamily,
     key: "ai",
@@ -69,7 +69,7 @@ defmodule MishkaAutomation.StepFamilies.Ai do
   def member?(%{kind: kind}), do: kind in [:ai, :agent]
 end
 
-defmodule MishkaAutomation.StepFamilies.Logic do
+defmodule MishkaAutomation.StepFamily.Logic do
   @moduledoc """
   The core step family `logic`: conditions, waits and the steps that split and join a run. The
   steps a group's rules make for it (`caught`, `recover`) are not offered.
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.StepFamilies.Logic do
   def member?(%{kind: kind}), do: kind in [:branch, :auto]
 end
 
-defmodule MishkaAutomation.StepFamilies.Actions do
+defmodule MishkaAutomation.StepFamily.Actions do
   @moduledoc "The core step family `actions`: steps that reach another system or the CMS."
   use MishkaAutomation.StepFamily,
     key: "actions",
@@ -99,7 +99,7 @@ defmodule MishkaAutomation.StepFamilies.Actions do
   def member?(%{kind: kind}), do: kind == :tool
 end
 
-defmodule MishkaAutomation.StepFamilies.People do
+defmodule MishkaAutomation.StepFamily.People do
   @moduledoc "The core step family `people`: a person decides, or a check stops a bad result."
   use MishkaAutomation.StepFamily,
     key: "people",

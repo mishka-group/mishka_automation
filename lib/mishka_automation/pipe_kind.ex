@@ -14,7 +14,7 @@ defmodule MishkaAutomation.PipeKind do
   on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as "Otherwise" or "On timeout",
   with one hook and one module:
 
-      defmodule MyExtension.PipeKinds.Otherwise do
+      defmodule MyExtension.PipeKind.Otherwise do
         use MishkaAutomation.PipeKind,
           key: "my_extension.otherwise",
           label: "Otherwise",
@@ -281,7 +281,7 @@ defmodule MishkaAutomation.PipeKind do
   end
 end
 
-defmodule MishkaAutomation.PipeKinds.Always do
+defmodule MishkaAutomation.PipeKind.Always do
   @moduledoc "The core pipe kind `always` (the default): a run always takes it."
   use MishkaAutomation.PipeKind,
     key: "always",
@@ -300,7 +300,7 @@ defmodule MishkaAutomation.PipeKinds.Always do
   def badge(_pipe, _ctx), do: nil
 end
 
-defmodule MishkaAutomation.PipeKinds.Condition do
+defmodule MishkaAutomation.PipeKind.Condition do
   @moduledoc """
   The core pipe kind `condition`: a run takes it when its condition holds. It keeps the
   condition the pipe already had, or takes `params["condition"]` (a condition map, or `nil` to
@@ -341,7 +341,7 @@ defmodule MishkaAutomation.PipeKinds.Condition do
   def badge(_pipe, _ctx), do: gettext("No condition yet")
 end
 
-defmodule MishkaAutomation.PipeKinds.Success do
+defmodule MishkaAutomation.PipeKind.Success do
   @moduledoc """
   The core pipe kind `success`: a run takes it when its group's last step ends with one of its
   good outcomes (any outcome that is not one of its step type's failures), the first one unless
@@ -373,7 +373,7 @@ defmodule MishkaAutomation.PipeKinds.Success do
   def badge(pipe, ctx), do: PipeKind.words(pipe["on"], Map.get(ctx, :labels, %{}))
 end
 
-defmodule MishkaAutomation.PipeKinds.Failure do
+defmodule MishkaAutomation.PipeKind.Failure do
   @moduledoc """
   The core pipe kind `failure`: a run takes it when its group's last step fails (`error`) or ends
   with one of its step type's failures (`rejected`, `timed_out`); the step type's own first one
@@ -405,7 +405,7 @@ defmodule MishkaAutomation.PipeKinds.Failure do
   def badge(pipe, ctx), do: PipeKind.words(pipe["on"] || "error", Map.get(ctx, :labels, %{}))
 end
 
-defmodule MishkaAutomation.PipeKinds.Loop do
+defmodule MishkaAutomation.PipeKind.Loop do
   @moduledoc """
   The core pipe kind `loop`: a pipe back to a group a run already passed, taken at most
   `max_visits` times (`params["max_visits"]`, else the pipe's, else the app's default); when its

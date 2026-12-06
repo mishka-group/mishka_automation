@@ -8,7 +8,7 @@ defmodule MishkaAutomation.FailureRule do
   `continue` ("Carry on"); an extension adds its own on `"automation:failure_rules"`
   (`MishkaAutomation.Plugins`).
 
-      defmodule MyExtension.FailureRules.Tolerate do
+      defmodule MyExtension.FailureRule.Tolerate do
         use MishkaAutomation.FailureRule,
           key: "my_extension.tolerate",
           label: "Tolerate one",
@@ -42,7 +42,7 @@ defmodule MishkaAutomation.FailureRule do
   end
 end
 
-defmodule MishkaAutomation.FailureRules.Fail do
+defmodule MishkaAutomation.FailureRule.Fail do
   @moduledoc "The core failure rule `fail` (the default, shown as \"Stop\"): one failure fails the group at once."
   use MishkaAutomation.FailureRule,
     key: "fail",
@@ -54,7 +54,7 @@ defmodule MishkaAutomation.FailureRules.Fail do
   def on_failed(_counts, _options), do: :close
 end
 
-defmodule MishkaAutomation.FailureRules.Continue do
+defmodule MishkaAutomation.FailureRule.Continue do
   @moduledoc "The core failure rule `continue` (\"Carry on\"): a failure is noted and handed on; the group does not fail for it."
   use MishkaAutomation.FailureRule,
     key: "continue",

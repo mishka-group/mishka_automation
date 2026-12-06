@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Plugins do
   | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
-  | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Templates.Core.templates/0` |
+  | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Plugins do
           new_modules =
             modules
             |> Enum.reject(&(MishkaAutomation.Plugins.key(&1) == "count"))
-            |> Kernel.++([MyExtension.JoinRules.Majority])
+            |> Kernel.++([MyExtension.JoinRule.Majority])
 
           {:reply, %{data | modules: new_modules}}
         end
@@ -47,59 +47,56 @@ defmodule MishkaAutomation.Plugins do
   draws its choice and its form from `infos/1` alone.
   """
 
-  alias MishkaAutomation.{CardClass, CardClasses}
-  alias MishkaAutomation.{ConnectionKind, ConnectionKinds}
-  alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
-  alias MishkaAutomation.{JoinRule, JoinRules, PipeKind, PipeKinds, StepFamilies, StepFamily}
-  alias MishkaAutomation.{Template, Templates, TriggerType, TriggerTypes}
+  alias MishkaAutomation.{CardClass, ConnectionKind, FailureRule, Fallback, GroupMode}
+  alias MishkaAutomation.{JoinRule, PipeKind, StepFamily, Template, TriggerType}
 
   @kinds %{
     group_modes: %{
       event: "automation:group_modes",
       behaviour: GroupMode,
-      core: [GroupModes.InOrder, GroupModes.Together, GroupModes.ForEach]
+      core: [GroupMode.InOrder, GroupMode.Together, GroupMode.ForEach]
     },
     join_rules: %{
       event: "automation:join_rules",
       behaviour: JoinRule,
-      core: [JoinRules.All, JoinRules.Count]
+      core: [JoinRule.All, JoinRule.Count]
     },
     failure_rules: %{
       event: "automation:failure_rules",
       behaviour: FailureRule,
-      core: [FailureRules.Fail, FailureRules.Continue]
+      core: [FailureRule.Fail, FailureRule.Continue]
     },
     fallbacks: %{
       event: "automation:fallbacks",
       behaviour: Fallback,
-      core: [Fallbacks.Pipe, Fallbacks.CarryOn, Fallbacks.Fail, Fallbacks.Ask]
+      core: [Fallback.Pipe, Fallback.CarryOn, Fallback.Fail, Fallback.Ask]
     },
     step_families: %{
       event: "automation:step_families",
       behaviour: StepFamily,
       core: [
-        StepFamilies.Triggers,
-        StepFamilies.Ai,
-        StepFamilies.Logic,
-        StepFamilies.Actions,
-        StepFamilies.People
+        StepFamily.Triggers,
+        StepFamily.Ai,
+        StepFamily.Logic,
+        StepFamily.Actions,
+        StepFamily.People
       ]
     },
     # Track D
     card_classes: %{
       event: "automation:card_classes",
       behaviour: CardClass,
-      core: [CardClasses.Ask, CardClasses.Risk, CardClasses.Out, CardClasses.Pub]
+      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub]
     },
     # Track I
     connection_kinds: %{
       event: "automation:connection_kinds",
       behaviour: ConnectionKind,
       core: [
-        ConnectionKinds.ApiKey,
-        ConnectionKinds.Bearer,
-        ConnectionKinds.Basic,
-        ConnectionKinds.WebhookSecret
+        ConnectionKind.ApiKey,
+        ConnectionKind.Bearer,
+        ConnectionKind.Basic,
+        ConnectionKind.WebhookSecret
       ]
     },
     # Track E
@@ -107,28 +104,28 @@ defmodule MishkaAutomation.Plugins do
       event: "automation:trigger_types",
       behaviour: TriggerType,
       core: [
-        TriggerTypes.Manual,
-        TriggerTypes.Schedule,
-        TriggerTypes.Webhook,
-        TriggerTypes.Event,
-        TriggerTypes.Signal
+        TriggerType.Manual,
+        TriggerType.Schedule,
+        TriggerType.Webhook,
+        TriggerType.Event,
+        TriggerType.Signal
       ]
     },
     # Track F
     templates: %{
       event: "automation:templates",
       behaviour: Template,
-      core: Templates.Core.templates()
+      core: Template.Core.templates()
     },
     pipe_kinds: %{
       event: "automation:pipe_kinds",
       behaviour: PipeKind,
       core: [
-        PipeKinds.Always,
-        PipeKinds.Condition,
-        PipeKinds.Success,
-        PipeKinds.Failure,
-        PipeKinds.Loop
+        PipeKind.Always,
+        PipeKind.Condition,
+        PipeKind.Success,
+        PipeKind.Failure,
+        PipeKind.Loop
       ]
     }
   }

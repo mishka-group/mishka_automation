@@ -8,7 +8,7 @@ defmodule MishkaAutomation.ConnectionKind do
   token, a name and a password, a webhook secret. An extension adds its own on
   `"automation:connection_kinds"` (`MishkaAutomation.Plugins`), the way it adds a group rule:
 
-      defmodule MyExtension.ConnectionKinds.Signed do
+      defmodule MyExtension.ConnectionKind.Signed do
         use MishkaAutomation.ConnectionKind,
           key: "my_extension.signed",
           label: "A signed request",
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.ConnectionKind do
   end
 end
 
-defmodule MishkaAutomation.ConnectionKinds.ApiKey do
+defmodule MishkaAutomation.ConnectionKind.ApiKey do
   @moduledoc "The core connection kind `api_key`: the secret in a header of each request, `X-Api-Key` unless another is named."
 
   defmodule Settings do
@@ -99,7 +99,7 @@ defmodule MishkaAutomation.ConnectionKinds.ApiKey do
   def headers(%{header: header}, secret), do: %{header => secret}
 end
 
-defmodule MishkaAutomation.ConnectionKinds.Bearer do
+defmodule MishkaAutomation.ConnectionKind.Bearer do
   @moduledoc "The core connection kind `bearer`: the secret after the word Bearer in `Authorization`."
   use MishkaAutomation.ConnectionKind,
     key: "bearer",
@@ -111,7 +111,7 @@ defmodule MishkaAutomation.ConnectionKinds.Bearer do
   def headers(_settings, secret), do: %{"authorization" => "Bearer " <> secret}
 end
 
-defmodule MishkaAutomation.ConnectionKinds.Basic do
+defmodule MishkaAutomation.ConnectionKind.Basic do
   @moduledoc "The core connection kind `basic`: a name and a password, as HTTP Basic sign-in."
 
   defmodule Settings do
@@ -137,7 +137,7 @@ defmodule MishkaAutomation.ConnectionKinds.Basic do
     do: %{"authorization" => "Basic " <> Base.encode64(user <> ":" <> secret)}
 end
 
-defmodule MishkaAutomation.ConnectionKinds.WebhookSecret do
+defmodule MishkaAutomation.ConnectionKind.WebhookSecret do
   @moduledoc """
   The core connection kind `webhook_secret`: the other side signs what it sends and the signature
   is checked with it. It is never sent, so it needs no hosts and no step picks it.

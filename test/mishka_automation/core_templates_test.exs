@@ -54,7 +54,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   end
 
   test "every core template builds, publishes and lists its steps", ctx do
-    for module <- MishkaAutomation.Templates.Core.templates() do
+    for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
       workflow = make(ctx, key, %{})
       assert workflow.draft_problems == [], "#{key}: #{inspect(workflow.draft_problems)}"
@@ -95,7 +95,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     workflow = make(ctx, "call_after_approval", %{"path" => "/hooks/in"})
 
     assert [%{kind: :connection, name: "The service"}] =
-             MishkaAutomation.Templates.CallAfterApproval.info().needs
+             MishkaAutomation.Template.CallAfterApproval.info().needs
 
     call = Enum.find(workflow.draft["steps"], &(&1["id"] == "call"))
     assert call["settings"]["connection"] == "The service"
@@ -116,7 +116,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     end)
 
     workflow = make(ctx, "check_addresses")
-    assert MishkaAutomation.Templates.CheckAddresses.info().settings == nil
+    assert MishkaAutomation.Template.CheckAddresses.info().settings == nil
 
     {run, _steps} =
       try!(ctx, workflow, %{"addresses" => [%{"address" => @public}, %{"address" => @other}]})

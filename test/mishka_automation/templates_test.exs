@@ -8,7 +8,7 @@ defmodule MishkaAutomation.TemplatesTest do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Template
-  alias MishkaAutomation.Templates.{Core, Entry}
+  alias MishkaAutomation.Template.{Core, Entry}
   alias MishkaCmsCore.Test.Installer
 
   @area "admin:dashboard:automation:workflow"
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.TemplatesTest do
     assert entry.group == Template.saved_group()
     assert entry.source == "Saved by you"
     assert [%{kind: :connection, name: "Home API"}] = entry.needs
-    assert entry.questions == MishkaAutomation.Templates.Questions.Saved
+    assert entry.questions == MishkaAutomation.Template.Questions.Saved
 
     assert [] ==
              %{actor: ctx.stranger, site_id: ctx.other.id}

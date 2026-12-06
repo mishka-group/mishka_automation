@@ -11,7 +11,7 @@ defmodule MishkaAutomation.GroupMode do
   `MishkaAutomation.Workflow.Parts`. A mode makes only steps of registered step types, so the
   engine needs no change for it.
 
-      defmodule MyExtension.GroupModes.Pairs do
+      defmodule MyExtension.GroupMode.Pairs do
         use MishkaAutomation.GroupMode,
           key: "my_extension.pairs",
           label: "Two by two",
@@ -53,7 +53,7 @@ defmodule MishkaAutomation.GroupMode do
   end
 end
 
-defmodule MishkaAutomation.GroupModes.InOrder do
+defmodule MishkaAutomation.GroupMode.InOrder do
   @moduledoc "The core group mode `in_order` (the default): the members one after the other."
   use MishkaAutomation.GroupMode,
     key: "in_order",
@@ -66,7 +66,7 @@ defmodule MishkaAutomation.GroupModes.InOrder do
   def compile(group, members, _context), do: Parts.in_order(group, members)
 end
 
-defmodule MishkaAutomation.GroupModes.Together do
+defmodule MishkaAutomation.GroupMode.Together do
   @moduledoc "The core group mode `together`: every member at once; a join waits for them."
   use MishkaAutomation.GroupMode,
     key: "together",
@@ -79,7 +79,7 @@ defmodule MishkaAutomation.GroupModes.Together do
   def compile(group, members, %{rules: rules}), do: Parts.together(group, members, rules)
 end
 
-defmodule MishkaAutomation.GroupModes.ForEach do
+defmodule MishkaAutomation.GroupMode.ForEach do
   @moduledoc "The core group mode `for_each`: the members as a chain, once per item of the list at `rules.items`."
   use MishkaAutomation.GroupMode,
     key: "for_each",

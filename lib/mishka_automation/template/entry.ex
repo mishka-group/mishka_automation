@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.Entry do
+defmodule MishkaAutomation.Template.Entry do
   @moduledoc """
   One template as the Templates page (#34) reads it, whatever it came from
   (`MishkaAutomation.Template`): what its card shows, its questions, what it needs, and the steps
@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Templates.Entry do
 
   alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Template
-  alias MishkaAutomation.Templates.Questions
+  alias MishkaAutomation.Template.Questions
 
   @enforce_keys [:key, :name, :origin]
   defstruct [

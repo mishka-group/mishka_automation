@@ -37,7 +37,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.{PipeKind, PipeKinds, Plugins}
+  alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Plugins.PipeMenu
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Document
@@ -184,25 +184,25 @@ defmodule MishkaAutomation.PipeKindsTest do
     }
 
     test "success follows the first good outcome, or the one chosen, and says it" do
-      assert {:ok, %{on: "approved"}} = PipeKinds.Success.apply(%{}, %{}, @approval)
+      assert {:ok, %{on: "approved"}} = PipeKind.Success.apply(%{}, %{}, @approval)
 
       assert {:ok, %{on: "changes"}} =
-               PipeKinds.Success.apply(%{}, %{"on" => "changes"}, @approval)
+               PipeKind.Success.apply(%{}, %{"on" => "changes"}, @approval)
 
-      assert {:error, sentence} = PipeKinds.Success.apply(%{}, %{"on" => "rejected"}, @approval)
+      assert {:error, sentence} = PipeKind.Success.apply(%{}, %{"on" => "rejected"}, @approval)
       assert sentence =~ "approved"
-      assert PipeKinds.Success.badge(%{"on" => "approved"}, @approval) == "If approved"
-      assert PipeKinds.Success.badge(%{"on" => "ok"}, %{}) == "If it works"
+      assert PipeKind.Success.badge(%{"on" => "approved"}, @approval) == "If approved"
+      assert PipeKind.Success.badge(%{"on" => "ok"}, %{}) == "If it works"
     end
 
     test "failure follows the step type's own failure first, else error" do
-      assert {:ok, %{on: "rejected"}} = PipeKinds.Failure.apply(%{}, %{}, @approval)
+      assert {:ok, %{on: "rejected"}} = PipeKind.Failure.apply(%{}, %{}, @approval)
 
       assert {:ok, %{on: "error"}} =
-               PipeKinds.Failure.apply(%{}, %{}, %{outcomes: ["ok", "error"], failures: ["error"]})
+               PipeKind.Failure.apply(%{}, %{}, %{outcomes: ["ok", "error"], failures: ["error"]})
 
-      assert PipeKinds.Failure.badge(%{"on" => "rejected"}, @approval) == "If rejected"
-      assert PipeKinds.Failure.badge(%{"on" => "error"}, @approval) == "If it fails"
+      assert PipeKind.Failure.badge(%{"on" => "rejected"}, @approval) == "If rejected"
+      assert PipeKind.Failure.badge(%{"on" => "error"}, @approval) == "If it fails"
       assert PipeKind.failing(@approval) == ["rejected", "error"]
     end
 
@@ -210,38 +210,38 @@ defmodule MishkaAutomation.PipeKindsTest do
       condition = %{"value" => "steps.check.output.status", "is" => "eq", "compared_with" => "ok"}
 
       assert {:ok, %{condition: ^condition}} =
-               PipeKinds.Condition.apply(%{"condition" => condition}, %{}, %{})
+               PipeKind.Condition.apply(%{"condition" => condition}, %{}, %{})
 
-      assert {:ok, %{condition: nil}} = PipeKinds.Condition.apply(%{}, %{"condition" => nil}, %{})
-      badge = PipeKinds.Condition.badge(%{"condition" => condition}, %{})
+      assert {:ok, %{condition: nil}} = PipeKind.Condition.apply(%{}, %{"condition" => nil}, %{})
+      badge = PipeKind.Condition.badge(%{"condition" => condition}, %{})
       assert String.length(badge) == 28 and String.ends_with?(badge, "…")
 
       short = %{"value" => "input.ok", "is" => "eq", "compared_with" => "1"}
-      assert PipeKinds.Condition.badge(%{"condition" => short}, %{}) == ~s(input.ok == "1")
+      assert PipeKind.Condition.badge(%{"condition" => short}, %{}) == ~s(input.ok == "1")
     end
 
     test "a condition not written the way a condition is has the badge of none" do
       wrong = %{"field" => "steps.approve.output.decision", "op" => "eq"}
 
-      assert PipeKinds.Condition.badge(%{"condition" => wrong}, %{}) == "No condition yet"
-      assert PipeKinds.Condition.badge(%{"condition" => %{}}, %{}) == "No condition yet"
+      assert PipeKind.Condition.badge(%{"condition" => wrong}, %{}) == "No condition yet"
+      assert PipeKind.Condition.badge(%{"condition" => %{}}, %{}) == "No condition yet"
     end
 
     test "a loop keeps its cap within the ceiling and what it does when its rounds are used up" do
-      assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKinds.Loop.apply(%{}, %{}, %{})
+      assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKind.Loop.apply(%{}, %{}, %{})
 
       assert {:ok, %{max_visits: 3, at_cap: "fail"}} =
-               PipeKinds.Loop.apply(%{}, %{"max_visits" => "3", "at_cap" => "fail"}, %{})
+               PipeKind.Loop.apply(%{}, %{"max_visits" => "3", "at_cap" => "fail"}, %{})
 
-      assert {:error, _sentence} = PipeKinds.Loop.apply(%{}, %{"max_visits" => "99"}, %{})
-      assert {:error, _sentence} = PipeKinds.Loop.apply(%{}, %{"max_visits" => "two"}, %{})
-      assert PipeKinds.Loop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
+      assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "99"}, %{})
+      assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "two"}, %{})
+      assert PipeKind.Loop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
     end
 
     test "always writes nothing and has no badge" do
-      assert {:ok, fields} = PipeKinds.Always.apply(%{"on" => "x"}, %{}, %{})
+      assert {:ok, fields} = PipeKind.Always.apply(%{"on" => "x"}, %{}, %{})
       assert fields == %{}
-      assert PipeKinds.Always.badge(%{}, %{}) == nil
+      assert PipeKind.Always.badge(%{}, %{}) == nil
     end
 
     test "every kind's pipe is one the Definition accepts" do

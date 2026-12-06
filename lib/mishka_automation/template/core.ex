@@ -2,17 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.Core do
+defmodule MishkaAutomation.Template.Core do
   @moduledoc """
   The templates Automation ships itself (`MishkaAutomation.Template`), listed before every
   extension's. None needs a model: each is built only from today's step types, so the gallery is
   never empty and each is a real, tested workflow.
 
-    * `MishkaAutomation.Templates.WatchSite`: a schedule, a health check, and a person asked
+    * `MishkaAutomation.Template.WatchSite`: a schedule, a health check, and a person asked
       when the site is not well;
-    * `MishkaAutomation.Templates.CallAfterApproval`: by hand, one approval, then an HTTP call
+    * `MishkaAutomation.Template.CallAfterApproval`: by hand, one approval, then an HTTP call
       through the site's connection "The service";
-    * `MishkaAutomation.Templates.CheckAddresses`: by hand, a health check for each address of a
+    * `MishkaAutomation.Template.CheckAddresses`: by hand, a health check for each address of a
       list, gathered in one list.
   """
 
@@ -20,8 +20,8 @@ defmodule MishkaAutomation.Templates.Core do
   @spec templates() :: [module()]
   def templates,
     do: [
-      MishkaAutomation.Templates.WatchSite,
-      MishkaAutomation.Templates.CallAfterApproval,
-      MishkaAutomation.Templates.CheckAddresses
+      MishkaAutomation.Template.WatchSite,
+      MishkaAutomation.Template.CallAfterApproval,
+      MishkaAutomation.Template.CheckAddresses
     ]
 end

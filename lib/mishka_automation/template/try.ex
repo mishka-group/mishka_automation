@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.Try do
+defmodule MishkaAutomation.Template.Try do
   @moduledoc """
   "Try it", step 4 of the Templates page's setup (#34): one sandbox run of what the template
   makes, then the workflow.
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Templates.Try do
 
   alias MishkaAutomation.{Run, StepRun, Workflow}
   alias MishkaAutomation.Template
-  alias MishkaAutomation.Templates.Entry
+  alias MishkaAutomation.Template.Entry
 
   @tried [:mishka_cms, :automation_template, :tried]
   @created [:mishka_cms, :automation_template, :created]

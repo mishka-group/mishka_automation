@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   developer's own suite:
 
       defmodule MyExtension.MajorityTest do
-        use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRules.Majority
+        use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRule.Majority
       end
 
   Every kind is a guarded_struct contract (`GuardedStruct.Contract`), so a module's key, label,

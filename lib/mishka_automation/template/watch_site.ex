@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Templates.WatchSite do
+defmodule MishkaAutomation.Template.WatchSite do
   @moduledoc """
   "Watch a site and tell a person": every 15 minutes it checks one web address, and when the
   answer is not well (a bad status, too slow, unreachable) it asks a person to look. Asks for the
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Templates.WatchSite do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Templates.Questions
+  alias MishkaAutomation.Template.Questions
 
   @impl true
   def setup_keys(context) do

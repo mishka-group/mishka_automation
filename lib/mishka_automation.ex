@@ -182,7 +182,7 @@ defmodule MishkaAutomation do
       define :destroy_saved_template, action: :destroy
     end
 
-    resource MishkaAutomation.Templates.AnswersForm
+    resource MishkaAutomation.Template.AnswersForm
   end
 
   @doc """

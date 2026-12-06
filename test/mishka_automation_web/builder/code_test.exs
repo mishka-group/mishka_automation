@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   """
   use MishkaAutomation.DataCase, async: true
 
-  alias MishkaAutomation.Templates.{CallAfterApproval, CheckAddresses, WatchSite}
+  alias MishkaAutomation.Template.{CallAfterApproval, CheckAddresses, WatchSite}
   alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaCmsBuilder.Graph
 
