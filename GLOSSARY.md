@@ -61,6 +61,21 @@ signal shape. A workflow keeps a list of them (`triggers`); the first is its mai
 other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
+**Start**:
+One trigger of a workflow with the top-level group it starts in; the first is the main start
+(`trigger`), each other one has its own `key`. A run keeps the start it came in by (`start_key`).
+_Avoid_: entry, entry point, second trigger
+
+**Line**:
+The groups a start reaches along its pipes, leaving out pipes that join another line. Each start
+has its own line, and a step after lines meet reads only what every line that comes in passed.
+_Avoid_: branch (a branch is one group's way out), path, lane
+
+**Lines meet**:
+A pipe of the `meet` kind from the last group of one line into a group of another; the run goes on
+there without waiting for the other line. A line meets another at most once.
+_Avoid_: join (a join waits for branches), merge, link
+
 ## Running
 
 **Run**:
