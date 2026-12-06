@@ -621,6 +621,20 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> element("[data-testid=danger-delete]") |> render_click()
       assert render(view) =~ "It has runs, so it must be archived first."
     end
+
+    test "archived from its page, the page stays open and says it is archived", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow)
+
+      render_click(view, "archive", %{})
+      render_submit(view, "question_confirm", %{"reason" => "Replaced by a newer workflow"})
+
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).state == :archived
+      assert render(view) =~ "Archived"
+
+      reopened = open(ctx.conn, workflow)
+      assert render(reopened) =~ "Archived"
+    end
   end
 
   describe "the Trust tab" do

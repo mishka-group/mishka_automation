@@ -95,7 +95,8 @@ defmodule MishkaAutomationWeb.Design do
 
   @doc """
   The six states of a workflow, the same on every page and in every address (#75). `:pulse` is set for the two that are
-  happening now: a run is going, or a run stopped for a person.
+  happening now: a run is going, or a run stopped for a person. An archived workflow's own page
+  shows `:archived`, which no list filters by.
   """
   @spec workflow_states() :: [atom()]
   def workflow_states, do: [:failing, :waiting, :running, :healthy, :paused, :draft]
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state(:healthy), do: entry(:ok, gettext("Healthy"))
   def workflow_state(:paused), do: entry(:mute, gettext("Paused"))
   def workflow_state(:draft), do: entry(:mute, gettext("Draft"), dot: "bg-[#d6d3cb]")
+  def workflow_state(:archived), do: entry(:mute, gettext("Archived"), dot: "bg-[#d6d3cb]")
 
   @doc "What each workflow state means, as the Patterns board says it."
   @spec workflow_state_meaning(atom()) :: String.t()
@@ -116,6 +118,9 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:failing), do: gettext("The latest run failed.")
   def workflow_state_meaning(:paused), do: gettext("Starts nothing until it is turned on.")
   def workflow_state_meaning(:draft), do: gettext("Never published.")
+
+  def workflow_state_meaning(:archived),
+    do: gettext("Starts nothing and is hidden from the list.")
 
   @doc "The nine states of one run."
   @spec run_states() :: [atom()]
