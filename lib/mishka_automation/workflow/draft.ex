@@ -756,11 +756,43 @@ defmodule MishkaAutomation.Workflow.Draft do
   """
   @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
   def definition(draft, site_id \\ nil) do
-    case compile(draft, site_id) do
-      {:ok, attrs} -> built(Definition.builder(attrs), attrs)
-      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors) ++ path_errors(draft)}
+    case {compile(draft, site_id), starts_errors(draft, site_id)} do
+      {{:ok, attrs}, []} ->
+        built(Definition.builder(attrs), attrs)
+
+      {{:ok, _attrs}, over} ->
+        {:error, over}
+
+      {{:error, errors}, over} ->
+        {:error, errors ++ over ++ settings_errors(draft, errors) ++ path_errors(draft)}
     end
   end
+
+  # More triggers than the site allows (`MishkaAutomation.Settings.Defaults.max_starts/1`).
+  defp starts_errors(draft, site_id) do
+    count = draft |> raw_triggers() |> length()
+    max = Defaults.max_starts(site_id)
+
+    case count > max do
+      true ->
+        :triggers
+        |> error(
+          gettext("This workflow has %{count} starts; this site allows at most %{max}.",
+            count: count,
+            max: max
+          )
+        )
+        |> found()
+
+      false ->
+        []
+    end
+  end
+
+  defp raw_triggers(%__MODULE__{triggers: triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(%{"triggers" => triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(%{triggers: triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(_draft), do: []
 
   defp built({:ok, definition}, _attrs), do: {:ok, definition}
   defp built({:error, errors}, attrs), do: {:error, Enum.map(errors, &locate(&1, attrs))}

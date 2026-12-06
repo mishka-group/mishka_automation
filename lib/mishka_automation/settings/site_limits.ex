@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
+  | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
 
   ## Another extension's row
@@ -199,6 +200,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: shipped.ceilings.max_items,
         default: shipped.groups.max_items,
         order: 30
+      },
+      %Row{
+        name: "starts",
+        key: keys.max_starts,
+        type: :integer,
+        label: gettext_noop("Starts in one workflow"),
+        note:
+          gettext_noop(
+            "How many triggers, each starting its own line, one workflow may have. A workflow with more is not published."
+          ),
+        unit: gettext_noop("starts"),
+        min: 1,
+        max: shipped.ceilings.max_starts,
+        default: shipped.groups.max_starts,
+        order: 35
       },
       %Row{
         name: "journal_days",

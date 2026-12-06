@@ -10,10 +10,10 @@ defmodule MishkaAutomation.Settings.Defaults do
 
       config :mishka_automation,
         groups: [on_failure: "fail", join: "all", max_parallel: 10, max_items: 1000,
-                 max_depth: 3, max_branches: 5000],
+                 max_depth: 3, max_branches: 5000, max_starts: 5],
         loops: [default: 2, max: 5],
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
-                   loops: 100],
+                   loops: 100, max_starts: 20],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false]
 
@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   were set. They are `automation.runs.max_seconds` (how long a run may take),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
-  published). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
+  published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
+  workflow may have; `max_starts/1` never answers above its ceiling). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
   Settings tab or beside its trigger in the builder) wins over them all (`run_limit/2`); `0` is no
   limit.
 
@@ -48,7 +49,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_parallel: 10,
     max_items: 1000,
     max_depth: 3,
-    max_branches: 5000
+    max_branches: 5000,
+    max_starts: 5
   }
   @loops %{default: 2, max: 5}
   @ceilings %{
@@ -56,7 +58,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_items: 10_000,
     max_depth: 5,
     max_branches: 100_000,
-    loops: 100
+    loops: 100,
+    max_starts: 20
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{max_seconds: 86_400, count_waiting: false}
@@ -64,7 +67,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   @keys %{
     max_seconds: "automation.runs.max_seconds",
     count_waiting: "automation.runs.count_waiting",
-    max_items: "automation.groups.max_items"
+    max_items: "automation.groups.max_items",
+    max_starts: "automation.groups.max_starts"
   }
 
   @typedoc "Every default and ceiling, after the config and the event."
@@ -79,7 +83,11 @@ defmodule MishkaAutomation.Settings.Defaults do
   def get(site_id \\ nil) do
     data = %{
       site_id: site_id,
-      groups: :groups |> configured(@groups) |> put_set(:max_items, set(:max_items, site_id)),
+      groups:
+        :groups
+        |> configured(@groups)
+        |> put_set(:max_items, set(:max_items, site_id))
+        |> put_set(:max_starts, set(:max_starts, site_id)),
       loops: configured(:loops, @loops),
       ceilings: configured(:ceilings, @ceilings),
       engine: configured(:engine, @engine),
@@ -108,8 +116,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   end
 
   @doc """
-  The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting` and
-  `:max_items`.
+  The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
+  `:max_items` and `:max_starts`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -139,6 +147,16 @@ defmodule MishkaAutomation.Settings.Defaults do
     do: Map.put(part, key, value)
 
   defp put_set(part, _key, _unset), do: part
+
+  @doc """
+  How many triggers, each starting its own line, one workflow of `site_id` may have: the site's
+  `groups.max_starts`, never above the `max_starts` ceiling.
+  """
+  @spec max_starts(String.t() | nil) :: pos_integer()
+  def max_starts(site_id) do
+    %{groups: %{max_starts: max}, ceilings: %{max_starts: hard}} = get(site_id)
+    min(max, hard)
+  end
 
   @doc """
   How long a run may take, in seconds, `nil` for no limit: the workflow's own `max_run_seconds`

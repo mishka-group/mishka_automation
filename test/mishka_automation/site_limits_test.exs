@@ -130,6 +130,45 @@ defmodule MishkaAutomation.SiteLimitsTest do
       assert join["settings"]["max_items"] == 7
     end
 
+    test "a site's starts in one workflow refuse a draft with more triggers", ctx do
+      step = fn id, group ->
+        %{
+          "id" => id,
+          "group" => group,
+          "type" => "delay",
+          "name" => id,
+          "settings" => %{"seconds" => 1}
+        }
+      end
+
+      two = %{
+        "meta" => %{"name" => "Two starts"},
+        "triggers" => [
+          %{"type" => "manual"},
+          %{"type" => "manual", "key" => "trigger_2", "group" => "second"}
+        ],
+        "groups" => [
+          %{"key" => "first", "name" => "First"},
+          %{"key" => "second", "name" => "Second"}
+        ],
+        "steps" => [step.("a", "first"), step.("b", "second")]
+      }
+
+      assert {:ok, _definition} = MishkaAutomation.Workflow.Draft.definition(two, ctx.site.id)
+
+      rows = SiteLimits.rows(ctx.site.id)
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"starts" => 1})
+
+      assert {:error, [%{field: :triggers, message: message}]} =
+               MishkaAutomation.Workflow.Draft.definition(two, ctx.site.id)
+
+      assert message =~ "at most 1"
+      assert {:ok, _other_site} = MishkaAutomation.Workflow.Draft.definition(two, nil)
+
+      assert {:error, %{"starts" => _refused}} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"starts" => 21})
+    end
+
     @tag :capture_log
     test "another extension adds its row; a malformed one or one outside automation. is dropped",
          ctx do
@@ -141,6 +180,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "longest_run",
                "count_waiting",
                "loop_items",
+               "starts",
                "test_extension.card_hours",
                "journal_days"
              ]

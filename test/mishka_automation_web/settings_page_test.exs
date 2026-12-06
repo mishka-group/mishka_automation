@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
     assert has_element?(view, "[data-testid=settings-menu-connections][aria-selected=true]")
-    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "4")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "5")
     assert has_element?(view, "[data-testid=settings-connections]")
     refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
 
