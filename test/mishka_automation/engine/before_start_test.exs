@@ -10,11 +10,10 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
   """
 
   # The settings cache and the compiled event are every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.BeforeStart
   alias MishkaCmsCore.Settings
-  alias MishkaCmsCore.Test.Installer
 
   defmodule OverBudget do
     @moduledoc false
@@ -24,11 +23,9 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
     def call(data), do: {:reply, data}
   end
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Checks"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Checks"},
       "trigger" => %{"type" => "manual"},
@@ -46,10 +43,9 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    %{site: site, admin: admin, workflow: workflow}
+    %{workflow: workflow}
   end
 
   defp start(ctx, attrs \\ %{}),
@@ -64,7 +60,7 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
 
   test "a start on a site with Automation switched off is refused with the sentence", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_run, :refused]])
+      watch_telemetry([[:mishka_cms, :automation_run, :refused]])
 
     Settings.put(MishkaAutomation.Settings.Switch.keys().on, false, site_id: ctx.site.id)
 
@@ -99,7 +95,7 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
   end
 
   test "a plugin refuses with its own sentence", ctx do
-    :ok = Installer.register!(OverBudget, BeforeStart.event())
+    :ok = plug_in(BeforeStart.event(), OverBudget)
 
     assert message(start(ctx)) =~ "over this month's budget"
     assert {:ok, _sandbox} = start(ctx, %{sandbox: true})

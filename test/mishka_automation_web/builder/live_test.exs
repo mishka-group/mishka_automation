@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Builder.LiveTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 

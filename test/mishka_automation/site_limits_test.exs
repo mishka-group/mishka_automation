@@ -29,22 +29,17 @@ defmodule MishkaAutomation.SiteLimitsTest do
   A published draft keeps only what a person typed, so a site's run limit holds for it.
   """
   # The settings cache and the app config are every test's; a plugin row rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Settings.Defaults
 
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaCmsCore.Test.Installer
+
+  setup :automation_site
 
   setup do
-    site = create_site!()
-    other = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
-    %{site: site, other: other, admin: admin, project: project}
+    %{other: create_site!()}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp draft(groups \\ nil) do
     %{
@@ -65,8 +60,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
 
   defp published!(ctx, draft \\ draft()) do
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   describe "the limits" do
@@ -89,7 +83,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
     test "a saved limit is what the engine reads for that site only, and the defaults come back",
          ctx do
       rows = SiteLimits.rows(ctx.site.id)
-      ref = :telemetry_test.attach_event_handlers(self(), [SiteLimits.saved_event()])
+      ref = watch_telemetry([SiteLimits.saved_event()])
 
       assert {:ok, _values} =
                SiteLimits.save(ctx.admin, ctx.site.id, rows, %{
@@ -139,7 +133,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
     @tag :capture_log
     test "another extension adds its row; a malformed one or one outside automation. is dropped",
          ctx do
-      Installer.register!(MishkaAutomation.Test.CardLimitRow, SiteLimits.event())
+      plug_in(SiteLimits.event(), MishkaAutomation.Test.CardLimitRow)
 
       names = ctx.site.id |> SiteLimits.rows() |> Enum.map(& &1.name)
 
@@ -168,7 +162,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
 
     rows = SiteLimits.rows(ctx.site.id)
     {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"longest_run" => 1})
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     assert DateTime.diff(run.deadline_at, DateTime.utc_now(), :second) in 3590..3600
   end
 end

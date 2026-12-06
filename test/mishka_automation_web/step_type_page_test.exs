@@ -50,13 +50,13 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
   setup :serve_localhost!
 
-  setup %{site: site} do
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     opts = [actor: admin, tenant: site.id]
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{
           project_id: project.id,
           draft: draft("Weekly digest", "http", %{"url" => "https://example.com"})
@@ -65,7 +65,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       )
 
     conn = narrow_conn(site, ["admin:dashboard:automation:*"])
-    %{workflow: workflow, opts: opts, project: project, site_conn: conn}
+    %{workflow: workflow, opts: opts, site_conn: conn}
   end
 
   defp draft(name, type, settings) do
@@ -113,19 +113,18 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   test "Runs today counts up while the page is open, one read for a burst of changes", ctx do
     workflow =
       %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
-      |> MishkaAutomation.create_workflow!(ctx.opts)
-      |> MishkaAutomation.publish_workflow!(ctx.opts)
+      |> published_workflow!(ctx.opts)
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay")
     render_async(view)
     assert has_element?(view, "[data-testid=step-type-runs-today]", "0")
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         MishkaAutomation.StepType.Page.Numbers.event()
       ])
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    start_run!(%{workflow_id: workflow.id}, ctx.opts)
     Oban.drain_queue(queue: :automation)
 
     assert_receive {[:mishka_cms, :automation_step_type, :numbers], ^ref, %{runs_today: 1},
@@ -154,7 +153,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
   test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
-    {:ok, http} = MishkaAutomation.Plugins.fetch(:step_types, "http")
+    {:ok, http} = MishkaAutomation.plugin(:step_types, "http")
     fields = Fields.rows(http)
 
     view |> element("[data-testid=record-tabs-form]") |> render_click()
@@ -237,7 +236,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   end
 
   test "a missing step type opens as one, with no buttons and no form", ctx do
-    MishkaAutomation.create_workflow!(
+    create_workflow!(
       %{project_id: ctx.project.id, draft: draft("Titles", "seo.titles", %{})},
       ctx.opts
     )

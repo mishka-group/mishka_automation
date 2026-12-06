@@ -3,18 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.LoopCapTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Workflow.Draft
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Loops"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   # "check" always holds, so its loop pipe sends the run back to it until the cap is used up
   defp draft(at_cap) do
@@ -62,17 +55,16 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
   defp run!(ctx, draft) do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     Oban.drain_queue(queue: :automation, with_recursion: true)
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 
   test "checks go back at most twice, then a person is asked", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_loop, :exhausted]])
+      watch_telemetry([[:mishka_cms, :automation_loop, :exhausted]])
 
     run = run!(ctx, draft("pipe"))
 

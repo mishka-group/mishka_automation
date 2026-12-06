@@ -10,16 +10,13 @@ defmodule MishkaAutomation.Engine.RefusedTest do
   answer is still followed.
   """
 
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Refused"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -28,10 +25,8 @@ defmodule MishkaAutomation.Engine.RefusedTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp engine(ctx),
     do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
@@ -63,10 +58,9 @@ defmodule MishkaAutomation.Engine.RefusedTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
     run
   end

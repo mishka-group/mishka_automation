@@ -198,4 +198,22 @@ defmodule MishkaAutomation do
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   defdelegate signal(site_id, name, payload \\ %{}, opts \\ []),
     to: MishkaAutomation.Resources.Actions.SignalTriggers
+
+  @doc """
+  Every module of a plugin kind (`:step_types`, `:templates`, ... `MishkaAutomation.Plugins`),
+  the core's first, then those other extensions add on the kind's event.
+  """
+  @spec plugins(MishkaAutomation.Plugins.kind()) :: [module()]
+  defdelegate plugins(kind), to: MishkaAutomation.Plugins, as: :all
+
+  @doc ~s[The module of a plugin kind with `key` (`"http"`, `"my_extension.ping"`), or `:error`.]
+  @spec plugin(MishkaAutomation.Plugins.kind(), String.t()) :: {:ok, module()} | :error
+  defdelegate plugin(kind, key), to: MishkaAutomation.Plugins, as: :fetch
+
+  @doc """
+  What a page shows for every module of a plugin kind: its key, label, summary and settings
+  module, to draw a choice and its form.
+  """
+  @spec plugin_infos(MishkaAutomation.Plugins.kind()) :: [MishkaAutomation.Plugins.info()]
+  defdelegate plugin_infos(kind), to: MishkaAutomation.Plugins, as: :infos
 end

@@ -49,6 +49,10 @@ defmodule MishkaAutomation.Plugins do
   (translated) and `settings` (the guarded_struct module of its own options, or nil), so a page
   draws its choice and its form from `infos/1` alone.
 
+  Another extension reads them through the domain: `MishkaAutomation.plugins/1`,
+  `MishkaAutomation.plugin/2` and `MishkaAutomation.plugin_infos/1`. A plugin is tested with
+  Automation's test kit (`MishkaAutomation.Test.Case`, `docs/testing-plugins.md`).
+
   The events' names are `MishkaAutomation.Events`'s (`event/1` reads them from there). A plugin is
   a module of one of these kinds; the extension's own `use MishkaInstaller.Event.Hook` modules
   (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).

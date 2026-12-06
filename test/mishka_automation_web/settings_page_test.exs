@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     test "Run now on a site switched off is refused with the sentence, and starts nothing", ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]
-      project = MishkaAutomation.create_project!(%{name: "Ops"}, opts)
+      project = create_project!(%{name: "Ops"}, opts)
 
       draft = %{
         "meta" => %{"name" => "Digest"},
@@ -140,8 +140,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       }
 
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
       {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "Moving")
 

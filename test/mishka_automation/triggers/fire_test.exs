@@ -12,21 +12,20 @@ defmodule MishkaAutomation.Triggers.FireTest do
   """
 
   # The settings cache, the compiled events and the job queue are every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Run, Signal, Trigger}
 
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Settings
 
   @engine %{private: %{ash_oban?: true}}
 
   setup do
-    ctx = Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "* * * * *"}})
+    ctx = live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "* * * * *"}})
 
     [row] =
       MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
@@ -64,7 +63,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   defp tick, do: AshOban.Test.schedule_and_run_triggers({Trigger, :tick})
 
   test "a schedule whose time came starts one run, says so, and moves on", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Fire.fired_event()])
+    ref = watch_telemetry([Fire.fired_event()])
     due(ctx.row, 5)
 
     tick()
@@ -182,7 +181,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "a CMS event starts a run in the record's site only, when its condition holds", ctx do
     other =
-      Setup.live_workflow(%{
+      live_workflow(%{
         "type" => "event",
         "settings" => %{"event" => "blog:blog_post:after_publish"}
       })
@@ -215,7 +214,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   end
 
   test "a CMS event no trigger takes is told, not stored as a signal", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Fire.unmatched_event()])
+    ref = watch_telemetry([Fire.unmatched_event()])
     site_id = ctx.site.id
     post = %{id: Ash.UUID.generate(), site_id: site_id, language: "de", title: "Hallo"}
 
@@ -306,8 +305,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "Send a test starts a sandbox run as the person, even of a draft", ctx do
     draft =
-      %{project_id: ctx.project.id, draft: Setup.draft(%{"type" => "manual"})}
-      |> MishkaAutomation.create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
+      %{project_id: ctx.project.id, draft: trigger_draft(%{"type" => "manual"})}
+      |> create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
 
     {:ok, trigger} =
       MishkaAutomation.add_trigger(

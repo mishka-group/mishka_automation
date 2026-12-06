@@ -9,9 +9,7 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
   says so: otherwise a card keeps its own expiry and the run's limit moves by the time it waited.
   """
   # The settings cache and the app config are every test's.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Settings.Defaults
@@ -20,10 +18,9 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
   @workflow "admin:dashboard:automation:workflow"
   @keys Defaults.setting_keys()
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Time"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -33,10 +30,8 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
     )
 
     on_exit(fn -> Application.delete_env(:mishka_automation, :runs) end)
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp start!(ctx, limits) do
     draft = %{
@@ -57,10 +52,9 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
   end
 
   defp seconds_left(run), do: DateTime.diff(run.deadline_at, DateTime.utc_now(), :second)
@@ -129,7 +123,7 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
       card = card(ctx, run)
 
       ref =
-        :telemetry_test.attach_event_handlers(self(), [
+        watch_telemetry([
           [:mishka_cms, :automation_run, :waiting_spared]
         ])
 

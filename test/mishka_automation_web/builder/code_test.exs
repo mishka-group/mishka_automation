@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   The workflow builder's Code view: the draft as JSON, read back through the workflow's guarded
   shape, with each finding on its line and its part.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Template.{CallAfterApproval, CheckAddresses, WatchSite}
   alias MishkaAutomationWeb.Builder.{Code, Document}

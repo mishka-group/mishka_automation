@@ -4,27 +4,19 @@
 
 defmodule MishkaAutomation.Engine.GroupAskTest do
   # `register!/2` rebuilds a global event; the app config is changed.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     on_exit(fn -> Application.delete_env(:mishka_automation, :loops) end)
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ask"}, actor: admin, tenant: site.id)
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -33,10 +25,8 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp work(id, group),
     do: %{
@@ -68,11 +58,10 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => items}},
         opts(ctx)
       )

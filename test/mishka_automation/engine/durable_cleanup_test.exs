@@ -3,17 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.DurableCleanupTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.DurableCleanup
   alias MishkaAutomation.{Repo, Run}
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Cleanup"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
+  setup :automation_site
 
   defp records do
     %{rows: [[count]]} = Repo.query!("SELECT count(*) FROM mishka_automation_durable_records")
@@ -33,7 +28,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_durable, :deleted]])
+      watch_telemetry([[:mishka_cms, :automation_durable, :deleted]])
 
     check = %{
       "id" => "check",
@@ -52,13 +47,12 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     # the instance writes its namespace once, the first time it starts
     :ok = MishkaAutomation.Engine.ensure_started()
     before = records()
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
     Oban.drain_queue(queue: :automation, with_recursion: true)
     assert MishkaAutomation.get_run!(run.id, opts).state == :succeeded
     assert records() > before
@@ -101,12 +95,11 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     :ok = MishkaAutomation.Engine.ensure_started()
     before = records()
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: %{"items" => [1]}}, opts)
+    run = start_run!(%{workflow_id: workflow.id, input: %{"items" => [1]}}, opts)
     drain()
     {:ok, run} = MishkaAutomation.cancel_run(MishkaAutomation.get_run!(run.id, opts), opts)
     drain()
@@ -155,6 +148,4 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     drain()
     assert records() == before
   end
-
-  defp drain, do: MishkaAutomation.Test.Engine.drain()
 end

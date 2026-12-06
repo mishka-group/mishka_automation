@@ -24,13 +24,12 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   suggestion and fixes, and each fix's ops clearing its finding as one History row.
   """
   # One test registers a plugin on a global mishka_installer event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
-  alias MishkaCmsCore.Test.Installer
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
@@ -58,19 +57,17 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     "pipes" => [%{"from" => "collect", "to" => "decide"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Publish a post", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
-    %{admin: admin, site: site, workflow: workflow}
+    %{workflow: workflow}
   end
 
   defp ctx(%{admin: admin}), do: %{actor: admin}
@@ -414,7 +411,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do
-    Installer.register!(MishkaAutomation.Test.AuditToDoPlugin, ToDo.event())
+    plug_in(ToDo.event(), MishkaAutomation.Test.AuditToDoPlugin)
     found = @draft |> document() |> Audit.findings(ctx(ctx))
 
     assert [%{group: "Search", level: :error, message: "Give it a page title"}] =

@@ -12,13 +12,10 @@ defmodule MishkaAutomation.Engine.ChunkHooksTest do
   """
 
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   defmodule StopTwo do
     @moduledoc false
@@ -51,24 +48,16 @@ defmodule MishkaAutomation.Engine.ChunkHooksTest do
   setup do
     Process.register(self(), :chunk_hooks_test)
 
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
-    :ok = Installer.register!(StopTwo, "automation:step:before_run")
-    :ok = Installer.register!(After, "automation:step:after_run")
-    :ok = Installer.register!(Told, "automation:step:on_error")
+    :ok = plug_in("automation:step:before_run", StopTwo)
+    :ok = plug_in("automation:step:after_run", After)
+    :ok = plug_in("automation:step:on_error", Told)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Hooks"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   test "every item of a chunk meets the step's plugins, and a stopped item never runs", ctx do
     draft = %{
@@ -95,11 +84,10 @@ defmodule MishkaAutomation.Engine.ChunkHooksTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => [1, 2, 3]}},
         opts(ctx)
       )

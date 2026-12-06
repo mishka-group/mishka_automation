@@ -17,13 +17,11 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Test.Factory, as: Setup
-
   setup :serve_localhost!
 
   setup %{site: site} do
     ctx =
-      Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+      live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
         site: site
       )
 
@@ -219,9 +217,9 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     draft =
       %{
         project_id: ctx.project.id,
-        draft: Setup.draft(%{"type" => "signal", "settings" => %{"name" => "x"}})
+        draft: trigger_draft(%{"type" => "signal", "settings" => %{"name" => "x"}})
       }
-      |> MishkaAutomation.create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
+      |> create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
 
     {:ok, view, _html} =
       live(ctx.conn, "/admin/dashboard/automation/workflows/#{draft.id}?tab=triggers")

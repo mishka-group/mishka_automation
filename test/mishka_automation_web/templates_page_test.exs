@@ -27,11 +27,9 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   # plugin, and Req.Test's stub is shared with the engine's job process.
   use MishkaAutomation.ConnCase, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.StepType.Net
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -43,7 +41,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    MishkaAutomation.create_project!(%{name: "Monitoring"}, actor: admin, tenant: site.id)
+    create_project!(%{name: "Monitoring"}, actor: admin, tenant: site.id)
     %{site_conn: narrow_conn(site, ["admin:dashboard:automation:*"]), admin: admin}
   end
 
@@ -83,7 +81,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   test "the panel goes in order, checks the questions, tries once and makes the workflow", ctx do
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "ok"))
+    stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     {view, _html} = open(ctx)
 
     view |> element("[data-testid=template-card-watch_site]") |> render_click()
@@ -140,7 +138,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   test "choosing another card drops a try that was not kept", ctx do
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "ok"))
+    stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     {view, _html} = open(ctx, "?template=check_addresses&step=3")
 
     assert has_element?(view, "[data-testid=template-no-questions]")

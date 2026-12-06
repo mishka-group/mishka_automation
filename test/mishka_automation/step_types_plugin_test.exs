@@ -14,8 +14,9 @@ defmodule MishkaAutomation.StepTypesPluginTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
+  import MishkaAutomation.Test.Case, only: [plug_in: 2]
+
   alias MishkaAutomation.StepType
-  alias MishkaCmsCore.Test.Installer
 
   defmodule Ping do
     use MishkaAutomation.StepType,
@@ -44,26 +45,20 @@ defmodule MishkaAutomation.StepTypesPluginTest do
   end
 
   test "an extension's step type comes through the event, after the core's, and never replaces one" do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.ExtraStepTypes,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)
 
-    assert {:ok, Ping} = MishkaAutomation.Plugins.fetch(:step_types, "test.ping")
+    assert {:ok, Ping} = MishkaAutomation.plugin(:step_types, "test.ping")
 
-    assert {:ok, MishkaAutomation.StepType.Http} =
-             MishkaAutomation.Plugins.fetch(:step_types, "http")
+    assert {:ok, StepType.Http} = MishkaAutomation.plugin(:step_types, "http")
 
-    keys = Enum.map(MishkaAutomation.Plugins.infos(:step_types), & &1.key)
+    keys = Enum.map(MishkaAutomation.plugin_infos(:step_types), & &1.key)
     assert Enum.take(keys, 6) == ~w(http health_check delay condition approval question)
     assert "test.ping" in keys
   end
 
   test "the core's step types are there with no plugin at all" do
-    assert {:ok, MishkaAutomation.StepType.Http} =
-             MishkaAutomation.Plugins.fetch(:step_types, "http")
+    assert {:ok, StepType.Http} = MishkaAutomation.plugin(:step_types, "http")
 
-    assert length(MishkaAutomation.Plugins.all(:step_types)) >= 6
+    assert length(MishkaAutomation.plugins(:step_types)) >= 6
   end
 end

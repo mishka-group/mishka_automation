@@ -7,10 +7,9 @@ defmodule MishkaAutomation.RunDraftTest do
   A sandbox run of the draft (`draft: true`, the builder's Preview): on a published workflow it
   runs the draft's steps, not the live version's; outside the sandbox it is refused.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Run
-  alias MishkaAutomation.Test.Engine
 
   @draft %{
     "meta" => %{"name" => "Wait"},
@@ -19,21 +18,16 @@ defmodule MishkaAutomation.RunDraftTest do
     "steps" => [%{"id" => "wait", "group" => "main", "type" => "test.work", "name" => "Wait"}]
   }
 
-  setup do
-    :ok =
-      MishkaCmsCore.Test.Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     MishkaAutomation.Test.Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
     opts = [actor: admin, tenant: site.id]
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Wait", project_id: project.id, draft: @draft},
         opts
       )
@@ -53,7 +47,7 @@ defmodule MishkaAutomation.RunDraftTest do
 
   test "a sandbox run of the draft runs the draft's steps, not the live version's", ctx do
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: ctx.workflow.id, sandbox: true, draft: true},
         ctx.opts
       )
@@ -61,7 +55,7 @@ defmodule MishkaAutomation.RunDraftTest do
     assert is_nil(run.version_id)
     assert Enum.map(run.definition["steps"], & &1["id"]) |> Enum.member?("later")
 
-    Engine.drain(scheduled: true)
+    drain(scheduled: true)
 
     steps =
       MishkaAutomation.list_step_runs!(ctx.opts)
@@ -73,7 +67,7 @@ defmodule MishkaAutomation.RunDraftTest do
   end
 
   test "a run of the live version keeps to it", ctx do
-    run = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
+    run = start_run!(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
     assert run.version_id == ctx.workflow.live_version_id
   end
 

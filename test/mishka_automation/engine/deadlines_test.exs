@@ -4,27 +4,19 @@
 
 defmodule MishkaAutomation.Engine.DeadlinesTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Time"}, actor: admin, tenant: site.id)
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -33,10 +25,8 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp approval(id, group),
     do: %{
@@ -61,10 +51,9 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
   end
 
   defp pipes(groups) do
@@ -131,7 +120,7 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
     test "a group past its time limit under #{rule} closes as #{closed_as}, and is not retried",
          ctx do
       ref =
-        :telemetry_test.attach_event_handlers(self(), [
+        watch_telemetry([
           [:mishka_cms, :automation_group, :timed_out]
         ])
 

@@ -4,14 +4,12 @@
 
 defmodule MishkaAutomation.CoreTemplatesTest do
   # Req.Test's stub is shared with the engine's job process.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
-  alias MishkaAutomation.StepType.Net
 
   require Ash.Query
 
@@ -26,7 +24,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
     _project =
-      MishkaAutomation.create_project!(%{name: "Monitoring"}, actor: admin, tenant: site.id)
+      create_project!(%{name: "Monitoring"}, actor: admin, tenant: site.id)
 
     %{site: site, admin: admin, opts: [actor: admin, tenant: site.id]}
   end
@@ -37,7 +35,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   defp try!(ctx, workflow, input) do
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, sandbox: true, input: input},
         ctx.opts
       )
@@ -65,7 +63,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   end
 
   test "watching a site checks it in the sandbox and asks nobody while it is well", ctx do
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "ok"))
+    stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})
 
     assert workflow.draft["trigger"]["type"] == "schedule"
@@ -91,7 +89,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   end
 
   test "calling a service after one approval only writes the call down in the sandbox", ctx do
-    Req.Test.stub(Net, fn _conn -> flunk("a sandbox run sent a request") end)
+    stub_net(fn _conn -> flunk("a sandbox run sent a request") end)
     workflow = make(ctx, "call_after_approval", %{"path" => "/hooks/in"})
 
     assert [%{kind: :connection, name: "The service"}] =
@@ -108,7 +106,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   end
 
   test "checking a list of addresses checks each item and gathers the answers", ctx do
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       case conn.host do
         "93.184.215.14" -> Plug.Conn.send_resp(conn, 200, "ok")
         _other -> Plug.Conn.send_resp(conn, 503, "down")

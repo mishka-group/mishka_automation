@@ -9,12 +9,9 @@ defmodule MishkaAutomation.Engine.SandboxTest do
   for-each, and an approval opens no card.
   """
 
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
   import Req.Test, only: [set_req_test_to_shared: 1]
-
-  alias MishkaAutomation.StepType.Net
 
   @url "http://93.184.215.14/hook"
 
@@ -23,18 +20,13 @@ defmodule MishkaAutomation.Engine.SandboxTest do
   setup do
     test = self()
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       send(test, :request_left)
       Req.Test.json(conn, %{"ok" => true})
     end)
-
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Sandbox"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp http(id, group \\ nil),
     do: %{
@@ -69,25 +61,18 @@ defmodule MishkaAutomation.Engine.SandboxTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp start!(ctx, workflow, input, sandbox) do
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: input, sandbox: sandbox},
         opts(ctx)
       )
 
     drain()
     Ash.load!(MishkaAutomation.get_run!(run.id, opts(ctx)), :shown_state, opts(ctx))
-  end
-
-  defp step_runs(ctx, run) do
-    MishkaAutomation.list_step_runs!(opts(ctx))
-    |> Enum.filter(&(&1.run_id == run.id))
-    |> Enum.sort_by(& &1.inserted_at, DateTime)
   end
 
   defp plain!(ctx) do
@@ -101,7 +86,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
 
   test "an http step in a sandbox run sends nothing, and an approval opens no card", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_sandbox, :recorded]
       ])
 
@@ -112,7 +97,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
     assert run.shown_state == :sandbox
     assert MishkaAutomation.list_waits!(opts(ctx)) |> Enum.filter(&(&1.run_id == run.id)) == []
 
-    assert [ask, send] = step_runs(ctx, run)
+    assert [ask, send] = step_runs(run, opts(ctx))
     assert %{recorded: true, outcome: "approved", output: %{"answered_by" => "sandbox"}} = ask
 
     assert %{recorded: true, outcome: "ok", output: %{"would" => would}} = send
@@ -138,7 +123,7 @@ defmodule MishkaAutomation.Engine.SandboxTest do
 
     assert run.state == :waiting
     refute_received :request_left
-    assert [%{recorded: false}] = step_runs(ctx, run)
+    assert [%{recorded: false}] = step_runs(run, opts(ctx))
   end
 
   test "a for-each in chunks in a sandbox run sends nothing for any item", ctx do

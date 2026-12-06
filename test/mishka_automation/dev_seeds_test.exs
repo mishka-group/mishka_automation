@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Dev.SeedsTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Dev.SeedsTest do
   setup do
     site = create_site!()
     owner = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: owner, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: owner, tenant: site.id)
     %{site: site, project: project}
   end
 
@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Dev.SeedsTest do
              |> Ash.read!(authorize?: false, tenant: ctx.site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Read me", project_id: ctx.project.id},
+      create_workflow!(%{name: "Read me", project_id: ctx.project.id},
         authorize?: false,
         tenant: ctx.site.id
       )

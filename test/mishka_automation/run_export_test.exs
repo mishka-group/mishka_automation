@@ -10,13 +10,12 @@ defmodule MishkaAutomation.RunExportTest do
   column group.
   """
   # One test registers a plugin on a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
   alias MishkaAutomation.RunExport
   alias MishkaCmsCore.Notify.Notification
-  alias MishkaCmsCore.Test.Installer
 
   @draft %{
     "meta" => %{"name" => "Weekly digest"},
@@ -42,17 +41,16 @@ defmodule MishkaAutomation.RunExportTest do
     site = create_site!(name: name)
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+    project = create_project!(%{name: "Content"}, opts)
 
     workflow =
       %{project_id: project.id, draft: @draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     runs =
       for label <- ["=SUM(A1)", "Telegram"] do
         %{workflow_id: workflow.id}
-        |> MishkaAutomation.start_run!(opts)
+        |> start_run!(opts)
         |> Ash.Seed.update!(%{
           state: :succeeded,
           started_by_kind: :webhook,
@@ -113,7 +111,7 @@ defmodule MishkaAutomation.RunExportTest do
 
   test "30 days are made in the background and the bell says the export is ready", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         MishkaAutomation.Resources.Changes.MakeExport.made_event()
       ])
 
@@ -157,11 +155,7 @@ defmodule MishkaAutomation.RunExportTest do
   end
 
   test "another extension adds a column group", ctx do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.ExportColumns,
-        MishkaAutomation.Run.Export.event()
-      )
+    :ok = plug_in(MishkaAutomation.Run.Export.event(), MishkaAutomation.Test.Hooks.ExportColumns)
 
     assert {"Label", "test.label"} in MishkaAutomation.Run.Export.options()
 

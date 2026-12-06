@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Builder.DocumentTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
@@ -50,10 +50,10 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   setup do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Publish a post", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
@@ -541,7 +541,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   test "a save is a span with its outcome", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_builder, :save, :stop]
       ])
 

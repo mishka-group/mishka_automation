@@ -10,28 +10,21 @@ defmodule MishkaAutomation.RunPageTest do
   """
 
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Resources.Changes.StartFrom
   alias MishkaAutomation.Test.Work
   alias MishkaAutomationWeb.Run.Page
-  alias MishkaCmsCore.Test.Installer
 
   @area "admin:dashboard:automation:workflow"
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Pages"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Pages"}, actor: admin, tenant: site.id)
 
     members =
       Map.new([:runner, :publisher], fn role ->
@@ -53,8 +46,6 @@ defmodule MishkaAutomation.RunPageTest do
       publisher: members.publisher
     }
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp workflow!(ctx, ids, creator \\ nil) do
     steps =
@@ -82,7 +73,7 @@ defmodule MishkaAutomation.RunPageTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx, creator))
+    |> create_workflow!(opts(ctx, creator || ctx.admin))
     |> MishkaAutomation.publish_workflow!(opts(ctx))
   end
 
@@ -95,7 +86,7 @@ defmodule MishkaAutomation.RunPageTest do
   describe "stopping a run" do
     test "a runner may not stop it; a publisher may, and the run keeps who stopped it", ctx do
       workflow = workflow!(ctx, ["a"])
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.runner))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.runner))
 
       assert {:error, %Ash.Error.Forbidden{}} =
                MishkaAutomation.cancel_run(run, %{}, opts(ctx, ctx.runner))
@@ -120,7 +111,7 @@ defmodule MishkaAutomation.RunPageTest do
       workflow = workflow!(ctx, ["a"], owner)
       assert workflow.owner_id == owner.id
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
       assert {:ok, %{stopped_by_id: id}} = MishkaAutomation.cancel_run(run, %{}, opts(ctx, owner))
       assert id == owner.id
     end
@@ -131,7 +122,7 @@ defmodule MishkaAutomation.RunPageTest do
       workflow = workflow!(ctx, ["a", "b", "c"])
 
       failed =
-        MishkaAutomation.start_run!(
+        start_run!(
           %{workflow_id: workflow.id, input: %{"fail_once" => ["b"]}},
           opts(ctx)
         )
@@ -141,7 +132,7 @@ defmodule MishkaAutomation.RunPageTest do
       assert failed.state == :failed
       assert failed.current_step_id == "b"
 
-      ref = :telemetry_test.attach_event_handlers(self(), [StartFrom.restarted_event()])
+      ref = watch_telemetry([StartFrom.restarted_event()])
       again = MishkaAutomation.start_run_from!(failed.id, opts(ctx, ctx.runner))
       assert_received {_event, ^ref, %{kept: 1}, %{from_run_id: from}}
       assert from == failed.id
@@ -172,7 +163,7 @@ defmodule MishkaAutomation.RunPageTest do
 
     test "only a failed run starts again", ctx do
       workflow = workflow!(ctx, ["a"])
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
       drain()
 
       assert {:error, error} = MishkaAutomation.start_run_from(run.id, opts(ctx))
@@ -183,9 +174,9 @@ defmodule MishkaAutomation.RunPageTest do
   describe "the page's read" do
     test "counts the newer runs of its workflow and names the newest", ctx do
       workflow = workflow!(ctx, ["a"])
-      first = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
-      _second = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
-      third = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      first = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      _second = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      third = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
       assert {:ok, %{newer_count: 2, newest_id: newest}} = Page.read(first.id, ctx.admin)
       assert newest == third.id
@@ -194,7 +185,7 @@ defmodule MishkaAutomation.RunPageTest do
 
     test "a person outside the run's project reads nothing", ctx do
       workflow = workflow!(ctx, ["a"])
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
       stranger = create_user_with_permissions!([@area], site_id: ctx.site.id)
       other_site = create_user_with_permissions!([@area], site_id: create_site!().id)
 
@@ -205,7 +196,7 @@ defmodule MishkaAutomation.RunPageTest do
 
     test "a stopped run stops its lane at the step it was at; the rest are not reached", ctx do
       workflow = workflow!(ctx, ["a", "b"])
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
       MishkaAutomation.cancel_run!(run, %{}, opts(ctx))
 
       {:ok, read} = Page.read(run.id, ctx.admin)
@@ -233,10 +224,9 @@ defmodule MishkaAutomation.RunPageTest do
 
       workflow =
         %{project_id: ctx.project.id, draft: draft}
-        |> MishkaAutomation.create_workflow!(opts(ctx))
-        |> MishkaAutomation.publish_workflow!(opts(ctx))
+        |> published_workflow!(opts(ctx))
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
       Oban.drain_queue(queue: :automation)
 
       {:ok, waiting} = Page.read(run.id, ctx.admin)
@@ -275,11 +265,10 @@ defmodule MishkaAutomation.RunPageTest do
 
       workflow =
         %{project_id: ctx.project.id, draft: draft}
-        |> MishkaAutomation.create_workflow!(opts(ctx))
-        |> MishkaAutomation.publish_workflow!(opts(ctx))
+        |> published_workflow!(opts(ctx))
 
       run =
-        MishkaAutomation.start_run!(
+        start_run!(
           %{workflow_id: workflow.id, input: %{"items" => [1, 2, 3]}},
           opts(ctx)
         )

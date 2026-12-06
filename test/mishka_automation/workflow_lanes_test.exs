@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.WorkflowLanesTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
@@ -30,26 +30,19 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp workflow(ctx, name, publish? \\ true) do
     draft = Map.put(@draft, "meta", %{"name" => name})
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
 
     if publish?, do: MishkaAutomation.publish_workflow!(workflow, opts(ctx)), else: workflow
   end
 
   defp run(ctx, workflow, state, extra \\ %{}) do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     Ash.Seed.update!(run, Map.merge(%{state: state}, extra))
   end
 
@@ -142,9 +135,9 @@ defmodule MishkaAutomation.WorkflowLanesTest do
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
     project =
-      MishkaAutomation.create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+      create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
 
-    MishkaAutomation.create_workflow!(%{project_id: project.id, name: "There"},
+    create_workflow!(%{project_id: project.id, name: "There"},
       actor: other_admin,
       tenant: other.id
     )

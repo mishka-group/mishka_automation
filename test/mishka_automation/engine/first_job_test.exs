@@ -9,22 +9,14 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
   writes nothing twice: one "Run started", one card, one "A card was sent".
   """
 
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   import Ecto.Query, only: [from: 2]
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
 
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Engine.{Advance, Piece}
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "First"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp workflow!(ctx) do
     draft = %{
@@ -43,8 +35,7 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp advance_jobs(run) do
@@ -58,7 +49,7 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
   end
 
   test "the trigger's scheduler adds no second job for a run whose start queued one", ctx do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx).id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow!(ctx).id}, opts(ctx))
     assert [_one] = advance_jobs(run)
 
     AshOban.run_trigger(run, :advance)
@@ -67,7 +58,7 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
   end
 
   test "a first job that runs twice writes its lines and opens its card once", ctx do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx).id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow!(ctx).id}, opts(ctx))
 
     _crashed_before_its_write =
       Advance.run(run, ctx.admin)

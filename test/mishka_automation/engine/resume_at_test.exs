@@ -12,29 +12,18 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
   """
 
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Advance
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.ReviewSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.ReviewSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Resume"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp workflow!(ctx, steps) do
     paths =
@@ -51,8 +40,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp step(id, type \\ "test.work"), do: %{"id" => id, "type" => type, "name" => id}
@@ -67,7 +55,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
     workflow = workflow!(ctx, [step("draft"), step("review", "test.review")])
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"back_to" => "draft"}},
         opts(ctx)
       )
@@ -91,7 +79,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
   test "a run that has not started begins at the chosen step; the steps before it are not run",
        ctx do
     workflow = workflow!(ctx, [step("a"), step("b"), step("c")])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     assert {:ok, %{current_step_id: "b"}} = Advance.resume_at(run, "b", actor: ctx.admin)
     drain()
@@ -109,7 +97,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
 
   test "a step it lacks, or a run already going, is refused; the loop cap is not asked", ctx do
     workflow = workflow!(ctx, [step("a"), step("b")])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     assert {:error, message} = Advance.resume_at(run, "nope", actor: ctx.admin)
     assert message =~ "no step"

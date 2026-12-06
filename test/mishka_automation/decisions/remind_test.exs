@@ -4,19 +4,17 @@
 
 defmodule MishkaAutomation.Decisions.RemindTest do
   # The engine runs: its Jido processes share the sandbox.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Hooks.CardSettings
-  alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Sidebar.Counts
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     runner = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(%{project_id: project.id, user_id: runner.id, role: :runner},
@@ -41,14 +39,13 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: runner, tenant: site.id)
-    Engine.drain()
+    start_run!(%{workflow_id: workflow.id}, actor: runner, tenant: site.id)
+    drain()
     {:ok, [card]} = MishkaAutomation.deck_waiting(actor: admin, tenant: site.id)
 
-    %{site: site, admin: admin, card: card}
+    %{card: card}
   end
 
   defp remind!(ctx, card, now) do
@@ -63,7 +60,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
   test "a reminder is sent and the next one set; the quiet hours hold it, not the end", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_card, :reminded],
         [:mishka_cms, :automation_card, :held]
       ])

@@ -10,11 +10,10 @@ end
 
 defmodule MishkaAutomation.Workflow.DraftWarningsTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaCmsCore.Test.Installer
 
   defmodule Pay do
     @moduledoc false
@@ -31,11 +30,7 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
   end
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.PermanentSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.PermanentSteps)
   end
 
   defp draft(rules) do
@@ -63,10 +58,10 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
   test "a warned draft publishes" do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Pay"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Pay"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: project.id, draft: draft(%{"retry" => %{"times" => 1}})},
         actor: admin,
         tenant: site.id

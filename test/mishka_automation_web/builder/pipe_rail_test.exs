@@ -47,10 +47,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
   setup %{site: site} do
     admin = create_admin("pipes@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Pipes", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Pipes", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     refute setup_form(view) =~ "value=\"loop\""
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_builder, :pipe_kind, :changed]
       ])
 

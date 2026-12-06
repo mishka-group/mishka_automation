@@ -9,7 +9,7 @@ defmodule MishkaAutomation.RunEventTest do
   order they were written, a page that reconnects reads only what came after, and each line is
   broadcast on the run's topic.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.{RunEvent, StepRun}
@@ -31,10 +31,9 @@ defmodule MishkaAutomation.RunEventTest do
     "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     viewer = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(%{project_id: project.id, user_id: viewer.id, role: :viewer},
@@ -43,13 +42,13 @@ defmodule MishkaAutomation.RunEventTest do
     )
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
     run =
-      MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true},
+      start_run!(%{workflow_id: workflow.id, sandbox: true},
         actor: admin,
         tenant: site.id
       )
@@ -70,7 +69,7 @@ defmodule MishkaAutomation.RunEventTest do
       )
       |> Ash.create!()
 
-    %{site: site, admin: admin, viewer: viewer, run: run, step_run: step_run}
+    %{viewer: viewer, run: run, step_run: step_run}
   end
 
   test "the engine writes the journal and a step's log, read in the order written", ctx do
@@ -135,20 +134,7 @@ defmodule MishkaAutomation.RunEventTest do
     endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
     endpoint.subscribe(MishkaAutomation.Topics.run_events(ctx.run.id))
 
-    test_pid = self()
-    handler = "run-event-test-#{System.unique_integer()}"
-
-    :telemetry.attach(
-      handler,
-      Journal.written_event(),
-      fn _event, measurements, metadata, _ ->
-        send(test_pid, {:written, measurements, metadata})
-      end,
-      nil
-    )
-
-    on_exit(fn -> :telemetry.detach(handler) end)
-
+    ref = watch_telemetry([Journal.written_event()])
     {:ok, line} = Journal.write(ctx.run, "wait_opened", message: "A card was sent.")
 
     assert_receive %Phoenix.Socket.Broadcast{
@@ -156,7 +142,7 @@ defmodule MishkaAutomation.RunEventTest do
     }
 
     assert seq == line.seq
-    assert_receive {:written, %{count: 1}, %{kind: "wait_opened", step_run_id: nil}}
+    assert_receive {_event, ^ref, %{count: 1}, %{kind: "wait_opened", step_run_id: nil}}
   end
 
   test "a kind is a word, or an extension's name and a word", ctx do

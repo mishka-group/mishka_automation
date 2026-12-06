@@ -18,9 +18,10 @@ defmodule MishkaAutomation.Workflow.GroupRulesTest do
   # The app config and the `automation:limits` event are global.
   use ExUnit.Case, async: false
 
+  import MishkaAutomation.Test.Case, only: [plug_in: 2]
+
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft, GroupRules}
-  alias MishkaCmsCore.Test.Installer
 
   setup do
     on_exit(fn ->
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.Workflow.GroupRulesTest do
   end
 
   test "a plugin on automation:limits changes the defaults and ceilings" do
-    :ok = Installer.register!(MishkaAutomation.Test.Hooks.PaidPlanLimits, Defaults.event())
+    :ok = plug_in(Defaults.event(), MishkaAutomation.Test.Hooks.PaidPlanLimits)
     assert %{groups: %{max_parallel: 7}, ceilings: %{max_parallel: 8}} = Defaults.get()
     assert join(draft(%{}))["max_parallel"] == 7
     assert {:error, [_]} = Draft.compile(draft(%{"max_parallel" => 9}))

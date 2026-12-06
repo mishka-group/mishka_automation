@@ -8,7 +8,7 @@ defmodule MishkaAutomation.HttpConnectionTest do
   carries one, take a path under a connection's address, and the builder's Setup offers the site's
   connections that are sent, by name.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.StepType.Http
 

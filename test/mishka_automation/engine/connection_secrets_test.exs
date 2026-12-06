@@ -10,12 +10,9 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
   to its own host, never while paused, and a refusal from the other side shows as its health.
   """
   # Req.Test's stub is shared with the engine's job process.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
   import Req.Test, only: [set_req_test_to_shared: 1]
-
-  alias MishkaAutomation.StepType.Net
 
   @base "http://93.184.215.14"
   @secret "wh-9f3c1d7e-secret-value"
@@ -25,7 +22,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
   setup do
     test = self()
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       send(test, {:request_left, conn.request_path, Plug.Conn.get_req_header(conn, "x-api-key")})
       Req.Test.json(conn, %{"ok" => true})
     end)
@@ -33,7 +30,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Shop"}, opts)
+    project = create_project!(%{name: "Shop"}, opts)
 
     connection =
       MishkaAutomation.create_connection!(
@@ -62,13 +59,12 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(ctx.opts)
-    |> MishkaAutomation.publish_workflow!(ctx.opts)
+    |> published_workflow!(ctx.opts)
   end
 
   defp start!(ctx, workflow, sandbox \\ false) do
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"sku" => "A-1"}, sandbox: sandbox},
         ctx.opts
       )
@@ -77,9 +73,6 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     MishkaAutomation.get_run!(run.id, ctx.opts)
   end
 
-  defp step_runs(ctx, run),
-    do: ctx.opts |> MishkaAutomation.list_step_runs!() |> Enum.filter(&(&1.run_id == run.id))
-
   defp refute_secret(value, where),
     do: refute(inspect(value, limit: :infinity, printable_limit: :infinity) =~ @secret, where)
 
@@ -87,7 +80,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     workflow = workflow!(ctx, "/stock")
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_connection, :opened]
       ])
 
@@ -104,7 +97,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     refute_secret(MishkaAutomation.list_versions!(workflow.id, ctx.opts), "the versions")
     refute_secret(Map.take(run, [:input, :data, :definition, :error]), "the run")
 
-    [step_run] = step_runs(ctx, run)
+    [step_run] = step_runs(run, ctx.opts)
     assert step_run.input["settings"]["connection"] == "warehouse api"
     refute_secret(Map.take(step_run, [:input, :output, :error]), "the step run")
 
@@ -130,7 +123,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
 
   test "a sandbox run records the call by the connection's name and opens no secret", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_connection, :opened]
       ])
 
@@ -140,7 +133,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     refute_received {:request_left, _path, _key}
     refute_received {[:mishka_cms, :automation_connection, :opened], ^ref, _, _}
 
-    [step_run] = step_runs(ctx, run)
+    [step_run] = step_runs(run, ctx.opts)
     assert %{recorded: true, output: %{"would" => would}} = step_run
     assert %{"connection" => "warehouse api", "url" => "/stock"} = would
     refute_secret(step_run, "the recorded step")
@@ -164,7 +157,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     refute_received {:request_left, _path, _key}
 
     MishkaAutomation.update_connection!(paused, %{paused: false}, ctx.opts)
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 401, "no"))
+    stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
     run = start!(ctx, workflow!(ctx, "/stock"))
 
     assert run.state == :failed

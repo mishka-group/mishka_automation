@@ -8,7 +8,7 @@ defmodule MishkaAutomation.PeopleTest do
   the user area reads the master's address, on All sites and looking at the site; a site's admin
   reads "a master" and never the address; a site's own people keep their address.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
@@ -34,14 +34,13 @@ defmodule MishkaAutomation.PeopleTest do
     site = create_site!()
     master = create_user_with_permissions!(["*"])
     opts = [actor: master, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, opts)
+    project = create_project!(%{name: "Ops"}, opts)
 
     workflow =
       %{project_id: project.id, draft: @draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
     %{site: site, master: master, project: project, workflow: workflow, run: run, admin: admin}
@@ -103,7 +102,7 @@ defmodule MishkaAutomation.PeopleTest do
 
   test "a site's own owner keeps their address", ctx do
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: @draft},
+      create_workflow!(%{project_id: ctx.project.id, draft: @draft},
         actor: ctx.admin,
         tenant: ctx.site.id
       )
@@ -117,7 +116,7 @@ defmodule MishkaAutomation.PeopleTest do
   test "the rows of the Runs page in one site name the master", ctx do
     for _ <- 1..3,
         do:
-          MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id},
+          start_run!(%{workflow_id: ctx.workflow.id},
             actor: ctx.master,
             tenant: ctx.site.id
           )

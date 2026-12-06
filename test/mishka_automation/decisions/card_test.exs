@@ -10,11 +10,9 @@ end
 
 defmodule MishkaAutomation.Decisions.CardTest do
   # One test registers a card class plugin, which rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.{CardClass, Plugins}
-  alias MishkaAutomation.Test.Engine
-  alias MishkaCmsCore.Test.Installer
+  alias MishkaAutomation.CardClass
 
   defmodule Payment do
     use MishkaAutomation.CardClass,
@@ -30,10 +28,9 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     runner = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(%{project_id: project.id, user_id: runner.id, role: :runner},
@@ -41,10 +38,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, runner: runner}
+    %{runner: runner}
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   defp card!(ctx, steps, paths, limits \\ %{}) do
     draft = %{
@@ -58,11 +53,10 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
-      |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+      |> published_workflow!(opts(ctx, ctx.admin))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.runner))
-    Engine.drain()
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.runner))
+    drain()
 
     MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
     |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
@@ -150,11 +144,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   end
 
   test "an extension's class wins for the steps it claims", ctx do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.PaymentCards,
-        Plugins.event(:card_classes)
-      )
+    :ok = plug_in(:card_classes, MishkaAutomation.Test.Hooks.PaymentCards)
 
     wait =
       card!(ctx, [ask("ask"), http("send")], [

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Engine.BranchLimitsTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   import Ecto.Query
 
@@ -12,24 +12,13 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Test.Work
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
-  alias MishkaCmsCore.Test.Installer
-
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Limits"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp work(id),
     do: %{
@@ -58,11 +47,10 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => items}},
         opts(ctx)
       )
@@ -122,13 +110,12 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     {:ok, _saved} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"loop_items" => 3})
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => [1, 2, 3, 4]}},
         opts(ctx)
       )

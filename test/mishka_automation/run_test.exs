@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.RunTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   @workflow "admin:dashboard:automation:workflow"
 
@@ -34,11 +34,9 @@ defmodule MishkaAutomation.RunTest do
     "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     people =
       for role <- [:viewer, :runner, :publisher], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -52,23 +50,21 @@ defmodule MishkaAutomation.RunTest do
       end
 
     draft =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
     live =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
     live = MishkaAutomation.publish_workflow!(live, actor: admin, tenant: site.id)
 
-    %{site: site, admin: admin, people: people, draft: draft, live: live}
+    %{people: people, draft: draft, live: live}
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   defp start(ctx, workflow, params, actor),
     do: MishkaAutomation.start_run(Map.put(params, :workflow_id, workflow.id), opts(ctx, actor))

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.SchedulersTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Run, Wait}
 
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
         admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
         project =
-          MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+          create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
         draft = %{
           "meta" => %{"name" => "Waits"},
@@ -33,8 +33,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
 
         workflow =
           %{project_id: project.id, draft: draft}
-          |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-          |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+          |> published_workflow!(actor: admin, tenant: site.id)
 
         %{site: site, admin: admin, workflow: workflow}
       end
@@ -43,7 +42,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
   end
 
   defp start!(%{site: site, admin: admin, workflow: workflow}),
-    do: MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+    do: start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
 
   defp reload(%{site: site, admin: admin}, %Run{id: id}),
     do: MishkaAutomation.get_run!(id, actor: admin, tenant: site.id)
@@ -73,8 +72,6 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
     )
     |> Ash.create!()
   end
-
-  defp drain, do: Oban.drain_queue(queue: :automation, with_recursion: true)
 
   test "the :expire scheduler ends the due wait of every site and leaves the rest open", ctx do
     waiting =

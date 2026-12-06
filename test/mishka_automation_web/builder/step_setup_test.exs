@@ -27,10 +27,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
   setup %{site: site} do
     admin = create_admin("automation@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     later = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 7})])
 
     workflow = MishkaAutomation.save_draft!(workflow, first, opts)
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
 
     {:ok, _} =
       MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
@@ -221,7 +221,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     later = Map.put(named, "steps", [ask.(["user:" <> mate.id])])
 
     workflow = MishkaAutomation.save_draft!(workflow, first, opts)
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
 
     {:ok, _} =
       MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
@@ -290,7 +290,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     named = Map.put(@draft, "meta", %{"name" => "Walk"})
     draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
     workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
     short = String.slice(run.id, 0, 8)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

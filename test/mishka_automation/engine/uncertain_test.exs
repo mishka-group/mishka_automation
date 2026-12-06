@@ -10,9 +10,7 @@ end
 
 defmodule MishkaAutomation.Engine.UncertainTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  alias MishkaCmsCore.Test.Installer
+  use MishkaAutomation.Test.Case, async: false
 
   defmodule DiesOnce do
     @moduledoc false
@@ -41,17 +39,10 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     :persistent_term.put({DiesOnce, :calls}, :counters.new(1, []))
     :persistent_term.put({DiesOnce, :test}, self())
 
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.KilledStepTypes,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
-
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.KilledStepTypes)
   end
+
+  setup :automation_site
 
   test "a step whose process is killed ends uncertain, and its next attempt sends the same key",
        ctx do
@@ -73,10 +64,10 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     }
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
 
     workflow = MishkaAutomation.publish_workflow!(workflow, opts)
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
     Oban.drain_queue(queue: :automation, with_recursion: true)
 
     assert_receive {:called, key}

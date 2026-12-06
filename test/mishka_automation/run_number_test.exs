@@ -8,7 +8,7 @@ defmodule MishkaAutomation.RunNumberTest do
   counts its own runs from 1, a run's shown state follows its state (a sandbox run that ended well
   reads `sandbox`), and who started it reads as one phrase.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Run.Words
@@ -31,10 +31,10 @@ defmodule MishkaAutomation.RunNumberTest do
   defp site_with_workflow do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -43,7 +43,7 @@ defmodule MishkaAutomation.RunNumberTest do
   end
 
   defp start!(%{site: site, admin: admin, workflow: workflow}, actor \\ nil) do
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true},
+    start_run!(%{workflow_id: workflow.id, sandbox: true},
       actor: actor || admin,
       tenant: site.id
     )

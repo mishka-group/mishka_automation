@@ -4,29 +4,18 @@
 
 defmodule MishkaAutomation.Engine.GroupRetryTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Test.Work
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaCmsCore.Test.Installer
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Retry"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp work(id, group),
     do: %{
@@ -61,10 +50,9 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
   defp run!(ctx, draft, input) do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
@@ -77,7 +65,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
 
   test "a for-each that fails once passes on its retry, and only what failed runs again", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_group, :retried]])
+      watch_telemetry([[:mishka_cms, :automation_group, :retried]])
 
     items = [1, %{"fail_once" => "b"}, 3]
     run = run!(ctx, draft(each(%{"times" => 1}), [work("get", "each")]), %{"items" => items})
@@ -98,7 +86,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
   test "a for-each that fails twice takes its fallback: fail stops the run with the group's sentence",
        ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_group, :fell_back]])
+      watch_telemetry([[:mishka_cms, :automation_group, :fell_back]])
 
     group = each(%{"times" => 1, "then" => "fail"})
     run = run!(ctx, draft(group, [work("get", "each")]), %{"items" => [%{"fail" => true}]})

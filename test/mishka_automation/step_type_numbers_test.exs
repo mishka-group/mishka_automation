@@ -8,20 +8,16 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
   is one indexed read (#63); a step type's numbers on a site come from its step runs in one query,
   and a type that never ran says so.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.{StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers
 
-  setup do
-    site = create_site!()
-    other = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
-    %{site: site, other: other, admin: admin, project: project}
-  end
+  setup :automation_site
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup do
+    %{other: create_site!()}
+  end
 
   defp step(id, type, settings),
     do: %{"id" => id, "group" => "main", "type" => type, "name" => id, "settings" => settings}
@@ -47,7 +43,7 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
 
   test "a workflow holds the types of its draft and of its live version", ctx do
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: ctx.project.id, draft: draft([delay("wait")])},
         opts(ctx)
       )
@@ -80,10 +76,9 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
   test "a type's numbers come from its step runs; one that never ran reads nothing", ctx do
     workflow =
       %{project_id: ctx.project.id, draft: draft([delay("wait")])}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     for {state, ms, n} <-
           [succeeded: 100, succeeded: 300, succeeded: 200, failed: 50] |> with_n() do
@@ -99,7 +94,7 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
       })
     end
 
-    ref = :telemetry_test.attach_event_handlers(self(), [Numbers.event()])
+    ref = watch_telemetry([Numbers.event()])
 
     assert {:ok, numbers} = Numbers.read("probe.kind", ctx.site.id)
     assert numbers.runs_today == 4

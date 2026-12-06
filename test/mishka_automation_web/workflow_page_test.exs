@@ -64,17 +64,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
     %{admin: admin, project: project, opts: [actor: admin, tenant: site.id]}
   end
 
   defp draft!(ctx),
-    do: MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: @draft}, ctx.opts)
+    do: create_workflow!(%{project_id: ctx.project.id, draft: @draft}, ctx.opts)
 
   defp live!(ctx), do: ctx |> draft!() |> MishkaAutomation.publish_workflow!(ctx.opts)
 
   defp run!(ctx, workflow, set) do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
 
     for {column, value} <- set do
       Repo.query!("UPDATE mishka_automation_runs SET #{column} = $1 WHERE id = $2", [
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=publish-item-sandbox]", "Still open")
     refute has_element?(view, "[data-testid=publish-go]")
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
     view = open(ctx.conn, workflow)
     view |> element("[data-testid=workflow-publish]") |> render_click()
     assert has_element?(view, "[data-testid=publish-note]", "version 1 live")
@@ -516,7 +516,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     test "a new project asks first, then moves it and saves", ctx do
       workflow = live!(ctx)
-      other = MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
+      other = create_project!(%{name: "Marketing"}, ctx.opts)
       view = settings(ctx.conn, workflow)
 
       view |> pick("project_id", other.id, other.name) |> save_settings(%{"keep_days" => "30"})
@@ -531,7 +531,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     test "Project and Owner search their records; a site admin's owner is one of its project's people, a master's anyone of the site",
          ctx do
       workflow = live!(ctx)
-      MishkaAutomation.create_project!(%{name: "Marketing"}, ctx.opts)
+      create_project!(%{name: "Marketing"}, ctx.opts)
 
       member =
         create_user_with_permissions!(["admin:dashboard:automation:workflow"],
@@ -660,8 +660,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow)
       assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
 
-      ref = :telemetry_test.attach_event_handlers(self(), [LivePage.settled_event()])
-      MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      ref = watch_telemetry([LivePage.settled_event()])
+      start_run!(%{workflow_id: workflow.id}, ctx.opts)
 
       # The broadcast is in the page's mailbox before this call; the read it asks for is sent to
       # the page while it handles it, so the second call comes after that read.

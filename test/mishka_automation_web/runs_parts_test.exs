@@ -60,24 +60,20 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
     :ok = Installer.register!(MishkaAutomation.Test.Hooks.RunsParts, PageParts.event())
 
     :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.RunsFilter,
-        MishkaAutomation.Run.List.filters_event()
-      )
+      plug_in(MishkaAutomation.Run.List.filters_event(), MishkaAutomation.Test.Hooks.RunsFilter)
 
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+    project = create_project!(%{name: "Content"}, opts)
 
     workflow =
       %{project_id: project.id, draft: @draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     runs =
       for label <- ["Telegram", "GitHub"] do
         %{workflow_id: workflow.id}
-        |> MishkaAutomation.start_run!(opts)
+        |> start_run!(opts)
         |> Ash.Seed.update!(%{state: :succeeded, started_by_label: label})
       end
 

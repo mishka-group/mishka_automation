@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.WorkflowTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Version, Workflow}
 
@@ -31,7 +31,7 @@ defmodule MishkaAutomation.WorkflowTest do
     other = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     publisher = create_user_with_permissions!([@area], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     MishkaAutomation.add_member!(
       %{project_id: project.id, user_id: publisher.id, role: :publisher},
@@ -194,7 +194,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
   test "each publish is a telemetry span with its outcome", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_publish, :stop]])
+      watch_telemetry([[:mishka_cms, :automation_publish, :stop]])
 
     {:ok, broken} = create(ctx, %{name: "Broken"})
     {:error, _} = act(ctx, broken, :publish)

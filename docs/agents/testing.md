@@ -37,17 +37,21 @@ in-memory world, pipeable assertions on effects, a text view for failures.
 ## The structure for Mishka Automation
 
 ```
+lib/mishka_automation/test/case.ex            use MishkaAutomation.Test.Case: the sandbox, the factory
+                                              and engine imports, automation_site/1, opts/1,2,
+                                              plug_in/2,3, stub_net/1, watch_telemetry/1, queries/1
 lib/mishka_automation/test/plugin_case.ex     use MishkaAutomation.Test.PluginCase, kind: ..., module: ...:
                                               the contract of a plugin of any of the 11 kinds
 lib/mishka_automation/test/step_type_case.ex  use MishkaAutomation.Test.StepTypeCase, module: ...: the
                                               contract every step type passes
-lib/mishka_automation/test/engine.ex          MishkaAutomation.Test.Engine.drain/1: runs the engine's
-                                              queued jobs until none are left
-lib/mishka_automation/test/factory.ex         MishkaAutomation.Test.Factory: create_project!/1,
-                                              create_workflow!/1, live_workflow/2, draft/1
+lib/mishka_automation/test/engine.ex          MishkaAutomation.Test.Engine: drain/1 runs the engine's
+                                              queued jobs until none are left; step_runs/2
+lib/mishka_automation/test/factory.ex         MishkaAutomation.Test.Factory: create_project!/2,
+                                              create_workflow!/2, published_workflow!/2,
+                                              start_run!/2, live_workflow/2, trigger_draft/1
 lib/mishka_automation/dev/generator.ex        MishkaAutomation.Dev.Generator (Ash.Generator): project,
                                               project_member, workflow, connection, trigger, run
-test/support/                                 the test host (router, endpoint, ConnCase, DataCase), the
+test/support/                                 the test host (router, endpoint, ConnCase), the
                                               test step types (Work, Slices, Review), test templates
 test/support/hooks/                           MishkaAutomation.Test.Hooks.*: test hooks, swept at boot
 test/mishka_automation/                       one file per module or behaviour
@@ -56,9 +60,11 @@ test/mishka_automation/                       one file per module or behaviour
 The kit lives in `lib/` so a site's own plugin is tested the same way, and compiles outside the test
 environment (it needs only ExUnit and the core's `MishkaCmsCore.Test.Factory`). A test hook is named
 `MishkaAutomation.Test.Hooks.<Name>` (a shared one in its own file in `test/support/hooks/`), so
-`test_helper.exs` sweeps the ones a killed run left registered. Rows a test builds come from the
-generator, through the resource's own action; older tests still call the domain's
-`create_project!/2` and the like.
+`test_helper.exs` sweeps the ones a killed run left registered. Every test `use`s
+`MishkaAutomation.Test.Case` (a page test `MishkaAutomation.ConnCase`, built on it), so the kit an
+outside project uses is the one this suite runs on: `docs/testing-plugins.md` is its guide. Rows a
+test starts from come from the factory, through the resource's own action; a test whose subject is
+the action itself (its policy, its validation) calls the domain's code interface.
 
 ## Rules
 

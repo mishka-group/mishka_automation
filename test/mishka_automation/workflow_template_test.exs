@@ -4,14 +4,12 @@
 
 defmodule MishkaAutomation.WorkflowTemplateTest do
   # `register!/2` rebuilds the global "automation:templates" event.
-  use MishkaAutomation.DataCase, async: false
-
-  alias MishkaCmsCore.Test.Installer
+  use MishkaAutomation.Test.Case, async: false
 
   @area "admin:dashboard:automation:workflow"
 
   setup do
-    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, "automation:templates")
+    :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
 
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
@@ -19,8 +17,8 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     other_editor = create_user_with_permissions!([@area], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
 
-    alpha = MishkaAutomation.create_project!(%{name: "Alpha"}, opts)
-    testing = MishkaAutomation.create_project!(%{name: "Testing"}, opts)
+    alpha = create_project!(%{name: "Alpha"}, opts)
+    testing = create_project!(%{name: "Testing"}, opts)
 
     for user <- [editor, other_editor], project <- [alpha, testing] do
       MishkaAutomation.add_member!(
@@ -93,7 +91,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     opts = [actor: ctx.editor, tenant: ctx.site.id]
 
     run =
-      MishkaAutomation.start_run!(%{workflow_id: try.id, sandbox: true}, opts)
+      start_run!(%{workflow_id: try.id, sandbox: true}, opts)
 
     assert {:error, %Ash.Error.Forbidden{}} =
              MishkaAutomation.drop_template_try(try, actor: ctx.other_editor, tenant: ctx.site.id)

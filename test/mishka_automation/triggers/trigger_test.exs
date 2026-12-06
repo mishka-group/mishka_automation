@@ -10,19 +10,16 @@ defmodule MishkaAutomation.TriggerTest do
   """
 
   # The settings cache is every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.{Defaults, Secret}
   alias MishkaAutomationWeb.Triggers.SettingsPart
   alias MishkaCmsCore.Settings
 
   setup do
-    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}})
+    live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}})
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp add(ctx, attrs),
     do: MishkaAutomation.add_trigger(Map.put(attrs, :workflow_id, ctx.workflow.id), opts(ctx))
@@ -38,7 +35,7 @@ defmodule MishkaAutomation.TriggerTest do
 
     {:ok, _off} = MishkaAutomation.switch_trigger(row, false, opts(ctx))
 
-    draft = Setup.draft(%{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}})
+    draft = trigger_draft(%{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}})
 
     ctx.workflow
     |> MishkaAutomation.save_draft!(draft, opts(ctx))
@@ -163,34 +160,19 @@ defmodule MishkaAutomation.TriggerTest do
   end
 
   test "the workflows by their first trigger are counted per kind in one read", ctx do
-    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+    live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
       site: ctx.site,
       admin: ctx.admin
     )
 
-    Setup.live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
+    live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
     {:ok, _added} = add(ctx, %{type: "webhook", settings: %{}})
 
-    handler = "trigger-kind-counts-#{ctx.site.id}"
-    me = self()
-
-    :telemetry.attach(
-      handler,
-      [:mishka_automation, :repo, :query],
-      fn _event, _measures, meta, _ -> send(me, {:query, meta.source}) end,
-      nil
-    )
-
-    counts =
-      try do
-        SettingsPart.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
-      after
-        :telemetry.detach(handler)
-      end
+    {counts, queries} =
+      queries(fn -> SettingsPart.kind_counts(ctx.site.id, ~w(manual schedule webhook event)) end)
 
     assert counts == %{"manual" => 1, "schedule" => 2, "webhook" => 0, "event" => 0}
-    assert_received {:query, "mishka_automation_triggers"}
-    refute_received {:query, _source}
+    assert queries == ["mishka_automation_triggers"]
 
     assert SettingsPart.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
   end

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
   (the one the builder sets too, the workflow's winning over the site's), a copy, when it may be
   deleted, and its level history.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Repo
 
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     publisher = create_user_with_permissions!([@area], site_id: site.id)
     editor = create_user_with_permissions!([@area], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     for {user, role} <- [{publisher, :publisher}, {editor, :editor}] do
       MishkaAutomation.add_member!(%{project_id: project.id, user_id: user.id, role: role},
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
     end
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{
           name: "Digest",
           project_id: project.id,
@@ -60,8 +60,6 @@ defmodule MishkaAutomation.WorkflowPageTest do
 
     %{site: site, admin: admin, publisher: publisher, editor: editor, workflow: workflow}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.publisher, tenant: ctx.site.id]
 
   describe "its settings" do
     test "the New workflow form's card answers are its own settings", ctx do
@@ -87,7 +85,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
                    tell_owner: :email,
                    max_run_seconds: 600
                  },
-                 opts(ctx)
+                 opts(ctx, ctx.publisher)
                )
 
       assert saved.name == "Morning digest"
@@ -115,7 +113,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
                  MishkaAutomation.update_workflow_settings(
                    ctx.workflow,
                    %{field => value},
-                   opts(ctx)
+                   opts(ctx, ctx.publisher)
                  ),
                "#{field}"
 
@@ -123,9 +121,14 @@ defmodule MishkaAutomation.WorkflowPageTest do
       end
 
       assert {:error, _} =
-               MishkaAutomation.update_workflow_settings(ctx.workflow, %{name: "  "}, opts(ctx))
+               MishkaAutomation.update_workflow_settings(
+                 ctx.workflow,
+                 %{name: "  "},
+                 opts(ctx, ctx.publisher)
+               )
 
-      assert MishkaAutomation.get_workflow!(ctx.workflow.id, opts(ctx)).card_wait_hours == 4
+      assert MishkaAutomation.get_workflow!(ctx.workflow.id, opts(ctx, ctx.publisher)).card_wait_hours ==
+               4
     end
 
     test "only a publisher of its project saves them", ctx do
@@ -168,7 +171,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
                MishkaAutomation.update_workflow_settings(
                  ctx.workflow,
                  %{owner_id: outsider.id},
-                 opts(ctx)
+                 opts(ctx, ctx.publisher)
                )
     end
   end
@@ -176,7 +179,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
   describe "its run limit" do
     test "the builder's and the settings' are one value, and a draft no longer carries it", ctx do
       draft = Map.put(@draft, "limits", %{"max_run_seconds" => 120, "level" => 2})
-      {:ok, saved} = MishkaAutomation.save_draft(ctx.workflow, draft, opts(ctx))
+      {:ok, saved} = MishkaAutomation.save_draft(ctx.workflow, draft, opts(ctx, ctx.publisher))
 
       assert saved.max_run_seconds == 120
       refute Map.has_key?(saved.draft["limits"], "max_run_seconds")
@@ -186,43 +189,61 @@ defmodule MishkaAutomation.WorkflowPageTest do
              ] == 120
 
       {:ok, saved} =
-        MishkaAutomation.update_workflow_settings(saved, %{max_run_seconds: 0}, opts(ctx))
+        MishkaAutomation.update_workflow_settings(
+          saved,
+          %{max_run_seconds: 0},
+          opts(ctx, ctx.publisher)
+        )
 
       assert MishkaAutomationWeb.Builder.Document.with_run_limit(saved)["limits"][
                "max_run_seconds"
              ] == 0
 
-      {:ok, kept} = MishkaAutomation.save_draft(saved, @draft, opts(ctx))
+      {:ok, kept} = MishkaAutomation.save_draft(saved, @draft, opts(ctx, ctx.publisher))
       assert kept.max_run_seconds == 0
     end
 
     test "a run takes the workflow's own limit, 0 for none, and the site's when it has none",
          ctx do
-      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.publisher))
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
       assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 86_400, 5
 
       {:ok, workflow} =
-        MishkaAutomation.update_workflow_settings(workflow, %{max_run_seconds: 600}, opts(ctx))
+        MishkaAutomation.update_workflow_settings(
+          workflow,
+          %{max_run_seconds: 600},
+          opts(ctx, ctx.publisher)
+        )
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
       assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 600, 5
 
       {:ok, workflow} =
-        MishkaAutomation.update_workflow_settings(workflow, %{max_run_seconds: 0}, opts(ctx))
+        MishkaAutomation.update_workflow_settings(
+          workflow,
+          %{max_run_seconds: 0},
+          opts(ctx, ctx.publisher)
+        )
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
       assert run.deadline_at == nil
     end
   end
 
   describe "a copy" do
     test "is a draft at level 1 with its steps, trigger, owner and settings", ctx do
-      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.publisher))
 
       {:ok, workflow} =
-        MishkaAutomation.update_workflow_settings(workflow, %{keep_days: 30}, opts(ctx))
+        MishkaAutomation.update_workflow_settings(
+          workflow,
+          %{keep_days: 30},
+          opts(ctx, ctx.publisher)
+        )
 
       assert {:ok, copy} =
                MishkaAutomation.duplicate_workflow(workflow.id, %{}, opts(ctx, ctx.editor))
@@ -252,18 +273,24 @@ defmodule MishkaAutomation.WorkflowPageTest do
 
   describe "deleting it" do
     test "works at once when it never ran", ctx do
-      assert :ok = MishkaAutomation.destroy_workflow(ctx.workflow, opts(ctx))
+      assert :ok = MishkaAutomation.destroy_workflow(ctx.workflow, opts(ctx, ctx.publisher))
     end
 
     test "with runs, only once it has been archived for 90 days", ctx do
-      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx))
-      MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.publisher))
 
-      assert {:error, error} = MishkaAutomation.destroy_workflow(workflow, opts(ctx))
+      start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
+
+      assert {:error, error} =
+               MishkaAutomation.destroy_workflow(workflow, opts(ctx, ctx.publisher))
+
       assert Exception.message(error) =~ "archived first"
 
-      {:ok, archived} = MishkaAutomation.archive_workflow(workflow, %{reason: "Old"}, opts(ctx))
-      assert {:error, _} = MishkaAutomation.destroy_workflow(archived, opts(ctx))
+      {:ok, archived} =
+        MishkaAutomation.archive_workflow(workflow, %{reason: "Old"}, opts(ctx, ctx.publisher))
+
+      assert {:error, _} = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
 
       long_ago = DateTime.add(DateTime.utc_now(), -91, :day)
 
@@ -272,17 +299,23 @@ defmodule MishkaAutomation.WorkflowPageTest do
         [long_ago, Ecto.UUID.dump!(archived.id)]
       )
 
-      archived = MishkaAutomation.get_workflow!(archived.id, opts(ctx))
-      assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx))
+      archived = MishkaAutomation.get_workflow!(archived.id, opts(ctx, ctx.publisher))
+      assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
     end
   end
 
   describe "its level history" do
     test "keeps the level it was made at and each lowering, with why and who", ctx do
       {:ok, _lower} =
-        MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "A check failed", opts(ctx))
+        MishkaAutomation.lower_workflow_level(
+          ctx.workflow,
+          1,
+          "A check failed",
+          opts(ctx, ctx.publisher)
+        )
 
-      assert [lowered, made] = MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx))
+      assert [lowered, made] =
+               MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx, ctx.publisher))
 
       assert {made.from, made.level, made.by_id} == {nil, 2, ctx.publisher.id}
       assert {lowered.from, lowered.level} == {2, 1}
@@ -291,10 +324,14 @@ defmodule MishkaAutomation.WorkflowPageTest do
     end
 
     test "a lowering that changes nothing adds nothing", ctx do
-      {:ok, low} = MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "Why", opts(ctx))
-      {:ok, _same} = MishkaAutomation.lower_workflow_level(low, 1, "Again", opts(ctx))
+      {:ok, low} =
+        MishkaAutomation.lower_workflow_level(ctx.workflow, 1, "Why", opts(ctx, ctx.publisher))
 
-      assert length(MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx))) == 2
+      {:ok, _same} =
+        MishkaAutomation.lower_workflow_level(low, 1, "Again", opts(ctx, ctx.publisher))
+
+      assert length(MishkaAutomation.level_history!(ctx.workflow.id, opts(ctx, ctx.publisher))) ==
+               2
     end
   end
 end

@@ -29,6 +29,8 @@ defmodule MishkaAutomation.PluginsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
+  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
+
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Workflow.{Draft, Parts}
@@ -155,22 +157,23 @@ defmodule MishkaAutomation.PluginsTest do
   end
 
   test "the core's join and failure rules decide from counts alone, with no query" do
-    ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_automation, :repo, :query]])
     counts = %{total: 5, needed: 2, ok: 2, failed: 1, open: 2}
 
-    for _ <- 1..1000 do
-      assert MishkaAutomation.JoinRule.All.met?(counts, %{}) == false
-      assert MishkaAutomation.JoinRule.Count.met?(counts, %{}) == true
-      assert MishkaAutomation.FailureRule.Fail.on_failed(counts, %{}) == :close
-      assert MishkaAutomation.FailureRule.Continue.on_failed(counts, %{}) == :open
-    end
+    {_answers, queries} =
+      queries(fn ->
+        for _ <- 1..1000 do
+          assert MishkaAutomation.JoinRule.All.met?(counts, %{}) == false
+          assert MishkaAutomation.JoinRule.Count.met?(counts, %{}) == true
+          assert MishkaAutomation.FailureRule.Fail.on_failed(counts, %{}) == :close
+          assert MishkaAutomation.FailureRule.Continue.on_failed(counts, %{}) == :open
+        end
+      end)
 
-    refute_received {[:mishka_automation, :repo, :query], ^ref, _, _}
+    assert queries == []
   end
 
   test "a plugin replaces a core module by its key and drops another" do
-    :ok =
-      Installer.register!(MishkaAutomation.Test.Hooks.ReplaceJoinRules, "automation:join_rules")
+    :ok = plug_in(:join_rules, MishkaAutomation.Test.Hooks.ReplaceJoinRules)
 
     assert {:ok, StrictAll} = Plugins.fetch(:join_rules, "all")
     assert :error = Plugins.fetch(:join_rules, "count")

@@ -8,19 +8,15 @@ defmodule MishkaAutomation.SwitchTest do
   not by a trigger. Runs that are going are left alone, and the other sites are not touched.
   """
   # The settings cache and the app config are every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Settings.Switch
 
-  setup do
-    site = create_site!()
-    other = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
-    %{site: site, other: other, admin: admin, project: project}
-  end
+  setup :automation_site
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup do
+    %{other: create_site!()}
+  end
 
   defp draft(groups \\ nil) do
     %{
@@ -41,17 +37,16 @@ defmodule MishkaAutomation.SwitchTest do
 
   defp published!(ctx, draft \\ draft()) do
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   describe "the switch" do
     test "off on one site refuses every start there, leaves the other site and the runs going",
          ctx do
       workflow = published!(ctx)
-      going = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      going = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
-      ref = :telemetry_test.attach_event_handlers(self(), [Switch.changed_event()])
+      ref = watch_telemetry([Switch.changed_event()])
 
       assert {:ok, %{"reason" => "Moving the shop"}} =
                Switch.off(ctx.admin, ctx.site.id, " Moving the shop ")

@@ -4,16 +4,14 @@
 
 defmodule MishkaAutomation.Decisions.DeckTest do
   # One test runs the engine, whose Jido processes share the sandbox.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   @workflow "admin:dashboard:automation:workflow"
   @decision "admin:dashboard:automation:decision"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     people =
       for role <- [:runner, :editor, :publisher], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -43,16 +41,15 @@ defmodule MishkaAutomation.Decisions.DeckTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
     run =
-      MishkaAutomation.start_run!(%{workflow_id: workflow.id},
+      start_run!(%{workflow_id: workflow.id},
         actor: people.runner,
         tenant: site.id
       )
 
-    %{site: site, admin: admin, people: people, run: run}
+    %{people: people, run: run}
   end
 
   defp card!(ctx, asked) do
@@ -73,7 +70,7 @@ defmodule MishkaAutomation.Decisions.DeckTest do
 
   # The run's own card, at its approval step, ended with no answer.
   defp ended!(ctx) do
-    MishkaAutomation.Test.Engine.drain()
+    drain()
 
     MishkaAutomation.list_waits!(actor: ctx.admin, tenant: ctx.site.id)
     |> Enum.find(&(&1.run_id == ctx.run.id and &1.state == :open))
@@ -134,29 +131,11 @@ defmodule MishkaAutomation.Decisions.DeckTest do
     open = card!(ctx, ["role:publisher"])
     editor = ctx.people.publisher
 
-    handler = "deck-queries-#{inspect(self())}"
-
-    :telemetry.attach(
-      handler,
-      [:mishka_automation, :repo, :query],
-      &MishkaAutomation.Test.PluginCase.queried/4,
-      self()
-    )
-
-    assert ids(ctx, editor) == MapSet.new([open.id])
-    :telemetry.detach(handler)
-    queries = for :queried <- flush(), do: 1
+    {waiting, queries} = queries(fn -> ids(ctx, editor) end)
+    assert waiting == MapSet.new([open.id])
 
     assert ids(ctx, editor, :deck_expired) == MapSet.new([ended.id])
     assert ids(ctx, editor, :deck_answered) == MapSet.new()
     assert [_one] = queries
-  end
-
-  defp flush do
-    receive do
-      message -> [message | flush()]
-    after
-      0 -> []
-    end
   end
 end

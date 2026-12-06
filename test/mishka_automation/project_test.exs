@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.ProjectTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
@@ -62,8 +62,6 @@ defmodule MishkaAutomation.ProjectTest do
       tenant: site.id
     )
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   defp workflow!(ctx, project) do
     MishkaAutomation.create_workflow!(

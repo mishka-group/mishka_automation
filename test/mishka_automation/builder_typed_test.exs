@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
   describe "the words of a step's Setup" do
     test "every field of a step type with settings has the type's own words, never its key" do
       for type <- ["http", "health_check", "delay", "for_each"] do
-        {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
+        {:ok, module} = MishkaAutomation.plugin(:step_types, type)
 
         keys =
           Typed.setup_keys(%{step_type: module, settings_module: Plugins.values(module).settings})
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
     end
 
     test "an HTTP step reads Address, not Url" do
-      {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, "http")
+      {:ok, module} = MishkaAutomation.plugin(:step_types, "http")
 
       keys =
         Typed.setup_keys(%{step_type: module, settings_module: Plugins.values(module).settings})

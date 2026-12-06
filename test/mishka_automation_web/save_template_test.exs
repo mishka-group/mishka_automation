@@ -35,10 +35,10 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+    project = create_project!(%{name: "Content"}, opts)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft}, opts)
+      create_workflow!(%{project_id: project.id, draft: @draft}, opts)
 
     %{
       admin: admin,

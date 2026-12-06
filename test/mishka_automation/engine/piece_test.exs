@@ -3,10 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.PieceTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Piece
-  alias MishkaAutomation.StepType.Net
 
   import Req.Test, only: [set_req_test_to_shared: 1, verify_on_exit!: 1]
 
@@ -32,7 +31,7 @@ defmodule MishkaAutomation.Engine.PieceTest do
   test "a step runs once with its stable key, and starting the piece again returns its answer" do
     counter = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(counter, 1, 1)
       [key] = Plug.Conn.get_req_header(conn, "idempotency-key")
       Req.Test.json(conn, %{"key" => key})
@@ -47,12 +46,12 @@ defmodule MishkaAutomation.Engine.PieceTest do
   end
 
   test "a step that fails answers failed, and a new attempt is a new execution" do
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 500, "down"))
+    stub_net(&Plug.Conn.send_resp(&1, 500, "down"))
     piece = piece(http("GET"))
     assert {:failed, message} = Piece.run(piece)
     assert message =~ "500"
 
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, "up"))
+    stub_net(&Plug.Conn.send_resp(&1, 200, "up"))
     assert {:done, _} = Piece.run(%{piece | attempt: 2})
   end
 

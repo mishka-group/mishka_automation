@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.Case do
+  @moduledoc """
+  The test case of Automation's own suite, and of a project that writes a plugin for it: one
+  `use` line gives a test the sandbox, the rows and the helpers Automation's tests use.
+
+      defmodule MyExtension.PingTest do
+        use MishkaAutomation.Test.Case, async: false
+
+        setup :automation_site
+
+        test "a run of my step succeeds", ctx do
+          :ok = plug_in(:step_types, MyExtension.AutomationSteps)
+          ...
+        end
+      end
+
+  Each test runs in its own sandboxed connection of the host's repo, rolled back at the end, as
+  `MishkaCmsCore.DataCase` sets it up (the repo `config :mishka_cms_core, repo: ...` names). The
+  test imports:
+
+    * `MishkaCmsCore.DataCase` and `MishkaCmsCore.Test.Factory`: the core's sites, users and
+      helpers (`create_site!/0`, `create_user_with_permissions!/2`, `errors_on/1`);
+    * `MishkaAutomation.Test.Factory`: Automation's rows (`create_project!/1`,
+      `create_workflow!/1`, `published_workflow!/1`, `start_run!/1`, `live_workflow/2`);
+    * `MishkaAutomation.Test.Engine`: running the engine's queued jobs (`drain/1`) and reading a
+      run's step runs (`step_runs/2`);
+    * this module's helpers below.
+
+  The contracts of a plugin are their own cases: `MishkaAutomation.Test.StepTypeCase` and
+  `MishkaAutomation.Test.PluginCase`. The guide is `docs/testing-plugins.md`.
+
+  ## Setting up a project's suite
+
+  A project boots the CMS the way Automation's suite does, in its `test_helper.exs`, with its own
+  hooks' prefix swept so a run killed part-way leaves none registered:
+
+      :ok =
+        MishkaCmsCore.Test.Boot.start!(
+          otp_app: :my_extension,
+          repo: MyExtension.Repo,
+          endpoint: MyExtension.TestEndpoint,
+          plugins: MishkaCmsCore.Application.plugins() ++ MishkaAutomation.Application.plugins(),
+          sweep: ["Elixir.MyExtension.Test.Hooks."]
+        )
+
+  Its `config/test.exs` runs jobs only when a test drains them, and sends the step types'
+  requests to `Req.Test`:
+
+      config :mishka_automation, Oban, repo: MyExtension.Repo, testing: :manual, queues: false
+      config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepType.Net}]
+  """
+
+  use ExUnit.CaseTemplate
+
+  import MishkaCmsCore.Test.Factory, only: [create_site!: 0, create_user_with_permissions!: 2]
+
+  alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.Test.Factory
+  alias MishkaCmsCore.Test.Installer
+
+  using do
+    quote do
+      import MishkaCmsCore.DataCase
+      import MishkaCmsCore.Test.Factory
+      import MishkaAutomation.Test.Factory
+      import MishkaAutomation.Test.Engine
+
+      import MishkaAutomation.Test.Case,
+        only: [
+          automation_site: 1,
+          opts: 1,
+          opts: 2,
+          plug_in: 2,
+          plug_in: 3,
+          queries: 1,
+          stub_net: 1,
+          watch_telemetry: 1
+        ]
+    end
+  end
+
+  setup tags do
+    MishkaCmsCore.DataCase.setup_sandbox(tags)
+    :ok
+  end
+
+  @doc """
+  A site, its Automation admin (`admin:dashboard:automation:*`) and a project the admin publishes
+  in, for `setup :automation_site`. A `site` or an `admin` already in the context is used, so it
+  follows `setup :serve_localhost!` of a page test.
+  """
+  @spec automation_site(map()) :: %{site: struct(), admin: struct(), project: struct()}
+  def automation_site(context) do
+    site = Map.get_lazy(context, :site, &create_site!/0)
+
+    admin =
+      Map.get_lazy(context, :admin, fn ->
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+      end)
+
+    project = Factory.create_project!(actor: admin, tenant: site.id)
+    %{site: site, admin: admin, project: project}
+  end
+
+  @doc "The call options of the context's admin on its site: `[actor: admin, tenant: site.id]`."
+  @spec opts(map()) :: keyword()
+  def opts(%{admin: admin, site: site}), do: [actor: admin, tenant: site.id]
+
+  @doc "The call options of `actor` on the context's site: `[actor: actor, tenant: site.id]`."
+  @spec opts(map(), struct() | nil) :: keyword()
+  def opts(%{site: site}, actor), do: [actor: actor, tenant: site.id]
+
+  @doc """
+  Registers `hook`, a module whose `call/1` answers the event's data, on a plugin kind's event
+  (`:step_types`, `:templates`, any kind of `MishkaAutomation.Plugins`) or on an event named in
+  `MishkaAutomation.Events`, for the length of the calling test, and rebuilds the event with it.
+  `attrs` are the registration's own fields (`%{priority: 10}`).
+
+  The compiled event is the node's, so a test that plugs in is `async: false`. The hook is
+  unregistered when the test exits; a suite killed part-way leaves it registered until the next
+  boot sweeps its prefix (`sweep:` of `MishkaCmsCore.Test.Boot.start!/1`).
+  """
+  @spec plug_in(Plugins.kind() | String.t(), module(), map()) :: :ok
+  def plug_in(kind_or_event, hook, attrs \\ %{})
+
+  def plug_in(event, hook, attrs) when is_binary(event),
+    do: Installer.register!(hook, event, attrs)
+
+  def plug_in(kind, hook, attrs) when is_atom(kind),
+    do: Installer.register!(hook, Plugins.event(kind), attrs)
+
+  @doc """
+  Sends the test `{event, ref, measurements, metadata}` for each of `events` emitted from then on,
+  by any process, until it exits; answers the `ref` to match on (`:telemetry_test`).
+  """
+  @spec watch_telemetry([[atom()]]) :: reference()
+  def watch_telemetry(events) do
+    ref = :telemetry_test.attach_event_handlers(self(), events)
+    on_exit(fn -> :telemetry.detach(ref) end)
+    ref
+  end
+
+  @doc """
+  Runs `fun` and answers what it answered with the table of each database query this process made
+  meanwhile, in order: `{result, ["mishka_automation_runs", ...]}`. Queries of other processes,
+  other tests among them, are not counted.
+  """
+  @spec queries((-> result)) :: {result, [String.t() | nil]} when result: term()
+  def queries(fun) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    test = self()
+    handler = "automation-queries-#{inspect(test)}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        repo.config()[:telemetry_prefix] ++ [:query],
+        &__MODULE__.queried/4,
+        test
+      )
+
+    result =
+      try do
+        fun.()
+      after
+        :telemetry.detach(handler)
+      end
+
+    {result, received_queries([])}
+  end
+
+  @doc false
+  def queried(_event, _measurements, %{source: source}, test) when test == self(),
+    do: send(test, {:automation_query, source})
+
+  def queried(_event, _measurements, _metadata, _test), do: :ok
+
+  defp received_queries(sources) do
+    receive do
+      {:automation_query, source} -> received_queries([source | sources])
+    after
+      0 -> Enum.reverse(sources)
+    end
+  end
+
+  @doc """
+  Answers every request a step type sends (`MishkaAutomation.StepType.Net`) with `plug`, a
+  function of a `Plug.Conn` (`&Req.Test.json(&1, %{"ok" => true})`), for the calling test and the
+  processes it allows (`Req.Test.stub/2`). The request reaches the plug only when the project's
+  test config sends step types' requests to `Req.Test` (see the moduledoc).
+  """
+  @spec stub_net((Plug.Conn.t() -> Plug.Conn.t()) | module() | {module(), term()}) :: :ok
+  def stub_net(plug), do: Req.Test.stub(StepType.Net, plug)
+end

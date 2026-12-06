@@ -27,7 +27,12 @@ defmodule MishkaAutomation.MixProject do
       docs: [
         main: "readme",
         source_ref: "v#{@version}",
-        extras: ["README.md", "CHANGELOG.md", LICENSE: [title: "License"]],
+        extras: [
+          "README.md",
+          "docs/testing-plugins.md",
+          "CHANGELOG.md",
+          LICENSE: [title: "License"]
+        ],
         source_url: @source_url,
         groups_for_modules: [
           Public: [

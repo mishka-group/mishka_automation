@@ -8,7 +8,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   version that holds it is refused, its live versions keep running, and the other sites are not
   touched. Turning it on again lets it be published, and keeps who turned it off and why.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
   alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Resources.Changes.StepTypeSwitched
@@ -19,11 +19,9 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     site = create_site!()
     other = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
     %{site: site, other: other, admin: admin, project: project}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp draft(name) do
     %{
@@ -44,7 +42,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
 
   defp workflow!(ctx, name \\ "Ops"),
     do:
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: ctx.project.id, draft: draft(name)},
         opts(ctx)
       )
@@ -52,7 +50,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   test "off on one site: hidden from its library, a new version refused, a live one kept", ctx do
     live = ctx |> workflow!("Live one") |> MishkaAutomation.publish_workflow!(opts(ctx))
     fresh = workflow!(ctx, "Fresh one")
-    ref = :telemetry_test.attach_event_handlers(self(), [StepTypeSwitched.event()])
+    ref = watch_telemetry([StepTypeSwitched.event()])
 
     switch = MishkaAutomation.turn_step_type_off!("delay", "No waiting here", opts(ctx))
 

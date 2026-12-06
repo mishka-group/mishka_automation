@@ -15,7 +15,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.TriggerForm
 
@@ -26,7 +25,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
 
   setup %{site: site} do
     ctx =
-      Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+      live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
         site: site
       )
 

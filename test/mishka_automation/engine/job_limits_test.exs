@@ -4,30 +4,19 @@
 
 defmodule MishkaAutomation.Engine.JobLimitsTest do
   # The app config and a global event are changed.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     on_exit(fn -> Application.delete_env(:mishka_automation, :engine) end)
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Jobs"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp work(id, group),
     do: %{"id" => id, "type" => "test.work", "name" => id, "group" => group}
@@ -42,10 +31,9 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
@@ -55,7 +43,7 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
     Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_walk, :yielded]])
+      watch_telemetry([[:mishka_cms, :automation_walk, :yielded]])
 
     run =
       run!(ctx, [%{"key" => "main", "name" => "Main"}], [
@@ -80,7 +68,7 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
     Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_walk, :yielded]])
+      watch_telemetry([[:mishka_cms, :automation_walk, :yielded]])
 
     each = %{
       "key" => "each",
@@ -110,7 +98,7 @@ defmodule MishkaAutomation.Engine.JobLimitsTest do
 
   test "times that would let a job outlive Lifeline are refused, loudly" do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_engine, :unsafe_limits]
       ])
 

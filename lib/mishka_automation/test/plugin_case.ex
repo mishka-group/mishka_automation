@@ -239,31 +239,13 @@ defmodule MishkaAutomation.Test.PluginCase do
           )
   end
 
-  @doc false
-  # only this process's queries: other tests run beside it
-  def queried(_event, _measurements, _metadata, parent) when parent == self(),
-    do: send(parent, :queried)
-
-  def queried(_event, _measurements, _metadata, _parent), do: :ok
-
   # a rule the gate asks under its row lock may not touch the database
   defp pure!(check) do
-    handler = "plugin-case-#{inspect(self())}"
-    parent = self()
+    {_checked, queries} =
+      MishkaAutomation.Test.Case.queries(fn ->
+        for _round <- 1..20, counts <- @counts, do: check.(counts)
+      end)
 
-    :telemetry.attach(
-      handler,
-      [:mishka_automation, :repo, :query],
-      &__MODULE__.queried/4,
-      parent
-    )
-
-    try do
-      for _round <- 1..20, counts <- @counts, do: check.(counts)
-    after
-      :telemetry.detach(handler)
-    end
-
-    refute_received :queried, "a rule the gate asks under its row lock read the database"
+    assert queries == [], "a rule the gate asks under its row lock read the database"
   end
 end

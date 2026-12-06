@@ -4,29 +4,18 @@
 
 defmodule MishkaAutomation.Engine.ChunksTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Hooks.WorkSteps,
-        MishkaAutomation.Plugins.event(:step_types)
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Chunks"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp work(id, attempts),
     do: %{
@@ -54,11 +43,10 @@ defmodule MishkaAutomation.Engine.ChunksTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => items}},
         opts(ctx)
       )
@@ -87,7 +75,7 @@ defmodule MishkaAutomation.Engine.ChunksTest do
 
   test "a body that cannot wait runs in chunks of 50: one branch and one Durable map per step each",
        ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_chunk, :step]])
+    ref = watch_telemetry([[:mishka_cms, :automation_chunk, :step]])
     run = run!(ctx, %{}, [work("get", 1), work("save", 1)], Enum.to_list(1..120))
 
     assert run.state == :succeeded

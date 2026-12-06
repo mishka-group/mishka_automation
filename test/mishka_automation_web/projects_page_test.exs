@@ -18,12 +18,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
     conn = log_in(build_conn_for_host(), admin)
     %{admin: admin, project: project, admin_conn: conn}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp open(conn) do
     {:ok, view, _html} = live(conn, @path)
@@ -52,7 +50,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   end
 
   test "the page lists the site's projects with their workflows and people", ctx do
-    MishkaAutomation.create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
+    create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
 
     view = open(ctx.admin_conn)
 
@@ -179,8 +177,8 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   end
 
   test "Delete is offered only for a project with no workflow, and asks first", ctx do
-    busy = MishkaAutomation.create_project!(%{name: "Busy"}, opts(ctx))
-    MishkaAutomation.create_workflow!(%{name: "Digest", project_id: busy.id}, opts(ctx))
+    busy = create_project!(%{name: "Busy"}, opts(ctx))
+    create_workflow!(%{name: "Digest", project_id: busy.id}, opts(ctx))
 
     view = open(ctx.admin_conn)
 
