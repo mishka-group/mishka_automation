@@ -75,32 +75,13 @@ defmodule MishkaAutomation.Template do
       measurements `:total` and `:saved`, and the metadata `:site_id`.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @typedoc "The colour of a card's tile."
   @type tint :: :blue | :green | :lavender | :peach
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Unique among templates; an extension's starts with its name and a dot."
-
-    field :label, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "Its name, the card's title and the new workflow's name."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc:
-        "What it does, in a sentence or two: the card's text and the new workflow's description."
-
-    field :settings, module(),
-      doc: "The guarded_struct of its questions, or nil when it asks none."
-
+  guardedstruct do
     field :group, String.t(),
       enforce: true,
       translate: true,

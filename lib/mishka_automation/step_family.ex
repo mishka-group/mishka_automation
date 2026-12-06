@@ -30,26 +30,9 @@ defmodule MishkaAutomation.StepFamily do
   out of it.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Unique among families; an extension's starts with its name and a dot."
-
-    field :label, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "The name the library shows over its tiles."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what its steps do."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options, or nil."
-
+  guardedstruct do
     field :tone, atom(),
       enforce: true,
       derives: "validate(enum=Atom[trigger::ai::action::cms::human::checks])",

@@ -25,7 +25,7 @@ defmodule MishkaAutomation.GroupMode do
   (`GuardedStruct.Contract`).
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   @typedoc "What a mode compiles a group to: its steps and edges, where it is entered, and how it leaves."
   @type part :: %{
@@ -37,21 +37,7 @@ defmodule MishkaAutomation.GroupMode do
           on: String.t()
         }
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Its key, unique among group modes."
-
-    field :label, String.t(), enforce: true, translate: true, doc: "The name a page shows."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what it does."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options, or nil."
-
+  guardedstruct do
     callback :compile,
              [group :: map(), members :: [map()], context :: %{rules: map()}],
              part(),

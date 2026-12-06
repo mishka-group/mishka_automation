@@ -29,7 +29,7 @@ defmodule MishkaAutomation.JoinRule do
   service or sleeps.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   @typedoc "A gate's counts when a branch ended."
   @type counts :: %{
@@ -40,21 +40,7 @@ defmodule MishkaAutomation.JoinRule do
           open: non_neg_integer()
         }
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Its key, unique among join rules."
-
-    field :label, String.t(), enforce: true, translate: true, doc: "The name a page shows."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what it does."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options, or nil."
-
+  guardedstruct do
     callback :met?, [counts :: counts(), options :: map()], boolean(),
       doc: "Whether the group is done and has succeeded."
 

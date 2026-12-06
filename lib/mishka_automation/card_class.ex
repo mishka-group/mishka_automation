@@ -35,7 +35,7 @@ defmodule MishkaAutomation.CardClass do
   that wins when the class is known.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   alias MishkaAutomation.Plugins
 
@@ -46,21 +46,7 @@ defmodule MishkaAutomation.CardClass do
   """
   @type facts :: %{step: map(), type: map() | nil, after: [map()]}
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Unique among card classes; an extension's starts with its name and a dot."
-
-    field :label, String.t(), enforce: true, translate: true, doc: "The pill's word."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what such a card asks."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options."
-
+  guardedstruct do
     field :tone, atom(),
       enforce: true,
       derives: "validate(enum=Atom[amber::indigo::rose::grey])",

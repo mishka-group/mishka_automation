@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Fallback do
   step a run enters it at. A fallback makes only steps of registered step types.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   @typedoc "Where a group's fallback may lead."
   @type context :: %{
@@ -39,21 +39,7 @@ defmodule MishkaAutomation.Fallback do
           name: String.t()
         }
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Its key, unique among fallbacks."
-
-    field :label, String.t(), enforce: true, translate: true, doc: "The name a page shows."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what it does."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options, or nil."
-
+  guardedstruct do
     callback :compile,
              [group :: map(), context :: context()],
              %{steps: [map()], edges: [map()], entry: String.t()},

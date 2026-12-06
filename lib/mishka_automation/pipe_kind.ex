@@ -66,7 +66,7 @@ defmodule MishkaAutomation.PipeKind do
   stored pipe without one is read as `read_kind/2`.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @typedoc "What the Builder knows about a pipe where it stands; see the moduledoc."
@@ -89,25 +89,7 @@ defmodule MishkaAutomation.PipeKind do
           optional(:at_cap) => String.t() | nil
         }
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Unique among pipe kinds; an extension's starts with its own name and a dot."
-
-    field :label, String.t(),
-      enforce: true,
-      translate: true,
-      doc: ~s[The words of its place in the Pipe tab's switch, such as "Failure path".]
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on when a run takes such a pipe."
-
-    field :settings, module(),
-      doc: "The guarded_struct module of its own fields, drawn as the Pipe tab's form, or nil."
-
+  guardedstruct do
     field :tone, String.t(),
       enforce: true,
       derives: "validate(enum=String[plain::ok::no::loop])",

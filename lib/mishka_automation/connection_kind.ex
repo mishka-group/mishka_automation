@@ -30,27 +30,9 @@ defmodule MishkaAutomation.ConnectionKind do
   never written anywhere.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Its key, unique among connection kinds."
-
-    field :label, String.t(),
-      enforce: true,
-      translate: true,
-      doc: ~s[The name a page shows, as an answer to "How does it sign in?".]
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on how it signs in."
-
-    field :settings, module(),
-      doc: "The guarded_struct module of what it keeps beside its secret, or nil."
-
+  guardedstruct do
     field :sends?, boolean(),
       enforce: true,
       derives: "validate(boolean)",

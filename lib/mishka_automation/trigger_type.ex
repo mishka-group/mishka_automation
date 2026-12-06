@@ -41,26 +41,9 @@ defmodule MishkaAutomation.TriggerType do
   nil for none) has built it. A type that fires on a clock answers `next_at/2`.
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Unique among trigger types; an extension's starts with its name and a dot."
-
-    field :label, String.t(),
-      enforce: true,
-      translate: true,
-      doc: ~s[The kind's name, as a chip and a card show it ("On a schedule").]
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: ~s[One sentence on what starts it ("Every hour, every night, or a cron line.").]
-
-    field :settings, module(), doc: "The guarded_struct module of its settings, or nil."
-
+  guardedstruct do
     field :icon, String.t(),
       enforce: true,
       derives: "validate(string, not_empty)",

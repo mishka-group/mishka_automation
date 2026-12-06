@@ -28,23 +28,9 @@ defmodule MishkaAutomation.FailureRule do
   `chain` says what the rule means there: `:stop` (as `fail`) or `:skip` (as `continue`).
   """
 
-  use GuardedStruct
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
-  guardedstruct gettext: MishkaCmsCore.Gettext do
-    field :key, String.t(),
-      enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
-      doc: "Its key, unique among failure rules."
-
-    field :label, String.t(), enforce: true, translate: true, doc: "The name a page shows."
-
-    field :summary, String.t(),
-      enforce: true,
-      translate: true,
-      doc: "One sentence on what it does."
-
-    field :settings, module(), doc: "The guarded_struct module of its own options, or nil."
-
+  guardedstruct do
     field :chain, atom(),
       enforce: true,
       derives: "validate(enum=Atom[stop::skip])",
