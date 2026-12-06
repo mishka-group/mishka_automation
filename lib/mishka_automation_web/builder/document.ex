@@ -52,6 +52,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   they can see the workflow but not change it, and goes to its own page; a workflow the actor may
   not read, of another site or of no project of theirs, and one that is not there, are refused
   with the same sentence and the workflows list, so the answer does not tell which ids exist.
+  Its `meta` says whether the person may save the workflow as a template
+  (`may_save_template?`, `MishkaAutomation.Hooks.SaveTemplate.editor?/1`), read in the same query,
+  so the top bar's "Save as a template" asks nothing of the database when it is drawn.
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -106,6 +109,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
@@ -127,13 +131,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case Ash.get(Workflow, id,
            action: :read_any,
            actor: actor,
-           load: [:live_version, :project, :site]
+           load: [:live_version, :project, :site, :actor_role]
          ) do
       {:ok, workflow} ->
-        with {:ok, opened} <- editable(workflow, actor),
-             do:
-               {:ok,
-                Map.put(opened, :chips, MishkaAutomationWeb.Builder.Live.chips(workflow, actor))}
+        with {:ok, opened} <- editable(workflow, actor) do
+          may_save_template? = SaveTemplate.editor?(%{record: workflow, actor: actor})
+
+          new_opened =
+            opened
+            |> Map.put(:chips, MishkaAutomationWeb.Builder.Live.chips(workflow, actor))
+            |> put_in([:meta, :may_save_template?], may_save_template?)
+
+          {:ok, new_opened}
+        end
 
       {:error, _refused_or_gone} ->
         {:error, closed()}

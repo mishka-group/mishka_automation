@@ -7,15 +7,19 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   "Save as a template" on One workflow (#56, #34): the window of the gervaz form of
   `MishkaAutomation.SavedTemplate` (name, what it is for, who may use it, what its setup asks,
   and the icon, tint and group of its card), drawn by One workflow as a `:banner` part and opened
-  by the `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`).
+  by the `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`). The builder's
+  ••• menu opens the same form (`defaults/2`) in its own window
+  (`MishkaAutomationWeb.Template.SaveWindow.Builder`).
 
   "Who may use it" offers the people of the workflow's project (the default), everyone on its
   site, and, to a master only, every site of this install (`who_choices/2`). Its setup asks for
   the connection and who answers its cards unless the person takes them off.
 
-  The form's `after_save` hook (`saved/2`) says so in a toast that names the template's group,
-  whose link opens the template on the Templates page, and closes the window through this
-  component (`send_update/2`), so One workflow needs no code of its own for it. The same form renames a saved template on the Templates page
+  The form's `after_save` hook (`saved/2`) says so in a toast that names the template's group
+  (`said/1`), whose link opens the template on the Templates page, and closes the window through
+  this component (`send_update/2`), so One workflow needs no code of its own for it. A form whose
+  defaults name `notify: {module, id}` (the builder's) is handed the saved template instead. The
+  same form renames a saved template on the Templates page
   (`MishkaAutomationWeb.Template.RenameWindow`), where the hook does nothing.
   """
 
@@ -52,25 +56,54 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
     do: {:ok, assign(socket, Map.take(assigns, [:id, :record, :context]))}
 
   @doc """
-  The form's `after_save` hook: a toast with the way to "Saved here", and the window closed.
+  The form's `after_save` hook: a toast with the way to "Saved here", and the window closed; the
+  window named in the form's `notify` default is handed the saved template instead.
   """
   @spec saved(SavedTemplate.t(), map()) :: :ok
   def saved(_record, %{mode: :update}), do: :ok
 
-  def saved(%SavedTemplate{id: id, name: name, group: group}, _state) do
-    text =
-      gettext(~s(The template "%{name}" is saved. It is in the group "%{group}".),
-        name: name,
-        group: Template.group_label(group)
-      )
+  def saved(%SavedTemplate{} = record, %{defaults: %{notify: {module, id}}}) do
+    send_update(module, id: id, saved: record)
+    :ok
+  end
 
-    Toast.send_toast(:ok, text,
+  def saved(%SavedTemplate{id: id} = record, _state) do
+    Toast.send_toast(:ok, said(record),
       navigate: Routes.templates_path("saved." <> id),
       link_label: gettext("See it")
     )
 
     send_update(__MODULE__, id: @id, saved: true)
     :ok
+  end
+
+  @doc "What saving `template` says: its name and the group it is in, in the reader's language."
+  @spec said(SavedTemplate.t()) :: String.t()
+  def said(%SavedTemplate{name: name, group: group}) do
+    gettext(~s(The template "%{name}" is saved. It is in the group "%{group}".),
+      name: name,
+      group: Template.group_label(group)
+    )
+  end
+
+  @doc """
+  What the form starts with for `workflow` and `actor`: its id, name and what it does, the
+  project's people as who may use it (`who_choices/2`), both questions of its setup, and the
+  card's first icon and tint.
+  """
+  @spec defaults(map(), map() | nil) :: map()
+  def defaults(workflow, actor) do
+    %{
+      workflow_id: workflow.id,
+      name: workflow.name,
+      description: description(workflow),
+      who: "project",
+      who_choices: who_choices(workflow, actor),
+      asks: ["connection", "approver"],
+      icon: "grid",
+      tint: "peach",
+      group: ""
+    }
   end
 
   @impl true
@@ -96,19 +129,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
           resource={SavedTemplate}
           current_user={@context.actor}
           submit={:external}
-          defaults={
-            %{
-              workflow_id: @record.id,
-              name: @record.name,
-              description: description(@record),
-              who: "project",
-              who_choices: who_choices(@record, @context.actor),
-              asks: ["connection", "approver"],
-              icon: "grid",
-              tint: "peach",
-              group: ""
-            }
-          }
+          defaults={defaults(@record, @context.actor)}
           notify_dirty
         />
         <:footer>
@@ -156,4 +177,105 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
 
   defp description(%{draft: %{"meta" => %{"description" => text}}}) when is_binary(text), do: text
   defp description(_workflow), do: nil
+end
+
+defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
+  @moduledoc """
+  "Save as a template" in the workflow builder's ••• menu (#111): the top bar action
+  `save_template` of `MishkaAutomationWeb.Builder.WorkflowKind` opens this window, which draws
+  One workflow's form (`MishkaAutomationWeb.Template.SaveWindow.defaults/2`) in the builder's
+  frame. The workflow is read once, when the window opens.
+
+  The entry is shown to whoever may save one (`may_save_template?/1`, the same rule as One
+  workflow's, `MishkaAutomation.Hooks.SaveTemplate.editor?/1`, answered by the builder's `load/1`
+  in the session's `meta`); the builder refuses a press on it from anyone else, and the form's
+  own action keeps the template's policy. Once it is saved, the window closes and a toast says
+  which group the template is in, so the person stays in the builder.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaAutomationWeb.Template.SaveWindow
+  alias MishkaCmsBuilderWeb.Live.KindHost
+
+  @doc """
+  Whether the editor's person may save the workflow as a template (the action's `shown`): what
+  the builder's `load/1` put in the session's `meta`, so drawing the bar reads nothing.
+  """
+  @spec may_save_template?(map()) :: boolean()
+  def may_save_template?(%{session: %{meta: %{may_save_template?: true}}}), do: true
+  def may_save_template?(_ctx), do: false
+
+  @impl true
+  def update(%{saved: template}, socket) do
+    KindHost.flash(:info, SaveWindow.said(template))
+    KindHost.close_window()
+    {:ok, socket}
+  end
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign_new(:workflow, fn ->
+        workflow(assigns.session.resource_id, assigns.current_user)
+      end)
+
+    {:ok, new_socket}
+  end
+
+  defp workflow(id, actor) do
+    case Publishing.workflow(id, actor, [:project]) do
+      {:ok, workflow} -> workflow
+      {:error, _gone} -> nil
+    end
+  end
+
+  @impl true
+  def render(%{workflow: nil} = assigns) do
+    ~H"""
+    <p data-testid="builder-save-template-gone" class="p-6 text-[13px] font-semibold text-[#6f6d68]">
+      {gettext("This workflow could not be read.")}
+    </p>
+    """
+  end
+
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        form_id: "#{assigns.id}-save-template",
+        defaults:
+          assigns.workflow
+          |> SaveWindow.defaults(assigns.current_user)
+          |> Map.put(:notify, {__MODULE__, assigns.id})
+      )
+
+    ~H"""
+    <div data-testid="builder-save-template">
+      <Frame.frame
+        id={"#{@id}-frame"}
+        icon="copy"
+        title={gettext(~s(Save "%{name}" as a template), name: @workflow.name)}
+        sub={
+          gettext(
+            "Its steps and settings are kept, never a secret. A step that signs in asks for its connection when the template is used."
+          )
+        }
+        form_id={@form_id}
+        button={gettext("Save the template")}
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={MishkaAutomation.SavedTemplate}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@defaults}
+        />
+      </Frame.frame>
+    </div>
+    """
+  end
 end

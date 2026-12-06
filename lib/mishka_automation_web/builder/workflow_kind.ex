@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   project's chip (and the site's for a master), and Publish takes one of three looks
   (`MishkaAutomationWeb.Builder.Live.stage_state/1`): something to publish, blocked by a finding,
   or the live version. The publish window says what a publish does and which runs are in flight;
-  the rail has no Publish tab of its own.
+  the rail has no Publish tab of its own. Its ••• menu offers "Save as a template" to whoever may
+  save one (`MishkaAutomationWeb.Template.SaveWindow.Builder`), the same form as One workflow's.
 
   Its pipes are drawn as the design draws them: 3 px lines with no arrowhead, the two ports they
   join ringed in the pipe's colour, and a badge tinted by its tone; a pipe leaves a group's side on
@@ -155,6 +156,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       label: "Rename",
       place: :title,
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow}
+
+    action :save_template,
+      label: "Save as a template",
+      icon: "copy",
+      place: :more,
+      shown: {MishkaAutomationWeb.Template.SaveWindow.Builder, :may_save_template?},
+      run: {:window, MishkaAutomationWeb.Template.SaveWindow.Builder}
   end
 
   stage do
