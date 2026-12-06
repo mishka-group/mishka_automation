@@ -104,6 +104,23 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     assert has_element?(view, "#step-setup-wait-form [name='form[settings][seconds]'][value='9']")
   end
 
+  test "a step's Guard leaves its tries to the workflow until they are typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-guard") |> render_click()
+
+    refute has_element?(view, "[id^=step-guard-wait] [name='form[attempts]'][value]")
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"timeout_seconds" => "60"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
+    assert data["timeout_seconds"] == 60
+    refute get_in(data, ["retry", "max_attempts"])
+  end
+
   test "Rename opens the builder's name field over the Inspector's name, in the browser, no window",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))

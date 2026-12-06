@@ -32,6 +32,15 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     assert %{key: "trigger.start", label: "Add another start"} = List.last(triggers)
   end
 
+  test "a card names its retries only when the step sets them itself" do
+    step = %{"type" => "delay", "settings" => %{"seconds" => 60}}
+
+    assert Library.line(step) == "delay"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 3})) == "delay · 2 retries"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 1})) == "delay"
+    assert Library.line(%{step | "settings" => %{}}) =~ "not set up yet"
+  end
+
   test "the steps a group's rules make are not offered" do
     types = Enum.map(Library.steps(%{}), & &1[:type])
     refute "caught" in types

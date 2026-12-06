@@ -149,17 +149,20 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @doc """
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
   `"settings"`, `"retry"`): `new · not set up yet` while its settings are not all it needs
-  (`set_up?/1`), then its type and how often it is tried again when it fails
-  (`http · 2 retries`).
+  (`set_up?/1`), then its type, and how often it is tried again when it fails only when the step
+  sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides.
   """
   @spec line(map()) :: String.t()
   def line(step) do
-    retries = (get_in(step, ["retry", "max_attempts"]) || 3) - 1
+    case {set_up?(step), get_in(step, ["retry", "max_attempts"])} do
+      {false, _attempts} ->
+        gettext("new · not set up yet")
 
-    case {set_up?(step), retries} do
-      {false, _retries} -> gettext("new · not set up yet")
-      {true, 0} -> step["type"]
-      {true, n} -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
+      {true, attempts} when is_integer(attempts) and attempts > 1 ->
+        step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", attempts - 1)
+
+      {true, _attempts} ->
+        step["type"]
     end
   end
 

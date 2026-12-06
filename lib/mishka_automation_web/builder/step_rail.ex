@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
-          attempts: get_in(data, ["retry", "max_attempts"]) || 3,
+          attempts: get_in(data, ["retry", "max_attempts"]),
           round: round
         })
     })

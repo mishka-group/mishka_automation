@@ -50,7 +50,10 @@ defmodule MishkaAutomation.Builder.StepGuard do
             label fn -> dgettext("mishka_gervaz", "Tries") end
 
             description fn ->
-              dgettext("mishka_gervaz", "The first one and its retries, with backoff.")
+              dgettext(
+                "mishka_gervaz",
+                "The first one and its retries, with backoff. Left empty, the workflow's \"When a step fails\" decides."
+              )
             end
           end
         end
