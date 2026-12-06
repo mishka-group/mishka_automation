@@ -41,27 +41,3 @@ defmodule MishkaAutomation.FailureRule do
              :close | :open, doc: "A branch failed: close the gate as failed, or keep it open."
   end
 end
-
-defmodule MishkaAutomation.FailureRule.Fail do
-  @moduledoc "The core failure rule `fail` (the default, shown as \"Stop\"): one failure fails the group at once."
-  use MishkaAutomation.FailureRule,
-    key: "fail",
-    label: "Stop",
-    summary: "The group stops at once and has failed; the other branches are skipped.",
-    chain: :stop
-
-  @impl true
-  def on_failed(_counts, _options), do: :close
-end
-
-defmodule MishkaAutomation.FailureRule.Continue do
-  @moduledoc "The core failure rule `continue` (\"Carry on\"): a failure is noted and handed on; the group does not fail for it."
-  use MishkaAutomation.FailureRule,
-    key: "continue",
-    label: "Carry on",
-    summary: "The failure is noted and the rest goes on.",
-    chain: :skip
-
-  @impl true
-  def on_failed(_counts, _options), do: :open
-end

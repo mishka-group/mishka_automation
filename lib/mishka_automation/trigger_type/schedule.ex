@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.TriggerType.Schedule do
+  @moduledoc """
+  The core trigger type `schedule`: a cron line in a time zone (`MishkaAutomation.Workflow.Trigger.Schedule`),
+  fired by `MishkaAutomation.Trigger`'s `:tick` (`MishkaAutomation.Triggers.Clock`), with what to
+  do about the times the server missed (`missed`: `once`, `skip`, `each`).
+  """
+  use MishkaAutomation.TriggerType,
+    key: "schedule",
+    label: "On a schedule",
+    summary: "Every hour, every night, or a cron line.",
+    settings: MishkaAutomation.Workflow.Trigger.Schedule,
+    icon: "clock",
+    started_by: :schedule,
+    source: "schedule",
+    example: "0 2 * * *"
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @weekdays ~w(0 1 2 3 4 5 6 7)
+
+  @impl true
+  def title(%{"cron" => cron}) when is_binary(cron),
+    do: cron |> String.split(" ", trim: true) |> words(cron)
+
+  def title(_settings), do: gettext("On a schedule")
+
+  defp words(["*", "*", "*", "*", "*"], _cron), do: gettext("Every minute")
+  defp words(["*/15", "*", "*", "*", "*"], _cron), do: gettext("Every 15 minutes")
+  defp words(["0", "*", "*", "*", "*"], _cron), do: gettext("Every hour")
+
+  defp words([minute, hour, "*", "*", "*"], cron) do
+    case clock(hour, minute) do
+      nil -> words(:cron, cron)
+      at -> gettext("Every day at %{at}", at: at)
+    end
+  end
+
+  defp words([minute, hour, "*", "*", day], cron) when day in @weekdays do
+    case clock(hour, minute) do
+      nil -> words(:cron, cron)
+      at -> gettext("Every %{day} at %{at}", day: day_name(day), at: at)
+    end
+  end
+
+  defp words(_fields, cron), do: gettext("On a schedule: %{cron}", cron: cron)
+
+  defp clock(hour, minute) do
+    with {h, ""} when h in 0..23 <- Integer.parse(hour),
+         {m, ""} when m in 0..59 <- Integer.parse(minute) do
+      :io_lib.format("~2..0B:~2..0B", [h, m]) |> to_string()
+    else
+      _not_one_time -> nil
+    end
+  end
+
+  defp day_name("1"), do: gettext("Monday")
+  defp day_name("2"), do: gettext("Tuesday")
+  defp day_name("3"), do: gettext("Wednesday")
+  defp day_name("4"), do: gettext("Thursday")
+  defp day_name("5"), do: gettext("Friday")
+  defp day_name("6"), do: gettext("Saturday")
+  defp day_name(_sunday), do: gettext("Sunday")
+
+  @impl true
+  def code(%{"cron" => cron} = settings, _context),
+    do: "#{cron} · #{Map.get(settings, "timezone") || "Etc/UTC"}"
+
+  def code(_settings, _context), do: ""
+
+  @impl true
+  def next_at(%{"cron" => cron} = settings, from),
+    do: MishkaAutomation.Triggers.Clock.next(cron, settings["timezone"], from)
+
+  def next_at(_settings, _from), do: nil
+end
