@@ -8,6 +8,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   or of every site for a master on All sites, as lanes or a board, the archived ones apart, with
   the filters, the bulk actions and the two forms of #28.
 
+  "From a template" in the head opens the Templates page; the "New workflow" form's own "From a
+  template" picks a template and sends the person to its one-click window there
+  (`{:template_picked, key}`, `MishkaAutomationWeb.Routes.use_template_path/1`).
+
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
   `level`, `trigger`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
@@ -228,6 +232,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:template_picked, key}, socket),
+    do: {:noreply, push_navigate(socket, to: Routes.use_template_path(key))}
 
   def handle_info({:site_picked, Workflow, site_id}, socket) do
     defaults =

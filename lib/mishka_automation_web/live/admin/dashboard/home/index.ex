@@ -5,13 +5,13 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   @moduledoc """
   The Automation dashboard at `/admin/dashboard/automation`, the page the sidebar entry opens. It
-  is drawn with the design's shared pieces (`MishkaAutomationWeb.Components`). Today it says that
-  no workflow exists yet; the Overview board (#27) fills it once workflows and runs are real.
+  is drawn with the design's shared pieces (`MishkaAutomationWeb.Components`), with a "Templates"
+  button in its head that opens the gallery. Today it says that no workflow exists yet; the Overview board (#27) fills it once workflows and runs are real.
   """
 
   use MishkaCmsCore.ExtensionLiveView
 
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Routes}
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,

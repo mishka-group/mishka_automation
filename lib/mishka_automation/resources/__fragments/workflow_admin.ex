@@ -34,6 +34,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
+
+  The Start tab offers "Start empty" and "From a template". The second shows a template picker, a
+  `:select` in `:search` mode over `MishkaAutomationWeb.Pickers.templates/1`, which searches and
+  reads a page at a time; picking one is handed to the page (`Pickers.template_picked/2`), which opens
+  that template's one-click window on the Templates page. `:create` refuses `start_with` `template`,
+  so a form submitted with nothing picked makes no workflow.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -463,7 +469,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       groups do
         group :start do
-          fields [:start_with]
+          fields [:start_with, :template]
         end
 
         group :basics do
@@ -506,12 +512,38 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
                 label: dgettext("mishka_gervaz", "Start empty"),
                 value: "empty",
                 description: dgettext("mishka_gervaz", "An empty canvas with one trigger.")
+              ],
+              [
+                label: dgettext("mishka_gervaz", "From a template"),
+                value: "template",
+                description: dgettext("mishka_gervaz", "A ready workflow, made in one click.")
               ]
             ]
           end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
+          end
+        end
+
+        field :template, :select do
+          virtual true
+          mode :search
+          page_size 15
+          options &Pickers.templates/1
+          visible fn state -> FormState.value(state, :start_with, "empty") == "template" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Template") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the templates by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No template matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Picking one opens its window on the Templates page, where you name the workflow and it is made."
+              )
+            end
           end
         end
 
@@ -804,7 +836,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       end
 
       hooks do
-        on_validate &Pickers.site_picked/2
+        on_validate &Pickers.picked/2
       end
 
       submit do

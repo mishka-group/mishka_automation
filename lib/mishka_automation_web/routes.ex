@@ -89,6 +89,13 @@ defmodule MishkaAutomationWeb.Routes do
     if key, do: path <> "?" <> URI.encode_query(%{"template" => key}), else: path
   end
 
+  @doc "The address of the Templates page with the one-click window of the template `key` open."
+  @spec use_template_path(String.t()) :: String.t()
+  def use_template_path(key) when is_binary(key),
+    do:
+      "/admin/dashboard/automation/templates?" <>
+        URI.encode_query(%{"template" => key, "use" => "1"})
+
   @doc "The address of one run's page."
   @spec run_path(String.t()) :: String.t()
   def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"

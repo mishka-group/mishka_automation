@@ -12,6 +12,16 @@ SPDX-License-Identifier: Apache-2.0
     crumbs={[%{label: gettext("Automation")}]}
   >
     <:sub>{gettext("You decide what may run on its own.")}</:sub>
+    <:actions>
+      <Components.action_button
+        navigate={Routes.templates_path()}
+        icon="grid"
+        class="h-10"
+        data-testid="home-templates"
+      >
+        {gettext("Templates")}
+      </Components.action_button>
+    </:actions>
   </Components.page_head>
 
   <Components.card testid="automation-home-empty">

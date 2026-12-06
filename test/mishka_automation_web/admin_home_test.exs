@@ -20,6 +20,18 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     assert has_element?(view, "[data-testid=list-empty]", "No workflow yet")
   end
 
+  test "Templates in the head opens the gallery", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
+
+    {:ok, gallery, _html} =
+      view
+      |> element("[data-testid=home-templates]", "Templates")
+      |> render_click()
+      |> follow_redirect(conn, "/admin/dashboard/automation/templates")
+
+    assert has_element?(gallery, "[data-testid=templates-page]")
+  end
+
   test "the page carries the design's motion styles once", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/admin/dashboard/automation")
 

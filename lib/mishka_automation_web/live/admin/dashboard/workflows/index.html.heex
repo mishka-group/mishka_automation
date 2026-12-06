@@ -29,6 +29,14 @@ SPDX-License-Identifier: Apache-2.0
     </:sub>
     <:actions>
       <Components.action_button
+        navigate={Routes.templates_path()}
+        icon="grid"
+        class="h-10"
+        data-testid="workflows-from-template"
+      >
+        {gettext("From a template")}
+      </Components.action_button>
+      <Components.action_button
         variant={:primary}
         icon="plus"
         phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}

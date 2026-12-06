@@ -546,6 +546,120 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert flash["info"] =~ "was created as a draft."
   end
 
+  describe "the ways into the Templates page" do
+    @templates "/admin/dashboard/automation/templates"
+    @picker "[id^=search-select-new-workflow-form][id$=-template]"
+
+    defp start_from_template(view) do
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"start_with" => "template"}})
+
+      view
+    end
+
+    defp offered(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{@picker} [role=option]")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    end
+
+    test "From a template in the head opens the gallery", ctx do
+      view = open(ctx.conn)
+
+      {:ok, gallery, _html} =
+        view
+        |> element("[data-testid=workflows-from-template]", "From a template")
+        |> render_click()
+        |> follow_redirect(ctx.conn, @templates)
+
+      assert has_element?(gallery, "[data-testid=templates-page]")
+    end
+
+    test "New workflow offers Start empty and From a template, and the picker shows only for the second",
+         ctx do
+      view = new_window(ctx.conn)
+
+      assert has_element?(view, "input[name='form[start_with]'][value=empty]")
+      assert has_element?(view, "input[name='form[start_with]'][value=template]")
+      refute has_element?(view, @picker)
+
+      start_from_template(view)
+      assert has_element?(view, @picker)
+      refute has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+    end
+
+    test "the picker searches by name and group, and picking one opens its one-click window",
+         ctx do
+      view = ctx.conn |> new_window() |> start_from_template()
+
+      view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "template"})
+      assert "Watch a site and tell a person" in offered(view)
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_search", %{"filter" => "template", "value" => "ADDRESSES"})
+
+      assert offered(view) == ["Check a list of addresses"]
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_search", %{"filter" => "template", "value" => "operations"})
+
+      assert offered(view) == ["Call a service after one approval"]
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_select", %{
+        "filter" => "template",
+        "id" => "watch_site",
+        "label" => "Watch a site and tell a person"
+      })
+
+      assert_redirect(view, @templates <> "?template=watch_site&use=1")
+
+      {:ok, gallery, _html} = live(ctx.conn, @templates <> "?template=watch_site&use=1")
+      assert has_element?(gallery, "[data-testid=template-use-window]")
+    end
+
+    test "the picker reads a page at a time, so a long list is never drawn whole", ctx do
+      for number <- 1..16 do
+        MishkaAutomation.save_template!(
+          %{
+            workflow_id: workflow(ctx, "Source #{number}", false).id,
+            name: "Saved #{String.pad_leading("#{number}", 2, "0")}",
+            who: :site
+          },
+          actor: ctx.admin
+        )
+      end
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "template"})
+      assert length(offered(view)) == 15
+
+      view |> element(@picker) |> render_hook("relation_load_more", %{"filter" => "template"})
+      assert length(offered(view)) == 19
+    end
+
+    test "Create with From a template chosen and nothing picked makes no workflow", ctx do
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> pick_project(ctx.project)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "Nothing picked", "start_with" => "template"}})
+
+      assert render(view) =~ "Pick a template in the list"
+
+      assert [] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Nothing picked"})
+               |> Ash.read!(opts(ctx))
+    end
+  end
+
   describe "the New workflow window's footer" do
     defp open_new(conn) do
       view = open(conn)
