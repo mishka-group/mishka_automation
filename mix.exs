@@ -107,7 +107,7 @@ defmodule MishkaAutomation.MixProject do
       {:oban, "~> 2.24"},
       {:ash_oban, "~> 0.10"},
       # Every struct and map-shaped value, inside a resource or outside it.
-      {:guarded_struct, "~> 0.1.11"},
+      mishka_dep(:guarded_struct, "~> 0.1.11", override: true),
       # A schedule trigger's cron line is checked when the workflow is saved.
       {:crontab, "~> 1.2"},
       # Step types reach other servers through it (`MishkaAutomation.StepTypes.Net`).
