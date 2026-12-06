@@ -82,6 +82,13 @@ defmodule MishkaAutomationWeb.Routes do
   @spec projects_path() :: String.t()
   def projects_path, do: "/admin/dashboard/automation/projects"
 
+  @doc "The address of the Templates page, on the template `key` when one is given."
+  @spec templates_path(String.t() | nil) :: String.t()
+  def templates_path(key \\ nil) when is_binary(key) or is_nil(key) do
+    path = "/admin/dashboard/automation/templates"
+    if key, do: path <> "?" <> URI.encode_query(%{"template" => key}), else: path
+  end
+
   @doc "The address of one run's page."
   @spec run_path(String.t()) :: String.t()
   def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"

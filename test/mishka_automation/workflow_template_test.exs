@@ -62,6 +62,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     assert pause["settings"]["seconds"] == 7
     assert workflow.draft["limits"]["level"] == 1
     assert workflow.draft["metadata"]["template"] == "test_ext.ping"
+    assert workflow.draft["metadata"]["template_name"] == "Ping a person"
     assert workflow.draft_problems == []
   end
 

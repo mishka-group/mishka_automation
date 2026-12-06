@@ -183,6 +183,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         workflow_id: workflow.id,
         site_id: workflow.site_id,
         level: workflow.level,
+        template_key: workflow.template_key,
         state: workflow.state,
         live_number: workflow.live_version && workflow.live_version.number
       }

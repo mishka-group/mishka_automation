@@ -7,14 +7,16 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   The Workflow tab of the workflow builder's rail (#33): what the rail shows while nothing is
   chosen on the canvas. It lists the workflow's starts, the main one first, each with its start
   group's name and how it starts, and a press that chooses its trigger to set it up; how long one
-  run may take (the workflow's own limit, or the site's when it has none); and how the canvas is
-  used. Choosing a step, a group or a pipe opens its own tab in this one's place.
+  run may take (the workflow's own limit, or the site's when it has none); for a workflow made from
+  a template, "Made from <template>" with a link to it in the gallery
+  (`MishkaAutomationWeb.Template.Origin`); and how the canvas is used. Choosing a step, a group or a pipe opens its own tab in this one's place.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Builder.{StepRail, TriggerPart}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Template.Origin
 
   @impl true
   def update(assigns, socket) do
@@ -28,9 +30,19 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       |> assign(:starts, Enum.map(nodes, &start(&1, session.document)))
       |> assign(:limit, limit(main && TriggerPart.run_limit(main), session))
       |> assign(:counts, counts(session.document))
+      |> assign(:origin, origin(assigns))
 
     {:ok, new_socket}
   end
+
+  defp origin(%{session: %{meta: %{template_key: key} = meta} = session} = assigns)
+       when is_binary(key) do
+    metadata = get_in(session.document.meta, ["draft", "metadata"])
+    context = %{actor: assigns[:current_user], site_id: meta[:site_id] || session.site_id}
+    Origin.read(key, metadata, context)
+  end
+
+  defp origin(_assigns), do: nil
 
   defp start(node, document) do
     %{
@@ -72,6 +84,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       </div>
 
       <div class="flex flex-col gap-4 px-4 py-4">
+        <Origin.line origin={@origin} testid="workflow-rail-made-from" />
         <section>
           <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
             {gettext("Starts")}

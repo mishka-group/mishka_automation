@@ -7,7 +7,10 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   The draft a template makes (`:create_from_template`, #34 "What Create the workflow does"): the
   template (`MishkaAutomation.Template.fetch/2`) builds its answers with its questions and puts
   them where they belong (`MishkaAutomation.Template.draft/1`); the workflow takes the template's
-  name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`. A
+  name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`, with its
+  key and name in the draft's `metadata` (`template`, `template_name`) so the workflow still says
+  which template it came from once that template is removed
+  (`MishkaAutomationWeb.Template.Origin`). A
   `name` given wins over the template's; given blank, or longer than a workflow's name may be
   (the `:name` attribute's `max_length`), it is refused on `:name`.
 
@@ -118,7 +121,12 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       |> Map.put_new("description", entry.description)
 
     limits = Map.put(draft["limits"] || %{}, "level", 1)
-    metadata = Map.put(draft["metadata"] || %{}, "template", entry.key)
+
+    metadata =
+      Map.merge(draft["metadata"] || %{}, %{
+        "template" => entry.key,
+        "template_name" => entry.name
+      })
 
     Map.merge(draft, %{"meta" => meta, "limits" => limits, "metadata" => metadata})
   end

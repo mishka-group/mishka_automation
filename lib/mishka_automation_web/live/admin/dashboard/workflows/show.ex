@@ -57,6 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.{Run, Topics}
   alias MishkaAutomation.Workflow.Page.{LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -73,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       |> assign(
         page_title: gettext("Workflow"),
         workflow: nil,
+        origin: nil,
         tabs: [],
         tab: nil,
         menu: [],
@@ -117,6 +119,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     socket
     |> follow(workflow)
+    |> origin(workflow, context)
     |> assign(
       page_title: workflow.name,
       workflow: workflow,
@@ -129,6 +132,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       header_parts: PageParts.all(@page, :header_action, context),
       banners: PageParts.all(@page, :banner, context)
     )
+  end
+
+  # "Made from <template>": the template is looked up once, when the workflow's key is not the one
+  # already drawn.
+  defp origin(%{assigns: %{origin: %{key: key}}} = socket, %{template_key: key}, _context),
+    do: socket
+
+  defp origin(socket, workflow, context) do
+    metadata = workflow.draft && workflow.draft["metadata"]
+    assign(socket, :origin, Origin.read(workflow.template_key, metadata, context))
   end
 
   # The page follows its workflow and versions, its site's runs and cards, and its newest run's
@@ -608,6 +621,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         </:actions>
       </RecordPage.head>
 
+      <Origin.line origin={@origin} />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
       <PageParts.part
         :for={part <- @banners}
