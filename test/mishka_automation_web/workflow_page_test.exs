@@ -506,13 +506,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "There is nothing to discard."
     end
 
-    test "the parallel-runs help says a run started by hand is never held", ctx do
+    test "the parallel-runs help says every run over the limit waits its turn", ctx do
       view = settings(ctx.conn, live!(ctx))
       field = "[id^=workflow-settings][id$=-field-max_parallel_runs]"
 
-      assert has_element?(view, field, "Runs a trigger starts wait their turn, oldest first.")
-      assert has_element?(view, field, "A run started by hand starts at once")
-      refute has_element?(view, field, "wait in a queue")
+      assert has_element?(view, field, "from a trigger or started by hand, wait their turn")
+      refute has_element?(view, field, "starts at once")
     end
 
     test "a tab change while the settings hold changes asks first", ctx do
@@ -622,7 +621,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "It has runs, so it must be archived first."
     end
 
-    test "archived from its page, the page stays open and says it is archived", ctx do
+    test "archived, its page says so and offers only Restore, which brings it back paused", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
 
@@ -634,6 +633,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       reopened = open(ctx.conn, workflow)
       assert render(reopened) =~ "Archived"
+      assert has_element?(reopened, "[data-testid=workflow-restore]")
+
+      for gone <- ~w(workflow-run-now workflow-pause workflow-edit workflow-more) do
+        refute has_element?(reopened, "[data-testid=#{gone}], ##{gone}")
+      end
+
+      reopened |> element("[data-testid=workflow-restore]") |> render_click()
+
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).state == :paused
+      assert has_element?(reopened, "[data-testid=workflow-resume]")
+      refute has_element?(reopened, "[data-testid=workflow-restore]")
     end
   end
 

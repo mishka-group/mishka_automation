@@ -55,11 +55,26 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
-  for a paused one, Open the builder and Publish for a draft, else Edit in the builder. `may` says
-  what the person's role lets them do (`:run`, `:edit`, `:publish`).
+  for a paused one, Open the builder and Publish for a draft, else Edit in the builder; an
+  archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
+  `:publish`).
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+
+  def actions(%{workflow: %{state: :archived}} = assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may.publish}
+      variant={:primary}
+      icon="refresh"
+      phx-click="restore"
+      data-testid="workflow-restore"
+    >
+      {gettext("Restore")}
+    </Components.action_button>
+    """
+  end
 
   def actions(assigns) do
     ~H"""
