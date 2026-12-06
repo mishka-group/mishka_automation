@@ -85,6 +85,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, _html} = open(ctx)
 
     view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert_patch(view, @root <> "?template=watch_site&use=1")
+    view |> element("[data-testid=template-use-step-by-step]") |> render_click()
     assert_patch(view, @root <> "?step=1&template=watch_site")
     assert has_element?(view, "[data-testid=template-card-watch_site]", "In setup →")
     assert has_element?(view, "[data-testid=template-steps]", "Check the address")
@@ -135,6 +137,80 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]
+  end
+
+  test "Use opens a window: a name typed, Create opens the builder with the template's steps",
+       ctx do
+    {view, _html} = open(ctx)
+
+    view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert_patch(view, @root <> "?template=watch_site&use=1")
+    assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window] input[value='Watch a site and tell a person']"
+           )
+
+    view
+    |> element("[data-testid=template-use-window] form")
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Watch the shop",
+        "answers" => %{"address" => @public, "approver" => "role:publisher"}
+      }
+    })
+
+    [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    {path, flash} = assert_redirect(view)
+    assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
+    assert flash["info"] =~ "Watch the shop"
+    assert workflow.name == "Watch the shop"
+    assert workflow.state == :draft
+    assert workflow.level == 1
+    refute workflow.template_try
+    assert workflow.template_key == "watch_site"
+
+    assert [%{"settings" => %{"url" => @public}}, %{"settings" => approval}] =
+             workflow.draft["steps"]
+
+    assert approval["answered_by"] == ["role:publisher"]
+    assert [] = MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+  end
+
+  test "a refused name or answer stays in the Use window with its sentence", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    form = "[data-testid=template-use-window] form"
+    good = %{"address" => @public, "approver" => "role:publisher"}
+
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "  ", "answers" => good}})
+    assert has_element?(view, "[data-testid=template-use-window]", "Give the workflow a name.")
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{"name" => "Mine", "answers" => %{good | "address" => "ftp://x"}}
+    })
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window]",
+             "The address must start with http:// or https://."
+           )
+
+    assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute render(view) =~ "was created"
+  end
+
+  test "the Use window warns of each missing connection, and closes back to the address", ctx do
+    {view, _html} = open(ctx, "?template=call_after_approval&use=1")
+    assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
+
+    assert has_element?(view, "[data-testid=template-use-need]", "The service")
+    assert has_element?(view, "[data-testid=template-use-create]")
+
+    view |> render_hook("use_close", %{})
+    assert_patch(view, @root <> "?template=call_after_approval")
   end
 
   test "choosing another card drops a try that was not kept", ctx do

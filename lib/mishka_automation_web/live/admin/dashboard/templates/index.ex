@@ -4,9 +4,14 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @moduledoc """
-  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=`:
+  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=&use=`:
   the gallery of ready workflows on the left, the setup panel of the chosen one on the right
   (`MishkaAutomationWeb.Template.Setup`).
+
+  "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
+  the template's questions, "Create and open in the builder" (a draft at level 1, no sandbox try)
+  and "Set up step by step", which closes it on the panel's first step. The window is open while
+  the address holds `use=1`, so a reload or Back shows what the address says.
 
   The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
   query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
@@ -38,14 +43,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Plugins, Template, Topics}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
-  alias MishkaAutomationWeb.Template.{Parts, Setup}
+  alias MishkaAutomation.Template.Page.UseForm
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Template.{Parts, Setup, UseWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
   @first 9
-  @names ~w(cat q template step)
+  @names ~w(cat q template step use)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -61,6 +67,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         more: false,
         entry: nil,
         step: 1,
+        used: false,
+        use_needs: [],
         followed: MapSet.new(),
         form_round: 0,
         header_parts: PageParts.all(@page, :header_action, context),
@@ -81,8 +89,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       socket
       |> assign(params: kept, step: step(kept["step"]))
       |> choose(kept["template"])
+      |> use_window(kept["use"] == "1")
 
     {:noreply, new_socket}
+  end
+
+  # The Use window follows the address: open while it holds `use=1`, closed once it does not.
+  defp use_window(%{assigns: %{entry: %{} = entry, context: context}} = socket, true) do
+    case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
+      true ->
+        socket
+        |> assign(used: true, use_needs: Template.needs(entry, context[:site_id], context.actor))
+        |> Windows.open(UseWindow.window())
+
+      false ->
+        socket
+    end
+  end
+
+  defp use_window(socket, _open) do
+    case Windows.open?(socket.assigns, UseWindow.window()) do
+      true -> Windows.close(socket, UseWindow.window())
+      false -> socket
+    end
   end
 
   defp step(value) do
@@ -141,7 +170,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("more", _params, socket), do: {:noreply, assign(socket, :more, true)}
 
   def handle_event("use", %{"template" => key}, socket),
-    do: {:noreply, patch(socket, %{"template" => key, "step" => "1"})}
+    do: {:noreply, patch(socket, %{"template" => key, "step" => nil, "use" => "1"})}
+
+  def handle_event("step_by_step", _params, socket),
+    do: {:noreply, patch(socket, %{"use" => nil, "step" => "1"})}
+
+  def handle_event("use_close", _params, socket) do
+    case Windows.dirty?(socket.assigns) do
+      false ->
+        {:noreply, patch(socket, %{"use" => nil})}
+
+      true ->
+        body = gettext("What you typed in this window is lost.")
+        discard = &(&1 |> Windows.discard(UseWindow.window()) |> patch(%{"use" => nil}))
+        {:noreply, Ask.discard(socket, body, discard)}
+    end
+  end
 
   def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
@@ -166,6 +210,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   def handle_info({:templates_window, :close, id}, socket),
     do: {:noreply, Windows.close(socket, id)}
+
+  def handle_info({:form_saved, :create, %UseForm{workflow_id: workflow_id, name: name}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(UseWindow.window())
+      |> put_flash(
+        :info,
+        gettext(~s("%{name}" was created as a draft from the template.), name: name)
+      )
+      |> Routes.open_editor(workflow_id)
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:templates_follow, run_id}, socket) do
     case MapSet.member?(socket.assigns.followed, run_id) do
@@ -252,6 +309,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           setup_parts={@setup_parts}
         />
       </.async_result>
+
+      <UseWindow.window
+        :if={@used and @entry != nil}
+        entry={@entry}
+        needs={@use_needs}
+        context={@context}
+        round={@form_round}
+      />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
