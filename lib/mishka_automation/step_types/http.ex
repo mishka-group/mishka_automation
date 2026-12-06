@@ -10,9 +10,9 @@ defmodule MishkaAutomation.StepTypes.Http do
   does the work once when the engine repeats a step after a crash (ADR 0004).
 
   A step that signs in names a `connection` of its site (`MishkaAutomation.Connection`): its `url`
-  may then be only a path under the connection's address (`/orders`), and the headers the
-  connection's kind adds are put on the request while it runs (`MishkaAutomation.sign_connection/4`),
-  never into the settings, the step's log or its output. A header whose name reads like a secret
+  may then be only a path under the connection's address (`/orders`), and the connection's kind
+  signs the request while it runs (`MishkaAutomation.sign_connection/4`, its `attach/3`), never into
+  the settings, the step's log or its output. A header whose name reads like a secret
   (`Authorization`, `X-Api-Key`, a token, a cookie) is refused in the settings: it belongs in a
   connection. The builder's Setup offers the site's connections by name (`setup_keys/1`).
   """
@@ -244,8 +244,8 @@ defmodule MishkaAutomation.StepTypes.Http do
   defp send_request(request, %{connection: name} = settings, context)
        when is_binary(name) and name != "" do
     case MishkaAutomation.sign_connection(context[:run_id], name, request.url, authorize?: false) do
-      {:ok, %{url: url, headers: signed, connection: connection}} ->
-        response = Net.request(%{request | url: url, headers: Map.merge(request.headers, signed)})
+      {:ok, %{url: url, attach: attach, connection: connection}} ->
+        response = Net.request(Map.merge(request, %{url: url, attach: attach}))
         used(connection, status(response))
         answered(response, settings.expect_status)
 

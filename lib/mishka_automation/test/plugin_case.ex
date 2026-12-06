@@ -31,8 +31,9 @@ defmodule MishkaAutomation.Test.PluginCase do
       or `{:error, sentence}`, and `outcomes/1` (when given) is text.
     * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
-    * `:connection_kinds`: a kind that sends answers `headers/2` with header names and values,
-      all text, from its settings as they build with nothing typed (when they do) and a secret.
+    * `:connection_kinds`: a kind that sends defines `attach/3`, which answers a `Req.Request` that
+      reaches the server with more than the unsigned one, from its settings as they build with
+      nothing typed (when they do) and a secret.
     * `:trigger_types`: `title/1` and `code/2` answer text for its settings built from nothing (or
       for none), and `next_at/2`, when given, answers a later time or nil.
     * `:templates`: every question has a default, and the draft of the default answers builds
@@ -166,13 +167,19 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:connection_kinds, plugin) do
-    info = plugin.info()
+    values = Plugins.values(plugin)
 
-    with true <- info.sends?,
-         {:ok, settings} <- built_or_nil(info.settings) do
-      headers = plugin.headers(settings, "a-secret-for-the-contract")
-      assert is_map(headers) and map_size(headers) > 0
-      assert Enum.all?(headers, fn {name, value} -> is_binary(name) and is_binary(value) end)
+    with true <- values.sends?,
+         {:ok, settings} <- built_or_nil(values.settings) do
+      assert function_exported?(plugin, :attach, 3), "a kind that sends defines attach/3"
+
+      req = Req.new(url: "https://plugin-case.test/", method: :post, body: "{}", retry: false)
+      signed = plugin.attach(req, settings, "a-secret-for-the-contract")
+
+      assert %Req.Request{} = signed, "attach/3 answers a Req request"
+
+      assert received_headers(signed) != received_headers(req),
+             "the signed request reaches the server with what the kind adds"
     end
   end
 
@@ -203,6 +210,11 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   defp badge!(nil), do: :ok
   defp badge!(badge), do: assert(is_binary(badge), "a badge is text or nil")
+
+  defp received_headers(req) do
+    echo = fn conn -> Req.Test.json(conn, Map.new(conn.req_headers)) end
+    Req.request!(req, plug: echo).body
+  end
 
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})

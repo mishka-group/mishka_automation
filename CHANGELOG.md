@@ -100,3 +100,4 @@
 - The key, label, summary and settings every plugin declares come from one Spark fragment (`MishkaAutomation.Fragments.Plugin`).
 - A template's need is either a connection (with its kind) or an extension (with its app), each shape checked when the template compiles.
 - Signing a request with a connection is the `:sign` action of `MishkaAutomation.Connection` (`MishkaAutomation.sign_connection/4`), and the connections a step may send are its `:sendable` read; `MishkaAutomation.Connections` is gone.
+- A connection kind is a Req plugin: `attach/3` takes the `Req.Request` a step sends and returns it signed (Req's own `auth:` for bearer and basic, a header for an API key), so a kind can use `aws_sigv4:` or a request step that signs the body; `headers/2` is gone.

@@ -24,11 +24,15 @@ defmodule MishkaAutomation.ConnectionTest do
     use MishkaAutomation.ConnectionKind,
       key: "test_extension.signed",
       label: "A signed request",
-      summary: "Signs each request.",
+      summary: "Signs the body of each request.",
       sends?: true
 
     @impl true
-    def headers(_settings, secret), do: %{"x-signature" => "sig:" <> secret}
+    def attach(req, _settings, secret),
+      do: Req.Request.append_request_steps(req, sign: &sign(&1, secret))
+
+    defp sign(request, secret),
+      do: Req.Request.put_header(request, "x-signature", secret <> ":" <> request.body)
   end
 
   defmodule SignedKinds do
@@ -153,6 +157,15 @@ defmodule MishkaAutomation.ConnectionTest do
 
     sendable = MishkaAutomation.list_sendable_connections!(tenant: ctx.site.id, actor: ctx.admin)
     assert Enum.map(sendable, &to_string(&1.name)) == ["Signed", "Warehouse API"]
+
+    echo = fn conn ->
+      Req.Test.json(conn, %{"signature" => Plug.Conn.get_req_header(conn, "x-signature")})
+    end
+
+    req = Req.new(url: "https://shipping.test/", method: :post, body: "hi", plug: echo)
+
+    assert %{"signature" => ["a-secret:hi"]} =
+             Req.request!(Signed.attach(req, nil, "a-secret")).body
   end
 
   test "the Settings menu reads the count from memory, put on every create and remove", ctx do

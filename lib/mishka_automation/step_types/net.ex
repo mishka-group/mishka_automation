@@ -14,7 +14,8 @@ defmodule MishkaAutomation.StepTypes.Net do
     * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
 
   `config :mishka_automation, :req_options` is merged into every request; the suite sets a
-  `Req.Test` plug there.
+  `Req.Test` plug there. A request that names a connection carries its kind's `:attach`, which
+  signs the `Req.Request` last, after the address is checked.
 
   ## Telemetry
 
@@ -31,7 +32,8 @@ defmodule MishkaAutomation.StepTypes.Net do
           required(:url) => String.t(),
           optional(:headers) => %{optional(String.t()) => String.t()},
           optional(:body) => String.t() | nil,
-          optional(:timeout_ms) => pos_integer()
+          optional(:timeout_ms) => pos_integer(),
+          optional(:attach) => (Req.Request.t() -> Req.Request.t())
         }
 
   @doc "Whether `url` is a web address this module would try: http(s) with a host."
@@ -63,10 +65,15 @@ defmodule MishkaAutomation.StepTypes.Net do
     with :ok <- check_address(url) do
       request
       |> req_options()
+      |> Req.new()
+      |> attached(request)
       |> Req.request()
       |> message()
     end
   end
+
+  defp attached(req, %{attach: attach}) when is_function(attach, 1), do: attach.(req)
+  defp attached(req, _request), do: req
 
   defp req_options(%{method: method, url: url} = request) do
     timeout = Map.get(request, :timeout_ms, 10_000)

@@ -13,9 +13,10 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       makes saved secrets unreadable; they are typed again.
     * The action is run by a step while it runs, and only then (`MishkaAutomation.sign_connection/4`):
       it finds the run's connection by its `name`, checks it may be used (not paused, not ended, of
-      a kind that is sent, the request going to its own host) and answers `%{url:, headers:,
-      connection:}`, the request's address and the headers its kind adds. What it answers goes on
-      that one request; it is never written to a row, a line or a page. A refusal is an
+      a kind that is sent, the request going to its own host) and answers `%{url:, attach:,
+      connection:}`: the request's address and a function that signs the step's `Req.Request`
+      with the kind's `attach/3` (`MishkaAutomation.ConnectionKind`). The secret stays inside that
+      function, for that one request; it is never written to a row, a line or a page. A refusal is an
       `Ash.Error.Invalid` whose message is the sentence a person reads.
 
   A sandbox run never reaches it: `MishkaAutomation.Engine.Sandbox` answers in place of a step
@@ -54,9 +55,10 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
          {:ok, address} <- address(connection, arguments[:url]),
          {:ok, secret} <- opened(connection) do
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
-      headers = kind.headers(settings(kind, connection), secret)
+      settings = settings(kind, connection)
+      attach = &kind.attach(&1, settings, secret)
 
-      {:ok, %{url: address, headers: headers, connection: connection}}
+      {:ok, %{url: address, attach: attach, connection: connection}}
     else
       {:error, why, sentence} ->
         :telemetry.execute(
