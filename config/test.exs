@@ -14,7 +14,8 @@ config :mishka_automation, MishkaAutomation.Repo,
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   # the scale benchmark runs twenty engine jobs at once, each with Jido's writes
-  pool_size: String.to_integer(System.get_env("AUTOMATION_POOL", "10")),
+  pool_size:
+    String.to_integer(System.get_env("AUTOMATION_POOL", "#{System.schedulers_online() * 2}")),
   # a test whose processes share the sandbox's one connection (two trigger events at once) waits
   # for the other's whole transaction, longer than the default 50 ms under a busy machine
   queue_target: 5_000
