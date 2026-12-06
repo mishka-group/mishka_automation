@@ -41,8 +41,12 @@ defmodule MishkaAutomation.Application do
   @triggers [MishkaAutomationWeb.Triggers.Parts | MishkaAutomation.Triggers.Listeners.all()]
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"
-  # (`dashboard:page_parts`).
-  @templates_page [MishkaAutomation.Hooks.TemplatesPage, MishkaAutomation.Hooks.SaveTemplate]
+  # (`dashboard:page_parts`), and the saved templates of the gallery (`automation:templates`).
+  @templates_page [
+    MishkaAutomation.Hooks.TemplatesPage,
+    MishkaAutomation.Hooks.SaveTemplate,
+    MishkaAutomation.Hooks.SavedTemplates
+  ]
 
   @builder [
     MishkaAutomation.Hooks.BuilderKind,

@@ -55,13 +55,18 @@ defmodule MishkaAutomation.Template do
   (connected when that OTP application is loaded).
 
   The rest of this module is the gallery the Templates page reads: every template in the one shape
-  `MishkaAutomation.Template.Page.Entry` says, whatever it came from:
+  `MishkaAutomation.Template.Page.Entry` says, whatever it came from. Every template but a step
+  type's comes through `"automation:templates"`, whose state is
+  `%{modules:, entries:, context: %{site_id:, actor:}}` (`context` also holds `key` when
+  `fetch/2` looks for one template):
 
-    * a template module: the core's (`MishkaAutomation.Template.Core`) and every extension's on
-      `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), found without a
-      query;
-    * a template a person saved from a workflow (`MishkaAutomation.SavedTemplate`), of the site or
-      of every site, read in one query, keyed `saved.<id>`, in the group "Saved here";
+    * a template module in `modules`: the core's (`MishkaAutomation.Template.Core`) and every
+      extension's (`MishkaAutomation.Plugins`, kind `:templates`), found without a query;
+    * a data template in `entries`, an `Entry` a plugin adds for the site and the person in
+      `context` (an import, a marketplace). Automation's own plugin
+      `MishkaAutomation.Hooks.SavedTemplates` adds the templates people saved from a workflow
+      (`MishkaAutomation.SavedTemplate`), of the site or of every site, read in one query, keyed
+      `saved.<id>`, in the group "Saved here"; stopping it in the installer hides them;
     * one step type (`step.<key>`), never in the gallery: One step type's "Use it in a new
       workflow" opens it, so the new draft holds one step of that type.
 
@@ -150,7 +155,6 @@ defmodule MishkaAutomation.Template do
   def extension_need(name, need), do: {:error, name, need}
 
   require Ash.Query
-  require Logger
 
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
@@ -158,7 +162,6 @@ defmodule MishkaAutomation.Template do
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   @listed [:mishka_cms, :automation_templates, :listed]
-  @saved_prefix "saved."
   @step_prefix "step."
   @all "all"
 
@@ -176,50 +179,30 @@ defmodule MishkaAutomation.Template do
 
   @doc """
   Every template of the gallery for `context` (`%{actor:, site_id:}`): the modules first, in their
-  order, then the saved ones, newest first. A master on All sites (`site_id` nil) sees the saved
-  templates of every site of this install, not one site's.
+  order, then the entries the plugins added (the saved ones, newest first,
+  `MishkaAutomation.Hooks.SavedTemplates`). A master on All sites (`site_id` nil) sees the saved
+  templates of every site of this install, not one site's. When a module and an entry have one
+  key, the module wins.
   """
   @spec list(map()) :: [Entry.t()]
   def list(context) do
-    modules = Enum.map(Plugins.all(:templates), &Entry.of_module/1)
-    saved = context |> saved() |> Enum.map(&Entry.of_saved(&1, context[:actor]))
-    entries = modules ++ saved
+    {modules, added} = gallery(context)
+    entries = Enum.uniq_by(Enum.map(modules, &Entry.of_module/1) ++ added, & &1.key)
 
-    :telemetry.execute(@listed, %{total: length(entries), saved: length(saved)}, %{
-      site_id: context[:site_id]
-    })
+    :telemetry.execute(
+      @listed,
+      %{total: length(entries), saved: Enum.count(entries, & &1.saved?)},
+      %{site_id: context[:site_id]}
+    )
 
     entries
   end
 
-  defp saved(%{actor: actor} = context) when not is_nil(actor) do
-    case MishkaAutomation.usable_templates(%{site_id: context[:site_id]}, actor: actor) do
-      {:ok, rows} ->
-        rows
-
-      {:error, error} ->
-        Logger.warning("automation saved templates were not read: #{inspect(error)}")
-        []
-    end
-  end
-
-  defp saved(_context), do: []
-
   @doc """
-  The template of `key` for `context`: a module's, a saved one (`saved.<id>`) the person may use,
-  or one step type's (`step.<key>`).
+  The template of `key` for `context`: a module's, an entry a plugin added (a saved one,
+  `saved.<id>`, only when the person may use it), or one step type's (`step.<key>`).
   """
   @spec fetch(String.t() | nil, map()) :: {:ok, Entry.t()} | :error
-  def fetch(@saved_prefix <> id, %{actor: actor} = context) when not is_nil(actor) do
-    with {:ok, _uuid} <- Ecto.UUID.cast(id),
-         {:ok, [row]} <-
-           MishkaAutomation.usable_templates(%{site_id: context[:site_id], id: id}, actor: actor) do
-      {:ok, Entry.of_saved(row, actor)}
-    else
-      _missing -> :error
-    end
-  end
-
   def fetch(@step_prefix <> key, _context) do
     case Plugins.fetch(:step_types, key) do
       {:ok, module} -> {:ok, Entry.of_step_type(module)}
@@ -227,14 +210,36 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  def fetch(key, _context) when is_binary(key) do
-    case Plugins.fetch(:templates, key) do
-      {:ok, module} -> {:ok, Entry.of_module(module)}
-      :error -> :error
+  def fetch(key, context) when is_binary(key) do
+    {modules, added} = context |> Map.put(:key, key) |> gallery()
+
+    case Enum.find(modules, &(Plugins.key(&1) == key)) do
+      nil -> added |> Enum.find(&(&1.key == key)) |> found()
+      module -> {:ok, Entry.of_module(module)}
     end
   end
 
   def fetch(_key, _context), do: :error
+
+  defp found(nil), do: :error
+  defp found(entry), do: {:ok, entry}
+
+  # The event's state: the core's modules, no entry yet, and who asks on which site (`key` when
+  # one template is looked for).
+  defp gallery(context) do
+    state = %{
+      entries: [],
+      context: Map.merge(%{site_id: nil, actor: nil}, Map.take(context, [:site_id, :actor, :key]))
+    }
+
+    {modules, reply} = Plugins.answer(:templates, state)
+    {modules, added(reply)}
+  end
+
+  defp added(%{entries: entries}) when is_list(entries),
+    do: Enum.filter(entries, &is_struct(&1, Entry))
+
+  defp added(_reply), do: []
 
   @doc "The key of the template that makes a draft with one step of the step type `key`."
   @spec step_key(String.t()) :: String.t()

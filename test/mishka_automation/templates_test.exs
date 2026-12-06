@@ -6,7 +6,8 @@ defmodule MishkaAutomation.TemplatesTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Hooks.SavedTemplates
+  alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Core
   alias MishkaAutomation.Template.Page.Entry
@@ -223,6 +224,69 @@ defmodule MishkaAutomation.TemplatesTest do
 
     assert byte_size(message) > 0
     assert %{"approver" => "role:editor", "seconds" => 1} = Template.default_answers(entry)
+  end
+
+  test "saved templates are an Automation installer plugin on the templates event" do
+    assert SavedTemplates in MishkaAutomation.Application.plugins()
+    assert SavedTemplates.config(:__event__) == Events.templates()
+    assert Plugins.event(:templates) == Events.templates()
+  end
+
+  test "a saved template is listed and found only while its installer plugin runs", ctx do
+    {:ok, saved} = save(ctx, ctx.admin, %{name: "Call home"})
+    context = %{actor: ctx.admin, site_id: ctx.site.id}
+    key = "saved." <> saved.id
+
+    ref = watch_telemetry([Template.listed_event()])
+    {listed, reads} = queries(fn -> Template.list(context) end)
+    assert [%{key: ^key, saved?: true}] = Enum.filter(listed, & &1.saved?)
+    assert Enum.count(reads, &(&1 == "mishka_automation_saved_templates")) == 1
+    assert_received {[:mishka_cms, :automation_templates, :listed], ^ref, %{saved: 1}, _meta}
+    assert {:ok, %{key: ^key}} = Template.fetch(key, context)
+
+    {:ok, _stopped} = MishkaInstaller.Event.Event.stop(:name, SavedTemplates, false)
+    on_exit(fn -> MishkaInstaller.Event.Event.enable(SavedTemplates, false) end)
+
+    assert [] = context |> Template.list() |> Enum.filter(& &1.saved?)
+    assert :error = Template.fetch(key, context)
+    assert {:ok, %{key: "watch_site"}} = Template.fetch("watch_site", context)
+  end
+
+  test "another site's saved template never arrives through the event", ctx do
+    {:ok, saved} = save(ctx, ctx.admin, %{name: "Call home"})
+    theirs = %{actor: ctx.stranger, site_id: ctx.other.id}
+
+    reply =
+      MishkaInstaller.Event.Hook.call(Events.templates(), %{
+        modules: [],
+        entries: [],
+        context: theirs
+      })
+
+    assert reply.entries == []
+    assert :error = Template.fetch("saved." <> saved.id, theirs)
+
+    assert :error =
+             Template.fetch("saved." <> saved.id, %{actor: ctx.stranger, site_id: ctx.site.id})
+  end
+
+  test "a plugin adds a data template beside the modules, and a workflow is made from it", ctx do
+    :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.TemplateEntries)
+    context = %{actor: ctx.admin, site_id: ctx.site.id}
+
+    entries = Template.list(context)
+    assert %{name: "From the marketplace", group: "Marketplace"} = List.last(entries)
+    assert {:ok, entry} = Template.fetch("test_ext.market", context)
+    assert [%{name: "Call"}] = entry.steps
+
+    assert {:ok, workflow} =
+             MishkaAutomation.create_from_template("test_ext.market", %{},
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+
+    assert workflow.name == "From the marketplace"
+    assert [%{"type" => "http"}] = workflow.draft["steps"]
   end
 
   test "a step type's template makes a draft with one step of it", ctx do

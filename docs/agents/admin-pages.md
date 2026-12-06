@@ -110,7 +110,8 @@ its step record's tabs as `automation.run` `:tab` parts, and every live burst re
 ## Templates and their setup
 
 A template is a plugin (`MishkaAutomation.Template`, kind `:templates` of `MishkaAutomation.Plugins`,
-event `automation:templates`) or a row a person saved (`MishkaAutomation.SavedTemplate`). The
+event `automation:templates`) or an entry a plugin adds on that event, such as a row a person saved
+(`MishkaAutomation.SavedTemplate`, added by `MishkaAutomation.Hooks.SavedTemplates`; ADR 0009). The
 Templates page reads both through one function, `MishkaAutomation.Template.list/1`, as
 `MishkaAutomation.Template.Page.Entry` (a gervaz table lists only rows of one resource, and the
 plugins' templates are not rows). A template's questions are its guarded_struct, drawn as one gervaz

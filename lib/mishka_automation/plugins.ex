@@ -193,13 +193,27 @@ defmodule MishkaAutomation.Plugins do
   """
   @spec all(kind()) :: [module()]
   def all(kind) do
-    %{event: event, behaviour: behaviour, core: core} = @kinds[kind]
+    {modules, _reply} = answer(kind, %{})
+    modules
+  end
 
-    event
-    |> MishkaInstaller.Event.Hook.call(%{modules: core})
-    |> modules(core)
-    |> Enum.filter(&(behaviour in behaviours(&1)))
-    |> Enum.uniq_by(&key/1)
+  @doc """
+  What the event of `kind` answers when it is handed `state` with the core modules in `modules`:
+  the modules to use, as `all/1` gives them, and the whole reply, for a kind whose event state
+  carries more than modules (the templates' `entries` and `context`, `MishkaAutomation.Template`).
+  """
+  @spec answer(kind(), map()) :: {[module()], term()}
+  def answer(kind, state) do
+    %{event: event, behaviour: behaviour, core: core} = @kinds[kind]
+    reply = MishkaInstaller.Event.Hook.call(event, Map.put(state, :modules, core))
+
+    modules =
+      reply
+      |> modules(core)
+      |> Enum.filter(&(behaviour in behaviours(&1)))
+      |> Enum.uniq_by(&key/1)
+
+    {modules, reply}
   end
 
   defp modules(%{modules: modules}, _core) when is_list(modules), do: modules
