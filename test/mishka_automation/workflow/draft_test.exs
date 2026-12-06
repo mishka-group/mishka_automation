@@ -585,6 +585,82 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert Enum.all?(errors, &(&1[:rule] == "loop_cap"))
     end
 
+    test "after the meet a step reads only what its start's line passed, said for that start" do
+      reading = fn draft, path ->
+        check = %{
+          "id" => "check",
+          "group" => "a3",
+          "type" => "condition",
+          "name" => "Check",
+          "settings" => %{"rules" => [%{"path" => path, "op" => "not_empty"}]}
+        }
+
+        Map.update!(draft, "steps", &(&1 ++ [check]))
+      end
+
+      met = meeting([meet("b2", "a3")])
+
+      assert {:error, [error]} = Draft.definition(reading.(met, "steps.a2_step.output"))
+
+      assert %{step: "check", group: "a3", rule: "line_read", message: message} = error
+      assert message == "Check reads a2_step, but runs from B1 never pass a2_step."
+
+      assert {:error, [%{step: "check", message: other}]} =
+               Draft.definition(reading.(met, "steps.b1_step.output"))
+
+      assert other =~ "runs from A1 never pass b1_step"
+
+      assert {:ok, _built} = Draft.definition(reading.(met, "trigger.start"))
+      assert {:ok, _built} = Draft.definition(reading.(met, "steps.a3_step.output"))
+
+      one_start = Map.put(met, "triggers", [%{"type" => "manual"}])
+      one_line = %{one_start | "pipes" => Enum.reject(met["pipes"], &(&1["kind"] == "meet"))}
+
+      assert {:ok, _built} =
+               one_line
+               |> Map.update!("groups", &Enum.reject(&1, fn g -> g["key"] in ~w(b1 b2) end))
+               |> Map.update!("steps", &Enum.reject(&1, fn s -> s["group"] in ~w(b1 b2) end))
+               |> Map.update!("pipes", &Enum.reject(&1, fn p -> p["from"] == "b1" end))
+               |> reading.("steps.a2_step.output")
+               |> Draft.definition()
+    end
+
+    test "a pipe's condition or a for-each list that reads past the line is said on the pipe or group" do
+      piped =
+        meeting([
+          meet("b2", "a3"),
+          %{
+            "from" => "a3",
+            "to" => "a4",
+            "condition" => %{
+              "value" => "steps.a1_step.output.ok",
+              "is" => "eq",
+              "compared_with" => "1"
+            }
+          }
+        ])
+        |> Map.update!("groups", &(&1 ++ [group("a4")]))
+        |> Map.update!("steps", &(&1 ++ [http("a4_step", "a4")]))
+
+      assert {:error, [error]} = Draft.definition(piped)
+      assert %{pipe: 5, rule: "line_read", message: message} = error
+      refute Map.has_key?(error, :step)
+      assert message =~ "reads a1_step, but runs from B1 never pass a1_step."
+
+      each =
+        meeting([meet("b2", "a3"), %{"from" => "a3", "to" => "a4"}])
+        |> Map.update!(
+          "groups",
+          &(&1 ++ [group("a4", "for_each", %{"items" => "steps.a2_step.output.items"})])
+        )
+        |> Map.update!("steps", &(&1 ++ [http("a4_step", "a4")]))
+
+      assert {:error, [%{group: "a4", rule: "line_read", message: words}]} =
+               Draft.definition(each)
+
+      assert words =~ "runs from B1 never pass a2_step"
+    end
+
     test "a plain pipe into another line is still refused, and says what joins it" do
       assert {:error, errors} = Draft.definition(meeting([%{"from" => "b2", "to" => "a3"}]))
       assert [%{message: message}] = Enum.filter(errors, &(&1[:group] == "a3"))

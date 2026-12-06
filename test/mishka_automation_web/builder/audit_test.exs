@@ -289,6 +289,43 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     end
   end
 
+  test "a step after the lines meet that reads a step its trigger's line never passes is pinned on it",
+       ctx do
+    choose = %{
+      "id" => "choose",
+      "group" => "decide",
+      "type" => "condition",
+      "name" => "Choose",
+      "settings" => %{"rules" => [%{"path" => "steps.fetch.output", "op" => "not_empty"}]}
+    }
+
+    groups = @draft["groups"] ++ [%{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}]
+    refund = %{"id" => "refund", "group" => "back", "type" => "http", "name" => "Refund"}
+
+    draft =
+      [
+        Enum.at(@draft["steps"], 0),
+        choose,
+        Map.put(refund, "settings", %{"url" => "https://example.com"})
+      ]
+      |> with_steps(
+        groups,
+        @draft["pipes"] ++ [%{"from" => "back", "to" => "decide", "kind" => "meet"}]
+      )
+      |> Map.put("triggers", [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "refund", "group" => "back"}
+      ])
+
+    found = draft |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{node: "choose", group: "Steps", level: :error, message: message}] =
+             ruled(found, "line_read")
+
+    assert message ==
+             "Choose reads Fetch the page, but runs from Refunds never pass Fetch the page."
+  end
+
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 

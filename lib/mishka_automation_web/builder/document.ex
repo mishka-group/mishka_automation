@@ -803,6 +803,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @doc """
+  Each start of `document` with the name a person knows it by, the main one first: `{key, name}`,
+  its start group's name (`MishkaAutomation.Workflow.Draft.start_names/2`). The rule forms say
+  them as what `trigger.start` holds.
+  """
+  @spec start_names(map()) :: [{String.t() | nil, String.t()}]
+  def start_names(document) do
+    draft = to_draft(document)
+    Draft.start_names(draft["triggers"], draft["groups"])
+  end
+
+  @doc """
   The draft a graph stands for: what `save/2` writes. Groups in the graph's order, steps in their
   groups' order, pipes in the edges' order, and in its `metadata` `"placed" => true` and the
   edges' ids (`"pipe_ids"`), so the next load keeps the groups where they are and every pipe its id.

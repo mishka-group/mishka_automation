@@ -444,6 +444,36 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert step_line(view, "condition") =~ "not set up yet"
   end
 
+  test "a Choose a path step's rules name every start trigger.start may hold",
+       %{conn: conn, workflow: workflow, admin: admin} do
+    draft = %{
+      "triggers" => [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "refund", "group" => "back"}
+      ],
+      "groups" => [%{"key" => "main", "name" => "Main"}, %{"key" => "back", "name" => "Refunds"}],
+      "steps" => [
+        %{"id" => "choose", "group" => "main", "type" => "condition", "name" => "Choose"},
+        %{"id" => "wait", "group" => "back", "type" => "delay", "name" => "Wait"}
+      ]
+    }
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(workflow, draft, actor: admin, tenant: workflow.site_id)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "choose"))
+
+    words =
+      view
+      |> element("#step-setup-choose-form")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+
+    assert words =~ "trigger.start is the start a run began at"
+    assert words =~ "trigger for Main" and words =~ "refund for Refunds"
+  end
+
   test "a rule row whose operator takes no value draws no Compared with, and one that does draws it",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

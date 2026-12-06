@@ -694,6 +694,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     }
   end
 
+  @doc """
+  Each start of a workflow's `triggers` with the name a person knows it by, the main one first:
+  `{key, name}`, its start group's name (`starts/1`), or "trigger N" when that group is not among
+  `groups`. Takes built or stored triggers and groups, as a draft or a definition keeps them.
+  """
+  @spec start_names(list(), list()) :: [{String.t() | nil, String.t()}]
+  def start_names(triggers, groups) do
+    names =
+      for group <- groups, is_map(group), into: %{}, do: {field(group, :key), field(group, :name)}
+
+    for start <- starts(%{triggers: triggers, groups: groups}),
+        do: {start.key, names[start.group] || gettext("trigger %{n}", n: start.place)}
+  end
+
   defp start_in(group, 1, groups) when group in [nil, ""], do: start_group(groups)
   defp start_in("", _n, _groups), do: nil
   defp start_in(group, _n, _groups), do: group

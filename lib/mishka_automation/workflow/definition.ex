@@ -45,7 +45,14 @@ defmodule MishkaAutomation.Workflow.Definition do
     * every step can be reached from some start's entry;
     * every loop has an edge with `max_visits`, so no run goes round forever;
     * a condition rule reads `input`, `steps.<id>` of a step that exists, or `trigger.start` and
-      `trigger.type`, judged even while other parts do not build (`path_errors/1`).
+      `trigger.type`, judged even while other parts do not build (`path_errors/1`);
+    * a step reads only what its run has passed: for each start, a step its line (`line/2`)
+      reaches never reads `steps.<id>` (a Choose a path rule, or a for-each step's `items`) of a
+      step that line never reaches, said on the step as "Step 5 reads Step 2, but runs from
+      Refunds never pass Step 2." (`rule: "line_read"`, the start named by its start group,
+      `MishkaAutomation.Workflow.Draft.start_names/2`). A step its own line reaches is read as
+      before, even on a path a run may skip, so a workflow with one start never meets this rule;
+      judged once the edges, the reach and the loops are sound.
 
   An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
   step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
@@ -256,9 +263,10 @@ defmodule MishkaAutomation.Workflow.Definition do
         triggers = entered(parts.triggers, steps)
         entries = for %{entry: id} <- triggers, Map.has_key?(by_id, id), do: id
 
-        edges
-        |> check_edges(by_id)
-        |> walked(steps, edges, entries)
+        graph = edges |> check_edges(by_id) |> walked(steps, edges, entries)
+
+        graph
+        |> Kernel.++(line_reads(graph, %{parts | triggers: triggers}, by_id))
         |> Kernel.++(entry_errors(triggers, by_id))
         |> Kernel.++(paths)
         |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
@@ -658,6 +666,61 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp free(ready, to, 0), do: ready ++ [to]
   defp free(ready, _to, _left), do: ready
 
+  # For each start, a step its line reaches reads no step its line never reaches; judged once the
+  # graph is sound.
+  defp line_reads([], %{steps: steps, edges: edges} = parts, by_id) do
+    pairs = pairs(edges)
+    named = parts.triggers |> Draft.start_names(parts.groups) |> Map.new()
+
+    for %{entry: entry, key: key} <- parts.triggers,
+        is_map_key(by_id, entry),
+        line = reach(pairs, [entry]),
+        %{id: id} = step <- steps,
+        MapSet.member?(line, id),
+        read <- step |> Shapes.to_data() |> reads() |> read_steps(),
+        is_map_key(by_id, read),
+        not MapSet.member?(line, read),
+        found <- found(line_read(step, by_id[read], named[key])),
+        uniq: true,
+        do: found
+  end
+
+  defp line_reads(_errors, _parts, _by_id), do: []
+
+  defp line_read(step, read, start) do
+    message =
+      gettext("%{step} reads %{read}, but runs from %{start} never pass %{read}.",
+        step: step.name || step.id,
+        read: read.name || read.id,
+        start: start
+      )
+
+    error(:steps, message, step: step.id, rule: "line_read")
+  end
+
+  defp read_steps(reads),
+    do: for({"steps." <> rest, _at} <- reads, do: hd(String.split(rest, ".")))
+
+  # The dotted paths a step (as data) reads: each rule of a Choose a path step, with its place
+  # from 1, and the list of a for-each step.
+  defp reads(%{"type" => "condition", "settings" => %{"rules" => [_ | _] = rules}}) do
+    for {%{"path" => path}, at} <- Enum.with_index(rules, 1), read <- dotted(path, at), do: read
+  end
+
+  defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
+  defp reads(_step), do: []
+
+  defp dotted(path, at) when is_binary(path) do
+    path = String.trim(path)
+
+    case dotted?(path) do
+      true -> [{path, at}]
+      false -> []
+    end
+  end
+
+  defp dotted(_path, _at), do: []
+
   @doc """
   One error for each rule of a Choose a path step in `steps` (as given, built or not) whose path
   reads nothing a run holds: a root other than `input`, `steps` or `trigger`, a step id that is
@@ -673,11 +736,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     data = steps |> Enum.filter(&is_map/1) |> Enum.map(&Shapes.to_data/1)
     ids = MapSet.new(data, & &1["id"])
 
-    for %{"type" => "condition", "settings" => %{"rules" => [_ | _] = rules}} = step <- data,
-        {%{"path" => path}, at} <- Enum.with_index(rules, 1),
-        is_binary(path),
-        path = String.trim(path),
-        dotted?(path),
+    for %{"type" => "condition"} = step <- data,
+        {path, at} <- reads(step),
         found <- found(path_error(String.split(path, "."), path, ids)) do
       Map.merge(found, %{step: step["id"], rule: "rule_path", rule_at: at})
     end

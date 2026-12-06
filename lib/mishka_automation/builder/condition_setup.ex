@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
   rules must hold or any one, and its rules, one row each (a value of the run, how it is compared,
   and what with), added and removed row by row and saved as you type
   (`MishkaAutomation.Builder.Typed`). A row whose operator takes no value, "is empty" or "is not
-  empty", draws no Compared with.
+  empty", draws no Compared with. Under the rules it says what `trigger.start` holds, each start
+  of the workflow by its key and its name (`starts`, from the form's `defaults`,
+  `MishkaAutomationWeb.Builder.Document.start_names/1`), so a rule can choose a path by trigger.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Rules") end
+            description &MishkaAutomation.Builder.ConditionSetup.starts_words/1
             add_label fn -> dgettext("mishka_gervaz", "+ Add a rule") end
             remove_label fn -> dgettext("mishka_gervaz", "Remove") end
           end
@@ -89,6 +92,25 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
       end
     end
   end
+
+  @doc """
+  What `trigger.start` holds, in words, for the starts the form's `defaults` name (`starts`,
+  `{key, name}` each): "trigger.start is the start a run began at: trigger for Orders, refund
+  for Refunds." `nil` when the form names none.
+  """
+  @spec starts_words(map()) :: String.t() | nil
+  def starts_words(%{defaults: %{starts: [_ | _] = starts}}) do
+    named =
+      Enum.map_join(starts, ", ", fn {key, name} ->
+        dgettext("mishka_gervaz", "%{key} for %{name}", key: key, name: name)
+      end)
+
+    dgettext("mishka_gervaz", "trigger.start is the start a run began at: %{starts}.",
+      starts: named
+    )
+  end
+
+  def starts_words(_state), do: nil
 
   actions do
     defaults [:read]

@@ -335,6 +335,28 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert Definition.line(built, "nope") == MapSet.new()
   end
 
+  test "a step reads no step its start's line never passes, named by the start" do
+    meeting =
+      Map.put(two_lines(), "edges", [
+        %{"from" => "fetch", "to" => "check"},
+        %{"from" => "ask", "to" => "check", "on" => "approved"}
+      ])
+
+    assert {:error, [%{step: "check", rule: "line_read", message: message}]} =
+             Definition.builder(meeting)
+
+    assert message == "Is it there? reads Fetch, but runs from trigger 2 never pass Fetch."
+
+    assert {:ok, _built} =
+             meeting
+             |> Map.put("triggers", [%{"type" => "manual"}])
+             |> Map.put("edges", [
+               %{"from" => "fetch", "to" => "check"},
+               %{"from" => "check", "to" => "ask", "on" => "true"}
+             ])
+             |> Definition.builder()
+  end
+
   test "a rule reads the start and the type of the trigger a run began at" do
     rule = fn path ->
       put_in(check(), ["settings", "rules"], [%{"path" => path, "op" => "eq", "value" => "x"}])

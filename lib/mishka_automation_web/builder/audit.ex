@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
+  | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
@@ -322,6 +323,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             "A run holds input, what the trigger brought, and steps, what each step handed on; a rule that reads anything else never holds."
           ),
         suggestion: gettext("Start the rule's value with input. or steps. in its Setup."),
+        fixes: []
+      })
+
+  defp described(found, "line_read", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A run walks only its own trigger's line, so a step it never passes has handed nothing on."
+          ),
+        suggestion:
+          gettext(
+            "Read a step every trigger's line passes, or move the read before the lines meet."
+          ),
         fixes: []
       })
 

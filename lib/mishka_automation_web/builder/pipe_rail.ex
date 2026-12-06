@@ -65,7 +65,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       actor: assigns[:current_user],
       workflow_id: session.resource_id,
       subject: pipe.id,
-      rule: PipeRule.text(pipe.condition)
+      rule: PipeRule.text(pipe.condition),
+      starts: Document.start_names(session.document)
     })
   end
 

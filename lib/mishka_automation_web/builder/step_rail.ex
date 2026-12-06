@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @impl true
@@ -124,7 +124,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           max_run_seconds: TriggerPart.run_limit(step),
           site_limit: site_limit(session)
         }),
-      setup: base |> Map.merge(setup(step, data)) |> Map.put(:round, round),
+      setup:
+        base
+        |> Map.merge(setup(step, data))
+        |> Map.merge(%{round: round, starts: starts(step, session)}),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
@@ -157,6 +160,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     do: {step.id, TriggerPart.of_node(step)["type"], Snapshot.looked(session)}
 
   defp kept_key(step, session), do: {step.id, step.type, Snapshot.looked(session)}
+
+  # A Choose a path rule may read trigger.start, so its Setup names the starts.
+  defp starts(%{type: "condition"}, session), do: Document.start_names(session.document)
+  defp starts(_step, _session), do: []
 
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)

@@ -273,6 +273,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       choose(view, plain.id)
       before = length(session().past)
 
+      assert view |> element("[data-testid=pipe-rule]") |> render() =~
+               "trigger.start is the start a run began at: trigger for Pause."
+
       for line <- [~s(steps.wait.output.done == "y"), ~s(steps.wait.output.done == "yes")] do
         view
         |> form("#pipe-rule-#{plain.id}-form", %{"form" => %{"rule" => line}})
