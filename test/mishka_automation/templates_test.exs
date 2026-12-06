@@ -143,10 +143,10 @@ defmodule MishkaAutomation.TemplatesTest do
   end
 
   test "a template for every site is seen by every site and saved only by a master", ctx do
-    assert {:error, error} = save(ctx, ctx.admin, %{name: "Everywhere", every_site: true})
+    assert {:error, error} = save(ctx, ctx.admin, %{name: "Everywhere", who: :every_site})
     assert Exception.message(error) =~ "Only a master"
 
-    assert {:ok, saved} = save(ctx, ctx.master, %{name: "Everywhere", every_site: true})
+    assert {:ok, saved} = save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
     assert is_nil(saved.site_id)
 
     seen =
@@ -183,7 +183,7 @@ defmodule MishkaAutomation.TemplatesTest do
   test "another site's admin, or a site's admin for a template of every site, may not remove it",
        ctx do
     {:ok, mine} = save(ctx, ctx.admin, %{name: "This site's"})
-    {:ok, everywhere} = save(ctx, ctx.master, %{name: "Everywhere", every_site: true})
+    {:ok, everywhere} = save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
 
     other_admin =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.other.id)

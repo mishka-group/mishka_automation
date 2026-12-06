@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
 
     {:ok, saved} =
       MishkaAutomation.save_template(
-        %{workflow_id: workflow.id, name: "Home call", description: "Calls home."},
+        %{workflow_id: workflow.id, name: "Home call", description: "Calls home.", who: :site},
         actor: maker
       )
 

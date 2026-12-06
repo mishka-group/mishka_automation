@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `shape`: the words under the bars, such as "schedule · check · approval";
     * `questions`: the guarded_struct of its questions, or nil; `keys_from`, the module whose
       `setup_keys/1` names the form's keys, or nil when the keys come from the struct itself;
+      `asks`, the names of the questions it asks when it asks only some of them (a saved
+      template's choice), or nil for every one;
     * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
     * `manage?`: whether the person it was read for may rename, update and remove it (a saved
       template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
@@ -39,6 +41,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
     :tint,
     :questions,
     :keys_from,
+    :asks,
     :trigger,
     :shape,
     :origin,
@@ -85,24 +88,28 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
-  you" for `actor`'s own, else the person's name. `opts` are `:manage?` and `:source_workflow`, as
-  the struct says.
+  you" for `actor`'s own, else the person's name, in the group, icon and tint chosen when it was
+  saved ("Saved here" when no group was). It asks the questions its row `asks`
+  (`MishkaAutomation.Template.Questions.Saved`), none when it asks nothing. `opts` are `:manage?`
+  and `:source_workflow`, as the struct says.
   """
   @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil, keyword()) :: t()
   def of_saved(row, actor, opts \\ []) do
-    questions = if "approver" in (row.asks || []), do: Questions.Saved
+    asks = Questions.asked(row.asks)
+    questions = if asks != [], do: Questions.Saved
 
     %__MODULE__{
       key: "saved." <> row.id,
       name: row.name,
       description: row.description,
-      group: Template.saved_group(),
+      group: row.group || Template.saved_group(),
       source: saved_by(row, actor),
-      icon: "grid",
-      tint: :peach,
+      icon: row.icon,
+      tint: row.tint,
       needs: Questions.connections(row.draft),
       questions: questions,
       keys_from: questions && Questions,
+      asks: questions && asks,
       sample_input: row.sample_input || %{},
       saved?: true,
       every_site?: is_nil(row.site_id),

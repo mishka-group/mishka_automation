@@ -6,9 +6,9 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   @moduledoc """
   What a template saved from a workflow keeps (`MishkaAutomation.SavedTemplate`): the workflow's
   draft, read as the person who saves it (a workflow they may not read is refused), with every
-  value under a name that reads like a secret dropped, its site (none when it is for every site,
-  which only a master may choose), and the input of its newest run as the sample its sandbox try
-  uses.
+  value under a name that reads like a secret dropped, who may use it (`who`: the workflow's
+  project and site, its site alone, or, for a master only, every site, which keeps neither), and
+  the input of its newest run as the sample its sandbox try uses.
 
   `MishkaAutomation.Resources.Changes.RefreshTemplate` takes the same copy again through
   `read_workflow/2` and `snapshot/1`.
@@ -31,14 +31,11 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
   end
 
   defp keep(changeset, actor) do
-    every_site = Changeset.get_argument(changeset, :every_site) == true
+    who = Changeset.get_argument(changeset, :who) || :project
 
-    with :ok <- every_site_allowed(every_site, actor),
+    with :ok <- who_allowed(who, actor),
          {:ok, workflow} <- read_workflow(Changeset.get_argument(changeset, :workflow_id), actor) do
-      attributes = %{
-        site_id: if(every_site, do: nil, else: workflow.site_id),
-        from_workflow_id: workflow.id
-      }
+      attributes = Map.put(scope(who, workflow), :from_workflow_id, workflow.id)
 
       Changeset.force_change_attributes(changeset, Map.merge(attributes, snapshot(workflow)))
     else
@@ -49,14 +46,20 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
   defp not_readable, do: gettext("This workflow is not one you may read.")
 
-  defp every_site_allowed(false, _actor), do: :ok
-
-  defp every_site_allowed(true, actor) do
+  defp who_allowed(:every_site, actor) do
     case AdminSite.master?(actor) do
       true -> :ok
-      false -> {:error, :every_site, gettext("Only a master saves a template for every site.")}
+      false -> {:error, :who, gettext("Only a master saves a template for every site.")}
     end
   end
+
+  defp who_allowed(_who, _actor), do: :ok
+
+  defp scope(:project, workflow),
+    do: %{site_id: workflow.site_id, project_id: workflow.project_id}
+
+  defp scope(:site, workflow), do: %{site_id: workflow.site_id, project_id: nil}
+  defp scope(:every_site, _workflow), do: %{site_id: nil, project_id: nil}
 
   @doc "The workflow `id` of any site, read as `actor`; `:error` when it is gone or not readable."
   @spec read_workflow(String.t() | nil, map() | nil) ::

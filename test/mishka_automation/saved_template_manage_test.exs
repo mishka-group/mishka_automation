@@ -50,7 +50,9 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
       end
 
     {:ok, saved} =
-      MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Home"}, actor: maker)
+      MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Home", who: :site},
+        actor: maker
+      )
 
     %{
       site: site,

@@ -5,21 +5,26 @@
 defmodule MishkaAutomationWeb.Template.SaveWindow do
   @moduledoc """
   "Save as a template" on One workflow (#56, #34): the window of the gervaz form of
-  `MishkaAutomation.SavedTemplate` (name, what it is for, what its setup asks, and for a master
-  "Every site of this install"), drawn by One workflow as a `:banner` part and opened by the
-  `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`).
+  `MishkaAutomation.SavedTemplate` (name, what it is for, who may use it, what its setup asks,
+  and the icon, tint and group of its card), drawn by One workflow as a `:banner` part and opened
+  by the `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`).
 
-  The form's `after_save` hook (`saved/2`) says so in a toast whose link opens the template under
-  "Saved here", and closes the window through this component (`send_update/2`), so One workflow
-  needs no code of its own for it. The same form renames a saved template on the Templates page
+  "Who may use it" offers the people of the workflow's project (the default), everyone on its
+  site, and, to a master only, every site of this install (`who_choices/2`). Its setup asks for
+  the connection and who answers its cards unless the person takes them off.
+
+  The form's `after_save` hook (`saved/2`) says so in a toast that names the template's group,
+  whose link opens the template on the Templates page, and closes the window through this
+  component (`send_update/2`), so One workflow needs no code of its own for it. The same form renames a saved template on the Templates page
   (`MishkaAutomationWeb.Template.RenameWindow`), where the hook does nothing.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.SavedTemplate
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomation.{SavedTemplate, Template}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -52,11 +57,15 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   @spec saved(SavedTemplate.t(), map()) :: :ok
   def saved(_record, %{mode: :update}), do: :ok
 
-  def saved(%SavedTemplate{name: name}, _state) do
-    Toast.send_toast(:ok, gettext(~s("%{name}" was saved as a template.), name: name),
-      navigate:
-        "/admin/dashboard/automation/templates?" <>
-          URI.encode_query(%{"cat" => MishkaAutomation.Template.saved_group()}),
+  def saved(%SavedTemplate{id: id, name: name, group: group}, _state) do
+    text =
+      gettext(~s(The template "%{name}" is saved. It is in the group "%{group}".),
+        name: name,
+        group: group || Template.saved_group()
+      )
+
+    Toast.send_toast(:ok, text,
+      navigate: Routes.templates_path("saved." <> id),
       link_label: gettext("See it")
     )
 
@@ -92,7 +101,12 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
               workflow_id: @record.id,
               name: @record.name,
               description: description(@record),
-              asks: ["approver"]
+              who: "project",
+              who_choices: who_choices(@record, @context.actor),
+              asks: ["connection", "approver"],
+              icon: "grid",
+              tint: "peach",
+              group: ""
             }
           }
           notify_dirty
@@ -118,6 +132,27 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
     </div>
     """
   end
+
+  @doc """
+  The answers of "Who may use it" for `workflow` and `actor`, as `{label, value}`: its project's
+  people (named when the project is loaded), everyone on its site, and every site of this install
+  for a master only.
+  """
+  @spec who_choices(map(), map() | nil) :: [{String.t(), String.t()}]
+  def who_choices(workflow, actor) do
+    [
+      {project_people(workflow), "project"},
+      {gettext("Everyone on this site"), "site"}
+    ] ++ every_site(AdminSite.master?(actor))
+  end
+
+  defp project_people(%{project: %{name: name}}) when is_binary(name),
+    do: gettext("People of the %{project} project", project: name)
+
+  defp project_people(_workflow), do: gettext("People of its project")
+
+  defp every_site(true), do: [{gettext("Every site of this install"), "every_site"}]
+  defp every_site(false), do: []
 
   defp description(%{draft: %{"meta" => %{"description" => text}}}) when is_binary(text), do: text
   defp description(_workflow), do: nil

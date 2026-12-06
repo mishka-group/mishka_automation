@@ -101,7 +101,11 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
       {:ok, entry} ->
         defaults
         |> Map.take([:site_id, :actor])
-        |> Map.merge(%{step_type: entry.keys_from, settings_module: entry.questions})
+        |> Map.merge(%{
+          step_type: entry.keys_from,
+          settings_module: entry.questions,
+          asks: entry.asks
+        })
         |> Typed.setup_keys()
 
       :error ->

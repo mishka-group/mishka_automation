@@ -336,8 +336,8 @@ defmodule MishkaAutomation.Template do
   @spec draft(Entry.t(), struct() | nil) :: map()
   def draft(%Entry{origin: {:module, module}}, answers), do: module.draft(answers)
 
-  def draft(%Entry{origin: {:saved, row}}, answers),
-    do: Questions.put_approver(row.draft, answers && answers.approver)
+  def draft(%Entry{origin: {:saved, row}, asks: asks}, answers),
+    do: Questions.saved_draft(row.draft, asks, answers)
 
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
 
