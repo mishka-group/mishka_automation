@@ -783,6 +783,41 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop} =
                Document.new_edge("a2", "b1", joined, %{})
     end
+
+    test "leaves only from its line's last group, in the draft's words, and a re-route too" do
+      last = "A line joins another line from its last group, and b1 has other pipes onwards."
+      plain = two_lines([])
+
+      assert {:error, ^last} = Document.new_edge("b1", "a2", plain, %{})
+
+      op = %{
+        kind: :add_edge,
+        item: %{"from" => "b1", "to" => "a2", "data" => %{"kind" => "meet"}}
+      }
+
+      assert {:error, ^last} = Document.check(op, plain, %{})
+
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+      reroute = %{kind: :set_edge, id: "p3", item: %{"from" => "b1"}}
+      assert {:error, ^last} = Document.check(reroute, joined, %{})
+    end
+
+    test "a group a line leaves from takes no other pipe onwards" do
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+      b3 = %{id: "b3", label: "b3", parent: nil, x: 1600, y: 40}
+      joined = %{joined | containers: joined.containers ++ [b3]}
+      last = "A line joins another line from its last group, and b2 has other pipes onwards."
+
+      assert {:error, ^last} = Document.new_edge("b2", "b3", joined, %{})
+
+      onward = %{kind: :add_edge, item: %{"from" => "b2", "to" => "b3"}}
+      assert {:error, ^last} = Document.check(onward, joined, %{})
+
+      reroute = %{kind: :set_edge, id: "p2", item: %{"from" => "b2", "to" => "b3"}}
+      assert {:error, ^last} = Document.check(reroute, joined, %{})
+
+      assert {:ok, _plain} = Document.new_edge("a2", "b3", joined, %{})
+    end
   end
 
   test "a library entry makes a step with a free id", ctx do

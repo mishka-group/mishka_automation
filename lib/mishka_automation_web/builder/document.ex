@@ -1287,16 +1287,56 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # A line leaves to another line once: a pipe that joins another line is refused when another
-  # one (the edge `id` left out) already leaves the same line.
+  # A line leaves to another line once, from its last group: a pipe that joins another line is
+  # refused when another one (the edge `id` left out) already leaves the same line, or when its
+  # group has other pipes onwards; a pipe onwards is refused from a group a meet leaves.
   defp meet_rule(%{"from" => from} = pipe, id, document) when is_binary(from) do
     case meet?(pipe) do
-      true -> once_rule(from, id, document)
-      false -> :ok
+      true -> with :ok <- once_rule(from, id, document), do: last_rule(pipe, id, document)
+      false -> last_rule(pipe, id, document)
     end
   end
 
   defp meet_rule(_pipe, _id, _document), do: :ok
+
+  # The draft's "last group" rule (`MishkaAutomation.Workflow.Draft.check/1`) on a change: the
+  # group a meet leaves has no other pipe a run may take onwards (a loop, a failure path or a
+  # meet is not one), the edge `id` left out.
+  defp last_rule(%{"from" => from} = pipe, id, document) do
+    others =
+      Enum.filter(document.edges, &(field(&1, :from) == from and field(&1, :id) != id))
+
+    clash =
+      case {meet?(pipe), onward?(pipe)} do
+        {true, _onward} -> Enum.any?(others, &onward?/1)
+        {false, true} -> Enum.any?(others, &meet?/1)
+        {false, false} -> false
+      end
+
+    case clash do
+      true -> {:error, last_refusal(from, document)}
+      false -> :ok
+    end
+  end
+
+  # A pipe a run may take onwards: not a loop, a failure path or a pipe that joins another line.
+  defp onward?(edge) do
+    not loop?(edge) and
+      case Plugins.fetch(:pipe_kinds, stored(field(edge, :data))["kind"] || "always") do
+        {:ok, kind} -> not PipeKind.meets?(kind) and kind.info().tone != "no"
+        :error -> true
+      end
+  end
+
+  defp last_refusal(group, document) do
+    name =
+      Enum.find_value(document.containers, group, &(field(&1, :id) == group && field(&1, :label)))
+
+    gettext(
+      "A line joins another line from its last group, and %{group} has other pipes onwards.",
+      group: name
+    )
+  end
 
   defp once_rule(from, id, document) do
     lines = lines(document)
@@ -1372,7 +1412,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
   is a plain pipe, and from one trigger's line into another's a pipe that joins another line (the
   first kind with `MishkaAutomation.PipeKind.meets?/1`), refused when its line already joins
-  another. Back to a group the run has already passed (one `from` is reached from), it
+  another or its group has other pipes onwards; a plain pipe is refused from a group a meet
+  leaves. Back to a group the run has already passed (one `from` is reached from), it
   would be a loop, and every loop needs a cap the admin chooses, so the "Add a loop" form opens
   with the two groups filled in. A line to its own group, to or from a group inside a group, or
   between two groups a pipe already joins that way, is refused with the rule's sentence.
@@ -1403,23 +1444,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
         meet_edge(kind, from, to, document)
 
       _inside ->
-        {:ok, %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}}
+        pipe = %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}
+        with :ok <- last_rule(pipe, nil, document), do: {:ok, pipe}
     end
   end
 
   defp meet_edge(kind, from, to, document) do
-    with :ok <- once_rule(from, nil, document) do
-      key = Plugins.key(kind)
+    key = Plugins.key(kind)
 
-      {:ok,
-       %{
-         "from" => from,
-         "to" => to,
-         "tone" => kind.info().tone,
-         "label" => kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{meets?: true}),
-         "data" => %{"kind" => key}
-       }}
-    end
+    pipe = %{
+      "from" => from,
+      "to" => to,
+      "tone" => kind.info().tone,
+      "label" => kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{meets?: true}),
+      "data" => %{"kind" => key}
+    }
+
+    with :ok <- meet_rule(pipe, nil, document), do: {:ok, pipe}
   end
 
   @doc """
