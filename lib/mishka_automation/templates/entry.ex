@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Templates.Entry do
       source: info.source,
       icon: info.icon,
       tint: info.tint,
-      needs: Enum.map(info.needs, &need/1),
+      needs: Enum.map(info.needs, &Map.from_struct/1),
       questions: info.settings,
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
       sample_input: sample_input(module),
@@ -77,9 +77,6 @@ defmodule MishkaAutomation.Templates.Entry do
       false -> %{}
     end
   end
-
-  defp need(need),
-    do: need |> Map.from_struct() |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by

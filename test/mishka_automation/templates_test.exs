@@ -66,6 +66,32 @@ defmodule MishkaAutomation.TemplatesTest do
     |> MishkaAutomation.save_template(actor: actor)
   end
 
+  test "a need is a connection with its kind or an extension with its app, checked as it compiles" do
+    need_of = fn need ->
+      Code.compile_string("""
+      defmodule MishkaAutomation.TemplatesTest.Needy do
+        use MishkaAutomation.Template,
+          key: "test.needy", label: "Needy", summary: "Needs one thing.", group: "Test",
+          source: "Test", icon: "send", tint: :blue, needs: [#{need}]
+        def draft(_answers), do: %{}
+      end
+      """)
+    end
+
+    assert_raise CompileError, ~r/does not fit MishkaAutomation.Template/, fn ->
+      need_of.(~s|%{kind: :connection, name: "Mail", help: "To send"}|)
+    end
+
+    assert_raise CompileError, ~r/does not fit MishkaAutomation.Template/, fn ->
+      need_of.(~s|%{kind: :extension, name: "Blog", help: "For posts"}|)
+    end
+
+    [{module, _binary}] =
+      need_of.(~s|%{kind: :extension, name: "Blog", help: "For posts", app: :mishka_blog}|)
+
+    assert [%{kind: :extension, app: :mishka_blog}] = module.info().needs
+  end
+
   test "a plugin's template is listed after the core's, with its source and group", ctx do
     :ok = Installer.register!(MishkaAutomation.Test.Plugins.Templates, "automation:templates")
 

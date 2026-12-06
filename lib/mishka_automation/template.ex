@@ -102,22 +102,30 @@ defmodule MishkaAutomation.Template do
       derives: "validate(enum=Atom[blue::green::lavender::peach])",
       doc: "The tint of its tile."
 
-    sub_field :needs, list(),
+    conditional_field :needs, any(),
       structs: true,
       default: [],
       doc: "What it needs: connections of the site and installed extensions." do
-      field :kind, atom(),
-        enforce: true,
-        derives: "validate(enum=Atom[connection::extension])",
-        doc: "`:connection` of the site, or `:extension` installed."
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :connection_need},
+        doc: "A connection of the site, found by its name." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
 
-      field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
-      field :help, String.t(), enforce: true, translate: true
+        field :connection_kind, String.t(),
+          enforce: true,
+          doc: "The kind it signs in with (`MishkaAutomation.ConnectionKind`)."
+      end
 
-      field :connection_kind, String.t(),
-        doc: "For a connection: the kind it signs in with (`MishkaAutomation.ConnectionKind`)."
-
-      field :app, atom(), doc: "For an extension: its OTP application."
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :extension_need},
+        doc: "An extension installed on the site." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
+        field :app, atom(), enforce: true, doc: "Its OTP application."
+      end
     end
 
     callback :draft, [answers :: struct() | nil], map(),
@@ -132,6 +140,14 @@ defmodule MishkaAutomation.Template do
       doc: "The keys of its questions form, given `%{site_id:, actor:}`.",
       optional: true
   end
+
+  @doc false
+  def connection_need(name, %{kind: :connection} = need), do: {:ok, name, need}
+  def connection_need(name, need), do: {:error, name, need}
+
+  @doc false
+  def extension_need(name, %{kind: :extension} = need), do: {:ok, name, need}
+  def extension_need(name, need), do: {:error, name, need}
 
   require Ash.Query
   require Logger
