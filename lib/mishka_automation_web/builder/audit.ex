@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps, nor the trigger | error | Groups and pipes | "Remove the group" (never the first) |
+  | `empty_group`: a group has no steps, nor a trigger | error | Groups and pipes | "Remove the group" (never a start's) |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -148,11 +148,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.with_index(1)
       |> Map.new(fn {id, n} -> {n, id} end)
 
+    triggers =
+      document.nodes
+      |> Enum.map(&plain/1)
+      |> TriggerPart.ordered()
+      |> Enum.with_index(1)
+      |> Map.new(fn {node, n} -> {n, node["id"]} end)
+
     %{
       names: Map.new(document.containers, &{field(&1, :id), field(&1, :label)}),
       nodes: nodes,
       steps: Map.new(nodes, fn {id, node} -> {id, field(node, :label)} end),
       pipes: pipes,
+      triggers: triggers,
       edges: Map.new(document.edges, &{field(&1, :id), &1}),
       document: document
     }
@@ -195,6 +203,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> Map.put(:node, step)
     |> named(problem, Map.get(steps, step) || step, at)
   end
+
+  defp pin(found, %{"trigger" => n}, %{triggers: triggers}) when is_map_key(triggers, n),
+    do: Map.put(found, :node, triggers[n])
 
   defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
     do: Map.put(found, :container, group)
@@ -394,7 +405,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp empty_groups(document) do
-    first = first_group(document)
+    starts = start_groups(document)
 
     for container <- document.containers,
         id = field(container, :id),
@@ -407,7 +418,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         message: gettext("No steps yet"),
         detail: gettext("A run that comes into this group finds nothing to do."),
         suggestion: gettext("Add a step from the Library, or remove the group."),
-        fixes: remove_group_fix(id == first)
+        fixes: remove_group_fix(MapSet.member?(starts, id))
       }
     end
   end
@@ -803,10 +814,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp node_type(at, id), do: at.nodes[id] && field(at.nodes[id], :type)
   defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
 
-  defp first_group(document) do
-    case Enum.find(document.nodes, &trigger?/1) do
-      nil -> document.containers |> List.first() |> then(&(&1 && field(&1, :id)))
-      trigger -> field(trigger, :container)
+  # The groups a start begins in: each trigger's, or the first group when there is none.
+  defp start_groups(document) do
+    case Enum.filter(document.nodes, &trigger?/1) do
+      [] -> document.containers |> Enum.take(1) |> MapSet.new(&field(&1, :id))
+      triggers -> MapSet.new(triggers, &field(&1, :container))
     end
   end
 

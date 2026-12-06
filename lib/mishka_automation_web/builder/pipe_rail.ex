@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   @impl true
   def update(assigns, socket) do
     graph = assigns.session.document
+    Parts.share_selection(assigns.session)
 
     new_socket =
       socket

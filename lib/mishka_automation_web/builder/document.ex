@@ -28,13 +28,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
   the ids in the pipes' order (`"pipe_ids"`), and a pipe without one is `p<n>` by its place. A
   problem the draft names by a pipe's place is pinned on the edge at that place.
 
-  The draft's main trigger, the first of its `triggers`, is its own part on the canvas
-  (`MishkaAutomationWeb.Builder.TriggerPart`): the node `"trigger"`, first in the first group,
-  which goes back as the draft's first trigger and is never a step. Its other triggers are not
-  drawn yet: they ride in the graph's `meta` and go back after the main one as they came, each
-  with the group it starts in. Its `meta`, `inputs`, `limits` and `metadata` ride in the graph's
-  `meta` under `"draft"`, untouched, and go back as they came, but for one mark: a draft the
-  builder saved says `"placed" => true` in its `metadata`. A draft without that mark whose groups
+  Each of the draft's `triggers` is its own part on the canvas
+  (`MishkaAutomationWeb.Builder.TriggerPart`): a node of the type `"trigger"` whose id is its
+  start's key (`"trigger"` for the main one, the first), first in its start group, never a step.
+  The nodes go back as the draft's `triggers`, the main one first, each other one with its `key`
+  and the `group` it starts in; the main one keeps the workflow's own run limit. A trigger whose
+  group is not among the draft's opens in a group of its own. Its `meta`, `inputs`, `limits` and
+  `metadata` ride in the graph's `meta` under `"draft"`, untouched, and go back as they came, but
+  for one mark: a draft the builder saved says `"placed" => true` in its `metadata`. A draft without that mark whose groups
   all sit at the stage's corner (made in code, never placed) is laid out in columns on load
   (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
   group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
@@ -43,8 +44,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   Every part of the canvas has its own id, but a draft may give a group the key of one of its
   steps (one group per step, `a` holding step `a`, as drafts written in code often do). Such a
   group opens under a free key (`<key>_group`), its steps and pipes with it, and the next save
-  writes that key. A draft whose ids clash another way (a step called `trigger`) opens nothing
-  and says so in a sentence.
+  writes that key. A draft whose ids clash another way (a step called `trigger`, or named as
+  another start's key) opens nothing and says so in a sentence.
 
   `load/1` opens the editor for whoever may change the draft. A refusal is `{sentence, back}`, the
   page the builder sends the person to with the sentence: a project's viewer or runner is told
@@ -57,7 +58,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
   made; `problems/2` is what the draft as it stands would not publish with. A line drawn from one
   trigger's line into another's is a pipe that joins another line (`MishkaAutomation.PipeKind.Meet`),
-  and a line leaves to another line once.
+  and a line leaves to another line once. A trigger is never moved by hand; the main start is
+  never removed, and another start only from its Step tab (`TriggerPart.remove_start/2`, whose
+  ops carry `params: %{"remove_start" => id}`).
 
   The Code view and the code drawer are the draft as JSON, read back through the draft's guarded
   shape (`MishkaAutomationWeb.Builder.Code`). A step put on a pipe becomes its own group between
@@ -66,7 +69,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   (`MishkaCmsBuilder.Graph.Layout.land/3` with the workflow kind's layout options). A copied step
   (paste, duplicate) gets the same type and data under the next free id of its own (`fetch` →
   `fetch_2`) and "copy" in its name (`new_node/3` handed the node with the `copy_of` id it was
-  copied from); the trigger is never copied, since a workflow has one. A library entry the
+  copied from); a trigger is never copied: "Add another start" adds one. A library entry the
   builder already made comes to `new_node/3` as it is; a palette entry is made there.
 
   An item's data is written to the draft with text keys all the way down: an op's value may carry
@@ -76,8 +79,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   Each problem of `problems/2` is pinned where it is, so the builder marks the part and a press in
   Checks chooses it: a step's on its node; a pipe's, named by its place, on the edge at that
   place, but for a pipe that joins a group with no steps yet, which is the group's; a group's on
-  its container. The Audit's row names the part, so its sentence does not ("URL is required.");
-  `save/2`'s problems, read away from the canvas, lead with the step's or group's name ("Call it:
+  its container; a trigger's, named by its place in `triggers`, on its node. The Audit's row
+  names the part, so its sentence does not ("URL is required."); `save/2`'s problems, read away from the canvas, lead with the step's or group's name ("Call it:
   URL is required.", `MishkaAutomationWeb.Builder.Audit.pinned/2`).
 
   `problems/2` also holds the open to-do items the draft decides
@@ -204,7 +207,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec to_graph(map()) :: map()
   def to_graph(draft) when is_map(draft) do
     stored_steps = Enum.map(list(draft, "steps"), &stringified/1)
-    rekeyed = rekeyed(list(draft, "groups"), stored_steps)
+    trigger_keys = for start <- Draft.starts(stringified(draft)), start.key, do: start.key
+    rekeyed = rekeyed(list(draft, "groups"), stored_steps, trigger_keys)
     groups = Enum.map(list(draft, "groups"), &rekey(&1, rekeyed, ["key", "parent"]))
     keys = MapSet.new(groups, &text(&1, "key"))
     steps = Enum.map(stored_steps, &(&1 |> rekey(rekeyed, ["group"]) |> homed(keys)))
@@ -217,13 +221,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
       end
 
     plain_draft = draft |> stringified() |> rekey_triggers(rekeyed)
+    {triggers, groups} = trigger_nodes(plain_draft, groups)
 
-    trigger =
-      plain_draft
-      |> TriggerPart.of_draft()
-      |> TriggerPart.node(first_key(groups), get_in(plain_draft, ["limits", "max_run_seconds"]))
+    taken =
+      MapSet.new(
+        Enum.map(triggers, & &1.id) ++ Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))
+      )
 
-    taken = MapSet.new([TriggerPart.id() | Enum.map(groups ++ steps, &(&1["key"] || &1["id"]))])
     pipes = Enum.map(list(draft, "pipes"), &rekey(&1, rekeyed, ["from", "to"]))
 
     places =
@@ -235,10 +239,34 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     %{
       containers: Enum.map(groups, &container(&1, keys)),
-      nodes: [trigger | Enum.map(steps, &step_node/1)],
+      nodes: triggers ++ Enum.map(steps, &step_node/1),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
-      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata triggers))}
+      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
     }
+  end
+
+  # One node per start (`MishkaAutomation.Workflow.Draft.starts/1`), in its start group, the main
+  # one with the workflow's run limit. A start whose group is not among `groups` gets one.
+  defp trigger_nodes(draft, groups) do
+    run_limit = get_in(draft, ["limits", "max_run_seconds"])
+    starts = Draft.starts(%{"triggers" => draft["triggers"], "groups" => groups})
+
+    Enum.map_reduce(starts, groups, fn start, groups ->
+      key = start.key || "trigger_#{start.place}"
+      limit = if start.place == 1, do: run_limit
+      trigger = TriggerPart.of_draft(%{"triggers" => [start.trigger]})
+
+      case Enum.any?(groups, &(text(&1, "key") == start.group)) do
+        true ->
+          {TriggerPart.node(key, trigger, start.group, limit), groups}
+
+        false ->
+          group = start.group || key <> "_start"
+
+          {TriggerPart.node(key, trigger, group, limit),
+           groups ++ [%{"key" => group, "name" => gettext("Start")}]}
+      end
+    end)
   end
 
   # The group each trigger starts in follows its group's key on the canvas.
@@ -275,10 +303,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp free_id?(_id, _taken), do: false
 
-  # On the canvas a group, a step and the trigger each need their own id. A group whose key is
+  # On the canvas a group, a step and a trigger each need their own id. A group whose key is
   # also a step's id opens under a free key, `<key>_group`, and its steps and pipes follow it.
-  defp rekeyed(groups, steps) do
-    step_ids = MapSet.new([TriggerPart.id() | Enum.map(steps, & &1["id"])])
+  defp rekeyed(groups, steps, trigger_keys) do
+    step_ids = MapSet.new(trigger_keys ++ Enum.map(steps, & &1["id"]))
     taken = MapSet.union(step_ids, MapSet.new(groups, &text(&1, "key")))
 
     {renamed, _taken} =
@@ -340,8 +368,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
       Map.put(stringified(limits), "max_run_seconds", seconds)
     )
   end
-
-  defp first_key([group | _rest]), do: text(group, "key")
 
   defp homed(step, keys) do
     step = stringified(step)
@@ -562,7 +588,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp meet_kind?(edge) do
+  @doc "Whether the edge `edge` is a pipe that joins another line (`MishkaAutomation.PipeKind.meets?/1`)."
+  @spec meet?(map()) :: boolean()
+  def meet?(edge) do
     case Plugins.fetch(:pipe_kinds, stored(field(edge, :data))["kind"] || "always") do
       {:ok, kind} -> PipeKind.meets?(kind)
       :error -> false
@@ -751,6 +779,20 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def kind_changed(result, _from, _to, _extra), do: result
 
   @doc """
+  The site of the workflow a builder `ctx` edits: the one the editor keeps in its session's `meta`
+  (`ctx.token`; a master's own site is none), else the one the press was made in.
+  """
+  @spec site_of(map()) :: String.t() | nil
+  def site_of(%{token: token} = ctx) when is_binary(token) do
+    case MishkaCmsBuilder.DocumentSession.fetch(token) do
+      {:ok, session} -> (session.meta || %{})[:site_id] || ctx[:site_id]
+      :error -> ctx[:site_id]
+    end
+  end
+
+  def site_of(ctx), do: ctx[:site_id]
+
+  @doc """
   The words on a pipe: its name, and for a loop its cap ("Go back, max 2", or the name with
   ", max 2").
   """
@@ -831,6 +873,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     groups = Enum.map(document.containers, &group/1)
 
     {triggers, nodes} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
+    triggers = triggers |> Enum.map(&plain/1) |> TriggerPart.ordered()
 
     steps =
       for container <- document.containers,
@@ -839,7 +882,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     kept
     |> Map.merge(%{
-      "triggers" => [trigger(triggers, kept) | Enum.drop(list(kept, "triggers"), 1)],
+      "triggers" => draft_triggers(triggers, groups),
       "limits" => limits(triggers, kept),
       "groups" => groups,
       "steps" => steps,
@@ -851,13 +894,32 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # The workflow's own run limit is set where its trigger is (`TriggerPart`), and always rides in
   # the saved draft, empty included, so `:save_draft` keeps it on the workflow; the rest of its
   # limits ride in the graph's meta.
-  defp limits([node | _rest], kept),
-    do: Map.put(kept["limits"] || %{}, "max_run_seconds", TriggerPart.run_limit(plain(node)))
+  defp limits(triggers, kept) do
+    case Enum.find(triggers, &TriggerPart.main?/1) do
+      nil -> kept["limits"] || %{}
+      main -> Map.put(kept["limits"] || %{}, "max_run_seconds", TriggerPart.run_limit(main))
+    end
+  end
 
-  defp limits([], kept), do: kept["limits"] || %{}
+  # The main trigger names its group only when it is not the first top-level one, as the draft
+  # reads a main trigger with none; every other one names its key and its group.
+  defp draft_triggers([], _groups), do: [TriggerPart.of_draft(%{})]
 
-  defp trigger([node | _rest], _kept), do: TriggerPart.of_node(plain(node))
-  defp trigger([], kept), do: TriggerPart.of_draft(kept)
+  defp draft_triggers(nodes, groups) do
+    for node <- nodes do
+      trigger = TriggerPart.of_node(node)
+      group = node["container"]
+
+      case TriggerPart.main?(node) do
+        true when is_map_key(trigger, "group") -> Map.put(trigger, "group", group)
+        true -> main_group(trigger, group, Draft.start_group(groups))
+        false -> Map.merge(trigger, %{"key" => node["id"], "group" => group})
+      end
+    end
+  end
+
+  defp main_group(trigger, first, first), do: trigger
+  defp main_group(trigger, group, _first), do: Map.put(trigger, "group", group)
 
   defp group(container) do
     data = stored(field(container, :data))
@@ -923,7 +985,29 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 
   @impl true
+  def check(%{kind: :remove_node, id: id} = op, document, ctx) do
+    case trigger_node(document, id) do
+      nil -> rule(op, document)
+      node -> remove_trigger_rule(node, ctx)
+    end
+  end
+
   def check(op, document, _ctx), do: rule(op, document)
+
+  # The main start stays; another start goes only from its Step tab, whose ops name it.
+  defp remove_trigger_rule(node, ctx) do
+    id = field(node, :id)
+
+    cond do
+      TriggerPart.main?(plain(node)) -> {:error, TriggerPart.main_stays()}
+      (ctx[:params] || %{})["remove_start"] == id -> :ok
+      true -> {:error, gettext("Remove a start from its Step tab.")}
+    end
+  end
+
+  defp trigger_node(document, id) do
+    Enum.find(document.nodes, &(field(&1, :id) == id and TriggerPart.trigger?(plain(&1))))
+  end
 
   defp rule(%{kind: :rename, id: id, label: label}, document) do
     name = String.trim(label || "")
@@ -935,35 +1019,38 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp rule(%{kind: kind, id: "trigger"}, _document) when kind in [:remove_node, :move_node],
-    do:
-      {:error,
-       gettext(
-         "The trigger stays at the start of the first group. Choose another way to start in the library's Triggers."
-       )}
+  defp rule(%{kind: :move_node, id: id} = op, document) do
+    case trigger_node(document, id) do
+      nil ->
+        first_rule(op, document)
 
-  defp rule(%{kind: kind, container: container, index: 0}, document)
-       when kind in [:move_node, :add_node] do
-    case Enum.find(document.nodes, &TriggerPart.trigger?(plain(&1))) do
-      %{} = trigger when container == trigger.container ->
-        {:error, gettext("The trigger stays first in its group. Put the step after it.")}
+      _trigger ->
+        {:error,
+         gettext(
+           "A trigger stays first in its start group. Choose another way to start in the library's Triggers."
+         )}
+    end
+  end
 
-      _elsewhere ->
-        :ok
+  defp rule(%{kind: :add_node, item: item} = op, document) do
+    case TriggerPart.trigger?(plain(item)) do
+      true -> start_rule(op, document)
+      false -> first_rule(op, document)
     end
   end
 
   defp rule(%{kind: :remove_container, id: id}, document) do
     {triggers, steps} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
 
-    case Enum.count(steps, &(field(&1, :container) == id)) do
-      0 when triggers != [] and hd(triggers).container == id ->
-        {:error, gettext("The group the workflow starts in stays. Its trigger is there.")}
+    case {Enum.count(steps, &(field(&1, :container) == id)),
+          Enum.any?(triggers, &(field(&1, :container) == id))} do
+      {0, true} ->
+        {:error, gettext("The group a start begins in stays. Its trigger is there.")}
 
-      0 ->
+      {0, false} ->
         :ok
 
-      n ->
+      {n, _start?} ->
         {:error,
          ngettext(
            "Move its step to another group first. A group with steps cannot be removed.",
@@ -1006,6 +1093,36 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp rule(_op, _document), do: :ok
+
+  # A trigger stays first in its group: no step goes before it.
+  defp first_rule(%{container: container, index: 0}, document) when is_binary(container) do
+    case Enum.any?(
+           document.nodes,
+           &(TriggerPart.trigger?(plain(&1)) and field(&1, :container) == container)
+         ) do
+      true -> {:error, gettext("The trigger stays first in its group. Put the step after it.")}
+      false -> :ok
+    end
+  end
+
+  defp first_rule(_op, _document), do: :ok
+
+  # A trigger begins a group of its own on the canvas, which holds nothing yet.
+  defp start_rule(%{container: container}, document) when is_binary(container) do
+    case top_group?(document, container) and
+           not Enum.any?(document.nodes, &(field(&1, :container) == container)) do
+      true -> :ok
+      false -> {:error, start_refusal()}
+    end
+  end
+
+  defp start_rule(_op, _document), do: {:error, start_refusal()}
+
+  defp start_refusal,
+    do:
+      gettext(
+        "A trigger begins a group of its own. Press \"Add another start\" in the library's Triggers."
+      )
 
   # The draft's nesting rules (`MishkaAutomation.Workflow.Draft`): a group inside a group has no
   # pipes and holds no trigger, and groups sit at most `max_depth` deep.
@@ -1146,7 +1263,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A line leaves to another line once: a pipe that joins another line is refused when another
   # one (the edge `id` left out) already leaves the same line.
   defp meet_rule(%{"from" => from} = pipe, id, document) when is_binary(from) do
-    case meet_kind?(pipe) do
+    case meet?(pipe) do
       true -> once_rule(from, id, document)
       false -> :ok
     end
@@ -1160,7 +1277,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     taken =
       Enum.any?(document.edges, fn edge ->
-        field(edge, :id) != id and meet_kind?(edge) and
+        field(edge, :id) != id and meet?(edge) and
           line_key(lines, field(edge, :from)) == line
       end)
 
@@ -1319,7 +1436,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  def new_node(%{trigger: type}, document, _ctx), do: TriggerPart.set(type, document)
+  def new_node(%{start: true}, document, ctx), do: TriggerPart.add_start(document, ctx)
+  def new_node(%{trigger: type}, document, ctx), do: TriggerPart.set(type, document, ctx)
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
 
@@ -1327,7 +1445,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case TriggerPart.trigger?(node) do
       true ->
         {:error,
-         gettext("A workflow has one trigger. Choose another way to start in the library.")}
+         gettext(
+           "A trigger is not copied. Press \"Add another start\" in the library's Triggers."
+         )}
 
       false ->
         taken =
@@ -1398,7 +1518,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   the two: the pipe goes into the new group and keeps its id, its condition and its words, and a
   plain pipe goes on from the new group to B. The new group sits halfway between A and B and is
   named after the step. A loop's pipe is refused: a step for a loop goes into one of the loop's
-  groups. A trigger tile is refused: the workflow has one trigger, in its first group.
+  groups. A trigger, a trigger tile and "Add another start" are refused: a trigger begins its own
+  start group.
   """
   @impl true
   def splice(entry_or_node, edge, document, ctx) do
@@ -1408,9 +1529,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
       is_integer(edge["max_visits"]) or to_string(edge["tone"]) == "loop" ->
         {:error, gettext("Put the step in a group of the loop instead.")}
 
-      match?(%{trigger: _}, entry_or_node) or entry_or_node == TriggerPart.id() ->
-        {:error,
-         gettext("The trigger stays at the start of the first group. Choose a step to put here.")}
+      match?(%{trigger: _}, entry_or_node) or match?(%{start: true}, entry_or_node) or
+          (is_binary(entry_or_node) and trigger_node(document, entry_or_node) != nil) ->
+        {:error, gettext("A trigger stays first in its start group. Choose a step to put here.")}
 
       true ->
         spliced(entry_or_node, edge, document, ctx)

@@ -113,7 +113,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert has_element?(
              view,
-             "[data-graph-entry$='trigger.schedule'][draggable=false][data-drag-tip*='first group']"
+             "[data-graph-entry$='trigger.schedule'][draggable=false][data-drag-tip*='chosen start']"
            )
 
     assert has_element?(view, "[data-graph-entry$='steps:delay'][draggable=true]")

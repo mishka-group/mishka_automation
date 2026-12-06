@@ -12,8 +12,8 @@ defmodule MishkaAutomationWeb.Builder.Live do
   `MishkaAutomation.Run` broadcasts them, and hands each message to `overlay/3`
   (`MishkaCmsCore.Builder.Kind.Document`, through `MishkaAutomationWeb.Builder.Document`): a run of
   this workflow that moved is read again with its step runs (two reads), and the overlay is
-  `%{run: %{id, state, step, step_name}, steps: %{step_id => state}}`, the trigger done once a run
-  started. A run of another workflow
+  `%{run: %{id, state, step, step_name}, steps: %{step_id => state}}`, the run's own start's
+  trigger (its `start_key`) done once it started. A run of another workflow
   is ignored. The first message, `:opened`, reads the newest run.
 
   The toolbar's "Hide the latest run" flips the overlay's `shown?` (the builder's
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
     steps =
       step_runs
       |> Map.new(&{&1.step_id, state(&1.state)})
-      |> Map.put(MishkaAutomationWeb.Builder.TriggerPart.id(), :done)
+      |> Map.put(run.start_key || MishkaAutomationWeb.Builder.TriggerPart.main_id(), :done)
 
     drawn_run = %{
       id: run.id,

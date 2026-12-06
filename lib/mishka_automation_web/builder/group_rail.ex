@@ -40,6 +40,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
 
   def update(assigns, socket) do
+    Parts.share_selection(assigns.session)
+
     new_socket =
       socket
       |> assign(assigns)

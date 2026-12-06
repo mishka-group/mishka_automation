@@ -145,6 +145,156 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert "back_group" in Enum.map(reloaded.draft["groups"], & &1["key"])
   end
 
+  describe "several starts" do
+    # The main start in Collect, a second one in Refunds with its own step.
+    defp two_starts do
+      @draft
+      |> Map.put("triggers", [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "trigger_2", "group" => "refunds"}
+      ])
+      |> Map.update!(
+        "groups",
+        &(&1 ++ [%{"key" => "refunds", "name" => "Refunds", "x" => 40, "y" => 400}])
+      )
+      |> Map.update!(
+        "steps",
+        &(&1 ++
+            [
+              %{
+                "id" => "pause",
+                "group" => "refunds",
+                "type" => "delay",
+                "name" => "Pause",
+                "settings" => %{"seconds" => 60}
+              }
+            ])
+      )
+    end
+
+    defp graph_of(draft) do
+      {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+      graph
+    end
+
+    test "each start is a trigger node first in its start group, and goes back as it came" do
+      graph = graph_of(two_starts())
+
+      assert [
+               %{id: "trigger", type: "trigger", container: "collect", label: "By hand"},
+               %{id: "trigger_2", type: "trigger", container: "refunds", label: "Webhook"}
+               | _steps
+             ] = graph.nodes
+
+      assert %{"max_run_seconds" => nil} = Graph.get(graph, "trigger").data
+      refute Map.has_key?(Graph.get(graph, "trigger_2").data, "max_run_seconds")
+      refute Map.has_key?(graph.meta["draft"], "triggers")
+
+      draft = Document.to_draft(Graph.dump(graph))
+
+      assert draft["triggers"] == [
+               %{"type" => "manual"},
+               %{"type" => "webhook", "key" => "trigger_2", "group" => "refunds"}
+             ]
+
+      assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve", "pause"]
+
+      assert Document.start_names(Graph.dump(graph)) == [
+               {"trigger", "Collect"},
+               {"trigger_2", "Refunds"}
+             ]
+    end
+
+    test "a start whose group is not in the draft opens in a group of its own" do
+      draft =
+        Map.put(two_starts(), "triggers", [
+          %{"type" => "manual"},
+          %{"type" => "manual", "key" => "trigger_2", "group" => "gone"}
+        ])
+
+      graph = graph_of(draft)
+      assert %{container: "gone"} = Graph.get(graph, "trigger_2")
+      assert %{label: "Start"} = Graph.get(graph, "gone")
+    end
+
+    test "only the Step tab removes a start, the main one never; no trigger moves" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+      remove = %{kind: :remove_node, id: "trigger_2"}
+
+      assert {:error, said} = Document.check(remove, plain, %{})
+      assert said =~ "Remove a start from its Step tab."
+      assert :ok = Document.check(remove, plain, %{params: %{"remove_start" => "trigger_2"}})
+
+      assert {:error, _main} =
+               Document.check(
+                 %{kind: :remove_node, id: "trigger"},
+                 plain,
+                 %{params: %{"remove_start" => "trigger"}}
+               )
+
+      assert {:error, _moved} =
+               Document.check(
+                 %{kind: :move_node, id: "trigger_2", container: "collect"},
+                 plain,
+                 %{}
+               )
+
+      assert {:error, kept} =
+               Document.check(%{kind: :remove_container, id: "refunds"}, plain, %{})
+
+      assert kept =~ "Move its step"
+
+      assert {:error, first} =
+               Document.check(
+                 %{kind: :move_node, id: "fetch", container: "refunds", index: 0},
+                 plain,
+                 %{}
+               )
+
+      assert first =~ "The trigger stays first"
+    end
+
+    test "Add another start is one batch of ops, refused at the site's cap" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+
+      assert {:ops, [group, trigger], "Added a start"} =
+               Document.new_node(%{start: true}, plain, %{})
+
+      assert %{"kind" => "add_container", "item" => %{"id" => "start_3", "label" => "Start 3"}} =
+               group
+
+      assert %{"kind" => "add_node", "container" => "start_3", "item" => %{"id" => "trigger_3"}} =
+               trigger
+
+      assert group["item"]["y"] > 400
+
+      full =
+        Enum.reduce(3..MishkaAutomation.Settings.Defaults.max_starts(nil), plain, fn n, plain ->
+          node =
+            MishkaAutomationWeb.Builder.TriggerPart.node(
+              "trigger_#{n}",
+              %{"type" => "manual"},
+              "refunds"
+            )
+
+          %{plain | nodes: plain.nodes ++ [node]}
+        end)
+
+      assert {:error, said} = Document.new_node(%{start: true}, full, %{})
+      assert said =~ "This site allows"
+    end
+
+    test "a trigger's problem is pinned on its own node" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+
+      assert [%{node: "trigger_2"}] =
+               MishkaAutomationWeb.Builder.Audit.pinned(
+                 [%{"message" => "Trigger 2 has no step to start at.", "trigger" => 2}],
+                 plain
+               )
+    end
+  end
+
   test "a pipe's route set by hand is saved with it and opens again, and a pipe without one has none",
        ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
@@ -716,6 +866,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:error, sentence} =
              Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
 
-    assert sentence =~ "one trigger"
+    assert sentence =~ "Add another start"
   end
 end

@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     }
 
     groups = @draft["groups"] ++ [%{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}]
-    refund = %{"id" => "refund", "group" => "back", "type" => "http", "name" => "Refund"}
+    refund = %{"id" => "refund_call", "group" => "back", "type" => "http", "name" => "Refund"}
 
     draft =
       [

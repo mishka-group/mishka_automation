@@ -18,10 +18,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   A step that is not set up yet opens on its Setup when it is chosen, whatever chip was open for the
   step before, so an Audit row's press lands where its settings are.
 
-  When the trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
-  starts on ("Starts as"): the settings of its kind, and the workflow's own time limit for a run
-  (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no Rename, Move or
-  Remove: a Triggers tile in the library sets another way to start.
+  When a trigger is chosen (`MishkaAutomationWeb.Builder.TriggerPart`), the tab sets up what it
+  starts on ("Starts as"): the settings of its kind and, for the main start, the workflow's own
+  time limit for a run (`MishkaAutomation.Builder.RunLimit`), both saved as you type. It has no
+  Rename or Move: a Triggers tile in the library sets another way to start. A start other than
+  the main one has "Remove this start" (`TriggerPart.remove_start/2`), one undo step; when other
+  lines meet into its line, a window names them first (`FormWindow.RemoveStart`).
 
   The typed forms keep their first values while the same step is chosen, so a change that comes
   back from the session does not start them over under the person typing. They start over when
@@ -51,6 +53,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
 
   def update(assigns, socket) do
+    Parts.share_selection(assigns.session)
+
     new_socket =
       socket
       |> assign(assigns)
@@ -214,6 +218,19 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :removing?, false)}
 
+  def handle_event("confirm_remove_start", _params, socket),
+    do: {:noreply, socket |> remove_start() |> assign(:form, nil)}
+
+  def handle_event("remove_start", _params, %{assigns: %{step: step, session: session}} = socket) do
+    new_socket =
+      case TriggerPart.meeting(session.document, step.id) do
+        [] -> remove_start(socket)
+        lines -> assign(socket, :form, {:remove_start, lines})
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("remove", _params, %{assigns: %{step: step, session: session}} = socket) do
     outcome =
       DocumentSession.apply_op(session.token, %{"kind" => "remove_node", "id" => step.id},
@@ -239,6 +256,36 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     {:noreply, assign(new_socket, :removing?, false)}
   end
 
+  @doc """
+  Removes the start the Step tab shows, through the editor's session as one undo step
+  (`MishkaAutomationWeb.Builder.TriggerPart.remove_start/2`), and says so or why not. Hands
+  `socket` back.
+  """
+  @spec remove_start(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def remove_start(%{assigns: %{step: step, session: session, current_user: user}} = socket) do
+    outcome =
+      with {:ops, ops, label} <- TriggerPart.remove_start(session.document, step.id) do
+        DocumentSession.apply_ops(session.token, ops, label,
+          actor: user,
+          params: %{"id" => session.resource_id, "remove_start" => step.id}
+        )
+      end
+
+    case outcome do
+      {:ok, _session} ->
+        Parts.say(
+          socket,
+          :info,
+          gettext(~s(The start "%{start}" was removed. Press ⌘Z to bring it back.),
+            start: TriggerPart.start_name(session.document, step)
+          )
+        )
+
+      {:error, reason} ->
+        Parts.say(socket, :error, if(is_binary(reason), do: reason, else: gettext("It stays.")))
+    end
+  end
+
   @impl true
   def render(%{step: nil} = assigns) do
     ~H"""
@@ -251,7 +298,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(%{step: %{type: "trigger"}} = assigns) do
     trigger = TriggerPart.of_node(assigns.step)
     group = Graph.get(assigns.session.document, assigns.step.container)
-    assigns = assign(assigns, trigger: trigger, group: group)
+
+    assigns =
+      assign(assigns, trigger: trigger, group: group, main?: TriggerPart.main?(assigns.step))
 
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
@@ -259,6 +308,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
           {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
         </p>
+        <div :if={not @main?} class="mt-2 flex flex-wrap gap-1.5">
+          <Parts.small id="trigger-remove-start" click="remove_start" target={@myself} danger>
+            {gettext("Remove this start")}
+          </Parts.small>
+        </div>
       </div>
 
       <div class="px-4 py-3" data-testid="trigger-setup">
@@ -284,7 +338,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         />
       </div>
 
-      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
+      <div :if={@main?} class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={again("trigger-run-limit", @kept.round)}
@@ -294,6 +348,15 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.run_limit}
         />
       </div>
+
+      <.live_component
+        :if={match?({:remove_start, _lines}, @form)}
+        module={FormWindow.RemoveStart}
+        id={"#{@id}-remove-start"}
+        lines={elem(@form, 1)}
+        start={TriggerPart.start_name(@session.document, @step)}
+        rail={{__MODULE__, @id}}
+      />
     </div>
     """
   end
@@ -424,7 +487,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <.live_component
-        :if={@form}
+        :if={is_atom(@form) and not is_nil(@form)}
         module={FormWindow}
         id={"#{@id}-form"}
         form={@form}

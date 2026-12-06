@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Builder.TryDraft do
   @moduledoc """
   What the workflow builder's Preview asks before it tries the draft (#33, "Try it in the
-  sandbox"): the sample input, one row per name of the trigger's input shape (the draft's
-  `inputs`, or `input` when it has none), and why. The run is always in the sandbox: every outside
+  sandbox"): the start it begins at when the draft has more than one (`start_key`, the main one
+  first), the sample input, one row per name of the trigger's input shape (the draft's `inputs`,
+  or `input` when it has none), and why. The run is always in the sandbox: every outside
   action is only written down.
 
   Saving it starts nothing. Its manual create reads the workflow as the actor and checks the input
@@ -38,6 +39,19 @@ defmodule MishkaAutomation.Builder.TryDraft do
 
       fields do
         field :workflow_id, :hidden
+
+        field :start_key, :select do
+          options &Edits.choices(&1, :starts)
+          visible fn state -> match?([_, _ | _], state.defaults[:starts]) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Start") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The run begins at this start and walks its line.")
+            end
+          end
+        end
 
         field :input, MishkaAutomationWeb.FieldTypes.RunInput do
           options fn state ->
@@ -81,7 +95,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     defaults [:read]
 
     create :ask do
-      accept [:workflow_id, :input, :reason]
+      accept [:workflow_id, :start_key, :input, :reason]
       manual MishkaAutomation.Builder.TryDraft.Check
 
       validate string_length(:reason, max: 120),
@@ -92,6 +106,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
   attributes do
     uuid_primary_key :id
     attribute :workflow_id, :uuid, public?: true
+    attribute :start_key, :string, public?: true, constraints: [max_length: 40]
     attribute :input, :map, public?: true, default: %{}
     attribute :reason, :string, public?: true
   end
@@ -123,6 +138,7 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
        struct(changeset.resource,
          id: Ash.UUID.generate(),
          workflow_id: id,
+         start_key: Changeset.get_attribute(changeset, :start_key),
          input: input,
          reason: Changeset.get_attribute(changeset, :reason)
        )}

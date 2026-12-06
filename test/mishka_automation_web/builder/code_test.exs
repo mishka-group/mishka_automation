@@ -321,6 +321,40 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                Code.from_part_code({:edge, loop}, changed, document, %{})
     end
 
+    test "each trigger node's code is its own start in triggers, its key and group kept" do
+      first = @draft["groups"] |> hd() |> Map.fetch!("key")
+
+      draft =
+        Map.put(@draft, "triggers", [
+          %{"type" => "manual"},
+          %{"type" => "manual", "key" => "trigger_2", "group" => first}
+        ])
+
+      document = document(draft)
+
+      assert {:ok, main} = Code.part_code({:node, "trigger"}, document, %{})
+      assert Jason.decode!(main) == %{"type" => "manual"}
+
+      assert {:ok, text} = Code.part_code({:node, "trigger_2"}, document, %{})
+      assert %{"key" => "trigger_2", "group" => ^first} = Jason.decode!(text)
+
+      changed =
+        text
+        |> Jason.decode!()
+        |> Map.merge(%{"type" => "signal", "settings" => %{"name" => "refund"}})
+        |> Jason.encode!()
+
+      assert {:ok, [%{"kind" => "set_data", "id" => "trigger_2", "path" => ["trigger"]}]} =
+               Code.from_part_code({:node, "trigger_2"}, changed, document, %{})
+
+      moved = text |> Jason.decode!() |> Map.put("group", "elsewhere") |> Jason.encode!()
+
+      assert {:error, [%{message: message}]} =
+               Code.from_part_code({:node, "trigger_2"}, moved, document, %{})
+
+      assert message =~ "group"
+    end
+
     test "a part that is not there has no code" do
       assert :none = Code.part_code({:node, "gone"}, document(@draft), %{})
     end

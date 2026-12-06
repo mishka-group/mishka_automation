@@ -26,9 +26,10 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
   test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
     triggers = Enum.filter(Library.steps(%{}), &(&1.section == "triggers"))
 
-    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1.trigger) == []
+    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1[:trigger]) == []
     assert Enum.all?(triggers, &(&1.pick == false and not Map.has_key?(&1, :type)))
-    assert %{label: "Schedule"} = Enum.find(triggers, &(&1.trigger == "schedule"))
+    assert %{label: "Schedule"} = Enum.find(triggers, &(&1[:trigger] == "schedule"))
+    assert %{key: "trigger.start", label: "Add another start"} = List.last(triggers)
   end
 
   test "the steps a group's rules make are not offered" do

@@ -5,31 +5,41 @@
 defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   @moduledoc """
   The Workflow tab of the workflow builder's rail (#33): what the rail shows while nothing is
-  chosen on the canvas. It says how the workflow starts (its trigger, with a press that chooses
-  the trigger to set it up), how long one run may take (the workflow's own limit, or the site's
-  when it has none), and how the canvas is used. Choosing a step, a group or a pipe opens its own
-  tab in this one's place.
+  chosen on the canvas. It lists the workflow's starts, the main one first, each with its start
+  group's name and how it starts, and a press that chooses its trigger to set it up; how long one
+  run may take (the workflow's own limit, or the site's when it has none); and how the canvas is
+  used. Choosing a step, a group or a pipe opens its own tab in this one's place.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Builder.{StepRail, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Parts, StepRail, TriggerPart}
   alias MishkaAutomationWeb.Components
 
   @impl true
   def update(assigns, socket) do
     session = assigns.session
-    node = Enum.find(session.document.nodes, &TriggerPart.trigger?/1)
-    trigger = if node, do: TriggerPart.of_node(node), else: %{"type" => "manual"}
+    Parts.share_selection(session)
+    nodes = TriggerPart.ordered(session.document.nodes)
+    main = Enum.find(nodes, &TriggerPart.main?/1)
 
     new_socket =
       socket
       |> assign(assigns)
-      |> assign(:trigger, trigger)
-      |> assign(:limit, limit(node && TriggerPart.run_limit(node), session))
+      |> assign(:starts, Enum.map(nodes, &start(&1, session.document)))
+      |> assign(:limit, limit(main && TriggerPart.run_limit(main), session))
       |> assign(:counts, counts(session.document))
 
     {:ok, new_socket}
+  end
+
+  defp start(node, document) do
+    %{
+      id: node.id,
+      name: TriggerPart.start_name(document, node),
+      trigger: TriggerPart.of_node(node),
+      main?: TriggerPart.main?(node)
+    }
   end
 
   defp limit(seconds, _session) when is_integer(seconds),
@@ -67,32 +77,46 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
             {gettext("Starts")}
           </h4>
-          <button
-            type="button"
-            data-testid="workflow-rail-trigger"
-            phx-click="select"
-            phx-value-type="node"
-            phx-value-id={TriggerPart.id()}
-            class="flex w-full items-center gap-[9px] rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2.5 text-left hover:bg-[#faf9f6] focus-visible:outline-2 focus-visible:outline-[#6d69e6]"
-          >
-            <span class="grid size-7 flex-none place-items-center rounded-lg bg-[#efeefb] text-[#4a46b8]">
-              <Components.glyph name={TriggerPart.icon(@trigger["type"])} size={15} stroke="1.7" />
-            </span>
-            <span class="block min-w-0 flex-1">
-              <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
-                {TriggerPart.label(@trigger["type"])}
-              </span>
-              <span class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
-                {TriggerPart.line(@trigger)}
-              </span>
-            </span>
-            <span
-              data-testid="workflow-rail-trigger-action"
-              class="flex-none text-[11px] font-bold text-[#4a46b8]"
-            >
-              {(TriggerPart.set_up?(@trigger) && gettext("Edit")) || gettext("Set it up")}
-            </span>
-          </button>
+          <ul class="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="workflow-rail-starts">
+            <li :for={start <- @starts} data-start={start.id}>
+              <button
+                type="button"
+                data-testid="workflow-rail-trigger"
+                phx-click="select"
+                phx-value-type="node"
+                phx-value-id={start.id}
+                class="flex w-full items-center gap-[9px] rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2.5 text-left hover:bg-[#faf9f6] focus-visible:outline-2 focus-visible:outline-[#6d69e6]"
+              >
+                <span class="grid size-7 flex-none place-items-center rounded-lg bg-[#efeefb] text-[#4a46b8]">
+                  <Components.glyph
+                    name={TriggerPart.icon(start.trigger["type"])}
+                    size={15}
+                    stroke="1.7"
+                  />
+                </span>
+                <span class="block min-w-0 flex-1">
+                  <span
+                    class="block truncate text-[10.5px] font-bold text-[#8a877f]"
+                    data-testid="workflow-rail-start-name"
+                  >
+                    {(start.main? && gettext("%{start} · main", start: start.name)) || start.name}
+                  </span>
+                  <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                    {TriggerPart.label(start.trigger["type"])}
+                  </span>
+                  <span class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+                    {TriggerPart.line(start.trigger)}
+                  </span>
+                </span>
+                <span
+                  data-testid="workflow-rail-trigger-action"
+                  class="flex-none text-[11px] font-bold text-[#4a46b8]"
+                >
+                  {(TriggerPart.set_up?(start.trigger) && gettext("Edit")) || gettext("Set it up")}
+                </span>
+              </button>
+            </li>
+          </ul>
         </section>
 
         <section>
@@ -104,9 +128,11 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           </p>
           <p class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
             {if @limit.own?,
-              do: gettext("This workflow's own limit. Change it where the trigger is set up."),
+              do: gettext("This workflow's own limit. Change it where the main trigger is set up."),
               else:
-                gettext("The site's limit. Give this workflow its own where the trigger is set up.")}
+                gettext(
+                  "The site's limit. Give this workflow its own where the main trigger is set up."
+                )}
           </p>
         </section>
 
