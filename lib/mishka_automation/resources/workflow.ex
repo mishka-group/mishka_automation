@@ -521,7 +521,7 @@ defmodule MishkaAutomation.Workflow do
                   state == :draft -> :draft
                   state == :paused -> :paused
                   state == :archived -> :archived
-                  latest_run_state in [:queued, :running] -> :running
+                  latest_run_state in [:held, :queued, :running] -> :running
                   latest_run_state == :waiting -> :waiting
                   latest_run_state == :failed -> :failing
                   true -> :healthy

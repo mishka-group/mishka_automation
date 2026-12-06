@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   @spec outcome(atom()) :: String.t()
   def outcome(:started), do: gettext("started a run")
   def outcome(:repeated), do: gettext("started nothing: repeated id")
-  def outcome(:already_running), do: gettext("skipped: already running")
+  def outcome(:queued), do: gettext("queued a run: waits for a free slot")
   def outcome(:skipped), do: gettext("skipped")
   def outcome(:refused), do: gettext("refused")
   def outcome(:failed), do: gettext("could not start")
@@ -110,8 +110,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc "The colour of a signal's outcome in the dark log (#31): green, grey, amber, rose."
   @spec tone(atom()) :: String.t()
-  def tone(:started), do: "text-[#5fd39a]"
-  def tone(outcome) when outcome in [:repeated, :already_running], do: "text-[#8a877f]"
+  def tone(outcome) when outcome in [:started, :queued], do: "text-[#5fd39a]"
+  def tone(:repeated), do: "text-[#8a877f]"
   def tone(:skipped), do: "text-[#e9b949]"
   def tone(_refused_or_failed), do: "text-[#f08a8a]"
 end

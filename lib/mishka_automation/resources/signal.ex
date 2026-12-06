@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Signal do
   |---|---|---|
   | `started` | started a run | green |
   | `repeated` | started nothing: a repeated id | grey |
-  | `already_running` | skipped: already running | grey |
+  | `queued` | queued a run: it waits for a free slot (`max_parallel_runs`) | green |
   | `skipped` | skipped (the trigger or Automation is off, the workflow is not live, too many starts this minute, a check before the start said no) | amber |
   | `refused` | refused: the call was not signed right | rose |
   | `failed` | the run could not start | rose |
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Signal do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @outcomes [:started, :repeated, :already_running, :skipped, :refused, :failed]
+  @outcomes [:started, :queued, :repeated, :skipped, :refused, :failed]
 
   @doc "Every outcome a signal may have."
   @spec outcomes() :: [atom()]
@@ -94,13 +94,14 @@ defmodule MishkaAutomation.Signal do
     end
 
     read :log do
-      description "A site's signals, newest first: all, those that started something, or those that started nothing; of one kind when given."
+      description "A site's signals, newest first: all, those that started (or queued) a run, or those that started nothing; of one kind when given."
       argument :shown, :atom, default: :all, constraints: [one_of: [:all, :started, :nothing]]
       argument :kind, :string
 
       filter expr(
-               (^arg(:shown) == :all or (^arg(:shown) == :started and outcome == :started) or
-                  (^arg(:shown) == :nothing and outcome != :started)) and
+               (^arg(:shown) == :all or
+                  (^arg(:shown) == :started and outcome in [:started, :queued]) or
+                  (^arg(:shown) == :nothing and outcome not in [:started, :queued])) and
                  (is_nil(^arg(:kind)) or kind == ^arg(:kind))
              )
 

@@ -117,11 +117,12 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:paused), do: gettext("Starts nothing until it is turned on.")
   def workflow_state_meaning(:draft), do: gettext("Never published.")
 
-  @doc "The eight states of one run."
+  @doc "The nine states of one run."
   @spec run_states() :: [atom()]
-  def run_states, do: [:run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
+  def run_states, do: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
 
   @spec run_state(atom()) :: entry()
+  def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
   def run_state(:run), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:wait), do: entry(:warn, gettext("Waits for a person"), pulse: :warn)
   def run_state(:timer), do: entry(:info, gettext("Waits for its time"), pulse: :info)

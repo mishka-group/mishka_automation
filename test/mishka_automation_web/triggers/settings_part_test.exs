@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(
              view,
              "[data-testid=settings-trigger-kind-drawer]",
-             "It is not already running."
+             "Over its parallel runs, the run waits its turn."
            )
   end
 
@@ -73,16 +73,17 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(view, "[data-testid=settings-signals-today]", "1 today")
 
     view |> element("[data-testid=settings-signals-hold]") |> render_click()
-    {:ok, _signal} = fire(ctx.row, %{event_id: "two"})
+    {:ok, _signal} = fire(ctx.row, %{event_id: "one"})
     settled(view)
-    refute has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+    refute has_element?(view, "[data-testid=settings-signal-outcome-repeated]")
     assert has_element?(view, "[data-testid=settings-signals-follow]", "(1)")
 
     view |> element("[data-testid=settings-signals-follow]") |> render_click()
-    assert has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+    assert has_element?(view, "[data-testid=settings-signal-outcome-repeated]")
 
     view |> element("[data-testid=settings-signals-shown-started]") |> render_click()
-    refute has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
+    refute has_element?(view, "[data-testid=settings-signal-outcome-repeated]")
+    assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
 
     view |> element("[data-testid=settings-signal-line]") |> render_click()
     assert has_element?(view, "[data-testid=settings-signal-drawer]", "Nightly check")

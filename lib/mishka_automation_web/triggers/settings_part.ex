@@ -289,7 +289,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           icon="bolt"
           sub={
             gettext(
-              "What may start a run. Before any start: permission, level, budget and \"already running\" are checked."
+              "What may start a run. Before any start: permission, level and budget are checked; over the workflow's parallel runs, a run waits its turn."
             )
           }
           testid="settings-triggers-kinds"
@@ -503,7 +503,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           <li>{gettext("The person it runs as may run the workflow.")}</li>
           <li>{gettext("Its level allows it.")}</li>
           <li>{gettext("Its budget is not used up.")}</li>
-          <li>{gettext("It is not already running.")}</li>
+          <li>{gettext("Over its parallel runs, the run waits its turn.")}</li>
         </ul>
         <h3 class="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
           {gettext("The latest signals")}

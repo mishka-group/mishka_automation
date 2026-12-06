@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   | Answer | When |
   |---|---|
-  | `202` | a run started: `%{result: "started", run: number}` |
+  | `202` | a run started, or waits for a free slot: `%{result: "started" or "queued", run: number}` |
   | `200` | stored, but nothing started: `%{result: outcome, note: sentence}` |
   | `401` | refused: not signed, signed wrong, or too old |
   | `404` | no such webhook on this site |
@@ -153,14 +153,15 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     |> heard(conn)
   end
 
-  defp heard({:ok, %{__metadata__: %{signal: %{outcome: :started, run_id: run_id}}}}, conn) do
+  defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, run_id: run_id}}}}, conn)
+       when outcome in [:started, :queued] do
     number =
       case Ash.get(MishkaAutomation.Run, run_id, action: :read_any, authorize?: false) do
         {:ok, run} -> run.number
         _gone -> nil
       end
 
-    reply(conn, 202, %{result: "started", run: number})
+    reply(conn, 202, %{result: to_string(outcome), run: number})
   end
 
   defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, note: note}}}}, conn),

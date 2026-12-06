@@ -180,7 +180,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp result(%{state: :succeeded, asked: true}), do: :asked
   defp result(%{state: :succeeded}), do: :ok
   defp result(%{state: :failed}), do: :fail
-  defp result(%{state: state}) when state in [:queued, :running], do: :run
+  defp result(%{state: state}) when state in [:held, :queued, :running], do: :run
   defp result(%{state: :waiting}), do: :asked
   defp result(_cancelled), do: :none
 

@@ -15,17 +15,20 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     1. the trigger is on and not removed, else `skipped`;
     2. Automation is on for the site (`MishkaAutomation.Settings.Switch`), else `skipped`;
     3. the workflow is live (active), else `skipped`;
-    4. the same event id did not start a run within the site's hours (`dedupe_hours`, when the
-       trigger keeps `dedupe`), else `repeated`;
+    4. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
+       when the trigger keeps `dedupe`), else `repeated`;
     5. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    6. the workflow has no run going, else `already_running`; the checks, the start and the
-       signal run in one Ash transaction holding a Postgres advisory lock on the workflow
-       (`pg_advisory_xact_lock`, released as it ends), so two events of one workflow arriving at
-       the same instant start one run: the second waits on the lock, then sees the first one's
-       run (`already_running`) or its signal (`repeated`);
-    7. someone to run as: the workflow's owner, else the person who added the trigger, else
+    6. someone to run as: the workflow's owner, else the person who added the trigger, else
        `failed`.
+
+  Every fire that passes is its own run, isolated from the others. The workflow runs at most
+  `max_parallel_runs` at once (queued, running or waiting, sandbox runs aside): a fire over that,
+  or while older held runs wait, makes its run `held` and the signal `queued`; the oldest held run
+  starts when a run ends (`MishkaAutomation.Run`'s "Held runs"). The checks, the start and the
+  signal run in one Ash transaction holding a Postgres advisory lock on the workflow
+  (`locked/2`, `pg_advisory_xact_lock`, released as it ends), which the release takes too, so two
+  events arriving at the same instant count the slots one after the other.
 
   Then it starts the run with `MishkaAutomation.start_run` only, as that person, with what the
   trigger's type says started it (`started_by/0`) and the trigger's title; the run's own checks
@@ -46,6 +49,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     * `[:mishka_cms, :automation_trigger, :fired]` (`fired_event/0`) after every signal is stored,
       a refused webhook call's included (`MishkaAutomation.Resources.Changes.StoreSignal`), with
       the metadata `:site_id`, `:trigger_id`, `:workflow_id`, `:source` and `:outcome`.
+    * `[:mishka_cms, :automation_run, :held]` (`held_event/0`) when a fire's run is held, with the
+      metadata `:site_id`, `:workflow_id`, `:run_id` and `:trigger_id`.
     * `[:mishka_cms, :automation_trigger, :unmatched]` (`unmatched_event/0`) when a CMS event or a
       named signal reached no trigger (none listens, or none's "Only when" held,
       `MishkaAutomation.Resources.Actions.SignalTriggers`), with the measurement `:listening` (how
@@ -66,6 +71,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @engine %{private: %{ash_oban?: true}}
   @fired [:mishka_cms, :automation_trigger, :fired]
   @unmatched [:mishka_cms, :automation_trigger, :unmatched]
+  @held [:mishka_cms, :automation_run, :held]
   @going [:queued, :running, :waiting]
   @lock_space 0x4D41_7472
 
@@ -76,6 +82,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @doc "Attach to it to hear a CMS event or a named signal that no trigger took (see the moduledoc)."
   @spec unmatched_event() :: [atom()]
   def unmatched_event, do: @unmatched
+
+  @doc "Attach to it to hear a fire's run held for a free slot (see the moduledoc)."
+  @spec held_event() :: [atom()]
+  def held_event, do: @held
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{action: %{name: :fire}, arguments: %{trigger: trigger} = given}, _opts, _context) do
@@ -88,9 +98,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         with :ok <- live(trigger, workflow),
              :ok <- not_repeated(trigger, given[:event_id]),
              :ok <- not_too_often(workflow),
-             :ok <- not_running(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
-          start(workflow, trigger, module, actor, given)
+          start(workflow, trigger, module, actor, Map.put(given, :hold, hold?(workflow)))
         end
 
       {outcome, note, run} = said(result)
@@ -127,7 +136,13 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     store(trigger, workflow, "test", outcome, note, run, given)
   end
 
-  defp locked(workflow, fun) do
+  @doc """
+  Runs `fun` in one Ash transaction holding the start lock of `workflow` (a Postgres advisory
+  lock, released as the transaction ends): every fire and every release of held runs of one
+  workflow counts its slots under it. Answers what `fun` answers, or the transaction's error.
+  """
+  @spec locked(map(), (-> term())) :: term()
+  def locked(workflow, fun) do
     repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
 
     [Run, Signal]
@@ -186,7 +201,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
     Signal
     |> Ash.Query.filter(
-      trigger_id == ^trigger.id and event_id == ^event_id and outcome == :started and
+      trigger_id == ^trigger.id and event_id == ^event_id and outcome in [:started, :queued] and
         inserted_at >= ^since
     )
     |> Ash.exists?(tenant: trigger.site_id, authorize?: false)
@@ -216,14 +231,27 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     end
   end
 
-  defp not_running(workflow) do
-    Run
-    |> Ash.Query.filter(workflow_id == ^workflow.id and state in ^@going)
-    |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
-    |> case do
-      true -> {:already_running, gettext("Skipped: this workflow is already running.")}
-      false -> :ok
-    end
+  @doc """
+  How many more runs `workflow` may start now: its `max_parallel_runs` less its runs going
+  (queued, running or waiting, sandbox runs aside), never below 0. Ask it under `locked/2`.
+  """
+  @spec free_slots(map()) :: non_neg_integer()
+  def free_slots(workflow) do
+    going =
+      Run
+      |> Ash.Query.filter(workflow_id == ^workflow.id and sandbox == false and state in ^@going)
+      |> Ash.count!(tenant: workflow.site_id, authorize?: false)
+
+    max(workflow.max_parallel_runs - going, 0)
+  end
+
+  defp hold?(workflow) do
+    held? =
+      Run
+      |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)
+      |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
+
+    held? or free_slots(workflow) == 0
   end
 
   defp runs_as(%{owner_id: id}, _trigger) when is_binary(id), do: person(id)
@@ -247,13 +275,30 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       actor: given[:actor] || actor,
       tenant: workflow.site_id,
       context: %{
-        automation_trigger: %{started_by: started_by(module, given), label: trigger.title}
+        automation_trigger: %{
+          started_by: started_by(module, given),
+          label: trigger.title,
+          hold: given[:hold] == true
+        }
       }
     )
     |> case do
+      {:ok, %{state: :held} = run} -> held(run, trigger)
       {:ok, run} -> {:started, nil, run}
       {:error, error} -> {:failed, sentence(error)}
     end
+  end
+
+  defp held(run, trigger) do
+    :telemetry.execute(@held, %{}, %{
+      site_id: run.site_id,
+      workflow_id: run.workflow_id,
+      run_id: run.id,
+      trigger_id: trigger.id
+    })
+
+    {:queued, gettext("The workflow runs as many as it may at once; this run waits its turn."),
+     run}
   end
 
   defp started_by(_module, %{sandbox: true}), do: :person
@@ -263,7 +308,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp sentence(error) when is_exception(error), do: Exception.message(error)
   defp sentence(_error), do: gettext("The run could not start.")
 
-  defp said({:started, nil, run}), do: {:started, nil, run}
+  defp said({outcome, _note, _run} = said) when outcome in [:started, :queued], do: said
   defp said({outcome, note}), do: {outcome, note, nil}
 
   defp store(trigger, workflow, source, outcome, note, run, given) do

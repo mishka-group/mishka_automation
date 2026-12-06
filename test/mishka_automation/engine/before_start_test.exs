@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Engine.BeforeStartTest do
   @moduledoc """
   The checks before a run starts (`MishkaAutomation.Engine.BeforeStart`): a site with Automation
-  switched off starts nothing, a trigger skips a workflow already running, and a plugin refuses
+  switched off starts nothing, a run going refuses nothing, and a plugin refuses
   with its own sentence.
   """
 
@@ -81,11 +81,11 @@ defmodule MishkaAutomation.Engine.BeforeStartTest do
     assert {:ok, _run} = start(ctx)
   end
 
-  test "a trigger skips a workflow already running; a person may start one more", ctx do
+  test "a run going is no reason to refuse: the trigger's fire holds the run instead", ctx do
     assert {:ok, _run} = start(ctx)
     assert {:ok, _second} = start(ctx)
 
-    assert {:error, "Skipped: this workflow is already running."} =
+    assert :ok =
              BeforeStart.check(ctx.workflow, %{
                started_by_kind: :schedule,
                sandbox: false,

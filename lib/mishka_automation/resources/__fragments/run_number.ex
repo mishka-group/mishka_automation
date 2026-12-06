@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       (`MishkaAutomation.Resources.Changes.PutNumber`), unique in the site;
     * `started_by_label`, the name of what started it when it was not a person by hand: the chat
       ("Telegram"), the source ("GitHub", "the help desk"), the bot or the signal;
-    * `shown_state`, the state word of the pages: `run` (queued or running, or waiting with no
+    * `shown_state`, the state word of the pages: `held` (it waits for a free slot of its
+      workflow's `max_parallel_runs`), `run` (queued or running, or waiting with no
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
       card: it waits for a person), `timer` (an open timer: a delay or a retry's pause, it waits
       for its own time), `fail`, `stopped` (cancelled), and for one that ended well `sandbox` (a
@@ -73,6 +74,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
               :atom,
               expr(
                 cond do
+                  state == :held -> :held
                   state in [:queued, :running] -> :run
                   state == :waiting and waits_for_person -> :wait
                   state == :waiting and waits_for_time -> :timer
@@ -85,7 +87,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                 end
               ) do
       public? true
-      constraints one_of: [:run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
+      constraints one_of: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
       description "The state the pages show (#29): its own, and for one that ended well, how."
     end
 

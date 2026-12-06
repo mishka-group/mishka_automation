@@ -66,6 +66,10 @@ _Avoid_: hook, starter, event (when meaning the trigger)
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
 
+**Held run**:
+A run a trigger fired while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
+_Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)
+
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
 _Avoid_: approval step, manual step

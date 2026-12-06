@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Triggers.FireTest do
   rule), a CMS event and a named signal start one in the record's site only, every incoming event
   is one stored signal with its outcome, a repeated id starts nothing, and nothing starts while
   the trigger, the site's Automation or the workflow is off. Every start goes through
-  `MishkaAutomation.start_run` and says what started it.
+  `MishkaAutomation.start_run` and says what started it. Fires at the same instant are each their
+  own run, up to the workflow's `max_parallel_runs`; over it the run is held and starts, oldest
+  first, when a run ends.
   """
 
   # The settings cache, the compiled events and the job queue are every test's.
@@ -16,9 +18,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   alias MishkaAutomation.{Run, Signal, Trigger}
 
-  alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Resources.Actions.{Fire, ReleaseHeld}
   alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Settings
 
@@ -166,7 +169,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
     cancel_all(ctx)
     assert {:ok, %{outcome: :repeated}} = fire(ctx.row, %{event_id: "a"})
     assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "b"})
-    assert {:ok, %{outcome: :already_running}} = fire(ctx.row, %{event_id: "c"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "c"})
 
     switched =
       MishkaAutomation.switch_trigger!(ctx.row, false, actor: ctx.admin, tenant: ctx.site.id)
@@ -174,20 +177,115 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert {:ok, %{outcome: :skipped, note: "The trigger is off."}} =
              fire(switched, %{event_id: "d"})
 
-    assert length(runs(ctx)) == 2
+    assert length(runs(ctx)) == 3
   end
 
-  test "two events of one workflow arriving at once start one run", ctx do
-    fired =
-      for event_id <- ~w(x y z) do
-        Task.async(fn -> fire(ctx.row, %{event_id: event_id}) end)
-      end
+  describe "fires at the same instant" do
+    defp at_once(row, ids) do
+      ids
+      |> Enum.map(fn event_id -> Task.async(fn -> fire(row, %{event_id: event_id}) end) end)
       |> Task.await_many()
-      |> Enum.map(fn {:ok, signal} -> signal.outcome end)
-      |> Enum.sort()
+      |> Enum.map(fn {:ok, signal} -> signal end)
+    end
 
-    assert fired == [:already_running, :already_running, :started]
-    assert [_one] = runs(ctx)
+    defp parallel(ctx, count) do
+      MishkaAutomation.update_workflow_settings!(ctx.workflow, %{max_parallel_runs: count},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+
+    defp states(ctx), do: ctx |> runs() |> Enum.map(& &1.state) |> Enum.frequencies()
+
+    test "each is its own run, up to the workflow's parallel runs", ctx do
+      fired = at_once(ctx.row, ~w(x y z))
+
+      assert Enum.map(fired, & &1.outcome) == [:started, :started, :started]
+      assert fired |> Enum.map(& &1.run_id) |> Enum.uniq() |> length() == 3
+      assert states(ctx) == %{queued: 3}
+    end
+
+    test "over the limit a run is held, and starts oldest first as runs end", ctx do
+      parallel(ctx, 1)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+
+      fired = at_once(ctx.row, ~w(x y z))
+
+      assert fired |> Enum.map(& &1.outcome) |> Enum.sort() == [:queued, :queued, :started]
+      assert states(ctx) == %{queued: 1, held: 2}
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, _}
+
+      [first_held, second_held] =
+        fired |> Enum.filter(&(&1.outcome == :queued)) |> Enum.map(& &1.run_id) |> Enum.sort()
+
+      [going] = Enum.filter(runs(ctx), &(&1.state == :queued))
+      MishkaAutomation.cancel_run!(going, actor: ctx.admin, tenant: ctx.site.id)
+      Engine.drain()
+
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, %{waited_ms: _},
+                       %{run_id: ^first_held}}
+
+      assert %{held: 1, cancelled: 1, waiting: 1} = states(ctx)
+      assert Enum.find(runs(ctx), &(&1.id == second_held)).state == :held
+    end
+
+    test "a fire waits behind older held runs even when a slot is free", ctx do
+      parallel(ctx, 1)
+      assert [%{outcome: :started}] = at_once(ctx.row, ~w(a))
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(b))
+
+      [going] = Enum.filter(runs(ctx), &(&1.state == :queued))
+      MishkaAutomation.cancel_run!(going, actor: ctx.admin, tenant: ctx.site.id)
+
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(c))
+      assert %{held: 2, cancelled: 1} = states(ctx)
+    end
+
+    test "two triggers hearing the same event both start", ctx do
+      {:ok, other} =
+        MishkaAutomation.add_trigger(
+          %{
+            workflow_id: ctx.workflow.id,
+            type: "schedule",
+            settings: %{"cron" => "* * * * *"}
+          },
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      [one, two] =
+        [ctx.row, other]
+        |> Enum.map(fn row -> Task.async(fn -> fire(row, %{event_id: "same"}) end) end)
+        |> Task.await_many()
+
+      assert {:ok, %{outcome: :started}} = one
+      assert {:ok, %{outcome: :started}} = two
+    end
+
+    test "a sandbox run takes no slot", ctx do
+      parallel(ctx, 1)
+
+      {:ok, _sandbox} =
+        MishkaAutomation.start_run(%{workflow_id: ctx.workflow.id, sandbox: true},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert [%{outcome: :started}] = at_once(ctx.row, ~w(a))
+    end
+
+    test "held runs of a workflow that is no longer live are cancelled", ctx do
+      parallel(ctx, 1)
+      at_once(ctx.row, ~w(a))
+      at_once(ctx.row, ~w(b))
+
+      MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+      AshOban.schedule(Run, :release_all_held)
+      Engine.drain()
+
+      assert [held] = Enum.filter(runs(ctx), &(&1.state == :cancelled))
+      assert held.error =~ "stopped being live"
+    end
   end
 
   test "a site's starts a minute hold a busy workflow", ctx do

@@ -38,7 +38,7 @@
     <:actions>
       <LivePage.live_toggle held={@live_held} />
       <Components.action_button
-        :if={@may.stop and @run.state in [:queued, :running, :waiting]}
+        :if={@may.stop and @run.state in [:held, :queued, :running, :waiting]}
         variant={:danger}
         icon="pause"
         phx-click="stop"

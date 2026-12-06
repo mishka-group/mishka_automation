@@ -35,7 +35,7 @@ defmodule MishkaAutomation.TriggerType do
   Such a type fires a trigger of its own through `MishkaAutomation.fire_trigger/3` (or the named
   signals of `MishkaAutomation.signal/4`); a run it starts goes through
   `MishkaAutomation.start_run` with its `started_by`, so the checks before a start, the site
-  switch and the "already running" rule hold for it as for the core's.
+  switch and the parallel-runs limit hold for it as for the core's.
 
   `settings` is stored as a map with string keys after the settings module (a guarded_struct, or
   nil for none) has built it. A type that fires on a clock answers `next_at/2`.

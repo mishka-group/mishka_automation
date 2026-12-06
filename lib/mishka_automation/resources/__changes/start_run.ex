@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   sandbox run of a published workflow runs its draft, not its live version, and keeps that draft
   as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
   acts outside. Before anything is written, the checks before a
-  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, "already running", plugins) may
+  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence.
   """
 

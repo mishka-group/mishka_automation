@@ -10,9 +10,22 @@ defmodule MishkaAutomation.Run do
 
   ## States
 
-  `queued` (made, waiting for the engine), `running`, `waiting` (for a person or a timer, in a
-  `MishkaAutomation.Wait`), `succeeded`, `failed`, `cancelled`. The engine moves a run through
-  them; a person starts one and cancels one.
+  `held` (a trigger fired while the workflow had `max_parallel_runs` runs going, or older held
+  runs; it waits for a slot), `queued` (made, waiting for the engine), `running`, `waiting` (for a
+  person or a timer, in a `MishkaAutomation.Wait`), `succeeded`, `failed`, `cancelled`. The engine
+  moves a run through them; a person starts one and cancels one.
+
+  ## Held runs
+
+  Every trigger fire is its own run (`MishkaAutomation.Resources.Actions.Fire`). A workflow runs
+  at most `max_parallel_runs` at once (queued, running or waiting; sandbox runs do not count); a
+  fire over that, or while older held runs wait, is made `held`. When a run ends it emits
+  `:run_ended`, and `:release_held` starts the oldest held runs of its workflow while slots are
+  free (`:release`), under the same lock the fire takes
+  (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every five minutes `:release_all_held` does
+  the same for every workflow of a site with held runs, so a lost signal only delays them. Held
+  runs of a workflow that is no longer live are cancelled. A run started by hand counts toward
+  the limit and is never held.
 
   ## The engine
 
@@ -139,6 +152,15 @@ defmodule MishkaAutomation.Run do
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.ForgetPieces)
       end
     end
+
+    scheduled_actions do
+      schedule :release_all_held, "*/5 * * * *" do
+        action :release_all_held
+        queue(:automation)
+        list_tenants(MishkaAutomation.Resources.Actions.TrimJournal)
+        worker_module_name(MishkaAutomation.Engine.Workers.ReleaseHeld)
+      end
+    end
   end
 
   actions do
@@ -182,7 +204,28 @@ defmodule MishkaAutomation.Run do
       require_atomic? false
       transaction? false
       change set_attribute(:state, :running)
+      emit MishkaAutomation.Engine.Signals, :run_ended, dynamic?: true
       change Changes.Advance
+    end
+
+    update :release do
+      description "A slot of its workflow is free: the held run is queued, with its time limit from now."
+      require_atomic? false
+      accept [:deadline_at]
+      change filter(expr(state == :held))
+      change set_attribute(:state, :queued)
+      change Changes.EnqueueAdvance
+    end
+
+    action :release_held do
+      description "A run ended (`:run_ended`): the oldest held runs of its workflow start while it has free slots."
+      argument :signal, MishkaAutomation.Engine.Signals.RunEnded, allow_nil?: false
+      run MishkaAutomation.Resources.Actions.ReleaseHeld
+    end
+
+    action :release_all_held do
+      description "The safety net, every five minutes: held runs of every workflow of the site start while it has free slots."
+      run MishkaAutomation.Resources.Actions.ReleaseHeld
     end
 
     update :progress do
@@ -237,6 +280,9 @@ defmodule MishkaAutomation.Run do
       change set_attribute(:finished_at, &DateTime.utc_now/0)
       change Changes.PutError
 
+      emit MishkaAutomation.Engine.Signals, :run_ended,
+        fields: [run_id: :id, workflow_id: :workflow_id]
+
       change after_action(fn _changeset, run, _context ->
                :ok = MishkaAutomation.Engine.Lines.run_ended(run, run.error)
                {:ok, run}
@@ -247,11 +293,14 @@ defmodule MishkaAutomation.Run do
       description "Stops a run that has not finished; its open waits close."
       require_atomic? false
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_in(:state, [:queued, :running, :waiting])
+      validate attribute_in(:state, [:held, :queued, :running, :waiting])
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
       emit MishkaAutomation.Engine.Signals, :run_cancelled, fields: [run_id: :id]
+
+      emit MishkaAutomation.Engine.Signals, :run_ended,
+        fields: [run_id: :id, workflow_id: :workflow_id]
     end
   end
 
@@ -269,9 +318,21 @@ defmodule MishkaAutomation.Run do
     end
 
     bypass [
-      action([:advance, :progress, :ask, :forget_pieces, :forget_again, :fail]),
+      action([
+        :advance,
+        :progress,
+        :ask,
+        :forget_pieces,
+        :forget_again,
+        :fail,
+        :release_all_held
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
+      authorize_if always()
+    end
+
+    bypass [action(:release_held), signal_in(MishkaAutomation.Engine.Signals, :run_ended)] do
       authorize_if always()
     end
 
@@ -287,7 +348,10 @@ defmodule MishkaAutomation.Run do
              :forget_pieces,
              :forget_again,
              :wake,
-             :fail
+             :fail,
+             :release,
+             :release_held,
+             :release_all_held
            ]) do
       forbid_if always()
     end
@@ -352,7 +416,7 @@ defmodule MishkaAutomation.Run do
       allow_nil? false
       public? true
       default :queued
-      constraints one_of: [:queued, :running, :waiting, :succeeded, :failed, :cancelled]
+      constraints one_of: [:held, :queued, :running, :waiting, :succeeded, :failed, :cancelled]
     end
 
     attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
@@ -437,6 +501,7 @@ defmodule MishkaAutomation.Run do
   signals_in do
     from MishkaAutomation.Engine.Signals do
       on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
+      on :run_ended, :release_held, delivery: {AshOban.Signals, queue: :automation}
     end
   end
 

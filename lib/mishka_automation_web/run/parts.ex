@@ -215,6 +215,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </ul>
       </.panel_box>
 
+      <.panel_box :if={@kind == :held} tone={:mute} icon="clock">
+        <:title>{gettext("Waits its turn")}</:title>
+        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-held-text">
+          {gettext(
+            "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
+          )}
+        </p>
+      </.panel_box>
+
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
         <:title>{gettext("Stopped at \"%{step}\"", step: @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
