@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.Draft
-  alias MishkaAutomation.{Run, StepRun, StepTypes, Wait, Workflow}
+  alias MishkaAutomation.{Run, StepRun, Wait, Workflow}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -278,7 +278,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "What a step of `type` does, in its step type's own sentence."
   @spec step_summary(String.t() | nil) :: String.t()
   def step_summary(type) do
-    case StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> module.info().summary
       :error -> gettext("This step type is not installed any more.")
     end

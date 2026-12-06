@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.Builder.{AddPipe, MoveStep, PipeRule, Rename}
-  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.FormWindow
   alias MishkaCmsBuilder.Graph
 

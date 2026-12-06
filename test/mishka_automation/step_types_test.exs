@@ -5,13 +5,11 @@
 defmodule MishkaAutomation.StepTypesTest do
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.{Plugins, StepType}
 
-  alias MishkaAutomation.StepTypes.{
+  alias MishkaAutomation.StepType.{
     Approval,
     Condition,
-    Core,
     Delay,
     HealthCheck,
     Http,
@@ -35,19 +33,19 @@ defmodule MishkaAutomation.StepTypesTest do
 
   describe "the registry" do
     test "lists the core step types once each, with their info" do
-      keys = Enum.map(StepTypes.infos(), & &1.key)
+      keys = Enum.map(Plugins.infos(:step_types), & &1.key)
 
       for key <- ~w(http health_check delay condition approval question),
           do: assert(key in keys)
 
       assert length(keys) == length(Enum.uniq(keys))
-      assert {:ok, Http} = StepTypes.fetch("http")
-      assert :error = StepTypes.fetch("nope")
-      assert :error = StepTypes.fetch(nil)
+      assert {:ok, Http} = Plugins.fetch(:step_types, "http")
+      assert :error = Plugins.fetch(:step_types, "nope")
+      assert :error = Plugins.fetch(:step_types, nil)
     end
 
     test "every core step type is a Jido Action with a translated label and summary" do
-      for module <- Core.types() do
+      for module <- Plugins.core(:step_types) do
         info = module.info()
         assert is_binary(info.label) and info.label != ""
         assert is_binary(info.summary) and info.summary != ""
@@ -90,7 +88,7 @@ defmodule MishkaAutomation.StepTypesTest do
       assert StepType.failures(%{failures: ["no"]}) == ["error", "no"]
       assert StepType.failures(%{}) == ["error"]
 
-      for module <- Core.types() do
+      for module <- Plugins.core(:step_types) do
         assert "error" in StepType.failures(module.info())
       end
     end

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Http do
+defmodule MishkaAutomation.StepType.Http do
   @moduledoc """
   Sends one HTTP request and passes on the answer: status, headers and body (decoded when it is
   JSON). A status outside `expect_status` (2xx when empty) fails the step. A request other than
@@ -24,10 +24,10 @@ defmodule MishkaAutomation.StepTypes.Http do
     kind: :tool,
     effect: :outside,
     outcomes: ["ok"],
-    settings: MishkaAutomation.StepTypes.Http.Settings
+    settings: MishkaAutomation.StepType.Http.Settings
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   defmodule Settings do
     @moduledoc """
@@ -71,7 +71,7 @@ defmodule MishkaAutomation.StepTypes.Http do
       headers = names(Map.get(attrs, :headers))
 
       with {:ok, attrs} <- address(attrs),
-           :ok <- MishkaAutomation.StepTypes.Http.check_headers(headers) do
+           :ok <- MishkaAutomation.StepType.Http.check_headers(headers) do
         {:ok, put_headers(attrs, headers)}
       end
     end

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Workflow.DefinitionTest do
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.StepTypes.{Approval, Condition, Http}
+  alias MishkaAutomation.StepType.{Approval, Condition, Http}
   alias MishkaAutomation.Workflow.{Definition, Edge, Step, Trigger}
 
   @url "https://example.com/hook"
@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
              %Step{} = ask
            ] = built.steps
 
-    assert %MishkaAutomation.StepTypes.Human{} = ask.settings
+    assert %MishkaAutomation.StepType.Human{} = ask.settings
     assert [%Edge{on: "ok"}, %Edge{on: "true"}] = built.edges
     assert built.limits.level == 2
     assert Definition.start(built).id == "fetch"

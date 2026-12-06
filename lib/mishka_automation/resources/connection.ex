@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Connection do
   @moduledoc """
   A named credential of one site (#31, Connections): "Warehouse API" is saved once, with the
   address it may be sent to, how it signs in and its secret, and a step picks it by its name
-  (`MishkaAutomation.StepTypes.Http`). The secret is sealed when it is saved and is never shown
+  (`MishkaAutomation.StepType.Http`). The secret is sealed when it is saved and is never shown
   again: a draft, a version, a run's input or output, a step's log, the journal, an export and a
   template hold only the connection's name.
 

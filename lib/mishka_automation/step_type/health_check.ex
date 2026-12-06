@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.HealthCheck do
+defmodule MishkaAutomation.StepType.HealthCheck do
   @moduledoc """
   Asks a web address whether it is well: one GET, timed. The step follows `healthy` when the
   status is expected (200–399 when `expect_status` is empty), the answer came within
@@ -23,9 +23,9 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
     effect: :none,
     outcomes: ["healthy", "unhealthy"],
     failures: ["unhealthy"],
-    settings: MishkaAutomation.StepTypes.HealthCheck.Settings
+    settings: MishkaAutomation.StepType.HealthCheck.Settings
 
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   defmodule Settings do
     @moduledoc "The settings of a health check step."

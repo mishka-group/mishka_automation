@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Test.Plugins.PermanentSteps do
   @moduledoc false
-  def call(%{types: types} = data),
-    do: {:reply, %{data | types: types ++ [MishkaAutomation.Workflow.DraftWarningsTest.Pay]}}
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Workflow.DraftWarningsTest.Pay]}}
 end
 
 defmodule MishkaAutomation.Workflow.DraftWarningsTest do
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
     :ok =
       Installer.register!(
         MishkaAutomation.Test.Plugins.PermanentSteps,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
   end
 

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Approval do
+defmodule MishkaAutomation.StepType.Approval do
   @moduledoc """
   Stops until a person approves or rejects, then follows `approved` or `rejected`. The engine
   resumes it with `%{"answer" => "approved" | "rejected"}`, or `%{"timeout" => true}` when nobody
@@ -21,9 +21,9 @@ defmodule MishkaAutomation.StepTypes.Approval do
     effect: :none,
     outcomes: ["approved", "rejected", "changes"],
     failures: ["rejected"],
-    settings: MishkaAutomation.StepTypes.Human
+    settings: MishkaAutomation.StepType.Human
 
-  alias MishkaAutomation.StepTypes.Human
+  alias MishkaAutomation.StepType.Human
 
   defmodule Output do
     @moduledoc "What an approval hands on: the person's answer."

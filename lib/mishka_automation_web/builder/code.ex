@@ -42,8 +42,6 @@ defmodule MishkaAutomationWeb.Builder.Code do
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
 
-  alias MishkaAutomation.StepTypes
-
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
@@ -229,7 +227,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     name = step["name"] || step["id"]
     settings = step["settings"] || %{}
 
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       :error ->
         gettext(~s(Step "%{name}": the step type "%{type}" is not installed.),
           name: name,

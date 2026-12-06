@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:step_families, plugin) do
-    for module <- StepTypes.all(),
+    for module <- Plugins.all(:step_types),
         do: assert(is_boolean(plugin.member?(module.info())))
   end
 
@@ -232,7 +232,11 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   defp registered!(steps) do
     for step <- steps,
-        do: assert({:ok, _module} = StepTypes.fetch(step.type), "no step type #{step.type}")
+        do:
+          assert(
+            {:ok, _module} = Plugins.fetch(:step_types, step.type),
+            "no step type #{step.type}"
+          )
   end
 
   @doc false

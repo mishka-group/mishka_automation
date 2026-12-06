@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Run, StepRun, StepTypes}
+  alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Workflow.Page
 
@@ -205,7 +205,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   def risks(_document), do: []
 
   defp effect(type) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).effect
       :error -> nil
     end

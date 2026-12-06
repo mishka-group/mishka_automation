@@ -4,10 +4,10 @@
 
 defmodule MishkaAutomation.Test.Plugins.WorkSteps do
   @moduledoc false
-  def call(%{types: types} = data),
+  def call(%{modules: modules} = data),
     do:
       {:reply,
-       %{data | types: types ++ [MishkaAutomation.Test.Work, MishkaAutomation.Test.Slices]}}
+       %{data | modules: modules ++ [MishkaAutomation.Test.Work, MishkaAutomation.Test.Slices]}}
 end
 
 defmodule MishkaAutomation.Test.Work do

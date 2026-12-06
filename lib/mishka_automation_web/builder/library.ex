@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @moduledoc """
   The workflow builder's library (#33) and what it shows for a step type: its icon, the colour of
   its tile, and the small line under a step's name on the canvas. Every step type registered on
-  `"automation:step_types"` (`MishkaAutomation.StepTypes`) is drawn from here, an extension's as
+  `"automation:step_types"` (`MishkaAutomation.Plugins`) is drawn from here, an extension's as
   well as the core's.
 
   `steps/1` is the Steps tab of the library: every step type, in the section of the first step
@@ -14,12 +14,12 @@ defmodule MishkaAutomationWeb.Builder.Library do
   their order and the step types in theirs. A family that claims none is not shown. The Triggers
   family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
   there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
-  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepTypes.usable/1`).
+  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepType.usable/1`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
     by_family =
       ctx
       |> site()
-      |> StepTypes.usable()
+      |> StepType.usable()
       |> Enum.map(& &1.info())
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
@@ -140,7 +140,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @doc "The kind of a step type (`MishkaAutomation.StepType`), or `nil` when it is not installed."
   @spec kind(String.t() | nil) :: MishkaAutomation.StepType.kind() | nil
   def kind(type) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).kind
       :error -> nil
     end

@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Workflow.Step do
   @moduledoc """
   One step of a workflow: its id, its step type, its name and the rules the engine runs it by.
   Its settings are built by `MishkaAutomation.Workflow.Definition` with the step type's own
-  settings module, since only the registry knows which one (`MishkaAutomation.StepTypes`).
+  settings module, since only the registry knows which one (`MishkaAutomation.Plugins`).
 
   `group` names the Builder's group the step sits in (`MishkaAutomation.Workflow.Draft`). A step
   `MishkaAutomation.Workflow.Draft.compile/1` makes for a pipe's condition names that pipe

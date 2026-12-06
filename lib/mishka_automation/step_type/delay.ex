@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Delay do
+defmodule MishkaAutomation.StepType.Delay do
   @moduledoc """
   Waits, then goes on. The engine keeps the wake time on the run, so a restart in between loses
   nothing; when the time comes it calls the step again with `:resume` in the context, and the
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.StepTypes.Delay do
     waits: true,
     effect: :none,
     outcomes: ["ok"],
-    settings: MishkaAutomation.StepTypes.Delay.Settings
+    settings: MishkaAutomation.StepType.Delay.Settings
 
   defmodule Settings do
     @moduledoc "How long a delay step waits: at least a second, at most 30 days."

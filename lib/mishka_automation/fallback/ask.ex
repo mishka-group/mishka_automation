@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Fallback.Ask do
   @moduledoc """
-  The core fallback `ask`: a card for a person (`MishkaAutomation.StepTypes.Recover`): **Try
+  The core fallback `ask`: a card for a person (`MishkaAutomation.StepType.Recover`): **Try
   again**, **Carry on**, or **Stop the run**. By default the publishers of the workflow's project
   answer it, and it expires after 72 hours, which fails the run (owner, 2026-12-01). "Try again"
   is a loop back to the group's entry capped at the app's loop ceiling, so a person cannot loop

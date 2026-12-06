@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Net do
+defmodule MishkaAutomation.StepType.Net do
   @moduledoc """
   The one way a step type reaches another server: a checked address and one Req request.
 

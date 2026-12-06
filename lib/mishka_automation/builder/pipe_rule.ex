@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   `read/2` turns the line into the condition a pipe keeps (`MishkaAutomation.Workflow.Draft.Pipe`,
   whose guarded shape checks it as the engine will), or a sentence that says what is wrong. The
-  operators are a Choose a path rule's (`MishkaAutomation.StepTypes.Condition.operators/0`), each
+  operators are a Choose a path rule's (`MishkaAutomation.StepType.Condition.operators/0`), each
   written as a sign: `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `one of`, and `is empty`,
   `is not empty` after the path. A path starts
   with `input` (what the trigger brought, the only trigger data a run holds) or `steps`, and a step

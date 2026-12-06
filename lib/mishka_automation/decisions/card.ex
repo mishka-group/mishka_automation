@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Decisions.Card do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{CardClass, StepTypes}
+  alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.Walk
 
   @max_next 12
@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp info(nil), do: nil
 
   defp info(%{type: type}) do
-    case StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> module.info()
       :error -> nil
     end

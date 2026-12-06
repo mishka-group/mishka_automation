@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Engine.ChunkHooksTest do
     :ok =
       Installer.register!(
         MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
 
     :ok = Installer.register!(StopTwo, "automation:step:before_run")

@@ -201,7 +201,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   end
 
   defp asks?(%{"type" => type}) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end

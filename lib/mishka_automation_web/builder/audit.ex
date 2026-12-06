@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{PipeKind, Plugins, StepTypes}
+  alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.PipeKind.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
@@ -761,7 +761,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp setting_default(type, key), do: type |> type_defaults() |> Map.get(key)
 
   defp type_defaults(type) do
-    with {:ok, module} <- StepTypes.fetch(type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          settings when is_atom(settings) and not is_nil(settings) <-
            Plugins.values(module).settings do
       settings.__struct__()
@@ -806,7 +806,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp trigger?(node), do: node |> plain() |> TriggerPart.trigger?()
 
   defp info(type, key) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> Map.get(Plugins.values(module), key)
       :error -> nil
     end

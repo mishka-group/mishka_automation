@@ -297,7 +297,7 @@ defmodule MishkaAutomation.Builder.Typed do
   """
   @spec setup_defaults(String.t(), map()) :: {:ok, map()} | :error
   def setup_defaults(key, settings) do
-    with {:ok, module} <- MishkaAutomation.StepTypes.fetch(key) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, key) do
       form = setup_form(module)
       settings_module = Plugins.values(module).settings
       settings = chosen(settings, settings_module)
@@ -556,8 +556,8 @@ end
 
 defmodule MishkaAutomation.Builder.AskSetup do
   @moduledoc """
-  The Setup of a step that asks a person (`MishkaAutomation.StepTypes.Approval`,
-  `MishkaAutomation.StepTypes.Question`): "Who answers its cards", a gervaz search combobox of
+  The Setup of a step that asks a person (`MishkaAutomation.StepType.Approval`,
+  `MishkaAutomation.StepType.Question`): "Who answers its cards", a gervaz search combobox of
   people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, and
   for a question the form a person fills in, built field by field (a name, a label, a type and
   whether it is required; added and removed row by row, as a Choose a path step's rules are),
@@ -710,7 +710,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
   @doc "Whether the form is a question's, which builds its form field by field."
   @spec question?(map()) :: boolean()
-  def question?(%{defaults: %{step_type: MishkaAutomation.StepTypes.Question}}), do: true
+  def question?(%{defaults: %{step_type: MishkaAutomation.StepType.Question}}), do: true
   def question?(_state), do: false
 
   @doc "Whether the form shows a snapshot the builder only looks at: then nothing in it changes."
@@ -737,7 +737,7 @@ end
 
 defmodule MishkaAutomation.Builder.ConditionSetup do
   @moduledoc """
-  The Setup of a Choose a path step (`MishkaAutomation.StepTypes.Condition`): whether all its
+  The Setup of a Choose a path step (`MishkaAutomation.StepType.Condition`): whether all its
   rules must hold or any one, and its rules, one row each (a value of the run, how it is compared,
   and what with), added and removed row by row and saved as you type
   (`MishkaAutomation.Builder.Typed`). A row whose operator takes no value, "is empty" or "is not
@@ -796,7 +796,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
           end
 
           nested_field :op, :select do
-            options MishkaAutomation.StepTypes.Condition.operators()
+            options MishkaAutomation.StepType.Condition.operators()
 
             ui do
               label fn -> dgettext("mishka_gervaz", "Is") end
@@ -804,7 +804,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
           end
 
           nested_field :value, :text do
-            visible fn row -> MishkaAutomation.StepTypes.Condition.valued?(row["op"]) end
+            visible fn row -> MishkaAutomation.StepType.Condition.valued?(row["op"]) end
 
             ui do
               label fn -> dgettext("mishka_gervaz", "Compared with") end

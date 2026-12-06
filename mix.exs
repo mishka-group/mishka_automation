@@ -110,7 +110,7 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:guarded_struct, "~> 0.1.11", override: true),
       # A schedule trigger's cron line is checked when the workflow is saved.
       {:crontab, "~> 1.2"},
-      # Step types reach other servers through it (`MishkaAutomation.StepTypes.Net`).
+      # Step types reach other servers through it (`MishkaAutomation.StepType.Net`).
       {:req, "~> 0.7"},
       # Every outside request and every publish is a span a host can watch and a test can wait on.
       {:telemetry, "~> 1.4"},

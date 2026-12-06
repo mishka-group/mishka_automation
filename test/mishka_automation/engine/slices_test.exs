@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Engine.SlicesTest do
     :ok =
       Installer.register!(
         MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
 
     Work.reset()

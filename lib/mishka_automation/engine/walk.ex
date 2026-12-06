@@ -450,7 +450,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp no_edge(state, _outcome), do: state.owner.ended(state, nil)
 
   defp human?(type) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end

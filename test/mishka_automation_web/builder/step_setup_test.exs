@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert settings["expect_status"] == kept
 
       assert {:ok, _settings} =
-               MishkaAutomation.StepTypes.HealthCheck.Settings.builder(settings)
+               MishkaAutomation.StepType.HealthCheck.Settings.builder(settings)
     end
   end
 

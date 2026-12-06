@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Engine.PieceTest do
   use MishkaAutomation.DataCase, async: false
 
   alias MishkaAutomation.Engine.Piece
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   import Req.Test, only: [set_req_test_to_shared: 1, verify_on_exit!: 1]
 

@@ -340,7 +340,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
   alias MishkaAutomation.Builder.Edits
   alias MishkaAutomation.Builder.Edits.{Compared, Make}
-  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.StepType.Condition
   alias Phoenix.LiveView.JS
 
   alias MishkaAutomationWeb.FormState
@@ -508,7 +508,7 @@ defmodule MishkaAutomation.Builder.Edits.Compared do
     is = Ash.Changeset.get_argument(changeset, :is)
     with_what = Ash.Changeset.get_argument(changeset, :compared_with)
 
-    case MishkaAutomation.StepTypes.Condition.valued?(is) and with_what in [nil, ""] do
+    case MishkaAutomation.StepType.Condition.valued?(is) and with_what in [nil, ""] do
       true ->
         {:error,
          field: :compared_with,

@@ -45,7 +45,6 @@ defmodule MishkaAutomation.Engine.Chunks do
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Engine.{Data, Hooks, Lines, Piece, Walk}
-  alias MishkaAutomation.StepTypes
 
   @size 50
   @core_rules [{"all", "fail"}, {"all", "continue"}, {"count", "fail"}, {"count", "continue"}]
@@ -94,7 +93,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     do: state.steps |> Map.values() |> Enum.find(&(&1["type"] == "join" and &1["group"] == group))
 
   defp plain?(step) do
-    case StepTypes.fetch(step["type"]) do
+    case Plugins.fetch(:step_types, step["type"]) do
       {:ok, module} ->
         not Map.get(Plugins.values(module), :waits, false) and
           step["type"] not in ["fan_out", "for_each"] and

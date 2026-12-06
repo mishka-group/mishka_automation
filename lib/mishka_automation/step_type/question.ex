@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Question do
+defmodule MishkaAutomation.StepType.Question do
   @moduledoc """
   Stops until a person fills in a form, then follows `answered` with the answer as its output.
   The form is an admin-made `MishkaAutomation.Schema`, and the answer is checked by it: the
@@ -25,10 +25,10 @@ defmodule MishkaAutomation.StepTypes.Question do
     effect: :none,
     outcomes: ["answered", "timed_out", "rejected"],
     failures: ["timed_out", "rejected"],
-    settings: MishkaAutomation.StepTypes.Human
+    settings: MishkaAutomation.StepType.Human
 
   alias MishkaAutomation.Schema
-  alias MishkaAutomation.StepTypes.Human
+  alias MishkaAutomation.StepType.Human
 
   @impl MishkaAutomation.StepType
   @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."

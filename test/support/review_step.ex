@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Test.Plugins.ReviewSteps do
   @moduledoc "The work test steps (`MishkaAutomation.Test.Plugins.WorkSteps`) and the review step."
   def call(data) do
-    {:reply, %{types: types} = with_work} = MishkaAutomation.Test.Plugins.WorkSteps.call(data)
-    {:reply, %{with_work | types: types ++ [MishkaAutomation.Test.Review]}}
+    {:reply, %{modules: modules} = with_work} = MishkaAutomation.Test.Plugins.WorkSteps.call(data)
+    {:reply, %{with_work | modules: modules ++ [MishkaAutomation.Test.Review]}}
   end
 end
 

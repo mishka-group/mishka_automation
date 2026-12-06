@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 

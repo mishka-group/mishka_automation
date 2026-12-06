@@ -60,7 +60,6 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
 
   @max_steps 500
@@ -306,7 +305,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
   @spec settings_ok?(String.t(), map() | nil) :: boolean()
   def settings_ok?(type, settings) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         step = %{id: nil, settings: settings}
         match?({:ok, _built}, build_settings(Plugins.values(module).settings, module, step))
@@ -317,7 +316,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp step_type(step) do
-    case StepTypes.fetch(step.type) do
+    case Plugins.fetch(:step_types, step.type) do
       {:ok, module} ->
         {:ok, module}
 
@@ -463,7 +462,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp edge_error(n, message), do: error(:edges, message, edge: n)
 
   defp outcomes(step) do
-    {:ok, module} = StepTypes.fetch(step.type)
+    {:ok, module} = Plugins.fetch(:step_types, step.type)
     Plugins.values(module).outcomes ++ ["error"]
   end
 
@@ -603,7 +602,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."
   @spec step_type_info(Step.t()) :: StepType.t()
   def step_type_info(%{type: type}) do
-    {:ok, module} = StepTypes.fetch(type)
+    {:ok, module} = Plugins.fetch(:step_types, type)
     module.info()
   end
 end

@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
   import MishkaAutomation.Test.Engine, only: [drain: 0]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   @base "http://93.184.215.14"
   @secret "wh-9f3c1d7e-secret-value"

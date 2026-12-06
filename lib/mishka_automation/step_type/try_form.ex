@@ -19,7 +19,6 @@ defmodule MishkaAutomation.StepType.TryForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.StepTypes
 
   @output ~r/^[a-z][a-z0-9_]*$/
 
@@ -156,7 +155,7 @@ defmodule MishkaAutomation.StepType.TryForm do
   """
   @spec keys(map()) :: [keyword()]
   def keys(defaults) do
-    case StepTypes.fetch(defaults[:key]) do
+    case Plugins.fetch(:step_types, defaults[:key]) do
       {:ok, module} ->
         defaults
         |> Map.take([:site_id, :actor])
@@ -178,7 +177,6 @@ defmodule MishkaAutomation.StepType.TryForm do
 
     require Logger
 
-    alias MishkaAutomation.StepTypes
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     @impl true
@@ -186,7 +184,7 @@ defmodule MishkaAutomation.StepType.TryForm do
       key = Ash.Changeset.get_attribute(changeset, :key)
       settings = Ash.Changeset.get_attribute(changeset, :settings) || %{}
 
-      case StepTypes.fetch(key) do
+      case Plugins.fetch(:step_types, key) do
         {:ok, module} ->
           built(Plugins.values(module).settings, settings)
 

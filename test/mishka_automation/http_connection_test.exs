@@ -10,7 +10,7 @@ defmodule MishkaAutomation.HttpConnectionTest do
   """
   use MishkaAutomation.DataCase, async: true
 
-  alias MishkaAutomation.StepTypes.Http
+  alias MishkaAutomation.StepType.Http
 
   setup do
     site = create_site!()

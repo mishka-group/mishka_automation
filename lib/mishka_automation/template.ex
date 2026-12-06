@@ -152,7 +152,7 @@ defmodule MishkaAutomation.Template do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Plugins, SavedTemplate, StepTypes}
+  alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.{Entry, Questions}
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
@@ -220,7 +220,7 @@ defmodule MishkaAutomation.Template do
   end
 
   def fetch(@step_prefix <> key, _context) do
-    case StepTypes.fetch(key) do
+    case Plugins.fetch(:step_types, key) do
       {:ok, module} -> {:ok, Entry.of_step_type(module)}
       :error -> :error
     end

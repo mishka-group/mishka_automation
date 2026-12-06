@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Condition do
+defmodule MishkaAutomation.StepType.Condition do
   @moduledoc """
   Chooses a path: `true` when its rules hold (all of them, or any one), `false` otherwise.
 
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.StepTypes.Condition do
     kind: :branch,
     effect: :none,
     outcomes: ["true", "false"],
-    settings: MishkaAutomation.StepTypes.Condition.Settings
+    settings: MishkaAutomation.StepType.Condition.Settings
 
   defmodule Settings do
     @moduledoc "The rules of a condition step: at least one."

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   import Ash.Signals.Test
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   @workflow "admin:dashboard:automation:workflow"
   @url "http://93.184.215.14/hook"

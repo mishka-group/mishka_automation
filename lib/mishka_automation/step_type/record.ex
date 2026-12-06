@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.StepType.Record do
   @moduledoc """
   One step type as the One step type page (#63) shows it on one site, built from its key: what the
-  registry says of it (`MishkaAutomation.StepTypes`), its risk class, its shelf in the builder (the
+  registry says of it (`MishkaAutomation.Plugins`), its risk class, its shelf in the builder (the
   first step family that claims it), the OTP application it comes from, its settings form and its
   output, and whether the site turned it off (`MishkaAutomation.StepTypeSwitch`).
 
@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType.Record do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, StepTypes, StepTypeSwitch}
+  alias MishkaAutomation.{Plugins, StepTypeSwitch}
   alias MishkaAutomation.StepType.{Fields, Output}
 
   @enforce_keys [:key]
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.StepType.Record do
       off?: match?(%StepTypeSwitch{off: true}, switch)
     }
 
-    case StepTypes.fetch(key) do
+    case Plugins.fetch(:step_types, key) do
       {:ok, module} -> installed(base, module, %{site_id: site_id, actor: actor})
       :error -> %{base | missing?: true, label: key, summary: missing_summary()}
     end

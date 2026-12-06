@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Engine.Branches do
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepRun
-  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomation.Workflow.{Definition, Parts}
 
   @groups ["fan_out", "for_each"]

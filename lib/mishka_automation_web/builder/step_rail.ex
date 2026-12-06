@@ -40,7 +40,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.StepTypes
   alias MishkaAutomationWeb.Builder.{FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
@@ -436,7 +435,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp info(type) do
-    case StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> module.info()
       :error -> nil
     end

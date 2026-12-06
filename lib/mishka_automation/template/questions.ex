@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Template.Questions do
   way and puts the answer in the same place:
 
     * `approver`, "Who approves before it acts?": who answers its cards, as `role:<role>` of the
-      workflow's project, `user:<id>` or `permission:<area>` (`MishkaAutomation.StepTypes.Human`).
+      workflow's project, `user:<id>` or `permission:<area>` (`MishkaAutomation.StepType.Human`).
       `approver_key/1` offers the roles of the project, "Only me" and the people of the site;
       `put_approver/2` names the answer on every step that asks a person.
 
@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Template.Questions do
   def put_approver(draft, _approver), do: draft
 
   defp human?(type) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end

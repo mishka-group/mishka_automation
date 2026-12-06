@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Engine.ResumeAtTest do
     :ok =
       Installer.register!(
         MishkaAutomation.Test.Plugins.ReviewSteps,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
 
     Work.reset()

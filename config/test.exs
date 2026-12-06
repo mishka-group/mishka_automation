@@ -121,6 +121,6 @@ config :mishka_installer, MishkaInstaller.MnesiaRepo,
 # Whose admin routes `extension_routes(:admin)` mounts — on its own, this extension's.
 config :mishka_cms_core, extensions: [MishkaAutomationWeb]
 
-# Step types reach other servers through Req (`MishkaAutomation.StepTypes.Net`); in the suite every
+# Step types reach other servers through Req (`MishkaAutomation.StepType.Net`); in the suite every
 # request goes to a `Req.Test` stub instead of the network.
-config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepTypes.Net}]
+config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepType.Net}]

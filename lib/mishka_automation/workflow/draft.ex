@@ -61,7 +61,6 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
 
   @made "__"
@@ -575,7 +574,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp child?(_group), do: false
 
   defp unanswered?(%{is: is, compared_with: with}) when with in [nil, ""],
-    do: MishkaAutomation.StepTypes.Condition.valued?(is)
+    do: MishkaAutomation.StepType.Condition.valued?(is)
 
   defp unanswered?(_condition), do: false
 
@@ -693,7 +692,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp retried?(_group), do: false
 
   defp permanent?(%{type: type}) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module).effect == :permanent
       :error -> false
     end

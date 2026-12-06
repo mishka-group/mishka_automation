@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp waits_for(_run, _step_runs), do: nil
 
   defp waits_for(%{type: type}) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> if Plugins.values(module).kind == :human, do: :person, else: :time
       :error -> :time
     end

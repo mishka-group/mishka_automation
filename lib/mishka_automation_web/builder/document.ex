@@ -99,7 +99,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, StepTypes, Workflow}
+  alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Settings.Defaults
 
   alias MishkaAutomationWeb.Builder.Audit
@@ -414,7 +414,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp place(_mode, nil), do: %{outcomes: [], failures: ["error"]}
 
   defp place(mode, type) when mode in [nil, "in_order"] do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         info = module.info()
 
@@ -1168,7 +1168,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: node |> plain() |> Map.put("id", from) |> copy(document)
 
   def new_node(%{type: type} = entry, document, _ctx) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         settings = MishkaAutomation.StepType.seed(module)
 

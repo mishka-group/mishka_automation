@@ -12,7 +12,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Resources.Changes.StepTypeSwitched
-  alias MishkaAutomation.{StepTypes, StepTypeSwitch}
+  alias MishkaAutomation.{StepType, StepTypeSwitch}
   alias MishkaAutomationWeb.Builder.Library
 
   setup do
@@ -60,11 +60,11 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     assert switch.off_by_id == ctx.admin.id
     assert_receive {_event, ^ref, _measurements, %{key: "delay", off: true}}
 
-    assert StepTypes.off_keys(ctx.site.id) == ["delay"]
-    assert StepTypes.off_keys(ctx.other.id) == []
-    refute "delay" in keys(StepTypes.usable(ctx.site.id))
-    assert "delay" in keys(StepTypes.usable(ctx.other.id))
-    assert "delay" in keys(StepTypes.all())
+    assert StepType.off_keys(ctx.site.id) == ["delay"]
+    assert StepType.off_keys(ctx.other.id) == []
+    refute "delay" in keys(StepType.usable(ctx.site.id))
+    assert "delay" in keys(StepType.usable(ctx.other.id))
+    assert "delay" in keys(Plugins.all(:step_types))
 
     refute "delay" in library(%{site_id: ctx.site.id})
     refute "delay" in library(%{site_id: nil, id: fresh.id})
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
 
     assert %StepTypeSwitch{off: false, reason: "For a while"} = on
     assert on.off_by_id == ctx.admin.id
-    assert StepTypes.off_keys(ctx.site.id) == []
+    assert StepType.off_keys(ctx.site.id) == []
     assert {:ok, published} = MishkaAutomation.publish_workflow(fresh, opts(ctx))
     assert published.live_version_id
   end
@@ -113,8 +113,8 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
                tenant: ctx.site.id
              )
 
-    assert StepTypes.off_keys(ctx.other.id) == []
-    assert StepTypes.off_keys(ctx.site.id) == []
+    assert StepType.off_keys(ctx.other.id) == []
+    assert StepType.off_keys(ctx.site.id) == []
   end
 
   defp keys(modules), do: Enum.map(modules, &Plugins.values(&1).key)

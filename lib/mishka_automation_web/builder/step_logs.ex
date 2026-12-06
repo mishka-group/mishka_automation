@@ -174,7 +174,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   defp what(%{state: :running}), do: gettext("Running")
 
   defp what(%{state: :waiting, type: type}) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> waits(Plugins.values(module).kind)
       :error -> waits(nil)
     end

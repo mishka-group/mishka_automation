@@ -26,7 +26,6 @@ defmodule MishkaAutomation.Engine.Step do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Sandbox
-  alias MishkaAutomation.StepTypes
 
   @impl true
   def run(params, _context), do: params |> context() |> run_step(params)
@@ -34,7 +33,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
 
   defp run_step(context, %{type: type} = params) do
-    with {:ok, module} <- step_type(StepTypes.fetch(type), type),
+    with {:ok, module} <- step_type(Plugins.fetch(:step_types, type), type),
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
       case Sandbox.instead(module, settings, context) do
         :run -> module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context)

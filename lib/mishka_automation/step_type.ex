@@ -6,10 +6,10 @@ defmodule MishkaAutomation.StepType do
   @moduledoc """
   A kind of step a workflow can use: one Jido 3 Action plus the guarded_struct shape of its
   settings (ADR 0004), declared as a guarded_struct contract like every plugin kind
-  (`GuardedStruct.Contract`). The core ships the basic ones (`MishkaAutomation.StepTypes.Core`);
-  an extension adds its own on the `"automation:step_types"` event (`MishkaAutomation.StepTypes`).
+  (`GuardedStruct.Contract`). The core ships the basic ones; an extension adds its own on the
+  `"automation:step_types"` event (`MishkaAutomation.Plugins`, kind `:step_types`).
 
-      defmodule MyExtension.StepTypes.Ping do
+      defmodule MyExtension.StepType.Ping do
         use MishkaAutomation.StepType,
           key: "my_extension.ping",
           label: "Ping a server",
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.StepType do
           kind: :tool,
           effect: :outside,
           outcomes: ["ok"],
-          settings: MyExtension.StepTypes.Ping.Settings
+          settings: MyExtension.StepType.Ping.Settings
 
         @impl Jido.Action
         def run(%{settings: settings}, context), do: …
@@ -77,6 +77,9 @@ defmodule MishkaAutomation.StepType do
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  require Ash.Query
+  alias MishkaAutomation.Plugins
 
   @typedoc "The design's step kinds."
   @type kind :: :auto | :ai | :tool | :check | :human | :agent | :branch
@@ -221,14 +224,31 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
-  @doc "Whether `module` is a step type."
-  @spec step_type?(module()) :: boolean()
-  def step_type?(module) when is_atom(module) do
-    Code.ensure_loaded?(module) and
-      __MODULE__ in List.flatten(Keyword.get_values(module.module_info(:attributes), :behaviour))
+  @doc """
+  The step types `site_id` may add to a workflow: every one (`MishkaAutomation.Plugins.all/1`)
+  but the ones turned off there (`MishkaAutomation.StepTypeSwitch`). A live version that holds one
+  turned off keeps running. One query; `nil` (no site) is every step type.
+  """
+  @spec usable(String.t() | nil) :: [module()]
+  def usable(site_id) do
+    off = off_keys(site_id)
+    Enum.reject(Plugins.all(:step_types), &(Plugins.key(&1) in off))
   end
 
-  def step_type?(_module), do: false
+  @doc """
+  The keys of the step types turned off on `site_id`, which a new version may not hold, read as
+  the system (one query).
+  """
+  @spec off_keys(String.t() | nil) :: [String.t()]
+  def off_keys(nil), do: []
+
+  def off_keys(site_id) do
+    MishkaAutomation.StepTypeSwitch
+    |> Ash.Query.filter(off == true)
+    |> Ash.Query.select([:key])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.map(& &1.key)
+  end
 
   @doc """
   The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`.

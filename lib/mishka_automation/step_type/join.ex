@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Join do
+defmodule MishkaAutomation.StepType.Join do
   @moduledoc """
-  Waits for the steps a `MishkaAutomation.StepTypes.FanOut` or a
-  `MishkaAutomation.StepTypes.ForEach` started, then goes on as `ok`. A group whose steps run
+  Waits for the steps a `MishkaAutomation.StepType.FanOut` or a
+  `MishkaAutomation.StepType.ForEach` started, then goes on as `ok`. A group whose steps run
   together or for each item ends in one (`MishkaAutomation.Workflow.Draft.compile/1`), with the
   group's rules as its settings: when it is done (`join`, `count`), what a failed branch does
   (`on_failure`), how many branches run at once, how many items a list may have, and the group's
@@ -19,7 +19,7 @@ defmodule MishkaAutomation.StepTypes.Join do
     kind: :branch,
     effect: :none,
     outcomes: ["ok"],
-    settings: MishkaAutomation.StepTypes.Join.Settings
+    settings: MishkaAutomation.StepType.Join.Settings
 
   defmodule Settings do
     @moduledoc """

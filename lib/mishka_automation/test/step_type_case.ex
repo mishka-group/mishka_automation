@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
       defmodule MyExtension.PingTest do
         use MishkaAutomation.Test.StepTypeCase,
-          module: MyExtension.StepTypes.Ping,
+          module: MyExtension.StepType.Ping,
           output: %{"ms" => 42}
       end
 
@@ -42,12 +42,13 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Fields, Output}
 
   @doc false
   def check_names!(module) do
-    assert StepType.step_type?(module), "#{inspect(module)} uses MishkaAutomation.StepType"
+    assert MishkaAutomation.Plugins.kind?(:step_types, module),
+           "#{inspect(module)} uses MishkaAutomation.StepType"
+
     info = module.info()
     assert info.label != ""
     assert info.summary != ""

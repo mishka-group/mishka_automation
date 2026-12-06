@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Human do
+defmodule MishkaAutomation.StepType.Human do
   @moduledoc """
   What the two human step types share: the settings of a question to a person, the decision a
-  step stops on, and how its timeout is read. `MishkaAutomation.StepTypes.Approval` asks yes or
-  no; `MishkaAutomation.StepTypes.Question` asks for a form, an admin-made
+  step stops on, and how its timeout is read. `MishkaAutomation.StepType.Approval` asks yes or
+  no; `MishkaAutomation.StepType.Question` asks for a form, an admin-made
   `MishkaAutomation.Schema`.
 
   `answered_by` names who may answer, each as `user:<id>`, `role:<name>` or

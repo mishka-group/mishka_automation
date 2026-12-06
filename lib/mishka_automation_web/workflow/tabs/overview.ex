@@ -404,7 +404,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kind/1`)."
   @spec kind(String.t() | nil) :: map()
   def kind(type) do
-    case MishkaAutomation.StepTypes.fetch(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> Design.step_kind(Plugins.values(module).kind)
       :error -> Design.step_kind(:auto)
     end

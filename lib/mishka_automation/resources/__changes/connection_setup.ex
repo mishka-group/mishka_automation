@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Resources.Actions.Sign
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   @days %{"30" => 30, "90" => 90, "365" => 365}
 

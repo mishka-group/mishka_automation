@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Template.WatchSite do
 
     @doc false
     def check(%{address: url} = attrs) do
-      case MishkaAutomation.StepTypes.Net.url_setting(%{url: url}) do
+      case MishkaAutomation.StepType.Net.url_setting(%{url: url}) do
         {:ok, _checked} -> {:ok, attrs}
         {:error, error} -> {:error, %{error | field: :address}}
       end

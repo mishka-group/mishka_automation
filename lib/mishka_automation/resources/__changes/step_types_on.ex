@@ -20,14 +20,14 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
-  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.StepType
 
   @impl true
   def change(changeset, _opts, _context), do: Changeset.before_action(changeset, &refuse/1)
 
   defp refuse(changeset) do
     case Changeset.changing_attribute?(changeset, :live_version_id) do
-      true -> refuse(changeset, StepTypes.off_keys(changeset.tenant))
+      true -> refuse(changeset, StepType.off_keys(changeset.tenant))
       false -> changeset
     end
   end

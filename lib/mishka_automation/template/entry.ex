@@ -22,7 +22,6 @@ defmodule MishkaAutomation.Template.Entry do
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
 
-  alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Questions
 
@@ -195,7 +194,7 @@ defmodule MishkaAutomation.Template.Entry do
   end
 
   defp info(type) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> Plugins.values(module)
       :error -> %{kind: :auto, effect: :none}
     end

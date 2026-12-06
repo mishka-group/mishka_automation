@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Recover do
+defmodule MishkaAutomation.StepType.Recover do
   @moduledoc """
   The card a failed group's `ask` fallback stops on (`MishkaAutomation.Fallback.Ask`): a person
   answers `again` (the group runs again), `carry_on` (the run goes on, handing the failure on)
@@ -17,9 +17,9 @@ defmodule MishkaAutomation.StepTypes.Recover do
     waits: true,
     effect: :none,
     outcomes: ["again", "carry_on"],
-    settings: MishkaAutomation.StepTypes.Human
+    settings: MishkaAutomation.StepType.Human
 
-  alias MishkaAutomation.StepTypes.Human
+  alias MishkaAutomation.StepType.Human
 
   @impl Jido.Action
   def run(_params, %{resume: %{"answer" => answer} = resume})

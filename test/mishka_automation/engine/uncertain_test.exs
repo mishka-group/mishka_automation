@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Test.Plugins.KilledStepTypes do
   @moduledoc false
-  def call(%{types: types} = data),
-    do: {:reply, %{data | types: types ++ [MishkaAutomation.Engine.UncertainTest.DiesOnce]}}
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Engine.UncertainTest.DiesOnce]}}
 end
 
 defmodule MishkaAutomation.Engine.UncertainTest do
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     :ok =
       Installer.register!(
         MishkaAutomation.Test.Plugins.KilledStepTypes,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
 
     site = create_site!()

@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.FanOut do
+defmodule MishkaAutomation.StepType.FanOut do
   @moduledoc """
   Starts the steps after it side by side: every edge it has goes on at once, and a
-  `MishkaAutomation.StepTypes.Join` waits for them. A group whose steps run together compiles to
+  `MishkaAutomation.StepType.Join` waits for them. A group whose steps run together compiles to
   one (`MishkaAutomation.Workflow.Draft.compile/1`), and it is the only step type a
   `MishkaAutomation.Workflow.Definition` lets lead one outcome to several places.
 

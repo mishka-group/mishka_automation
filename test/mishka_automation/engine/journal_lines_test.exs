@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
   alias MishkaAutomation.Engine.{Journal, Lines}
   alias MishkaAutomation.RunEvent
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   @url "http://93.184.215.14/hook"
 

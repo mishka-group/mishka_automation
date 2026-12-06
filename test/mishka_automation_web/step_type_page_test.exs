@@ -41,8 +41,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Fields
-  alias MishkaAutomation.StepTypes
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -152,7 +152,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
   test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
-    {:ok, http} = StepTypes.fetch("http")
+    {:ok, http} = MishkaAutomation.Plugins.fetch(:step_types, "http")
     fields = Fields.rows(http)
 
     view |> element("[data-testid=record-tabs-form]") |> render_click()
@@ -227,11 +227,11 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-off]", "No outside calls")
     assert has_element?(view, "[data-testid=step-type-state]", "Turned off")
     assert has_element?(view, "[data-testid=step-type-header-turn_on]")
-    assert "http" in StepTypes.off_keys(ctx.site.id)
+    assert "http" in StepType.off_keys(ctx.site.id)
 
     send(view.pid, {:toast_undo, {:turn_on, ["http"]}})
     assert has_element?(view, "[data-testid=step-type-state]", "Outside action")
-    refute "http" in StepTypes.off_keys(ctx.site.id)
+    refute "http" in StepType.off_keys(ctx.site.id)
   end
 
   test "a missing step type opens as one, with no buttons and no form", ctx do

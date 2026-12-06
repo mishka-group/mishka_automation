@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.StepTypes.Caught do
+defmodule MishkaAutomation.StepType.Caught do
   @moduledoc """
   A step `MishkaAutomation.Workflow.Draft.compile/1` makes for a group with a retry or a
   fallback (ADR 0006): every failure of the group leads to it, and from it a capped loop goes back
@@ -23,7 +23,7 @@ defmodule MishkaAutomation.StepTypes.Caught do
     kind: :branch,
     effect: :none,
     outcomes: ["ok"],
-    settings: MishkaAutomation.StepTypes.Caught.Settings
+    settings: MishkaAutomation.StepType.Caught.Settings
 
   defmodule Settings do
     @moduledoc "The group a made catch step belongs to, its retries, and whether it fails the run."

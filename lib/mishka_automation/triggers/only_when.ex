@@ -8,12 +8,12 @@ defmodule MishkaAutomation.Triggers.OnlyWhen do
   a person says it, `language is "en"` or `status is not "draft"`, with a dotted path for a value
   inside another (`author.role is "editor"`). Empty means always.
 
-  It is read into one rule of the condition step (`MishkaAutomation.StepTypes.Condition`) and
+  It is read into one rule of the condition step (`MishkaAutomation.StepType.Condition`) and
   checked by it, so the comparison is the one the builder's "Choose a path" makes, and nothing is
   ever evaluated as code.
   """
 
-  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.StepType.Condition
 
   @rule ~r/^([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s+is(\s+not)?\s+"([^"]*)"$/
 

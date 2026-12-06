@@ -11,7 +11,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.StepType.Net
 
   require Ash.Query
 

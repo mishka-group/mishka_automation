@@ -81,8 +81,8 @@ or the component `<MishkaAutomationWeb.StepType.Parts.type_link key={step.type} 
 `inner_block`, the key when empty). Add `?tab=form|used|hooks` with
 `RecordPage.tab_path(Routes.step_type_path(key), %{}, "form")`. Any key opens: one no plugin brings
 is a missing step type, never an error. The page reads `MishkaAutomation.StepType.Record.of/2`; a
-step type off on a site is `MishkaAutomation.StepTypeSwitch` (`StepTypes.usable/1` for a library,
-`StepTypes.off_keys/1` for a check).
+step type off on a site is `MishkaAutomation.StepTypeSwitch` (`StepType.usable/1` for a library,
+`StepType.off_keys/1` for a check).
 
 ## The table of runs
 

@@ -23,7 +23,7 @@ defmodule MishkaAutomation.RunDraftTest do
     :ok =
       MishkaCmsCore.Test.Installer.register!(
         MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
+        MishkaAutomation.Plugins.event(:step_types)
       )
 
     MishkaAutomation.Test.Work.reset()
