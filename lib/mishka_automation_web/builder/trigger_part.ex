@@ -325,8 +325,10 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   @doc """
   The ops that remove the start whose trigger node is `id`, as one undo step: the trigger node,
   and its start group too when it holds nothing else (no step, no group inside it, no pipe).
-  Otherwise the group stays with its steps, which no start reaches any more, as the Audit says;
-  nothing else is removed. The main start is never removed. The ops go through the editor's
+  Otherwise the group stays with its steps, which no start reaches any more, as the Audit says,
+  and every pipe that joins another line into or out of the start's line goes with the trigger:
+  that line is in no start's line any more, so such a pipe would join nothing. Nothing else is
+  removed. The main start is never removed. The ops go through the editor's
   session with `params: %{"remove_start" => id}`, which `check/3` reads to let the trigger go.
   """
   @spec remove_start(map(), String.t()) :: {:ops, [map()], String.t()} | {:error, String.t()}
@@ -358,8 +360,18 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
     case alone?(document, id, group) do
       true -> [trigger_op, %{"kind" => "remove_container", "id" => group}]
-      false -> [trigger_op]
+      false -> [trigger_op | meet_ops(document, id)]
     end
+  end
+
+  # The pipes that join another line into or out of the line of the start `id`.
+  defp meet_ops(document, id) do
+    line = document |> Document.to_draft() |> Draft.lines() |> Map.get(id, MapSet.new())
+
+    for edge <- edges(document),
+        Document.meet?(edge),
+        MapSet.member?(line, field(edge, :from)) or MapSet.member?(line, field(edge, :to)),
+        do: %{"kind" => "remove_edge", "id" => field(edge, :id)}
   end
 
   defp alone?(document, id, group) do

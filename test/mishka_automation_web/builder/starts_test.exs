@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Run
-  alias MishkaAutomationWeb.Builder.{Live, Preview}
+  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.{Document, Live, Preview}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -181,12 +182,21 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     refute has_element?(view, "[data-testid=builder-remove-start]")
     assert part("trigger_2")
 
+    before = length(session().past)
     view |> element("#trigger-remove-start") |> render_click()
     view |> element("[data-testid=builder-remove-start-confirm]") |> render_click()
 
     assert is_nil(part("trigger_2"))
     assert %{label: "Refunds"} = group("back")
     assert part("refund").container == "back"
+    assert session().document.edges == []
+    assert length(session().past) == before + 1
+
+    draft = session().document |> MishkaCmsBuilder.Graph.dump() |> Document.to_draft()
+    assert {:ok, _draft} = Draft.builder(draft)
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert part("trigger_2") && match?([_meet], session().document.edges)
   end
 
   test "the canvas never removes or moves a start's trigger by hand", ctx do

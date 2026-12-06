@@ -784,6 +784,14 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
                Document.new_edge("a2", "b1", joined, %{})
     end
 
+    test "marks where it comes in, and nothing when that group is in no start's line" do
+      joined = two_lines([%{"from" => "a2", "to" => "b2", "kind" => "meet"}])
+      assert Document.marks(joined, %{}) == %{"b2_step" => ["a1 joins here"]}
+
+      no_start = %{joined | nodes: Enum.reject(joined.nodes, &(&1.id == "refund"))}
+      assert Document.marks(no_start, %{}) == %{}
+    end
+
     test "leaves only from its line's last group, in the draft's words, and a re-route too" do
       last = "A line joins another line from its last group, and b1 has other pipes onwards."
       plain = two_lines([])
