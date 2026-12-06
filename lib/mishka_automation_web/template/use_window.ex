@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   @moduledoc """
   "Use" on a card of the Templates page (#34, #108): a short window with the gervaz form of
   `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, and its
-  questions), one line for each connection the site has not made (it warns, never blocks),
+  questions), the template's usual cost when it declares one (`Parts.usual_cost/1`, #115), one line for each connection the site has not made (it warns, never blocks),
   "Create and open in the builder" and "Set up step by step".
 
   The page draws it, opens it while the address holds `use=1` and closes it when that goes. Its
@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.UseForm
   alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Template.Parts
   alias Phoenix.LiveView.JS
 
   @window "template-use-window"
@@ -57,6 +58,9 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
         }
         request_close={JS.push("use_close")}
       >
+        <div :if={@entry.usual_cost} class="mb-3">
+          <Parts.usual_cost cost={@entry.usual_cost} />
+        </div>
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p
             :for={need <- @missing}

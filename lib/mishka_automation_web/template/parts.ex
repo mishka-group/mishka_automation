@@ -34,6 +34,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
     other: "bg-[#cfcdc6]"
   }
 
+  @doc """
+  The usual cost of a template, "Usual cost: About $0.02 a run", in a soft box; nothing when the
+  template declares none.
+  """
+  attr(:cost, :string, default: nil)
+
+  def usual_cost(%{cost: cost} = assigns) when is_binary(cost) do
+    ~H"""
+    <Components.soft class="px-[11px] py-[9px] text-[12.5px] font-bold text-[#17161a]">
+      <span data-testid="template-cost">{gettext("Usual cost: %{cost}", cost: @cost)}</span>
+    </Components.soft>
+    """
+  end
+
+  def usual_cost(assigns), do: ~H""
+
   @doc "The words of the four steps of the setup, in order."
   @spec mark_names() :: [String.t()]
   def mark_names, do: [gettext("Pick"), gettext("Connect"), gettext("Fill in"), gettext("Try it")]

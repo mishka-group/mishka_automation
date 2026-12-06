@@ -24,6 +24,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   close its windows with `{:templates_window, :open | :close, id}` and to follow a run with
   `{:templates_follow, run_id}`.
 
+  The Pick step shows the template's usual cost as "Usual cost: ..." when its developer declared
+  one (`MishkaAutomation.Template`, `usual_cost`), and nothing when not.
+
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`
   """
@@ -294,6 +297,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <div class="mt-3.5 text-[10.5px] font-bold text-[#6f6d68]">{gettext("Its steps")}</div>
         <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
+        </div>
+        <div :if={@entry.usual_cost} class="mt-3.5">
+          <Parts.usual_cost cost={@entry.usual_cost} />
         </div>
         <Components.soft class="mt-3.5 px-[11px] py-[9px]">
           <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>

@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Test.Templates.Ping do
     source: "Test extension",
     icon: "bell",
     tint: :blue,
+    usual_cost: "About $0.02 a run",
     needs: [%{kind: :connection, name: "Probe API", help: "To probe.", connection_kind: "bearer"}]
 
   @impl true

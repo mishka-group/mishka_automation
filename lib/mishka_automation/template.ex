@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Template do
           source: "My extension",
           icon: "send",
           tint: :lavender,
+          usual_cost: "About $0.03 a post",
           needs: [
             %{
               kind: :connection,
@@ -36,8 +37,10 @@ defmodule MishkaAutomation.Template do
         def draft(answers), do: %{"meta" => ..., "triggers" => [...], "groups" => ..., "steps" => ...}
       end
 
-  The values are checked when the template compiles, and its text (label, summary, group, source
-  and the help of a need) is translated by `info/0` (`GuardedStruct.Contract`).
+  The values are checked when the template compiles, and its text (label, summary, group, source,
+  `usual_cost` and the help of a need) is translated by `info/0` (`GuardedStruct.Contract`).
+  `usual_cost` is optional: a short sentence a developer writes about what a run usually costs;
+  a template that leaves it out shows no cost, and a template a person saved has none.
 
   `settings` is the guarded_struct of its questions, or nil for a template that asks none. Every
   field has a default, so a card's steps are drawn from `draft/1` of the defaults. Its fields are
@@ -110,6 +113,12 @@ defmodule MishkaAutomation.Template do
       enforce: true,
       derives: "validate(enum=Atom[blue::green::lavender::peach])",
       doc: "The tint of its tile."
+
+    field :usual_cost, String.t(),
+      translate: true,
+      derives: "validate(string, not_empty, max_len=120)",
+      doc:
+        ~s[What a run usually costs, a short text its developer writes ("About $0.02 a run"). The Pick step and the Use window show it as "Usual cost: ..." when it is given, and nothing when it is not.]
 
     conditional_field :needs, any(),
       structs: true,

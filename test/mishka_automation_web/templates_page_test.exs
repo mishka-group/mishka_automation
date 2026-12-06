@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Plugins
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -211,6 +212,35 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     view |> render_hook("use_close", %{})
     assert_patch(view, @root <> "?template=call_after_approval")
+  end
+
+  test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows none",
+       ctx do
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, Plugins.event(:templates))
+
+    {view, _html} = open(ctx, "?template=test_ext.ping")
+    assert has_element?(view, "[data-testid=template-step-pick] [data-testid=template-cost]")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-step-pick] [data-testid=template-cost]",
+             "Usual cost: About $0.02 a run"
+           )
+
+    {view, _html} = open(ctx, "?template=test_ext.ping&use=1")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window] [data-testid=template-cost]",
+             "Usual cost: About $0.02 a run"
+           )
+
+    {view, html} = open(ctx, "?template=watch_site")
+    refute has_element?(view, "[data-testid=template-cost]")
+    refute html =~ "Usual cost"
+
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(view, "[data-testid=template-use-window] [data-testid=template-cost]")
   end
 
   test "choosing another card drops a try that was not kept", ctx do

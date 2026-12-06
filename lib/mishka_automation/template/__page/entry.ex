@@ -18,6 +18,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
       `setup_keys/1` names the form's keys, or nil when the keys come from the struct itself;
       `asks`, the names of the questions it asks when it asks only some of them (a saved
       template's choice), or nil for every one;
+    * `usual_cost`: the short text its developer wrote about what a run usually costs, or nil (a
+      saved template has none);
     * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
     * `manage?`: whether the person it was read for may rename, update and remove it (a saved
       template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
@@ -44,6 +46,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
     :asks,
     :trigger,
     :shape,
+    :usual_cost,
     :origin,
     needs: [],
     sample_input: %{},
@@ -74,6 +77,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
       questions: info.settings,
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
       sample_input: sample_input(module),
+      usual_cost: info.usual_cost,
       origin: {:module, module}
     }
     |> with_steps(module.draft(defaults(info.settings)))

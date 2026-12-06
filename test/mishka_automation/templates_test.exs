@@ -93,6 +93,42 @@ defmodule MishkaAutomation.TemplatesTest do
     assert [%{kind: :extension, app: :mishka_blog}] = module.info().needs
   end
 
+  test "a usual cost is a short text a template may declare, and a blank one is refused" do
+    cost_of = fn cost ->
+      Code.compile_string("""
+      defmodule MishkaAutomation.TemplatesTest.Costly do
+        use MishkaAutomation.Template,
+          key: "test.costly", label: "Costly", summary: "Costs something.", group: "Test",
+          source: "Test", icon: "send", tint: :blue#{cost}
+        def draft(_answers), do: %{}
+      end
+      """)
+    end
+
+    assert_raise CompileError, ~r/does not fit MishkaAutomation.Template/, fn ->
+      cost_of.(~s|, usual_cost: ""|)
+    end
+
+    [{costly, _binary}] = cost_of.(~s|, usual_cost: "About $0.02 a run"|)
+    assert costly.info().usual_cost == "About $0.02 a run"
+
+    [{free, _binary}] = cost_of.("")
+    assert is_nil(free.info().usual_cost)
+  end
+
+  test "an entry carries the usual cost its template declares, and a saved template has none",
+       ctx do
+    :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
+    {:ok, saved} = save(ctx, ctx.admin, %{name: "Call home"})
+
+    entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
+    costs = Map.new(entries, &{&1.key, &1.usual_cost})
+
+    assert costs["test_ext.ping"] == "About $0.02 a run"
+    assert costs["watch_site"] == nil
+    assert costs["saved." <> saved.id] == nil
+  end
+
   test "a plugin's template is listed after the core's, with its source and group", ctx do
     :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
 
