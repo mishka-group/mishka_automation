@@ -93,7 +93,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
   you" for `actor`'s own, else the person's name, in the group, icon and tint chosen when it was
-  saved ("Saved here" when no group was). It asks the questions its row `asks`
+  saved (the group translated for the reader, `MishkaAutomation.Template.group_label/1`; "Saved
+  here" when no group was). It asks the questions its row `asks`
   (`MishkaAutomation.Template.Questions.Saved`), none when it asks nothing. `opts` are `:manage?`
   and `:source_workflow`, as the struct says.
   """
@@ -106,7 +107,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
       key: "saved." <> row.id,
       name: row.name,
       description: row.description,
-      group: row.group || Template.saved_group(),
+      group: Template.group_label(row.group),
       source: saved_by(row, actor),
       icon: row.icon,
       tint: row.tint,

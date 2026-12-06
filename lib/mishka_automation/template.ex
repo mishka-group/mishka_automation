@@ -195,6 +195,15 @@ defmodule MishkaAutomation.Template do
   @spec all_group() :: String.t()
   def all_group, do: @all
 
+  @doc """
+  The group `group` of a saved template as its card shows it: the stored group (as a template
+  module wrote it) in the reader's language, so it joins the module's chip whatever the language of
+  the person who saved it; "Saved here" when none was chosen.
+  """
+  @spec group_label(String.t() | nil) :: String.t()
+  def group_label(group) when group in [nil, ""], do: saved_group()
+  def group_label(group), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", group)
+
   @doc "The group of the templates people saved."
   @spec saved_group() :: String.t()
   def saved_group, do: gettext("Saved here")

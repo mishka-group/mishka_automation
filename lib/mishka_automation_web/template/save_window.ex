@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
     text =
       gettext(~s(The template "%{name}" is saved. It is in the group "%{group}".),
         name: name,
-        group: group || Template.saved_group()
+        group: Template.group_label(group)
       )
 
     Toast.send_toast(:ok, text,

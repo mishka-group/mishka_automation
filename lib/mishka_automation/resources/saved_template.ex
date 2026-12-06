@@ -343,7 +343,8 @@ defmodule MishkaAutomation.SavedTemplate do
     attribute :group, :string do
       public? true
       constraints max_length: 40
-      description "The gallery group its card sits in; empty for \"Saved here\"."
+
+      description "The gallery group its card sits in, as the template module wrote it (shown translated); empty for \"Saved here\"."
     end
 
     attribute :sample_input, :map do
@@ -422,16 +423,18 @@ defmodule MishkaAutomation.SavedTemplate do
   @doc """
   The groups a saved template may be shown under, as `{label, value}`: "Saved here" (an empty
   value) first, then each group of the template modules (`MishkaAutomation.Plugins`, kind
-  `:templates`), read without a query.
+  `:templates`), read without a query. The label is the group in the reader's language; the value
+  is the group as the module wrote it, which is what is kept, so a reader in another language sees
+  it translated (`MishkaAutomation.Template.group_label/1`) in the same chip as the module's.
   """
   @spec group_choices() :: [{String.t(), String.t()}]
   def group_choices do
     groups =
       :templates
       |> MishkaAutomation.Plugins.all()
-      |> Enum.map(& &1.info().group)
-      |> Enum.uniq()
+      |> Enum.map(&{&1.info().group, MishkaAutomation.Plugins.values(&1).group})
+      |> Enum.uniq_by(&elem(&1, 1))
 
-    [{MishkaAutomation.Template.saved_group(), ""} | Enum.map(groups, &{&1, &1})]
+    [{MishkaAutomation.Template.saved_group(), ""} | groups]
   end
 end

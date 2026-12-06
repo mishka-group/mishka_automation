@@ -11,7 +11,7 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Template
+  alias MishkaAutomation.{Plugins, SavedTemplate, Template}
 
   @area "admin:dashboard:automation:workflow"
 
@@ -216,6 +216,25 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
       assert %{icon: "bell", tint: :green, group: "Monitoring", saved?: true} = chosen_entry
 
       assert %{count: 1} = Enum.find(Template.groups(entries), &(&1.value == "Saved here"))
+    end
+
+    test "the group is kept as the template module wrote it and translated where it is shown",
+         ctx do
+      raw = for module <- Plugins.all(:templates), do: Plugins.values(module).group
+      choices = SavedTemplate.group_choices()
+
+      assert {Template.saved_group(), ""} == hd(choices)
+      assert Enum.sort(Enum.map(tl(choices), &elem(&1, 1))) == raw |> Enum.uniq() |> Enum.sort()
+
+      {:ok, saved} = save(ctx, ctx.admin, %{name: "Grouped", group: "Monitoring"})
+      assert saved.group == "Monitoring"
+
+      entries = Template.list(%{actor: ctx.admin, site_id: ctx.site.id})
+      entry = Enum.find(entries, &(&1.key == "saved." <> saved.id))
+      assert entry.group == Gettext.dgettext(MishkaCmsCore.Gettext, "default", "Monitoring")
+
+      assert %{count: 3} = Enum.find(Template.groups(entries), &(&1.value == entry.group)),
+             "it counts in the chip of the template modules that share the group"
     end
 
     test "an icon or a tint it does not know is refused", ctx do
