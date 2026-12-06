@@ -5,13 +5,14 @@
 defmodule MishkaAutomation.RunEventTest do
   @moduledoc """
   A run's journal and each step's log are rows (`MishkaAutomation.RunEvent`): only the engine
-  writes them (`MishkaAutomation.Journal.write/3`), a viewer of the run's project reads them in the
+  writes them (`MishkaAutomation.Engine.Journal.write/3`), a viewer of the run's project reads them in the
   order they were written, a page that reconnects reads only what came after, and each line is
   broadcast on the run's topic.
   """
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{Journal, RunEvent, StepRun}
+  alias MishkaAutomation.Engine.Journal
+  alias MishkaAutomation.{RunEvent, StepRun}
 
   @workflow "admin:dashboard:automation:workflow"
 

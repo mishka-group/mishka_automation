@@ -14,7 +14,7 @@ defmodule MishkaAutomation.RunEvent do
   `"wait_opened"`, `"log"`, ...; an extension's starts with its name and a dot), `message` is the
   sentence the page shows and `meta` what else it keeps (never a secret).
 
-  Only the engine writes, through `MishkaAutomation.Journal.write/3`: the `:write` action passes
+  Only the engine writes, through `MishkaAutomation.Engine.Journal.write/3`: the `:write` action passes
   its policy only in AshOban's private context, as the engine's other writes do. Reading follows
   the run's project role (`MishkaAutomation.Resources.Fragments.RunRecordPolicies`).
 

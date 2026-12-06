@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Advance
-  alias MishkaAutomation.{Journal, StepRun}
+  alias MishkaAutomation.Engine.Journal
+  alias MishkaAutomation.StepRun
 
   @restarted [:mishka_cms, :automation_run, :restarted]
   @engine %{private: %{ash_oban?: true}}

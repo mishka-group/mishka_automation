@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.{Journal, RunEvent}
+  alias MishkaAutomation.Engine.{Journal, Lines}
+  alias MishkaAutomation.RunEvent
   alias MishkaAutomation.StepTypes.Net
 
   @url "http://93.184.215.14/hook"

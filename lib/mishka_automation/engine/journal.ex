@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Journal do
+defmodule MishkaAutomation.Engine.Journal do
   @moduledoc """
   The one writer of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`): the
   engine calls it, nothing else does.

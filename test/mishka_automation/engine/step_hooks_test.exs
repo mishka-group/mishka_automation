@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   @moduledoc """
   Plugins act before a step, after it and when it fails (`MishkaAutomation.Engine.Hooks`): one
   stops a step with its sentence, they run in priority order, and one that raises fails the step
-  with a plain sentence while the run's job goes on. `MishkaAutomation.StepHooks` lists the
+  with a plain sentence while the run's job goes on. `MishkaAutomation.Engine.Hooks` lists the
   engine's own acts and the plugins for a page.
   """
 
@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
   import MishkaAutomation.Test.Engine, only: [drain: 0]
 
-  alias MishkaAutomation.StepHooks
+  alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Test.Work
   alias MishkaCmsCore.Test.Installer
 
@@ -158,10 +158,10 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
     :ok = Installer.register!(Second, "automation:step:before_run", %{priority: 60})
     :ok = Installer.register!(First, "automation:step:before_run", %{priority: 10})
 
-    keys = "automation:step:before_run" |> StepHooks.of_event() |> Enum.map(&{&1.key, &1.own?})
+    keys = "automation:step:before_run" |> Hooks.of_event() |> Enum.map(&{&1.key, &1.own?})
 
     assert [{"automation.act_as", true}, {"automation.sandbox", true} | plugins] = keys
     assert plugins == [{inspect(First), false}, {inspect(Second), false}]
-    assert StepHooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
+    assert Hooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
   end
 end

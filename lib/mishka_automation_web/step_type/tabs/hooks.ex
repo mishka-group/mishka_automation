@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   The Hooks tab of One step type (#63): "Around every step", the four places where the engine and
   the plugins act (before the step, the step, after it, when it fails) with their number of hooks,
   and "Hooks on this step type", every hook in the order it runs. The hooks come from
-  `MishkaAutomation.StepHooks` (the engine's own acts, then the plugins mishka_installer holds on
+  `MishkaAutomation.Engine.Hooks` (the engine's own acts, then the plugins mishka_installer holds on
   each step event, by priority); the step itself is its step type. A row opens the page's hook
   drawer (`"open_hook"` with its `place` and `index`), which `places/1` and `hook/3` draw.
   """
@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.StepHooks
+  alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.StepType.Record
   alias MishkaAutomationWeb.Components
 
@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
           ),
         tone: :ok,
         runs: gettext("Before"),
-        hooks: StepHooks.of_event("automation:step:before_run")
+        hooks: Hooks.of_event("automation:step:before_run")
       },
       %{
         key: "step",
@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
         text: gettext("The output is written to the run, then every plugin here hears it."),
         tone: :ok,
         runs: gettext("After"),
-        hooks: StepHooks.of_event("automation:step:after_run")
+        hooks: Hooks.of_event("automation:step:after_run")
       },
       %{
         key: "error",
@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
           ),
         tone: :warn,
         runs: gettext("On error"),
-        hooks: StepHooks.of_event("automation:step:on_error")
+        hooks: Hooks.of_event("automation:step:on_error")
       }
     ]
   end
