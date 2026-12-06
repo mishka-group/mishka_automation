@@ -20,6 +20,13 @@ defmodule MishkaAutomation.TopicsTest do
     assert "automation:workflow:s1:destroyed" in Topics.workflows("s1")
   end
 
+  test "a site's gallery follows its saved templates and those of every site" do
+    assert Topics.templates("s1") == [
+             "automation:template:s1:changed",
+             "automation:template:changed"
+           ]
+  end
+
   test "one run's page follows the run, its step runs, its branches and its lines" do
     assert Topics.run("r1") == [
              "automation:run:r1",
@@ -36,7 +43,8 @@ defmodule MishkaAutomation.TopicsTest do
           {MishkaAutomation.Branch, "automation:branch"},
           {MishkaAutomation.RunEvent, "automation:run_event"},
           {MishkaAutomation.Wait, "automation:wait"},
-          {MishkaAutomation.Workflow, "automation:workflow"}
+          {MishkaAutomation.Workflow, "automation:workflow"},
+          {MishkaAutomation.SavedTemplate, "automation:template"}
         ] do
       assert Ash.Notifier.PubSub.Info.prefix(resource) == prefix
     end

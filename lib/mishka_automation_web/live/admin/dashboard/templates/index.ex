@@ -21,7 +21,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   (`Template.filter/3`, applied on Enter and when the field is left) work on that one list.
   Nine cards show first, then "Show {n} more of {total}", which a group or a search hides. The
   group, the search, the chosen template and the step are in the address, so a shared link opens
-  the same view; an unknown template opens the first one.
+  the same view; no template in the address opens the first one. A template in the address that is
+  not there for the person (removed, or never theirs) is not replaced by another: the page says
+  "This template is no longer there." and takes `template`, `use` and `step` out of the address, and
+  "Use" on a card checks its template first and refuses the same way, so a stale card never opens
+  the window of another template.
 
   A saved template the person may change has a menu on its card (`MishkaAutomationWeb.Template.Parts.card_menu/1`):
   "Rename and describe" opens a window (`MishkaAutomationWeb.Template.RenameWindow`), "Update from
@@ -29,9 +33,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   own action (`:rename`, `:refresh`, `:destroy`), so its policies refuse anyone else, and the card
   list is read again once, with no skeleton, so the gallery shows the change at once.
 
-  Nothing on the page moves by itself but the sandbox try: the page follows that one run's topics
-  (`MishkaAutomation.Topics.run/1`) once the panel asks (`{:templates_follow, run_id}`), and hands
-  each message to the panel, as it hands the panel's forms' messages.
+  The page follows the saved templates of the site it shows (`MishkaAutomation.Topics.templates/1`
+  through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
+  a template saved, renamed, updated or removed in another tab reads the cards again once for a
+  burst (`LivePage.soon/2`), and the chosen one is read again only when it is the one that changed.
+  The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
+  asks (`{:templates_follow, run_id}`), and the page hands each of those messages to the panel, as
+  it hands the panel's forms' messages.
 
   ## Parts
 
@@ -54,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.Template.Page.UseForm
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
@@ -87,6 +95,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> LivePage.follow(&Topics.templates/1)
       |> read_gallery()
 
     {:ok, new_socket}
@@ -99,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     new_socket =
       socket
       |> assign(params: kept, step: step(kept["step"]))
-      |> choose(kept["template"])
+      |> pick(kept["template"])
       |> use_window(kept["use"] == "1")
 
     {:noreply, new_socket}
@@ -141,11 +150,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  # The address names the template shown: read it only when it names another one.
+  defp pick(%{assigns: %{entry: %{key: key}}} = socket, key), do: socket
+  defp pick(socket, key), do: choose(socket, key)
+
+  defp choose(socket, nil),
+    do: assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
+
   defp choose(socket, key) do
     case Template.fetch(key, socket.assigns.context) do
       {:ok, entry} -> assign(socket, :entry, entry)
-      :error -> assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
+      :error -> gone(socket)
     end
+  end
+
+  defp gone(socket) do
+    socket
+    |> assign(:entry, nil)
+    |> put_flash(:error, gettext("This template is no longer there."))
+    |> patch(%{"template" => nil, "use" => nil, "step" => nil})
   end
 
   defp first(context) do
@@ -189,8 +212,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   def handle_event("more", _params, socket), do: {:noreply, assign(socket, :more, true)}
 
-  def handle_event("use", %{"template" => key}, socket),
-    do: {:noreply, patch(socket, %{"template" => key, "step" => nil, "use" => "1"})}
+  def handle_event("use", %{"template" => key}, socket) do
+    new_socket =
+      case Template.fetch(key, socket.assigns.context) do
+        {:ok, entry} ->
+          socket
+          |> assign(:entry, entry)
+          |> patch(%{"template" => key, "step" => nil, "use" => "1"})
+
+        :error ->
+          gone(socket)
+      end
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("step_by_step", _params, socket),
     do: {:noreply, patch(socket, %{"use" => nil, "step" => "1"})}
@@ -368,6 +403,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: SavedTemplate, data: %{id: id}}
+        },
+        socket
+      ) do
+    new_socket =
+      socket
+      |> LivePage.soon(&read_gallery/1)
+      |> reread_chosen("saved." <> id)
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:templates_follow, run_id}, socket) do
     case MapSet.member?(socket.assigns.followed, run_id) do
       true ->
@@ -388,6 +437,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     send_update(Setup, id: "template-setup", heard: message)
     {:noreply, socket}
   end
+
+  defp reread_chosen(%{assigns: %{entry: %{key: key}}} = socket, key),
+    do: LivePage.soon(socket, &choose_again/1)
+
+  defp reread_chosen(socket, _key), do: socket
+
+  defp choose_again(%{assigns: %{entry: %{key: key}}} = socket), do: choose(socket, key)
+  defp choose_again(socket), do: socket
 
   # What the Use window warns about follows the connection answered in it: the needs are read again
   # when the answers name another connection, once, and not on every keystroke.

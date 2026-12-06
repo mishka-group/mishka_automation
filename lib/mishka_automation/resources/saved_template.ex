@@ -40,6 +40,11 @@ defmodule MishkaAutomation.SavedTemplate do
   (`:destroy`); every one is announced on telemetry (`MishkaAutomation.Template.event/1`). The
   Templates page offers them in the card's menu to exactly those people.
 
+  Every save, change and removal is broadcast on the endpoint (`Ash.Notifier.PubSub`): a site's
+  template on `automation:template:<site>:changed`, a template of every site on
+  `automation:template:changed` (`MishkaAutomation.Topics.templates/1`), so an open gallery shows it
+  without a reload and no site hears another site's templates.
+
   The draft never holds a secret: a value under a name that reads like one (a header named
   `Authorization`, a `token`) is dropped when it is saved (`MishkaAutomation.Engine.Lines.received/1`
   decides what reads like one), and a step that signs in keeps only its connection's name, which
@@ -51,7 +56,8 @@ defmodule MishkaAutomation.SavedTemplate do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [MishkaGervaz.Resource]
+    extensions: [MishkaGervaz.Resource],
+    notifiers: [Ash.Notifier.PubSub]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -294,6 +300,18 @@ defmodule MishkaAutomation.SavedTemplate do
     end
   end
 
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:template"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, ["changed"], filter: &__MODULE__.every_site?/1
+    publish_all :update, ["changed"], filter: &__MODULE__.every_site?/1
+    publish_all :destroy, ["changed"], filter: &__MODULE__.every_site?/1
+  end
+
   attributes do
     uuid_v7_primary_key :id
 
@@ -383,6 +401,13 @@ defmodule MishkaAutomation.SavedTemplate do
       description "The project whose people may use it; empty when the site or every site may."
     end
   end
+
+  @doc """
+  Whether a notification is of a template of every site (`site_id` empty): those are announced on
+  `automation:template:changed`, the others only on their site's topic (`MishkaAutomation.Topics.templates/1`).
+  """
+  @spec every_site?(Ash.Notifier.Notification.t()) :: boolean()
+  def every_site?(%{data: %{site_id: site_id}}), do: is_nil(site_id)
 
   @doc "The icons a saved template's card may take, as `{label, value}`."
   @spec icon_choices() :: [{String.t(), String.t()}]
