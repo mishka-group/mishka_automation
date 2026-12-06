@@ -107,6 +107,19 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a trigger tile is pressed, never dragged, and says so when carried a little",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    assert has_element?(
+             view,
+             "[data-graph-entry$='trigger.schedule'][draggable=false][data-drag-tip*='first group']"
+           )
+
+    assert has_element?(view, "[data-graph-entry$='steps:delay'][draggable=true]")
+    refute has_element?(view, "[data-graph-entry$='steps:delay'][data-drag-tip]")
+  end
+
   test "Expected status codes keeps a list, whether one code or several are typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

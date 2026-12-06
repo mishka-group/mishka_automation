@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
   @doc """
   The Triggers family of the library: one tile per way a workflow starts, pressed to set it
-  (`pick: false`).
+  (`pick: false`). Carried a little, a tile says so on the canvas (`drag_tip`).
   """
   @spec entries() :: [map()]
   def entries do
@@ -99,7 +99,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
         icon: icon(type),
         svg: Icons.path(icon(type)),
         line: Design.trigger_text(%{"type" => type}),
-        pick: false
+        pick: false,
+        drag_tip:
+          gettext("A trigger is not dragged. Press it to change how the first group starts.")
       }
     end
   end
