@@ -274,6 +274,27 @@ defmodule MishkaAutomation.Triggers.FireTest do
       assert [%{outcome: :started}] = at_once(ctx.row, ~w(a))
     end
 
+    test "a run by hand over the limit waits its turn too, and starts as a run ends", ctx do
+      parallel(ctx, 1)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+      by_hand = fn -> MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx)) end
+
+      first = by_hand.()
+      second = by_hand.()
+
+      assert first.state == :queued
+      assert second.state == :held
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{trigger_id: nil}}
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(a))
+
+      MishkaAutomation.cancel_run!(first, opts(ctx))
+      Engine.drain()
+
+      second_id = second.id
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _, %{run_id: ^second_id}}
+      assert %{held: 1, cancelled: 1} = Map.take(states(ctx), [:held, :cancelled])
+    end
+
     test "held runs of a workflow that is no longer live are cancelled", ctx do
       parallel(ctx, 1)
       at_once(ctx.row, ~w(a))

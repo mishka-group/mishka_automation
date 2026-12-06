@@ -206,7 +206,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Runs a trigger starts wait their turn, oldest first. A run started by hand starts at once and counts toward the limit."
+                "More runs, from a trigger or started by hand, wait their turn and start by themselves, oldest first. Sandbox runs do not count."
               )
             end
           end

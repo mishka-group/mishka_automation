@@ -27,8 +27,9 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   `[:mishka_cms, :automation_run, :refused]` when a start is refused, with `:site_id`,
   `:workflow_id` and `:check` (`:site_switch` or `:plugin`).
 
-  How many runs of a workflow go at once is not a check here: a trigger's fire holds the run
-  (`MishkaAutomation.Resources.Actions.Fire`, `max_parallel_runs`).
+  How many runs of a workflow go at once is not a check here: a run over `max_parallel_runs` is
+  held, not refused (`MishkaAutomation.Resources.Actions.Fire`,
+  `MishkaAutomation.Resources.Changes.StartRun`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext

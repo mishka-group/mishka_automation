@@ -22,19 +22,28 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   one. Its cursor (`current_step_id`) is put on that start's entry, and `steps_total` counts the
   steps of that start's line (`MishkaAutomation.Workflow.Definition.line/2`). A start the
   definition does not have is refused.
+
+  A run a person starts outside the sandbox takes the workflow's start lock
+  (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
+  turn (`held`, `Fire.hold?/1`) when older runs wait or no slot is free, as a trigger's fire does,
+  emitting `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same
+  lock by its fire.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft, Trigger}
 
   @impl true
   def change(changeset, _opts, context) do
-    Changeset.before_action(changeset, &start(&1, context))
+    changeset
+    |> Changeset.before_action(&start(&1, context))
+    |> Changeset.after_action(&told/2)
   end
 
   defp start(changeset, context) do
@@ -61,11 +70,41 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         waiting_counts: defaults.runs.count_waiting,
         input: input
       })
+      |> held(workflow, sandbox)
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
       {:error, errors} -> Changeset.add_error(changeset, errors)
     end
   end
+
+  defp held(%{context: %{automation_trigger: %{}}} = changeset, _workflow, _sandbox),
+    do: changeset
+
+  defp held(changeset, _workflow, true), do: changeset
+
+  defp held(changeset, workflow, false) do
+    :ok = Fire.lock!(workflow)
+
+    case Fire.hold?(workflow) do
+      true -> Changeset.force_change_attribute(changeset, :state, :held)
+      false -> changeset
+    end
+  end
+
+  defp told(changeset, %{state: :held} = run) do
+    if is_nil(changeset.context[:automation_trigger]) do
+      :telemetry.execute(Fire.held_event(), %{}, %{
+        site_id: run.site_id,
+        workflow_id: run.workflow_id,
+        run_id: run.id,
+        trigger_id: nil
+      })
+    end
+
+    {:ok, run}
+  end
+
+  defp told(_changeset, run), do: {:ok, run}
 
   defp start_key(definition, changeset) do
     key =

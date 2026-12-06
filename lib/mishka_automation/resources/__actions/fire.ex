@@ -145,17 +145,26 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   """
   @spec locked(map(), (-> term())) :: term()
   def locked(workflow, fun) do
-    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
-
     [Run, Signal]
     |> Ash.transact(fn ->
-      repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [@lock_space, lock_key(workflow.id)])
+      lock!(workflow)
       fun.()
     end)
     |> case do
       {:ok, stored} -> stored
       {:error, _error} = error -> error
     end
+  end
+
+  @doc """
+  Takes the start lock of `workflow` inside the transaction already open (a run's `:start`
+  started by hand); it is released as that transaction ends.
+  """
+  @spec lock!(map()) :: :ok
+  def lock!(workflow) do
+    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+    repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [@lock_space, lock_key(workflow.id)])
+    :ok
   end
 
   defp lock_key(workflow_id), do: :erlang.phash2(workflow_id, 2_147_483_647)
@@ -247,7 +256,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     max(workflow.max_parallel_runs - going, 0)
   end
 
-  defp hold?(workflow) do
+  @doc """
+  Whether a new run of `workflow` waits its turn: older runs already wait, or no slot is free
+  (`free_slots/1`). Ask it under the start lock.
+  """
+  @spec hold?(map()) :: boolean()
+  def hold?(workflow) do
     held? =
       Run
       |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)

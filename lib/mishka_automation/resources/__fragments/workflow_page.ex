@@ -282,7 +282,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       default 5
       constraints min: 1, max: 100
-      description "Its runs at the same time; trigger runs wait their turn, a run by hand not."
+
+      description "Its runs at the same time; more runs, by a trigger or by hand, wait their turn."
     end
 
     attribute :step_retries, :integer do

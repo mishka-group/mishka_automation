@@ -83,7 +83,7 @@ One execution of one workflow version; every step run is a row written before an
 _Avoid_: execution, job, instance
 
 **Held run**:
-A run a trigger fired while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
+A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
 _Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)
 
 **Human step**:

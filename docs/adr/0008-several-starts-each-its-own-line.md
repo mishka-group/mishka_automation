@@ -26,7 +26,8 @@ line). Two fires at the same instant must both run, each run on its own.
 5. **Runs stay isolated and the per-workflow cap queues, not skips.** A fire takes the
    workflow's advisory lock and counts its free slots (`max_parallel_runs`). With none free, the
    run is `:held`. The `:run_ended` signal and a five-minute sweep release the oldest held runs.
-   The Oban queue concurrency is a separate, per-node limit.
+   A run started by hand waits the same way (owner, 2026-12-06); sandbox runs never count. The
+   Oban queue concurrency is a separate, per-node limit.
 6. **Jido stays the step runner, not the scheduler.** Jido v3's Flow has one input and joins that
    wait for all inputs, and it has no per-flow cap or queue. Durable runs keep their Jido + Oban
    shape (ADR 0004).

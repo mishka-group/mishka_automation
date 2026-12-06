@@ -232,13 +232,26 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     do:
       gettext("Level %{level}: it asks before outside actions it is unsure about.", level: level)
 
-  @doc "The toast after a run of `name` started, with the way to follow it."
+  @doc """
+  The toast after a run of `name` started, with the way to follow it; a run over the workflow's
+  parallel runs says it waits its turn.
+  """
   @spec started(Phoenix.LiveView.Socket.t(), map(), String.t()) :: Phoenix.LiveView.Socket.t()
   def started(socket, run, name) do
     text =
-      if run.sandbox,
-        do: gettext("A sandbox run of \"%{name}\" started.", name: name),
-        else: gettext("A run of \"%{name}\" started.", name: name)
+      cond do
+        run.sandbox ->
+          gettext("A sandbox run of \"%{name}\" started.", name: name)
+
+        run.state == :held ->
+          gettext(
+            "A run of \"%{name}\" waits its turn: as many runs as it may have at once are going. It starts by itself.",
+            name: name
+          )
+
+        true ->
+          gettext("A run of \"%{name}\" started.", name: name)
+      end
 
     Toast.push(socket, :ok, text,
       href: MishkaAutomationWeb.Routes.run_path(run.id),
