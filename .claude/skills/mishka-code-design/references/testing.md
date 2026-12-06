@@ -18,7 +18,9 @@ Assert on outcomes and meaning: status, counts, which records exist, error type 
 
 ## Waiting without timeouts
 
-Never use `Process.sleep`, retry or poll loops, "eventually" helpers, or a bigger `assert_receive` timeout. Make the test wait on the real event:
+A test that waits on a process by time (a sleep, a `receive … after`, a `Task.await` or `GenServer.call` with a long limit, a bigger `assert_receive` timeout) is a flaky test: on a busy machine the work takes longer than the guess, and while it waits it can hold a sandbox connection or a lock the work itself needs. Never use `Process.sleep`, retry or poll loops, "eventually" helpers or a raised timeout. Make the code announce the moment, and assert on that message:
+
+- **A record or a state that changes:** subscribe to its PubSub topic (`Phoenix.PubSub.subscribe/2`, the resource's `Ash.Notifier.PubSub` topic) before the action, then `assert_receive` the broadcast.
 
 - **A process that sets up in `handle_continue`:** call it once with any sync call. The reply comes after `handle_continue` has run. For example, call the Oban producer before sending it signals.
 - **A process that must be done:** `Process.monitor` with `assert_receive {:DOWN, …}`, or `:sys.get_state/1` as a barrier.

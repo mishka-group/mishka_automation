@@ -86,10 +86,10 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 
 Tests prove behaviour, not exact output. Each test checks what the code does: a dry run writes nothing, a re-run doesn't duplicate, one site can't see another's data, a user without permission is refused. Assert on results and meaning, not on whole strings or markup.
 
-- **No sleeps, retries, polling loops or longer timeouts.** Wait on the real thing:
+- **No sleeps, retries, polling loops or longer timeouts.** A test that waits on a process by time locks and flakes under load. Wait on the real thing:
   - a sync call to the process (a `GenServer` call returns after its `handle_continue`);
   - `Process.monitor` with `assert_receive {:DOWN, …}`;
-  - a message or telemetry event the code sends;
+  - a PubSub broadcast, message or telemetry event the code sends (add one when the code sends none);
   - running Oban jobs inline.
 
   A flaky test gets a deterministic fix, proven with `mix test <file> --repeat-until-failure 300`.
