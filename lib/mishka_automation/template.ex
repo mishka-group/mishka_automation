@@ -363,11 +363,40 @@ defmodule MishkaAutomation.Template do
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
   the site (one query for them all), or an extension that is loaded. A master on All sites has no
   site, so no connection is connected.
-  """
-  @spec needs(Entry.t(), String.t() | nil, map() | nil) :: [map()]
-  def needs(%Entry{needs: []}, _site_id, _actor), do: []
 
-  def needs(%Entry{needs: needs}, site_id, actor) do
+  `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
+  that asks which connection its steps use needs the one answered instead of the one named in its
+  saved draft (`wanted/2`); an empty answer keeps the saved one.
+  """
+  @spec needs(Entry.t(), String.t() | nil, map() | nil, map() | nil) :: [map()]
+  def needs(entry, site_id, actor, answers \\ nil) do
+    entry |> wanted(answers) |> connected(site_id, actor)
+  end
+
+  @doc """
+  What `entry` needs, with no database read: its `needs`, or for a saved template that asks which
+  connection to use and has an answer for it, the connection named by that answer on every step
+  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`).
+  """
+  @spec wanted(Entry.t(), map() | nil) :: [map()]
+  def wanted(%Entry{origin: {:saved, row}, asks: asks, needs: needs}, %{} = answers)
+      when is_list(asks) do
+    case :connection in asks and answered(answers, :connection) do
+      name when is_binary(name) and name != "" ->
+        row.draft |> Questions.put_connection(name) |> Questions.connections()
+
+      _unanswered ->
+        needs
+    end
+  end
+
+  def wanted(%Entry{needs: needs}, _answers), do: needs
+
+  defp answered(answers, key), do: Map.get(answers, key) || Map.get(answers, to_string(key))
+
+  defp connected([], _site_id, _actor), do: []
+
+  defp connected(needs, site_id, actor) do
     names = connection_names(needs, site_id, actor)
     Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names)))
   end

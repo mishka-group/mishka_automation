@@ -243,6 +243,112 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-use-window] [data-testid=template-cost]")
   end
 
+  describe "a saved template whose setup asks which connection to use" do
+    setup ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      [project] = MishkaAutomation.list_projects!(opts)
+
+      draft = %{
+        "meta" => %{"name" => "Call home"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "call",
+            "group" => "main",
+            "type" => "http",
+            "name" => "Call",
+            "settings" => %{"url" => "/ping", "connection" => "Home API"}
+          }
+        ]
+      }
+
+      workflow = create_workflow!(%{project_id: project.id, draft: draft}, opts)
+
+      {:ok, saved} =
+        MishkaAutomation.save_template(
+          %{
+            workflow_id: workflow.id,
+            name: "Home call",
+            who: :site,
+            asks: ["connection", "approver"]
+          },
+          actor: ctx.admin
+        )
+
+      MishkaAutomation.create_connection!(
+        %{
+          name: "Shop API",
+          kind: "bearer",
+          base_url: "https://shop.example.com",
+          secret: "a-long-enough-secret"
+        },
+        opts
+      )
+
+      %{key: "saved." <> saved.id}
+    end
+
+    test "the Connect step names the connection answered, not the one in the saved draft", ctx do
+      {view, _html} = open(ctx, "?template=#{ctx.key}&step=3")
+
+      assert has_element?(view, "[data-testid='template-questions']")
+
+      view
+      |> element("[data-testid=template-mark-2]")
+      |> render_click()
+
+      assert has_element?(view, "[data-testid='template-need-Home API']")
+      assert has_element?(view, "[data-testid=template-needs-warning]")
+
+      view |> element("[data-testid=template-mark-3]") |> render_click()
+
+      view
+      |> element("[data-testid=template-questions] form")
+      |> render_change(%{
+        "form" => %{"answers" => %{"connection" => "Shop API", "approver" => "role:editor"}}
+      })
+
+      view |> element("[data-testid=template-mark-2]") |> render_click()
+
+      refute has_element?(view, "[data-testid='template-need-Home API']")
+      assert has_element?(view, "[data-testid='template-need-Shop API']")
+      assert has_element?(view, "[data-testid=template-need-connected]")
+      refute has_element?(view, "[data-testid=template-needs-warning]")
+    end
+
+    test "the Use window warns about the connection answered, and about none when it is made",
+         ctx do
+      {view, _html} = open(ctx, "?template=#{ctx.key}&use=1")
+      assert has_element?(view, "[data-testid=template-use-need]", "Home API is not connected")
+
+      form = "[data-testid=template-use-window] form"
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "form" => %{
+          "name" => "Mine",
+          "answers" => %{"connection" => "Shop API", "approver" => "role:editor"}
+        }
+      })
+
+      refute has_element?(view, "[data-testid=template-use-need]")
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "form" => %{
+          "name" => "Mine",
+          "answers" => %{"connection" => "Other API", "approver" => "role:editor"}
+        }
+      })
+
+      assert has_element?(view, "[data-testid=template-use-need]", "Other API is not connected")
+      refute render(view) =~ "Home API is not connected"
+    end
+  end
+
   test "choosing another card drops a try that was not kept", ctx do
     stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     {view, _html} = open(ctx, "?template=check_addresses&step=3")

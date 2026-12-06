@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
   the template's questions, "Create and open in the builder" (a draft at level 1, no sandbox try)
-  and "Set up step by step", which closes it on the panel's first step. The window is open while
+  and "Set up step by step", which closes it on the panel's first step. A saved template that asks
+  which connection to use warns in the window about the connection answered, not the one in its
+  saved draft (`MishkaAutomation.Template.needs/4`). The window is open while
   the address holds `use=1`, so a reload or Back shows what the address says.
 
   The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
@@ -58,6 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @page MishkaAutomation.Events.templates_page()
   @first 9
   @names ~w(cat q template step use)
+  @use_form "template-use-"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -75,6 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         step: 1,
         used: false,
         use_needs: [],
+        use_answers: %{},
         renaming: nil,
         followed: MapSet.new(),
         form_round: 0,
@@ -106,7 +110,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         socket
-        |> assign(used: true, use_needs: Template.needs(entry, context[:site_id], context.actor))
+        |> assign(
+          used: true,
+          use_answers: %{},
+          use_needs: Template.needs(entry, context[:site_id], context.actor)
+        )
         |> Windows.open(UseWindow.window())
 
       false ->
@@ -371,10 +379,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  def handle_info({:template_answers, @use_form <> _round, answers} = message, socket) do
+    send_update(Setup, id: "template-setup", heard: message)
+    {:noreply, use_needs(socket, answers)}
+  end
+
   def handle_info(message, socket) do
     send_update(Setup, id: "template-setup", heard: message)
     {:noreply, socket}
   end
+
+  # What the Use window warns about follows the connection answered in it: the needs are read again
+  # when the answers name another connection, once, and not on every keystroke.
+  defp use_needs(%{assigns: %{entry: %{} = entry, context: context}} = socket, answers) do
+    names = fn answers -> entry |> Template.wanted(answers) |> Enum.map(& &1.name) end
+
+    case names.(answers) == names.(socket.assigns.use_answers) do
+      true ->
+        socket
+
+      false ->
+        needs = Template.needs(entry, context[:site_id], context.actor, answers)
+        assign(socket, use_answers: answers, use_needs: needs)
+    end
+  end
+
+  defp use_needs(socket, _answers), do: socket
 
   ## Drawing
 

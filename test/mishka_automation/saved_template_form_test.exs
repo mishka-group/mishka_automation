@@ -172,6 +172,46 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
       assert ask["settings"]["answered_by"] == ["role:publisher"]
     end
 
+    test "what it needs follows the connection answered, and the saved one when none is", ctx do
+      MishkaAutomation.create_connection!(
+        %{
+          name: "Shop API",
+          kind: "bearer",
+          base_url: "https://shop.example.com",
+          secret: "a-long-enough-secret"
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      {:ok, template} = save(ctx, ctx.admin, %{name: "Needs", asks: ["connection"]})
+
+      {:ok, entry} =
+        Template.fetch("saved." <> template.id, %{actor: ctx.admin, site_id: ctx.site.id})
+
+      named = fn answers ->
+        entry
+        |> Template.needs(ctx.site.id, ctx.admin, answers)
+        |> Enum.map(&{&1.name, &1.connected?})
+      end
+
+      assert named.(nil) == [{"Home API", false}]
+      assert named.(%{}) == [{"Home API", false}]
+      assert named.(%{"connection" => ""}) == [{"Home API", false}]
+      assert named.(%{"connection" => "Shop API"}) == [{"Shop API", true}]
+      assert named.(%{connection: "Other API"}) == [{"Other API", false}]
+    end
+
+    test "a template that does not ask for a connection needs what it was saved with", ctx do
+      {:ok, template} = save(ctx, ctx.admin, %{name: "Plain needs", asks: ["approver"]})
+
+      {:ok, entry} =
+        Template.fetch("saved." <> template.id, %{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{name: "Home API"}] =
+               Template.needs(entry, ctx.site.id, ctx.admin, %{"connection" => "Shop API"})
+    end
+
     test "an empty connection keeps the one it was saved with", ctx do
       {:ok, template} = save(ctx, ctx.admin, %{name: "Keep", asks: ["connection", "approver"]})
 

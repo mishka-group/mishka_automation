@@ -113,19 +113,18 @@ defmodule MishkaAutomationWeb.Template.Setup do
   ## What the page hands on
 
   defp heard(socket, {:template_answers, _form_id, answers}),
-    do: assign(socket, :answers, Map.merge(socket.assigns.answers, answers))
+    do: answered(socket, Map.merge(socket.assigns.answers, answers))
 
   defp heard(socket, {:form_saved, :create, %AnswersForm{answers: answers}}) do
     socket
-    |> assign(:answers, answers || %{})
+    |> answered(answers || %{})
     |> go(4)
   end
 
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     send(self(), {:templates_window, :close, @connect})
     Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
-    needs = Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
-    assign(socket, needs: needs, connecting: nil)
+    assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
   end
 
   defp heard(socket, {:form_cancelled, Connection}) do
@@ -137,6 +136,26 @@ defmodule MishkaAutomationWeb.Template.Setup do
     do: read_try(socket, id)
 
   defp heard(socket, _message), do: socket
+
+  # The answers change what the template needs when they name another connection: the needs are
+  # read again then, once, and not on every keystroke.
+  defp answered(socket, answers) do
+    wanted = fn answers ->
+      socket.assigns.entry |> Template.wanted(answers) |> Enum.map(& &1.name)
+    end
+
+    renewed = wanted.(answers) != wanted.(socket.assigns.answers)
+    new_socket = assign(socket, :answers, answers)
+
+    case renewed do
+      true -> assign(new_socket, :needs, needs(new_socket, answers))
+      false -> new_socket
+    end
+  end
+
+  defp needs(socket, answers),
+    do:
+      Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor, answers)
 
   defp read_try(socket, run_id) do
     opts = opts(socket)
