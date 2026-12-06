@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.StartFrom do
   @moduledoc """
   `MishkaAutomation.Run :start_from`, "Run again from this step" (#57): the run `run_id` names
-  must have failed. The new run takes its workflow, input and sandbox, and keeps what its steps
+  must have failed. The new run takes its workflow, input, sandbox and start (`start_key`), and keeps what its steps
   before the failed one answered (`data.steps`), so the later steps read them as before. It
   remembers the run it came from (`restarted_from_id`) and the step it begins at
   (`from_step_id`); `MishkaAutomation.Resources.Changes.StartRun` then pins it and checks the
@@ -97,6 +97,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
       workflow_id: old.workflow_id,
       input: old.input,
       sandbox: old.sandbox,
+      start_key: old.start_key,
       data: new_data,
       restarted_from_id: old.id,
       from_step_id: old.current_step_id

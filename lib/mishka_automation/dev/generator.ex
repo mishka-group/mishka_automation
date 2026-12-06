@@ -127,14 +127,22 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   A run (`MishkaAutomation.Run`, `:start`) of the workflow `workflow_id`, started by hand with no
-  input: its live version, or its draft when `draft: true` (sandbox only).
+  input, at its main start (or the start `start_key` names): its live version, or its draft when
+  `draft: true` (sandbox only).
   """
   @spec run(keyword()) :: Ash.Generator.stream_data()
   def run(opts \\ []) do
     changeset_generator(
       MishkaAutomation.Run,
       :start,
-      options(opts, workflow_id: nil, input: %{}, sandbox: false, reason: nil, draft: false)
+      options(opts,
+        workflow_id: nil,
+        input: %{},
+        sandbox: false,
+        reason: nil,
+        draft: false,
+        start_key: nil
+      )
     )
   end
 

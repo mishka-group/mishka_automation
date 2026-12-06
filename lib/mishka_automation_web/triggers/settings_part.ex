@@ -103,8 +103,8 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   end
 
   @doc """
-  How many workflows of `site_id` start by each kind in `keys`, by their first trigger (the
-  builder's row, `from_draft`, not removed), as `%{key => count}`: one read with one filtered
+  How many workflows of `site_id` start by each kind in `keys`, by their main trigger (the
+  builder's row of the main start, `from_draft` with `start_key` `"trigger"`, not removed), as `%{key => count}`: one read with one filtered
   count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
   the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
   kind with no site, is 0.
@@ -114,7 +114,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   def kind_counts(_site_id, []), do: %{}
 
   def kind_counts(site_id, keys) do
-    first = Ash.Query.filter(Trigger, from_draft == true and is_nil(removed_at))
+    main_key = MishkaAutomation.Workflow.Trigger.main_key()
+
+    first =
+      Ash.Query.filter(
+        Trigger,
+        from_draft == true and start_key == ^main_key and is_nil(removed_at)
+      )
 
     named =
       for key <- keys, {:ok, module} <- [Plugins.fetch(:trigger_types, key)], do: {key, module}

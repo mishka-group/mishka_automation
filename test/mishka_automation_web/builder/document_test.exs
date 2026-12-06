@@ -107,6 +107,44 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
   end
 
+  test "a save keeps the draft's other triggers and their start groups as they were", ctx do
+    second = %{"type" => "webhook", "key" => "refund", "group" => "back"}
+
+    draft =
+      @draft
+      |> Map.put("triggers", [%{"type" => "manual"}, second])
+      |> Map.update!(
+        "groups",
+        &(&1 ++ [%{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}])
+      )
+      |> Map.update!(
+        "steps",
+        &(&1 ++
+            [
+              %{
+                "id" => "back",
+                "group" => "back",
+                "type" => "delay",
+                "name" => "Back",
+                "settings" => %{"seconds" => 60}
+              }
+            ])
+      )
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert {:ok, %{problems: []}} = Document.save(Graph.dump(graph), ctx(ctx))
+
+    reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert [%{"type" => "manual"}, %{"key" => "refund", "group" => "back_group"}] =
+             reloaded.draft["triggers"]
+
+    assert "back_group" in Enum.map(reloaded.draft["groups"], & &1["key"])
+  end
+
   test "a pipe's route set by hand is saved with it and opens again, and a pipe without one has none",
        ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))

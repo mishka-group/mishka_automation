@@ -67,13 +67,16 @@ defmodule MishkaAutomation.TriggerTest do
       "settings" => %{"seconds" => 60}
     }
 
-  defp starts_draft(triggers) do
+  # One start runs both groups; with a second start, each group is one start's line.
+  defp starts_draft(triggers, first \\ "g", second \\ "later") do
+    pipes = if length(triggers) == 1, do: [%{"from" => first, "to" => second}], else: []
+
     %{
       "meta" => %{"name" => "Nightly check"},
       "triggers" => triggers,
-      "groups" => [%{"key" => "g", "name" => "g"}, %{"key" => "later", "name" => "later"}],
-      "steps" => [wait("wait", "g"), wait("then", "later")],
-      "pipes" => [%{"from" => "g", "to" => "later"}]
+      "groups" => [%{"key" => first, "name" => first}, %{"key" => second, "name" => second}],
+      "steps" => [wait("wait", first), wait("then", second)],
+      "pipes" => pipes
     }
   end
 
@@ -90,21 +93,26 @@ defmodule MishkaAutomation.TriggerTest do
     |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
-  test "each of the draft's triggers keeps its own row, known by the group it starts in", ctx do
+  test "each of the draft's triggers keeps its own row, known by its key", ctx do
     [main] = builder_rows(ctx)
-    assert main.start_key == "g"
+    assert main.start_key == "trigger"
 
     publish(
       ctx,
       starts_draft([
         %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
-        %{"type" => "signal", "group" => "later", "settings" => %{"name" => "billing.paid"}}
+        %{
+          "type" => "signal",
+          "key" => "paid",
+          "group" => "later",
+          "settings" => %{"name" => "billing.paid"}
+        }
       ])
     )
 
     assert [first, later] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
     assert first.id == main.id
-    assert later.from_draft and later.start_key == "later" and later.type == "signal"
+    assert later.from_draft and later.start_key == "paid" and later.type == "signal"
   end
 
   test "a start follows its trigger, and one that left the draft is removed", ctx do
@@ -112,7 +120,12 @@ defmodule MishkaAutomation.TriggerTest do
       ctx,
       starts_draft([
         %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
-        %{"type" => "signal", "group" => "later", "settings" => %{"name" => "billing.paid"}}
+        %{
+          "type" => "signal",
+          "key" => "paid",
+          "group" => "later",
+          "settings" => %{"name" => "billing.paid"}
+        }
       ])
     )
 
@@ -122,7 +135,7 @@ defmodule MishkaAutomation.TriggerTest do
       ctx,
       starts_draft([
         %{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}},
-        %{"type" => "webhook", "group" => "later"}
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
       ])
     )
 
@@ -142,11 +155,29 @@ defmodule MishkaAutomation.TriggerTest do
       ctx,
       starts_draft([
         %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
-        %{"type" => "webhook", "group" => "later"}
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
       ])
     )
 
     assert [%{removed_at: nil}, %{id: ^gone_id, removed_at: nil}] = builder_rows(ctx)
+  end
+
+  test "renaming or moving a start's group keeps its row and its webhook secret", ctx do
+    hook = %{"type" => "webhook", "key" => "paid", "group" => "later"}
+    publish(ctx, starts_draft([%{"type" => "webhook"}, hook]))
+    [main, later] = builder_rows(ctx)
+    assert is_binary(main.secret) and is_binary(later.secret)
+
+    moved =
+      starts_draft([%{"type" => "webhook"}, %{hook | "group" => "after"}], "renamed", "after")
+
+    publish(ctx, moved)
+
+    assert [%{id: main_id, secret: main_secret}, %{id: later_id, secret: later_secret}] =
+             builder_rows(ctx)
+
+    assert {main_id, main_secret} == {main.id, main.secret}
+    assert {later_id, later_secret} == {later.id, later.secret}
   end
 
   test "a trigger is added, edited, switched, removed and brought back", ctx do
@@ -252,7 +283,7 @@ defmodule MishkaAutomation.TriggerTest do
              MishkaAutomation.list_triggers(ctx.workflow.id, actor: stranger, tenant: other.id)
   end
 
-  test "the workflows by their first trigger are counted per kind in one read", ctx do
+  test "the workflows by their main trigger are counted per kind in one read", ctx do
     live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
       site: ctx.site,
       admin: ctx.admin
@@ -260,6 +291,14 @@ defmodule MishkaAutomation.TriggerTest do
 
     live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
     {:ok, _added} = add(ctx, %{type: "webhook", settings: %{}})
+
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
+      ])
+    )
 
     {counts, queries} =
       queries(fn -> SettingsPart.kind_counts(ctx.site.id, ~w(manual schedule webhook event)) end)

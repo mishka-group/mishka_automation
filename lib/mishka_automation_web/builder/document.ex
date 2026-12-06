@@ -30,11 +30,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   The draft's main trigger, the first of its `triggers`, is its own part on the canvas
   (`MishkaAutomationWeb.Builder.TriggerPart`): the node `"trigger"`, first in the first group,
-  which goes back as the draft's one trigger (`triggers`) and is never a step. Its `meta`,
-  `inputs`, `limits` and `metadata` ride in the graph's `meta` under `"draft"`, untouched, and go
-  back as they came, but for one mark: a draft the builder saved says `"placed" => true` in its
-  `metadata`. A draft without that mark whose groups all sit at the
-  stage's corner (made in code, never placed) is laid out in columns on load
+  which goes back as the draft's first trigger and is never a step. Its other triggers are not
+  drawn yet: they ride in the graph's `meta` and go back after the main one as they came, each
+  with the group it starts in. Its `meta`, `inputs`, `limits` and `metadata` ride in the graph's
+  `meta` under `"draft"`, untouched, and go back as they came, but for one mark: a draft the
+  builder saved says `"placed" => true` in its `metadata`. A draft without that mark whose groups
+  all sit at the stage's corner (made in code, never placed) is laid out in columns on load
   (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
   group or groups stacked at the corner by hand. No group is ever placed past the stage's edge,
   and a step that sits in no group goes into a group "Start".
@@ -212,7 +213,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         false -> groups
       end
 
-    plain_draft = stringified(draft)
+    plain_draft = draft |> stringified() |> rekey_triggers(rekeyed)
 
     trigger =
       plain_draft
@@ -233,9 +234,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
       containers: Enum.map(groups, &container(&1, keys)),
       nodes: [trigger | Enum.map(steps, &step_node/1)],
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
-      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
+      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata triggers))}
     }
   end
+
+  # The group each trigger starts in follows its group's key on the canvas.
+  defp rekey_triggers(%{"triggers" => [_ | _] = triggers} = draft, rekeyed),
+    do: Map.put(draft, "triggers", Enum.map(triggers, &rekey(&1, rekeyed, ["group"])))
+
+  defp rekey_triggers(draft, _rekeyed), do: draft
 
   # A pipe keeps the id it had on the canvas: a save writes the ids, in the pipes' order, into the
   # draft's `metadata` (`"pipe_ids"`). A pipe with no kept id, or one already taken, is `p<n>` by
@@ -772,7 +779,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     kept
     |> Map.merge(%{
-      "triggers" => [trigger(triggers, kept)],
+      "triggers" => [trigger(triggers, kept) | Enum.drop(list(kept, "triggers"), 1)],
       "limits" => limits(triggers, kept),
       "groups" => groups,
       "steps" => steps,

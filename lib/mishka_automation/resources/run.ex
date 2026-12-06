@@ -27,6 +27,13 @@ defmodule MishkaAutomation.Run do
   runs of a workflow that is no longer live are cancelled. A run started by hand counts toward
   the limit and is never held.
 
+  ## Starts
+
+  A workflow may have several starts, each one trigger and its line of steps. A run begins at one
+  of them (`start_key`: its trigger's, the one `:start` names, or the main one) and walks only
+  that start's line (`MishkaAutomation.Resources.Changes.StartRun`); a step reads it as
+  `trigger.start`. A run started again from a step keeps it.
+
   ## The engine
 
   Starting a run queues its `:advance` job (AshOban trigger `:advance`, queue `automation`, one
@@ -186,6 +193,12 @@ defmodule MishkaAutomation.Run do
         default false
 
         description "Runs the workflow's draft, not its live version: the builder's Preview. Sandbox only."
+      end
+
+      argument :start_key, :string do
+        constraints max_length: 40
+
+        description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
 
       validate {TenantIsolation,
@@ -449,6 +462,16 @@ defmodule MishkaAutomation.Run do
     attribute :steps_total, :integer, allow_nil?: false, default: 0, public?: true
     attribute :piece, :integer, allow_nil?: false, default: 0, public?: true
     attribute :current_step_id, :string, public?: true
+
+    attribute :start_key, :string do
+      allow_nil? false
+      public? true
+      default "trigger"
+      constraints max_length: 40
+
+      description "The key of the start it began at: its trigger's (`trigger.start` to a step); it walks that start's line."
+    end
+
     attribute :asked, :boolean, allow_nil?: false, default: false, public?: true
     attribute :error, :string, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true

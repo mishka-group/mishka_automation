@@ -7,7 +7,8 @@ defmodule MishkaAutomation.StepType.Condition do
   Chooses a path: `true` when its rules hold (all of them, or any one), `false` otherwise.
 
   A rule reads one value of the run by its path, the way the Builder offers it: `input.title`, or
-  `steps.fetch.output.status`, or `steps.fetch.output.items.0.sku` for a list item. It compares
+  `steps.fetch.output.status`, or `steps.fetch.output.items.0.sku` for a list item, or
+  `trigger.start` (the key of the start its run began at) and `trigger.type`. It compares
   the value with `Jido.Expr`, so the operators are a fixed, data-only set and nothing is evaluated.
   A rule's value comes from a form as text, so it takes the type of the value it is compared with
   (`"200"` against a status of `200`). Ordering across types (a number against text) would follow

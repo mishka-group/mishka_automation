@@ -5,9 +5,10 @@
 defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
   @moduledoc """
   As a workflow goes live (`:publish`, `:restore`), its builder rows follow its draft's triggers
-  (`starts/1`), in the same transaction: one row per start, known by `start_key`, the group the
-  trigger starts in (the main one's, when it names none, is the draft's start group,
-  `MishkaAutomation.Workflow.Draft.start_group/1`). A row is made the first time
+  (`starts/1`), in the same transaction: one row per start, known by `start_key`, the trigger's
+  own key (`MishkaAutomation.Workflow.Trigger.key/2`; the main one's is `"trigger"`), never by
+  the group it starts in, so renaming or moving that group keeps the row and its webhook secret.
+  A row is made the first time
   (`MishkaAutomation.Trigger :sync`), then its type and settings follow its trigger (`:follow`);
   its switch, secret and times stay. A trigger of a type that is not installed (a chat message
   while chat is off) hides its row, and a start that left the draft gets `removed_at`. A publish
@@ -40,17 +41,17 @@ defmodule MishkaAutomation.Resources.Changes.SyncTriggers do
   def card(_draft), do: %{"type" => "manual"}
 
   @doc """
-  Each trigger a draft keeps with the key of the group it starts in, the main one first: its own
-  `group`, or for the main one without it the draft's start group. A draft that keeps none starts
-  by hand.
+  Each trigger a draft keeps with its start's key, the main one first
+  (`MishkaAutomation.Workflow.Draft.starts/1`); a main one with no type, or a draft that keeps
+  none, starts by hand.
   """
   @spec starts(map() | nil) :: [{String.t() | nil, map()}]
-  def starts(%{"triggers" => [%{"type" => type} = main | others]} = draft) when is_binary(type) do
-    main_key = main["group"] || Draft.start_group(draft["groups"] || [])
-    [{main_key, main} | Enum.map(others, &{&1["group"], &1})]
+  def starts(draft) do
+    for start <- Draft.starts(draft || %{}), do: {start.key, typed(start.trigger)}
   end
 
-  def starts(draft), do: [{Draft.start_group((draft || %{})["groups"] || []), card(draft)}]
+  defp typed(%{"type" => type} = trigger) when is_binary(type), do: trigger
+  defp typed(_trigger), do: %{"type" => "manual"}
 
   defp sync(workflow) do
     starts = starts(workflow.draft)

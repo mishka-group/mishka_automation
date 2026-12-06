@@ -185,6 +185,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           data: %{
             "steps" => Map.merge(run_steps, cursor.steps),
             "input" => state.run.input,
+            "trigger" => state.trigger,
             "item" => cursor.value,
             "index" => cursor.index
           },

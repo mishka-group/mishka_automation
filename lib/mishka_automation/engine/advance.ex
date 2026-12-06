@@ -146,7 +146,8 @@ defmodule MishkaAutomation.Engine.Advance do
       steps: Map.new(dumped["steps"], &{&1["id"], &1}),
       edges: definition.edges,
       data: run.data,
-      current: run.current_step_id || Definition.start(definition).id,
+      trigger: Data.trigger(definition, run.start_key),
+      current: run.current_step_id || Definition.start(definition, run.start_key).id,
       started_ms: System.monotonic_time(:millisecond),
       steps_done: run.steps_done,
       asked: run.asked
@@ -172,8 +173,12 @@ defmodule MishkaAutomation.Engine.Advance do
   def own(_type, _state), do: :walk
 
   @impl Walk
-  def given(%{data: data, run: run, opts: opts}),
-    do: %{"steps" => Data.resolve(data["steps"] || %{}, opts), "input" => run.input}
+  def given(%{data: data, run: run, opts: opts} = state),
+    do: %{
+      "steps" => Data.resolve(data["steps"] || %{}, opts),
+      "input" => run.input,
+      "trigger" => state.trigger
+    }
 
   @impl Walk
   def place(%{run: run}), do: %{scope: run.id, branch_id: nil}

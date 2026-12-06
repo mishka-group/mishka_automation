@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   @moduledoc """
   A run a trigger starts (`MishkaAutomation.Resources.Actions.Fire`) says what started it: the trigger's
-  type's `started_by` and the trigger's title, which `MishkaAutomation.start_run` is handed in its
-  `automation_trigger` context. It runs after the action's own changes, so it wins over `:start`'s
+  type's `started_by`, the trigger's title and the key of the start it fires (`start_key`, the
+  row's own; none for a row added on the Triggers tab, which starts the main line), which
+  `MishkaAutomation.start_run` is handed in its `automation_trigger` context. It runs after the action's own changes, so it wins over `:start`'s
   "a person", and before the checks before a start, which then treat it as a trigger's start. A
   fire over the workflow's `max_parallel_runs` (`hold: true`) makes the run `held`.
   """
@@ -22,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
         Changeset.force_change_attributes(changeset, %{
           started_by_kind: kind,
           started_by_label: label && String.slice(label, 0, 120),
+          start_key: given[:start_key] || MishkaAutomation.Workflow.Trigger.main_key(),
           state: state(given)
         })
 

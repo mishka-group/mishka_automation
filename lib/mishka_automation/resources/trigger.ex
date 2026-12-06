@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Trigger do
   The draft's `triggers` are designed in the builder; the first is the main start. Each time the
   workflow goes live (`:publish`, `:restore`), each one is copied onto its own row with
   `from_draft: true` (`MishkaAutomation.Resources.Changes.SyncTriggers`), known by `start_key`, the
-  group it starts in: made the first time, then its type and settings follow the draft, while its
+  trigger's own key (the main one's is `"trigger"`), so moving or renaming the group it starts in
+  keeps the row and its secret: made the first time, then its type and settings follow the draft, while its
   switch, its secret and when it last fired stay; a start that left the draft gets `removed_at`.
   The Triggers tab edits those rows only through the builder; it can switch them off. Every other
   row is added on the Triggers tab, has no `start_key`, and is never touched by a publish. A draft that
@@ -390,9 +391,9 @@ defmodule MishkaAutomation.Trigger do
 
     attribute :start_key, :string do
       public? true
-      constraints max_length: 80
+      constraints max_length: 40
 
-      description "The group a draft's trigger starts in; the row follows that trigger. Empty on a row added on the Triggers tab."
+      description "The key of the draft's trigger the row follows (`trigger` for the main one); a run it fires starts there. Empty on a row added on the Triggers tab, whose runs start at the main one."
     end
 
     attribute :secret, :string do
@@ -431,7 +432,7 @@ defmodule MishkaAutomation.Trigger do
   identities do
     identity :one_per_start, [:workflow_id, :start_key] do
       where expr(from_draft == true)
-      message dgettext_noop("errors", "Two of the workflow's triggers start in one group.")
+      message dgettext_noop("errors", "Two of the workflow's triggers have one key.")
     end
   end
 end

@@ -31,7 +31,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   events arriving at the same instant count the slots one after the other.
 
   Then it starts the run with `MishkaAutomation.start_run` only, as that person, with what the
-  trigger's type says started it (`started_by/0`) and the trigger's title; the run's own checks
+  trigger's type says started it (`started_by/0`), the trigger's title and its `start_key`, so the
+  run begins at that start's entry and walks its line (a row added on the Triggers tab starts the
+  main one); the run's own checks
   (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins such as a budget) and the
   workflow's input shape still hold, and their sentence is the signal's note (`failed`).
 
@@ -278,6 +280,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         automation_trigger: %{
           started_by: started_by(module, given),
           label: trigger.title,
+          start_key: trigger.start_key,
           hold: given[:hold] == true
         }
       }

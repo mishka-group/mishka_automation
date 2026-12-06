@@ -16,6 +16,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   acts outside. Before anything is written, the checks before a
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence.
+
+  A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
+  the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
+  one. Its cursor (`current_step_id`) is put on that start's entry, and `steps_total` counts the
+  steps of that start's line (`MishkaAutomation.Workflow.Definition.line/2`). A start the
+  definition does not have is refused.
   """
 
   use Ash.Resource.Change
@@ -24,7 +30,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   alias Ash.Changeset
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Workflow.{Definition, Draft, Trigger}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -41,13 +47,16 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
          defaults = Defaults.get(workflow.site_id),
+         {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
         definition: snapshot(version_id, definition),
         level_at_start: workflow.level,
-        steps_total: length(definition.steps),
+        start_key: key,
+        current_step_id: entry.id,
+        steps_total: definition |> Definition.line(key) |> MapSet.size(),
         deadline_at: deadline(workflow.max_run_seconds, defaults),
         waiting_counts: defaults.runs.count_waiting,
         input: input
@@ -55,6 +64,17 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
       {:error, errors} -> Changeset.add_error(changeset, errors)
+    end
+  end
+
+  defp start_key(definition, changeset) do
+    key =
+      Changeset.get_argument(changeset, :start_key) ||
+        Changeset.get_attribute(changeset, :start_key) || Trigger.main_key()
+
+    case Definition.start(definition, key) do
+      %{} = entry -> {:ok, key, entry}
+      nil -> {:error, :start_key, gettext("This workflow has no start %{key}.", key: key)}
     end
   end
 

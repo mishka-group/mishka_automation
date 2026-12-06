@@ -611,6 +611,7 @@ defmodule MishkaAutomation.Engine.Branches do
       steps: Map.new(dumped["steps"], &{&1["id"], &1}),
       edges: definition.edges,
       data: branch.data,
+      trigger: Data.trigger(definition, run.start_key),
       current: branch.current_step_id,
       steps_done: branch.steps_done,
       started_ms: System.monotonic_time(:millisecond),
@@ -649,6 +650,7 @@ defmodule MishkaAutomation.Engine.Branches do
     %{
       "steps" => Data.resolve(steps, state.opts),
       "input" => run.input,
+      "trigger" => state.trigger,
       "item" => branch.item && branch.item["value"],
       "index" => branch.index
     }
