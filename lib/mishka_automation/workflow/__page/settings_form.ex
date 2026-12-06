@@ -202,7 +202,13 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Runs at the same time, at most") end
-            description fn -> dgettext("mishka_gervaz", "More runs wait in a queue.") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Runs a trigger starts wait their turn, oldest first. A run started by hand starts at once and counts toward the limit."
+              )
+            end
           end
         end
 

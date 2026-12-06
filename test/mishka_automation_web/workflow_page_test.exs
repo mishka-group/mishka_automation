@@ -490,6 +490,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "There is nothing to discard."
     end
 
+    test "the parallel-runs help says a run started by hand is never held", ctx do
+      view = settings(ctx.conn, live!(ctx))
+      field = "[id^=workflow-settings][id$=-field-max_parallel_runs]"
+
+      assert has_element?(view, field, "Runs a trigger starts wait their turn, oldest first.")
+      assert has_element?(view, field, "A run started by hand starts at once")
+      refute has_element?(view, field, "wait in a queue")
+    end
+
     test "a tab change while the settings hold changes asks first", ctx do
       workflow = live!(ctx)
       view = settings(ctx.conn, workflow)
