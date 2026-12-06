@@ -292,7 +292,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   defp changed?(_workflow, nil), do: true
 
   defp changed?(workflow, %Version{definition: stored}) do
-    case Draft.definition(workflow.draft, workflow.site_id) do
+    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
       {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition) != stored
       {:error, _problems} -> true
     end
