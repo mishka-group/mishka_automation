@@ -25,6 +25,10 @@ defmodule MishkaAutomation.Test.PluginCase do
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
+    * `:step_families`: `member?/1` answers a boolean for every registered step type.
+    * `:pipe_kinds`: `offered?/2` answers a boolean and `badge/2` text or nil for a pipe forwards
+      and back, with and without outcomes; where it is offered, `apply/3` answers `{:ok, fields}`
+      or `{:error, sentence}`, and `outcomes/1` (when given) is text.
     * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
     * `:connection_kinds`: a kind that sends answers `headers/2` with header names and values,
@@ -128,6 +132,30 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     assert is_binary(fall.entry)
     registered!(fall.steps)
+  end
+
+  def check!(:step_families, plugin) do
+    for module <- StepTypes.all(),
+        do: assert(is_boolean(plugin.member?(MishkaAutomation.StepType.info(module))))
+  end
+
+  def check!(:pipe_kinds, plugin) do
+    for back? <- [false, true],
+        outcomes <- [[], ["ok", "error"]],
+        pipe <- [%{}, %{"on" => "ok", "condition" => nil, "max_visits" => 3}] do
+      ctx = %{back?: back?, outcomes: outcomes, failures: ["error"], labels: %{}, step_ids: []}
+
+      assert is_boolean(plugin.offered?(pipe, ctx))
+      assert match?(nil, plugin.badge(pipe, ctx)) or is_binary(plugin.badge(pipe, ctx))
+
+      if plugin.offered?(pipe, ctx) do
+        assert {result, _detail} = plugin.apply(pipe, %{}, ctx)
+        assert result in [:ok, :error]
+      end
+
+      if function_exported?(plugin, :outcomes, 1),
+        do: assert(Enum.all?(plugin.outcomes(ctx), &is_binary/1))
+    end
   end
 
   def check!(:card_classes, plugin) do
