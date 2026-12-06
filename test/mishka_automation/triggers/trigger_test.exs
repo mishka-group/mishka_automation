@@ -15,6 +15,7 @@ defmodule MishkaAutomation.TriggerTest do
   alias MishkaAutomation.Test.Factory, as: Setup
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.{Defaults, Secret}
+  alias MishkaAutomationWeb.Triggers.SettingsPart
   alias MishkaCmsCore.Settings
 
   setup do
@@ -182,7 +183,7 @@ defmodule MishkaAutomation.TriggerTest do
 
     counts =
       try do
-        MishkaAutomation.Triggers.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
+        SettingsPart.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
       after
         :telemetry.detach(handler)
       end
@@ -191,6 +192,6 @@ defmodule MishkaAutomation.TriggerTest do
     assert_received {:query, "mishka_automation_triggers"}
     refute_received {:query, _source}
 
-    assert MishkaAutomation.Triggers.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
+    assert SettingsPart.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
   end
 end

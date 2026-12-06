@@ -32,8 +32,8 @@ defmodule MishkaAutomation.TriggerType do
   The values are checked when the type compiles, and its text is translated by `info/0`
   (`GuardedStruct.Contract`).
 
-  Such a type fires a trigger of its own through `MishkaAutomation.Triggers.fire/2` (or the named
-  signals of `MishkaAutomation.Triggers.signal/4`); a run it starts goes through
+  Such a type fires a trigger of its own through `MishkaAutomation.fire_trigger/3` (or the named
+  signals of `MishkaAutomation.signal/4`); a run it starts goes through
   `MishkaAutomation.start_run` with its `started_by`, so the checks before a start, the site
   switch and the "already running" rule hold for it as for the core's.
 

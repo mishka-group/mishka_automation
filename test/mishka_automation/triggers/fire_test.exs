@@ -14,10 +14,13 @@ defmodule MishkaAutomation.Triggers.FireTest do
   # The settings cache, the compiled events and the job queue are every test's.
   use MishkaAutomation.DataCase, async: false
 
-  alias MishkaAutomation.{Run, Signal, Trigger, Triggers}
+  alias MishkaAutomation.{Run, Signal, Trigger}
 
+  alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.Factory, as: Setup
+  alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Settings
 
   @engine %{private: %{ash_oban?: true}}
@@ -30,6 +33,9 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
     Map.put(ctx, :row, row)
   end
+
+  defp fire(row, given),
+    do: MishkaAutomation.fire_trigger(row, given, tenant: row.site_id, context: @engine)
 
   defp runs(ctx), do: MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
 
@@ -58,7 +64,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   defp tick, do: AshOban.Test.schedule_and_run_triggers({Trigger, :tick})
 
   test "a schedule whose time came starts one run, says so, and moves on", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.fired_event()])
+    ref = :telemetry_test.attach_event_handlers(self(), [Fire.fired_event()])
     due(ctx.row, 5)
 
     tick()
@@ -133,22 +139,22 @@ defmodule MishkaAutomation.Triggers.FireTest do
   test "nothing starts while the site's Automation or the trigger is off; a repeat is dropped",
        ctx do
     Settings.put(Switch.keys().on, false, site_id: ctx.site.id)
-    {:ok, off} = Triggers.fire(ctx.row, %{event_id: "a"})
+    {:ok, off} = fire(ctx.row, %{event_id: "a"})
     assert off.outcome == :skipped and off.note =~ "switched off"
 
     Settings.put(Switch.keys().on, true, site_id: ctx.site.id)
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "a"})
 
     cancel_all(ctx)
-    assert {:ok, %{outcome: :repeated}} = Triggers.fire(ctx.row, %{event_id: "a"})
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "b"})
-    assert {:ok, %{outcome: :already_running}} = Triggers.fire(ctx.row, %{event_id: "c"})
+    assert {:ok, %{outcome: :repeated}} = fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "b"})
+    assert {:ok, %{outcome: :already_running}} = fire(ctx.row, %{event_id: "c"})
 
     switched =
       MishkaAutomation.switch_trigger!(ctx.row, false, actor: ctx.admin, tenant: ctx.site.id)
 
     assert {:ok, %{outcome: :skipped, note: "The trigger is off."}} =
-             Triggers.fire(switched, %{event_id: "d"})
+             fire(switched, %{event_id: "d"})
 
     assert length(runs(ctx)) == 2
   end
@@ -156,7 +162,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   test "two events of one workflow arriving at once start one run", ctx do
     fired =
       for event_id <- ~w(x y z) do
-        Task.async(fn -> Triggers.fire(ctx.row, %{event_id: event_id}) end)
+        Task.async(fn -> fire(ctx.row, %{event_id: event_id}) end)
       end
       |> Task.await_many()
       |> Enum.map(fn {:ok, signal} -> signal.outcome end)
@@ -168,9 +174,9 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "a site's starts a minute hold a busy workflow", ctx do
     Settings.put(MishkaAutomation.Triggers.Defaults.key("per_minute"), 1, site_id: ctx.site.id)
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "a"})
     cancel_all(ctx)
-    assert {:ok, %{outcome: :skipped, note: note}} = Triggers.fire(ctx.row, %{event_id: "b"})
+    assert {:ok, %{outcome: :skipped, note: note}} = fire(ctx.row, %{event_id: "b"})
     assert note =~ "starts a minute"
   end
 
@@ -196,10 +202,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
       )
 
     post = %{id: Ash.UUID.generate(), site_id: ctx.site.id, language: "de", title: "Hallo"}
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 0
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 0
 
     post = %{post | language: "en"}
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 1
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 1
     Oban.drain_queue(queue: :automation)
 
     assert [run] = runs(ctx)
@@ -209,7 +215,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   end
 
   test "a CMS event no trigger takes is told, not stored as a signal", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.unmatched_event()])
+    ref = :telemetry_test.attach_event_handlers(self(), [Fire.unmatched_event()])
     site_id = ctx.site.id
     post = %{id: Ash.UUID.generate(), site_id: site_id, language: "de", title: "Hallo"}
 
@@ -219,7 +225,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
     log =
       ExUnit.CaptureLog.capture_log([level: :debug], fn ->
-        assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+        assert Events.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
       end)
 
     assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 0},
@@ -242,10 +248,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
         tenant: site_id
       )
 
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
     assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 1}, _meta}
 
-    assert Triggers.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
+    assert Events.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
              site_id: site_id
            }) == 1
 
@@ -311,7 +317,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
       )
 
     assert {:ok, %Signal{outcome: :started, source: "test", sandbox: true, run_id: run_id}} =
-             Triggers.test(trigger, ctx.admin)
+             MishkaAutomation.test_trigger(trigger, actor: ctx.admin, tenant: ctx.site.id)
 
     run = Ash.get!(Run, run_id, actor: ctx.admin, tenant: ctx.site.id)
     assert run.sandbox and run.workflow_id == draft.id
@@ -323,7 +329,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "a payload keeps no secret and no long text" do
     cut =
-      Triggers.cut(%{
+      StoreSignal.cut(%{
         "token" => "abc",
         "nested" => %{"password" => "x"},
         "text" => String.duplicate("a", 500)

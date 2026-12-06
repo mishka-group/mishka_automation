@@ -29,7 +29,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Topics, Trigger, Triggers}
+  alias MishkaAutomation.Resources.Changes.SyncTriggers
+  alias MishkaAutomation.{Topics, Trigger}
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
@@ -217,7 +218,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
     case find(socket, id) do
       %Trigger{} = trigger ->
-        trigger |> Triggers.test(socket.assigns.context.actor) |> tested(workflow)
+        trigger
+        |> MishkaAutomation.test_trigger(
+          actor: socket.assigns.context.actor,
+          tenant: trigger.site_id
+        )
+        |> tested(workflow)
 
       nil ->
         :ok
@@ -283,7 +289,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual" and &1.on))
 
   defp draft_card(workflow) do
-    card = Triggers.card(workflow.draft)
+    card = SyncTriggers.card(workflow.draft)
     module = Words.module(card["type"])
     info = module.info()
 
@@ -294,13 +300,22 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     }
   end
 
+  defp card_changed?(_draft, nil), do: false
+
+  defp card_changed?(draft, row) do
+    card = SyncTriggers.card(draft)
+
+    card["type"] != row.type or
+      Map.reject(card["settings"] || %{}, fn {_key, value} -> is_nil(value) end) !=
+        Map.take(row.settings, Map.keys(card["settings"] || %{}))
+  end
+
   @impl true
   def render(assigns) do
     assigns =
       assign(assigns,
         builder: builder_row(assigns.triggers || []),
-        changed?:
-          Triggers.card_changed?(assigns.record.draft, builder_row(assigns.triggers || []))
+        changed?: card_changed?(assigns.record.draft, builder_row(assigns.triggers || []))
       )
 
     ~H"""

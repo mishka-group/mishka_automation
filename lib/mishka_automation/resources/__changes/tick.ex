@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.Tick do
   @moduledoc """
   A schedule's time came (`MishkaAutomation.Trigger :tick`). On time (less than 90 seconds late) it
-  fires once (`MishkaAutomation.Triggers.fire/2`) and its next time is the next one from now. A
+  fires once (`MishkaAutomation.fire_trigger/3`) and its next time is the next one from now. A
   time the server missed follows the trigger's rule (`missed`):
 
     * `once`: it fires once now, and its next time is the next one from now;
@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Plugins
 
+  @engine %{private: %{ash_oban?: true}}
   @late 90
 
   @impl true
@@ -33,7 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
 
   defp tick(changeset) do
     trigger = changeset.data
-    {:ok, module} = Triggers.type(trigger.type)
+    {:ok, module} = Plugins.fetch(:trigger_types, trigger.type)
     now = DateTime.utc_now()
     due = trigger.next_at || now
 
@@ -49,7 +50,8 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
         true ->
           id = "#{trigger.id}:#{DateTime.to_iso8601(due)}"
           payload = %{"scheduled_for" => DateTime.to_iso8601(due)}
-          Triggers.fire(trigger, %{source: module.info().source, event_id: id, payload: payload})
+          given = %{source: module.info().source, event_id: id, payload: payload}
+          MishkaAutomation.fire_trigger(trigger, given, tenant: trigger.site_id, context: @engine)
 
         false ->
           nil

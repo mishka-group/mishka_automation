@@ -167,10 +167,14 @@ defmodule MishkaAutomation do
       define :switch_trigger, action: :switch, args: [:on]
       define :remove_trigger, action: :remove
       define :bring_back_trigger, action: :bring_back
+      define :fire_trigger, action: :fire, args: [:trigger]
+      define :test_trigger, action: :test, args: [:trigger]
+      define :signal_triggers, action: :signal, args: [:name]
     end
 
     resource MishkaAutomation.Signal do
       define :signal_log, action: :log
+      define :store_refused_signal, action: :refused
     end
 
     resource MishkaAutomation.Triggers.TriggerForm
@@ -186,9 +190,12 @@ defmodule MishkaAutomation do
   end
 
   @doc """
-  Sends the named signal `name` on `site_id`: every trigger of the site that listens on it starts
-  its workflow (`MishkaAutomation.Triggers.signal/4`). Answers how many triggers were queued.
+  Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
+  `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow (the Trigger's
+  `:signal` action, `MishkaAutomation.Resources.Actions.SignalTriggers`). For another extension or
+  a step. Answers how many triggers were queued.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
-  defdelegate signal(site_id, name, payload \\ %{}, opts \\ []), to: MishkaAutomation.Triggers
+  defdelegate signal(site_id, name, payload \\ %{}, opts \\ []),
+    to: MishkaAutomation.Resources.Actions.SignalTriggers
 end

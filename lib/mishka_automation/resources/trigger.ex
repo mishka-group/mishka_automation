@@ -24,21 +24,25 @@ defmodule MishkaAutomation.Trigger do
     * `schedule`: every minute AshOban's `:tick` scheduler reads, over every site at once
       (`:engine_read`), the rows whose `next_at` has come, and each job fires its row once
       (`MishkaAutomation.Resources.Changes.Tick`), then moves `next_at` on.
-    * `event`: a listener of the CMS event (`MishkaAutomation.Triggers.heard/3`) queues the
-      `:hear` job of each row of the site that listens on it, with the event's id and data.
+    * `event`: a listener of the CMS event (`MishkaAutomation.Triggers.Events.heard/3`) runs
+      `:signal`, which queues the `:hear` job of each row of the site that listens on it, with the
+      event's id and data.
     * `webhook`: `MishkaAutomationWeb.WebhookController` checks the call and fires the row.
-    * `signal`: `MishkaAutomation.Triggers.signal/4` queues `:hear` on each row with that name.
+    * `signal`: `MishkaAutomation.signal/4` runs `:signal`, which queues `:hear` on each row with
+      that name (`MishkaAutomation.Resources.Actions.SignalTriggers`).
 
-  Each one fires through `MishkaAutomation.Triggers.fire/2`, which starts the run with
-  `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`.
+  Each one fires through `:fire` (`MishkaAutomation.Resources.Actions.Fire`), which starts the
+  run with `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`. `:test`
+  sends a sandbox run as the person on the Triggers tab.
 
   ## Who may do what
 
   The workflow area opens it; reading needs the `viewer` role in the workflow's project, and
   adding, changing, switching and removing need `publisher`, since a trigger acts on the live
   workflow (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all
-  of Automation hold every role. `:tick`, `:hear`, `:sync` and `:fired` are the engine's: only
-  AshOban's private context passes them.
+  of Automation hold every role. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`, `:fire` and
+  `:signal` are the engine's: only AshOban's private context passes them. `:test` needs the
+  workflow area; the run it starts holds the person's own rights.
 
   A webhook's secret is kept sealed (`MishkaAutomation.Triggers.Secret`) in `secret`, which no page
   reads; its first eight characters are `secret_hint`. `:add` hands the whole secret back once, in
@@ -57,7 +61,7 @@ defmodule MishkaAutomation.Trigger do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.{Actions, Changes}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
@@ -230,6 +234,32 @@ defmodule MishkaAutomation.Trigger do
       description "The engine keeps when a trigger last fired and when it fires next."
       accept [:last_fired_at, :next_at]
     end
+
+    action :fire, :struct do
+      description "Fires a trigger with what arrived: the checks, the start and the stored signal, under the workflow's lock."
+      constraints instance_of: MishkaAutomation.Signal
+      argument :trigger, :struct, allow_nil?: false, constraints: [instance_of: __MODULE__]
+      argument :source, :string, constraints: [max_length: 40]
+      argument :event_id, :string, constraints: [max_length: 200]
+      argument :payload, :map
+      run Actions.Fire
+    end
+
+    action :test, :struct do
+      description "Sends a test of a trigger as the actor: a sandbox run of its workflow, stored as a test signal."
+      constraints instance_of: MishkaAutomation.Signal
+      argument :trigger, :struct, allow_nil?: false, constraints: [instance_of: __MODULE__]
+      run Actions.Fire
+    end
+
+    action :signal, :integer do
+      description "Queues `:hear` on every trigger of the site listening on a named signal or a CMS event; answers how many."
+      argument :type, :string, default: "signal", constraints: [match: ~r/^(signal|event)$/]
+      argument :name, :string, allow_nil?: false
+      argument :payload, :map, allow_nil?: false, default: %{}
+      argument :event_id, :string, constraints: [max_length: 200]
+      run Actions.SignalTriggers
+    end
   end
 
   policies do
@@ -237,11 +267,24 @@ defmodule MishkaAutomation.Trigger do
       authorize_if always()
     end
 
-    bypass [action([:tick, :hear, :sync, :follow, :fired]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:tick, :hear, :sync, :follow, :fired, :fire, :signal]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :listening, :tick, :hear, :sync, :follow, :fired]) do
+    policy action([
+             :engine_read,
+             :listening,
+             :tick,
+             :hear,
+             :sync,
+             :follow,
+             :fired,
+             :fire,
+             :signal
+           ]) do
       forbid_if always()
     end
 

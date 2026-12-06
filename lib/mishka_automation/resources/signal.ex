@@ -20,9 +20,11 @@ defmodule MishkaAutomation.Signal do
   | `refused` | refused: the call was not signed right | rose |
   | `failed` | the run could not start | rose |
 
-  Only the engine stores a signal (`MishkaAutomation.Triggers.fire/2`, `:store`, which passes its
-  policy in AshOban's private context only). The Settings page's Triggers part reads them: its
-  settings area, or all of Automation, opens them, a site user only its own site's.
+  Only the engine stores a signal: `:store` (`MishkaAutomation.Resources.Actions.Fire`) and
+  `:refused` (a webhook call refused for its signature), which pass their policy in AshOban's
+  private context only and keep what arrived cut down
+  (`MishkaAutomation.Resources.Changes.StoreSignal`). The Settings page's Triggers part reads
+  them: its settings area, or all of Automation, opens them, a site user only its own site's.
 
   Every signal is broadcast on `automation:signal:<site_id>:created` (`MishkaAutomation.Topics.signals/1`).
   They are kept for the site's days (`MishkaAutomation.Triggers.Defaults`, `signal_days`) and
@@ -80,6 +82,15 @@ defmodule MishkaAutomation.Signal do
         :workflow_id,
         :run_id
       ]
+
+      change MishkaAutomation.Resources.Changes.StoreSignal
+    end
+
+    create :refused do
+      description "The engine stores a webhook call refused for its signature, before any run."
+      accept [:source, :kind, :event_id, :note, :payload, :trigger_id, :workflow_id]
+      change set_attribute(:outcome, :refused)
+      change MishkaAutomation.Resources.Changes.StoreSignal
     end
 
     read :log do
@@ -99,11 +110,11 @@ defmodule MishkaAutomation.Signal do
   end
 
   policies do
-    bypass [action(:store), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:store, :refused]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action(:store) do
+    policy action([:store, :refused]) do
       forbid_if always()
     end
 

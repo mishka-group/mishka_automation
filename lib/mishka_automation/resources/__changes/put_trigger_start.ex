@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   @moduledoc """
-  A run a trigger starts (`MishkaAutomation.Triggers.fire/2`) says what started it: the trigger's
+  A run a trigger starts (`MishkaAutomation.Resources.Actions.Fire`) says what started it: the trigger's
   type's `started_by` and the trigger's title, which `MishkaAutomation.start_run` is handed in its
   `automation_trigger` context. It runs after the action's own changes, so it wins over `:start`'s
   "a person", and before the checks before a start, which then treat it as a trigger's start

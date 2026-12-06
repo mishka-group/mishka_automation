@@ -36,7 +36,7 @@ defmodule MishkaAutomation.MixProject do
             MishkaAutomation.Plugins,
             MishkaAutomation.Provision,
             MishkaAutomation.Topics,
-            MishkaAutomation.Triggers,
+            MishkaAutomation.Triggers.Events,
             MishkaAutomation.Branch,
             MishkaAutomation.Connection,
             MishkaAutomation.DurableRecord,

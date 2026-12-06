@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
     * **Kinds**: a tile for each installed trigger type with how many workflows start that way
       (their builder trigger, `from_draft`), counted per kind in one read
-      (`MishkaAutomation.Triggers.kind_counts/2`); a tile opens a drawer with what it is, an
+      (`kind_counts/2`); a tile opens a drawer with what it is, an
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
       "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Signal, Topics}
+  alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes}
@@ -97,9 +97,43 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     site_id = site(socket)
 
     kinds = Words.kinds()
-    counts = MishkaAutomation.Triggers.kind_counts(site_id, Enum.map(kinds, & &1.key))
+    counts = kind_counts(site_id, Enum.map(kinds, & &1.key))
 
     assign(socket, :kinds, Enum.map(kinds, &Map.put(&1, :count, counts[&1.key])))
+  end
+
+  @doc """
+  How many workflows of `site_id` start by each kind in `keys`, by their first trigger (the
+  builder's row, `from_draft`, not removed), as `%{key => count}`: one read with one filtered
+  count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
+  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
+  kind with no site, is 0.
+  """
+  @spec kind_counts(String.t() | nil, [String.t()]) :: %{String.t() => non_neg_integer()}
+  def kind_counts(nil, keys), do: Map.new(keys, &{&1, 0})
+  def kind_counts(_site_id, []), do: %{}
+
+  def kind_counts(site_id, keys) do
+    first = Ash.Query.filter(Trigger, from_draft == true and is_nil(removed_at))
+
+    named =
+      for key <- keys, {:ok, module} <- [Plugins.fetch(:trigger_types, key)], do: {key, module}
+
+    aggregates =
+      for {key, module} <- named,
+          do: {module, :count, query: Ash.Query.filter(first, type == ^key)}
+
+    counts = aggregated(first, aggregates, site_id)
+
+    by_key = Map.new(named, fn {key, module} -> {key, Map.get(counts, module) || 0} end)
+    Map.new(keys, &{&1, Map.get(by_key, &1, 0)})
+  end
+
+  defp aggregated(_query, [], _site_id), do: %{}
+
+  defp aggregated(query, aggregates, site_id) do
+    {:ok, counts} = Ash.aggregate(query, aggregates, tenant: site_id, authorize?: false)
+    counts
   end
 
   defp signals(socket) do

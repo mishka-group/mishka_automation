@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   @moduledoc """
   What a `MishkaAutomation.Trigger` holds once its type and settings are given: the type must be
-  installed (`MishkaAutomation.Triggers.type/1`), the settings are built by the type's settings
+  installed (`MishkaAutomation.Plugins.fetch/2` of `:trigger_types`), the settings are built by the type's settings
   module (a refused value is an error on its own name, under `settings`), its title comes from the
   type, a webhook gets its secret the first time (sealed, the whole of it handed back once in the
   record's `:secret` metadata), and a type that fires on a clock gets its next time.
@@ -20,7 +20,6 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
 
   alias Ash.Changeset
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Triggers
   alias MishkaAutomation.Triggers.{Defaults, Secret}
 
   @people [:add, :edit]
@@ -29,7 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   def change(changeset, _opts, _context) do
     type = Changeset.get_attribute(changeset, :type)
 
-    case Triggers.type(type) do
+    case Plugins.fetch(:trigger_types, type) do
       {:ok, module} ->
         build(changeset, module)
 

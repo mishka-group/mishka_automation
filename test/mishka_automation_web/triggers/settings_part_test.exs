@@ -16,11 +16,11 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Test.Factory, as: Setup
-  alias MishkaAutomation.Triggers
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.TriggerForm
 
   @path "/admin/dashboard/automation/settings?section=triggers"
+  @engine %{private: %{ash_oban?: true}}
 
   setup :serve_localhost!
 
@@ -38,6 +38,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     view
   end
+
+  defp fire(row, given),
+    do: MishkaAutomation.fire_trigger(row, given, tenant: row.site_id, context: @engine)
 
   defp settled(view) do
     render(view)
@@ -65,13 +68,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     view = open(ctx)
     assert has_element?(view, "[data-testid=settings-signals-empty]")
 
-    {:ok, _signal} = Triggers.fire(ctx.row, %{event_id: "one"})
+    {:ok, _signal} = fire(ctx.row, %{event_id: "one"})
     settled(view)
     assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
     assert has_element?(view, "[data-testid=settings-signals-today]", "1 today")
 
     view |> element("[data-testid=settings-signals-hold]") |> render_click()
-    {:ok, _signal} = Triggers.fire(ctx.row, %{event_id: "two"})
+    {:ok, _signal} = fire(ctx.row, %{event_id: "two"})
     settled(view)
     refute has_element?(view, "[data-testid=settings-signal-outcome-already_running]")
     assert has_element?(view, "[data-testid=settings-signals-follow]", "(1)")

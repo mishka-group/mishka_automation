@@ -11,8 +11,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Plugins, Triggers}
-
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
   alias MishkaCmsCore.Localized
 
@@ -27,7 +26,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   @doc "The type module of a trigger, the manual one when its type is not installed any more."
   @spec module(String.t()) :: module()
   def module(key) do
-    case Triggers.type(key) do
+    case Plugins.fetch(:trigger_types, key) do
       {:ok, module} -> module
       :error -> MishkaAutomation.TriggerType.Manual
     end

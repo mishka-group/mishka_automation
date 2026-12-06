@@ -19,8 +19,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.StartDraft
-  alias MishkaAutomation.Triggers
-  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Triggers.{Events, TriggerForm}
   alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -124,7 +123,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         end
 
         field :event, :select do
-          options &Triggers.event_options/0
+          options &Events.options/0
           visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
 
           ui do

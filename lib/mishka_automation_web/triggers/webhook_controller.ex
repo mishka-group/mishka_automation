@@ -42,9 +42,10 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   require Logger
 
-  alias MishkaAutomation.{Trigger, Triggers}
+  alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.Secret
 
+  @engine %{private: %{ash_oban?: true}}
   @window 300
 
   @doc false
@@ -146,7 +147,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
         event_id: event_id && String.slice(event_id, 0, 200),
         payload: payload
       },
-      context: Triggers.engine()
+      context: @engine
     )
     |> Ash.update()
     |> heard(conn)
@@ -171,15 +172,18 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   end
 
   defp refuse(conn, trigger, note, payload) do
-    Triggers.refused(trigger.site_id, %{
-      source: "webhook",
-      kind: trigger.type,
-      outcome: :refused,
-      note: note,
-      payload: payload,
-      trigger_id: trigger.id,
-      workflow_id: trigger.workflow_id
-    })
+    MishkaAutomation.store_refused_signal(
+      %{
+        source: "webhook",
+        kind: trigger.type,
+        note: note,
+        payload: payload,
+        trigger_id: trigger.id,
+        workflow_id: trigger.workflow_id
+      },
+      tenant: trigger.site_id,
+      context: @engine
+    )
 
     reply(conn, 401, %{error: "refused", note: note})
   end
