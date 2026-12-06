@@ -98,7 +98,7 @@ Tests prove behaviour, not exact output. Each test checks what the code does: a 
 - **Test against the real external system.** Mocks replay responses recorded from it.
 - **Run only the tests your change touches while working, then the full gate once:** `mix ci` (or the repo's CI alias) and, for Ash repos, a fresh `MIX_ENV=test mix ash.codegen setup && mix test`.
 
-Details and examples: `references/testing.md`.
+Details and examples, and how to keep a suite async and fast (own records per test, one-time setup, fake clocks, low receive timeout): `references/testing.md`.
 
 ## Git, commits and PRs
 
