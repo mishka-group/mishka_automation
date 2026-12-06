@@ -23,30 +23,6 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   end
 
   @doc """
-  Makes what the page has chosen (`session.selection`) the editor session's choice too
-  (`MishkaCmsBuilder.DocumentSession.select/3`), so a library press, which reads the session
-  (`MishkaAutomationWeb.Builder.TriggerPart.chosen/2`), knows what is chosen. The page keeps
-  its own choice and the session only follows it; nothing is written when they already agree.
-  Each rail tab calls it when it is drawn.
-  """
-  @spec share_selection(map()) :: :ok
-  def share_selection(%{token: token, selection: selection}) when is_binary(token) do
-    case DocumentSession.fetch(token) do
-      {:ok, %{selection: ^selection}} ->
-        :ok
-
-      {:ok, _other} ->
-        DocumentSession.select(token, selection, :canvas)
-        :ok
-
-      :error ->
-        :ok
-    end
-  end
-
-  def share_selection(_session), do: :ok
-
-  @doc """
   Applies `op` to the draft through the editor's session (its `check/3`, undo history and
   autosave), as the rail tab's signed-in admin, and says `said` when it is made, or the refusal
   when it is not. Hands `socket` back.

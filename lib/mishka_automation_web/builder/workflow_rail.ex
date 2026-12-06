@@ -13,13 +13,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Builder.{Parts, StepRail, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{StepRail, TriggerPart}
   alias MishkaAutomationWeb.Components
 
   @impl true
   def update(assigns, socket) do
     session = assigns.session
-    Parts.share_selection(session)
     nodes = TriggerPart.ordered(session.document.nodes)
     main = Enum.find(nodes, &TriggerPart.main?/1)
 

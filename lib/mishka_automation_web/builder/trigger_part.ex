@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
-  alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.{Layout, Scene}
 
   @type_name "trigger"
@@ -204,9 +204,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   end
 
   @doc """
-  The trigger node a Triggers tile sets: the chosen one on the canvas
-  (`MishkaCmsBuilder.DocumentSession.fetch/1` with the ctx's `token`), or the one in the start
-  group that holds the chosen step or group, else the main one.
+  The trigger node a Triggers tile sets: the chosen one on the page (the ctx's `selection`, which
+  the builder hands `new_node/3`), or the one in the start group that holds the chosen step or
+  group, else the main one.
   """
   @spec chosen(map(), map()) :: map() | nil
   def chosen(document, ctx) do
@@ -216,12 +216,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
       List.first(triggers)
   end
 
-  defp chosen_start(document, %{token: token}) when is_binary(token) do
-    case DocumentSession.fetch(token) do
-      {:ok, %{selection: {_type, id}}} -> top(document, holder(document, id))
-      _none -> nil
-    end
-  end
+  defp chosen_start(document, %{selection: {_type, id}}), do: top(document, holder(document, id))
 
   defp chosen_start(_document, _ctx), do: nil
 
