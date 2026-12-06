@@ -30,10 +30,13 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
   attr(:tree?, :boolean, default: false)
+  attr(:marks, :list, default: [])
 
   @doc """
-  A step: its tile, its name, its small line and its dot. On a Layers row (`tree?`) the dot is
-  left out: the row draws its own run dot beside it. What it shows is held as `face`, never
+  A step: its tile, its name, its small line, the marks of where lines meet
+  (`MishkaAutomationWeb.Builder.Document.marks/2`) and its dot. The dot shows only while a run is
+  drawn over the canvas, so a card with no run carries only the builder's problem marker. On a
+  Layers row (`tree?`) the dot is left out: the row draws its own run dot beside it. What it shows is held as `face`, never
   written back over `node`: the canvas hands `node` with its earlier value as the change to compare
   against, and that value's line is the stored one, so a face put in its place would look unchanged
   when it comes back to that line (an undo) and stay as it was drawn.
@@ -47,7 +50,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         face: face,
         tile: tile,
         ink: ink,
-        dot: dot(assigns.overlay, assigns.node.id)
+        dot: dot(assigns.overlay, assigns.node.id),
+        ran?: match?(%{shown?: true, run: %{}}, assigns.overlay)
       )
 
     ~H"""
@@ -70,9 +74,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         <span :if={@face.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
           {@face.line}
         </span>
+        <.marks marks={@marks} />
       </span>
       <span
-        :if={!@tree?}
+        :if={!@tree? and @ran?}
         data-testid="automation-step-dot"
         data-state={@dot.state}
         class={["size-2 flex-none rounded-full", @dot.class]}
@@ -117,8 +122,12 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   attr(:container, :map, required: true)
   attr(:selected?, :boolean, default: false)
+  attr(:marks, :list, default: [])
 
-  @doc "A group's header: the grip, the name and the badge of its mode."
+  @doc """
+  A group's header: the grip, the name, the badge of its mode and, on a group with no steps yet
+  that another line enters, where the lines meet.
+  """
   def group(assigns) do
     mode = Map.get(assigns.container.data || %{}, "mode", "in_order")
     assigns = assign(assigns, :badge, Document.mode_label(mode))
@@ -139,8 +148,27 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-[#17161a]">
         {@container.label}
       </span>
+      <.marks marks={@marks} class="flex-none" />
       <span class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]">
         {@badge}
+      </span>
+    </span>
+    """
+  end
+
+  attr(:marks, :list, required: true)
+  attr(:class, :string, default: "mt-1")
+
+  # Where lines meet: one small pill a mark.
+  defp marks(assigns) do
+    ~H"""
+    <span :if={@marks != []} class={["flex flex-wrap gap-1", @class]}>
+      <span
+        :for={mark <- @marks}
+        data-testid="node-mark"
+        class="truncate rounded-md bg-[#efeefc] px-1.5 py-px text-[10px] font-bold text-[#4f4bcc]"
+      >
+        {mark}
       </span>
     </span>
     """

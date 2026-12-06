@@ -248,4 +248,39 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert overlay.steps["trigger_2"] == :done and Map.has_key?(overlay.steps, "refund")
     refute Map.has_key?(overlay.steps, "trigger") or Map.has_key?(overlay.steps, "wait")
   end
+
+  test "where another line comes in is marked on the canvas and follows a delete and an undo",
+       ctx do
+    workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    mark = "#pb-graph-stage [data-step=refund] [data-testid=node-mark]"
+
+    assert view |> element(mark) |> render() =~ "Main joins here"
+    refute has_element?(view, "#pb-graph-stage [data-step=wait] [data-testid=node-mark]")
+
+    [edge] = session().document.edges
+
+    {:ok, _session} =
+      DocumentSession.apply_op(session().token, %{"kind" => "remove_edge", "id" => edge.id})
+
+    refute has_element?(view, mark)
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert has_element?(view, mark)
+  end
+
+  test "a step's run dot shows only while a run is drawn over the canvas" do
+    node = %MishkaCmsBuilder.Graph.Node{id: "wait", type: "delay", label: "Wait", data: %{}}
+    ran = %{shown?: true, run: %{id: "r"}, steps: %{}}
+
+    refute render_component(&MishkaAutomationWeb.Builder.Nodes.step/1, node: node) =~ "step-dot"
+
+    assert render_component(&MishkaAutomationWeb.Builder.Nodes.step/1, node: node, overlay: ran) =~
+             ~s(data-state="not_reached")
+
+    refute render_component(&MishkaAutomationWeb.Builder.Nodes.step/1,
+             node: node,
+             overlay: %{ran | shown?: false}
+           ) =~ "step-dot"
+  end
 end

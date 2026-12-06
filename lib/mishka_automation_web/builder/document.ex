@@ -981,6 +981,33 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   def problems(document, ctx), do: Audit.findings(document, ctx)
 
+  @doc """
+  Where lines meet, marked on the canvas: for each pipe that joins another line
+  (`meet?/1`), "<start> joins here" on the first step of the group it enters (on the group when it
+  has no steps yet), the start being the one whose line the pipe leaves. The builder asks again
+  only when the document changes, so a mark follows an add, a delete and an undo.
+  """
+  @impl true
+  def marks(document, _ctx) do
+    draft = to_draft(document)
+    lines = Draft.lines(draft)
+    names = Map.new(Draft.start_names(draft["triggers"], draft["groups"]))
+
+    for edge <- document.edges,
+        meet?(edge),
+        key = line_key(lines, field(edge, :from)),
+        is_binary(key),
+        reduce: %{} do
+      marks ->
+        words = gettext("%{start} joins here", start: names[key])
+        Map.update(marks, landing(draft, field(edge, :to)), [words], &(&1 ++ [words]))
+    end
+  end
+
+  defp landing(draft, group) do
+    Enum.find_value(draft["steps"] || [], group, &(&1["group"] == group && &1["id"]))
+  end
+
   @impl true
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 

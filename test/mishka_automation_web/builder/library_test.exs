@@ -52,15 +52,13 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
              :step_families |> Plugins.core() |> Enum.map(&Plugins.key(&1))
   end
 
-  test "a step's dot follows the run drawn over it, and is grey when the run is hidden" do
+  test "a step's dot follows the run drawn over it, and is gone when the run is hidden" do
     node = %{id: "fetch", label: "Fetch", line: "http", icon: "globe", tone: "action"}
-    shown = %{shown?: true, steps: %{"fetch" => :running}}
+    shown = %{shown?: true, run: %{id: "run"}, steps: %{"fetch" => :running}}
 
-    html = render(node, shown)
-    assert html =~ ~s(data-state="running")
-
-    hidden = render(node, %{shown | shown?: false})
-    assert hidden =~ ~s(data-state="not_reached")
+    assert render(node, shown) =~ ~s(data-state="running")
+    assert render(%{node | id: "later"}, shown) =~ ~s(data-state="not_reached")
+    refute render(node, %{shown | shown?: false}) =~ "data-state"
   end
 
   test "a group's grip is drawn only on a group that can be dragged: one on the canvas" do
