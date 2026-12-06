@@ -2,9 +2,10 @@
 
 Branches, not pushed and no PR yet:
 
-- Automation `refactor/plugin-contracts` (24 commits on master).
+- Automation `refactor/plugin-contracts` (see `git log master..HEAD`).
 - guarded_struct `feat/plugin-contract`: the `callback` contract, `translate:`, `using:`.
 - builder `fix/library-edge-scroll`.
+- core `feat/builder-marks`: the optional `marks/2` callback of a builder kind's document.
 
 Automation takes guarded_struct from its sibling checkout. Its CI stays red until guarded_struct
 ships the contract.
@@ -25,9 +26,14 @@ ships the contract.
 | Builder links | The builder lives in its own `live_session`, so every link into it loads the page; a live navigation was refused and logged a warning | `Routes.link_to/1`, `Routes.open_editor/2` |
 | Builder library | a tile dragged out of the library scrolls the canvas only after 2 s held inside its edge; a trigger tile is pressed, and carried a little it says so on the canvas (`drag_tip`) | builder `assets/js/pb_graph.js`, `builder/trigger_part.ex` |
 
+| Several starts | Plan #96, stages #97–#104 (ADR 0008). A workflow keeps a list of triggers; each start runs its own line and a `meet` pipe goes on in another line without waiting. Publish checks reads per start (`line_read`) and the site's `automation.groups.max_starts` (Settings › Limits). The builder adds, chooses and removes starts and marks where lines meet | `workflow/draft.ex`, `pipe_kind/meet.ex`, `builder/trigger_part.ex`, `builder/document.ex` |
+| Held runs | A trigger fire over `max_parallel_runs` is `:held` and starts by itself, oldest first, when a run ends or within five minutes. "Run now" by hand is never held | `resources/__actions/{fire,release_held}.ex` |
+| Step tries | The workflow's "When a step fails" fills every step that sets no tries when it is published | `Draft.definition/3` |
+
 ## Checked
 
-- Full suite: 1013 passed. The page tests (104) and builder tests (74 Elixir, 534 JS) passed after the last fixes.
+- Full suite after the starts work: 1082 passed. Browser test on the local host: starts, meet mark, preview start, remove start, limits; problems found there were verified and fixed.
+- Earlier full suite: 1013 passed. The page tests (104) and builder tests (74 Elixir, 534 JS) passed after the last fixes.
 - Dev and test compile with `--warnings-as-errors`; format, credo and dialyzer pass.
 - In the browser on a local host:
   - "Create your first workflow" made the draft and the project "General".
@@ -36,9 +42,10 @@ ships the contract.
 
 ## Left
 
-- Open design question: a workflow with several triggers, each starting its own line, where a line
-  can join another line at a later step (trigger 2 runs A, B, C, then joins step 5 of trigger 1's
-  line). Today extra triggers all start the one line at its first step.
+- Should "Run now" also wait its turn when the workflow's parallel runs are full? Today it never waits.
+- `line_read` does not yet check text templates that mention `steps.X`; a meet has no Audit fix button.
+- The library edge glow while dragging was not checked by hand yet (the test tools cannot hold a drag).
+- Builder `documents_test.exs:101,116` fail since core stores the permission catalogue before the tests (use `named_permission!`).
 - Should an extension's trigger type be allowed as a workflow's main trigger? Publishing refuses it today.
 - Should `ProjectMember` reads be filtered by membership?
 - Should the "Send a test" button be hidden for people below the runner role?
