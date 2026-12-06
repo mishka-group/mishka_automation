@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   """
 
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
 
   @doc """
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   """
   @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()}
   def instead(module, settings, %{sandbox: true} = context) do
-    module.__step_type__() |> why() |> answer(module, settings, context)
+    Plugins.values(module) |> why() |> answer(module, settings, context)
   end
 
   def instead(_module, _settings, _context), do: :run
@@ -44,7 +45,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   defp answer(:run, _module, _settings, _context), do: :run
 
   defp answer(why, module, settings, context) do
-    %{outcomes: [outcome | _rest], key: type} = module.__step_type__()
+    %{outcomes: [outcome | _rest], key: type} = Plugins.values(module)
 
     :telemetry.execute([:mishka_cms, :automation_sandbox, :recorded], %{}, %{
       run_id: context[:run_id],

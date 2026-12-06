@@ -416,7 +416,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp place(mode, type) when mode in [nil, "in_order"] do
     case StepTypes.fetch(type) do
       {:ok, module} ->
-        info = StepType.info(module)
+        info = module.info()
 
         %{
           outcomes: info.outcomes ++ ["error"],

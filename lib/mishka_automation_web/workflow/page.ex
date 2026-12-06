@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @spec step_summary(String.t() | nil) :: String.t()
   def step_summary(type) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> module.summary()
+      {:ok, module} -> module.info().summary
       :error -> gettext("This step type is not installed any more.")
     end
   end

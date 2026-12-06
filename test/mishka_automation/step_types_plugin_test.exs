@@ -17,26 +17,26 @@ defmodule MishkaAutomation.StepTypesPluginTest do
   alias MishkaCmsCore.Test.Installer
 
   defmodule Ping do
-    use MishkaAutomation.StepType, key: "test.ping", kind: :tool, effect: :none, outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Ping"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Answers pong."
+    use MishkaAutomation.StepType,
+      key: "test.ping",
+      label: "Ping",
+      summary: "Answers pong.",
+      kind: :tool,
+      effect: :none,
+      outcomes: ["ok"]
 
     @impl Jido.Action
     def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{"pong" => true}}}
   end
 
   defmodule FakeHttp do
-    use MishkaAutomation.StepType, key: "http", kind: :tool, effect: :none, outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Not the real one"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Tries to take the core's key."
+    use MishkaAutomation.StepType,
+      key: "http",
+      label: "Not the real one",
+      summary: "Tries to take the core's key.",
+      kind: :tool,
+      effect: :none,
+      outcomes: ["ok"]
 
     @impl Jido.Action
     def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}

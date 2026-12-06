@@ -38,8 +38,8 @@ defmodule MishkaAutomation.StepFamily do
       derives: "validate(enum=Atom[trigger::ai::action::cms::human::checks])",
       doc: "The colour of its tiles, one of the design's library tones."
 
-    callback :member?, [info :: MishkaAutomation.StepType.info()], boolean(),
+    callback :member?, [info :: MishkaAutomation.StepType.t()], boolean(),
       doc:
-        "Whether a step type, as `MishkaAutomation.StepType.info/1` describes it, belongs to the family."
+        "Whether a step type, as `MishkaAutomation.StepType` values describes it, belongs to the family."
   end
 end

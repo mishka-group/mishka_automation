@@ -25,7 +25,7 @@ defmodule MishkaAutomation.StepTypesTest do
   @public "http://93.184.215.14"
 
   defp settings(module, attrs) do
-    {:ok, built} = StepType.info(module).settings.builder(attrs)
+    {:ok, built} = module.info().settings.builder(attrs)
     built
   end
 
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.StepTypesTest do
 
     test "every core step type is a Jido Action with a translated label and summary" do
       for module <- Core.types() do
-        info = StepType.info(module)
+        info = module.info()
         assert is_binary(info.label) and info.label != ""
         assert is_binary(info.summary) and info.summary != ""
         assert info.kind in MishkaAutomationWeb.Design.step_kinds()
@@ -57,45 +57,41 @@ defmodule MishkaAutomation.StepTypesTest do
     end
 
     test "refuses a bad declaration at compile time" do
-      good = [key: "ext.ping", kind: :tool, effect: :outside, outcomes: ["ok"]]
-      assert %{key: "ext.ping", settings: nil} = StepType.check_options!(good)
+      good = %{
+        key: "ext.ping",
+        label: "Ping",
+        summary: "Pings.",
+        kind: :tool,
+        effect: :outside,
+        outcomes: ["ok"]
+      }
 
-      assert_raise ArgumentError, ~r/key/, fn ->
-        StepType.check_options!(Keyword.put(good, :key, "Bad Key"))
-      end
+      assert {:ok, %StepType{key: "ext.ping", settings: nil}} = StepType.builder(good)
 
-      assert_raise ArgumentError, ~r/kind/, fn ->
-        StepType.check_options!(Keyword.put(good, :kind, :robot))
-      end
-
-      assert_raise ArgumentError, ~r/effect/, fn ->
-        StepType.check_options!(Keyword.put(good, :effect, :all))
-      end
-
-      assert_raise ArgumentError, ~r/outcomes/, fn ->
-        StepType.check_options!(Keyword.put(good, :outcomes, ["error"]))
-      end
+      for {field, bad} <- [key: "Bad Key", kind: :robot, effect: :all, outcomes: ["error"]],
+          do: assert({:error, _errors} = StepType.builder(Map.put(good, field, bad)), "#{field}")
     end
 
     test "names the outcomes that mean it did not go well, always among its outcomes" do
-      good = [key: "ext.ask", kind: :human, effect: :none, outcomes: ["yes", "no"]]
+      good = %{
+        key: "ext.ask",
+        label: "Ask",
+        summary: "Asks.",
+        kind: :human,
+        effect: :none,
+        outcomes: ["yes", "no"]
+      }
 
-      assert %{failures: []} = StepType.check_options!(good)
-      assert %{failures: ["no"]} = StepType.check_options!(Keyword.put(good, :failures, ["no"]))
-
-      assert_raise ArgumentError, ~r/failures/, fn ->
-        StepType.check_options!(Keyword.put(good, :failures, ["maybe"]))
-      end
-
-      assert_raise ArgumentError, ~r/failures/, fn ->
-        StepType.check_options!(Keyword.put(good, :failures, "no"))
-      end
+      assert {:ok, %{failures: []}} = StepType.builder(good)
+      assert {:ok, %{failures: ["no"]}} = StepType.builder(Map.put(good, :failures, ["no"]))
+      assert {:error, _errors} = StepType.builder(Map.put(good, :failures, ["maybe"]))
+      assert {:error, _errors} = StepType.builder(Map.put(good, :failures, "no"))
 
       assert StepType.failures(%{failures: ["no"]}) == ["error", "no"]
       assert StepType.failures(%{}) == ["error"]
 
       for module <- Core.types() do
-        assert "error" in StepType.failures(StepType.info(module))
+        assert "error" in StepType.failures(module.info())
       end
     end
   end

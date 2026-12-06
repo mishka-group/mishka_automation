@@ -17,15 +17,15 @@ defmodule MishkaAutomation.Test.Work do
   with `"fail"`, or when its step id is in the run's `input.fail_steps`; it fails only its first call
   when its item has `"fail_once"`, or its step id is in `input.fail_once`.
   """
-  use MishkaAutomation.StepType, key: "test.work", kind: :tool, effect: :outside, outcomes: ["ok"]
+  use MishkaAutomation.StepType,
+    key: "test.work",
+    label: "Work",
+    summary: "Counts its calls.",
+    kind: :tool,
+    effect: :outside,
+    outcomes: ["ok"]
 
   @table :automation_test_effects
-
-  @impl MishkaAutomation.StepType
-  def label, do: "Work"
-
-  @impl MishkaAutomation.StepType
-  def summary, do: "Counts its calls."
 
   @impl Jido.Action
   def run(%{input: input}, context) do
@@ -78,15 +78,11 @@ defmodule MishkaAutomation.Test.Slices do
   """
   use MishkaAutomation.StepType,
     key: "test.slices",
+    label: "Slices",
+    summary: "Works in five calls.",
     kind: :tool,
     effect: :outside,
     outcomes: ["ok"]
-
-  @impl MishkaAutomation.StepType
-  def label, do: "Slices"
-
-  @impl MishkaAutomation.StepType
-  def summary, do: "Works in five calls."
 
   @impl Jido.Action
   def run(_params, context) do

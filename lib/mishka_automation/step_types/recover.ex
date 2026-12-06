@@ -11,6 +11,8 @@ defmodule MishkaAutomation.StepTypes.Recover do
 
   use MishkaAutomation.StepType,
     key: "recover",
+    label: "Ask what to do with a failed group",
+    summary: "A person chooses: try the group again, carry on, or stop the run.",
     kind: :human,
     waits: true,
     effect: :none,
@@ -18,12 +20,6 @@ defmodule MishkaAutomation.StepTypes.Recover do
     settings: MishkaAutomation.StepTypes.Human
 
   alias MishkaAutomation.StepTypes.Human
-
-  @impl MishkaAutomation.StepType
-  def label, do: gettext("Ask what to do with a failed group")
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("A person chooses: try the group again, carry on, or stop the run.")
 
   @impl Jido.Action
   def run(_params, %{resume: %{"answer" => answer} = resume})

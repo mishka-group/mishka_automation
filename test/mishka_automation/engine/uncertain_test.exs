@@ -18,15 +18,11 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     @moduledoc false
     use MishkaAutomation.StepType,
       key: "test.dies_once",
+      label: "Dies once",
+      summary: "Its process is killed on the first attempt.",
       kind: :tool,
       effect: :outside,
       outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Dies once"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Its process is killed on the first attempt."
 
     @impl Jido.Action
     def run(_params, %{key: key}) do

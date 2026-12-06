@@ -181,7 +181,7 @@ defmodule MishkaAutomation.Plugins do
 
   defp implements?(module, behaviour) when is_atom(module) do
     Code.ensure_loaded?(module) and
-      behaviour in (module.module_info(:attributes)[:behaviour] || [])
+      behaviour in List.flatten(Keyword.get_values(module.module_info(:attributes), :behaviour))
   end
 
   defp implements?(_module, _behaviour), do: false

@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   """
 
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @blocks %{"activity" => :activity, "latest" => :latest}
@@ -404,7 +405,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   @spec kind(String.t() | nil) :: map()
   def kind(type) do
     case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> Design.step_kind(module.__step_type__().kind)
+      {:ok, module} -> Design.step_kind(Plugins.values(module).kind)
       :error -> Design.step_kind(:auto)
     end
   end

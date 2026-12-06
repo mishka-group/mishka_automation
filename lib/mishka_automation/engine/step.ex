@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Engine.Step do
   """
 
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Sandbox
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Engine.Step do
 
   defp run_step(context, %{type: type} = params) do
     with {:ok, module} <- step_type(StepTypes.fetch(type), type),
-         {:ok, settings} <- settings(module.__step_type__().settings, Map.get(params, :settings)) do
+         {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
       case Sandbox.instead(module, settings, context) do
         :run -> module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context)
         recorded -> recorded

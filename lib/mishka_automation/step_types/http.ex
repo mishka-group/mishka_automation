@@ -19,6 +19,8 @@ defmodule MishkaAutomation.StepTypes.Http do
 
   use MishkaAutomation.StepType,
     key: "http",
+    label: "Call a web address",
+    summary: "Sends one HTTP request and passes the answer to the next step.",
     kind: :tool,
     effect: :outside,
     outcomes: ["ok"],
@@ -105,9 +107,6 @@ defmodule MishkaAutomation.StepTypes.Http do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
-  def label, do: gettext("Call a web address")
-
-  @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
   def labels,
     do: %{
@@ -119,9 +118,6 @@ defmodule MishkaAutomation.StepTypes.Http do
       timeout_ms: gettext("Wait at most (ms)"),
       expect_status: gettext("Expected status codes")
     }
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Sends one HTTP request and passes the answer to the next step.")
 
   @doc false
   @spec check_headers(term()) :: :ok | {:error, map()}

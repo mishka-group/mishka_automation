@@ -18,6 +18,8 @@ defmodule MishkaAutomation.StepTypes.Question do
 
   use MishkaAutomation.StepType,
     key: "question",
+    label: "Ask a question",
+    summary: "Stops until a person fills in a form.",
     kind: :human,
     waits: true,
     effect: :none,
@@ -29,14 +31,8 @@ defmodule MishkaAutomation.StepTypes.Question do
   alias MishkaAutomation.StepTypes.Human
 
   @impl MishkaAutomation.StepType
-  def label, do: gettext("Ask a question")
-
-  @impl MishkaAutomation.StepType
   @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."
   def setup_form, do: MishkaAutomation.Builder.AskSetup
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Stops until a person fills in a form.")
 
   @impl MishkaAutomation.StepType
   def seed do

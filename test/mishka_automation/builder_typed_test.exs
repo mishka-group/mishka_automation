@@ -4,6 +4,7 @@
 
 defmodule MishkaAutomation.Builder.TypedTest do
   use ExUnit.Case, async: true
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.Guard
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
         {:ok, module} = MishkaAutomation.StepTypes.fetch(type)
 
         keys =
-          Typed.setup_keys(%{step_type: module, settings_module: module.__step_type__().settings})
+          Typed.setup_keys(%{step_type: module, settings_module: Plugins.values(module).settings})
 
         assert keys != []
 
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.Builder.TypedTest do
       {:ok, module} = MishkaAutomation.StepTypes.fetch("http")
 
       keys =
-        Typed.setup_keys(%{step_type: module, settings_module: module.__step_type__().settings})
+        Typed.setup_keys(%{step_type: module, settings_module: Plugins.values(module).settings})
 
       assert Enum.find(keys, &(&1[:name] == :url))[:label] == "Address"
     end

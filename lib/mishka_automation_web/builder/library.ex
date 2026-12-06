@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
       ctx
       |> site()
       |> StepTypes.usable()
-      |> Enum.map(&MishkaAutomation.StepType.info/1)
+      |> Enum.map(& &1.info())
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
     for family <- families,
@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @spec kind(String.t() | nil) :: MishkaAutomation.StepType.kind() | nil
   def kind(type) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind
+      {:ok, module} -> Plugins.values(module).kind
       :error -> nil
     end
   end

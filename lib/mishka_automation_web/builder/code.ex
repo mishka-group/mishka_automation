@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.StepTypes
 
@@ -249,7 +250,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp step_problem(_step, _before), do: nil
 
   defp settings_problem(module, settings, name) do
-    case module.__step_type__().settings do
+    case Plugins.values(module).settings do
       nil ->
         gettext(~s(Step "%{name}": this step type takes no settings.), name: name)
 

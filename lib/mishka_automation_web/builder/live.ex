@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   sees a named draft saved in the first without a reload.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   require Ash.Query
 
@@ -230,7 +231,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   defp waits_for(%{type: type}) do
     case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> if module.__step_type__().kind == :human, do: :person, else: :time
+      {:ok, module} -> if Plugins.values(module).kind == :human, do: :person, else: :time
       :error -> :time
     end
   end

@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Schema
@@ -289,7 +290,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   def build_step(raw) when is_map(raw) do
     with {:ok, step} <- Step.builder(raw),
          {:ok, module} <- step_type(step),
-         {:ok, settings} <- build_settings(module.__step_type__().settings, module, step) do
+         {:ok, settings} <- build_settings(Plugins.values(module).settings, module, step) do
       built = %{step | settings: settings}
       {:ok, built}
     end
@@ -308,7 +309,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     case StepTypes.fetch(type) do
       {:ok, module} ->
         step = %{id: nil, settings: settings}
-        match?({:ok, _built}, build_settings(module.__step_type__().settings, module, step))
+        match?({:ok, _built}, build_settings(Plugins.values(module).settings, module, step))
 
       :error ->
         true
@@ -463,7 +464,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp outcomes(step) do
     {:ok, module} = StepTypes.fetch(step.type)
-    module.__step_type__().outcomes ++ ["error"]
+    Plugins.values(module).outcomes ++ ["error"]
   end
 
   defp check_reachable([first | _] = steps, edges) do
@@ -600,9 +601,9 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."
-  @spec step_type_info(Step.t()) :: StepType.info()
+  @spec step_type_info(Step.t()) :: StepType.t()
   def step_type_info(%{type: type}) do
     {:ok, module} = StepTypes.fetch(type)
-    StepType.info(module)
+    module.info()
   end
 end

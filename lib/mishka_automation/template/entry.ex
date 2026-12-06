@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Template.Entry do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Template
@@ -114,9 +115,9 @@ defmodule MishkaAutomation.Template.Entry do
   @spec of_step_type(module()) :: t()
   def of_step_type(module) do
     %__MODULE__{
-      key: Template.step_key(module.__step_type__().key),
-      name: module.label(),
-      description: module.summary(),
+      key: Template.step_key(Plugins.values(module).key),
+      name: module.info().label,
+      description: module.info().summary,
       source: gettext("Step type"),
       icon: "plus",
       tint: :lavender,
@@ -128,11 +129,11 @@ defmodule MishkaAutomation.Template.Entry do
   @doc "A draft started by hand, with one step of the step type `module` in one group."
   @spec one_step(module()) :: map()
   def one_step(module) do
-    %{key: key} = module.__step_type__()
-    label = module.label()
+    %{key: key} = Plugins.values(module)
+    label = module.info().label
 
     %{
-      "meta" => %{"name" => label, "description" => module.summary()},
+      "meta" => %{"name" => label, "description" => module.info().summary},
       "trigger" => %{"type" => "manual"},
       "groups" => [%{"key" => "main", "name" => label}],
       "steps" => [
@@ -181,22 +182,22 @@ defmodule MishkaAutomation.Template.Entry do
 
   defp step(step) do
     type = get(step, "type")
-    info = info(type)
+    %{kind: kind, effect: effect} = info(type)
 
     %{
       id: get(step, "id"),
       name: get(step, "name") || type,
       type: type,
       group: get(step, "group"),
-      kind: info[:kind] || :auto,
-      effect: info[:effect] || :none
+      kind: kind,
+      effect: effect
     }
   end
 
   defp info(type) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__()
-      :error -> %{}
+      {:ok, module} -> Plugins.values(module)
+      :error -> %{kind: :auto, effect: :none}
     end
   end
 

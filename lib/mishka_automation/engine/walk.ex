@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Engine.Walk do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   require Ash.Query
 
@@ -450,7 +451,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp human?(type) do
     case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind == :human
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
   end

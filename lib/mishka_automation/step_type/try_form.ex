@@ -15,6 +15,7 @@ defmodule MishkaAutomation.StepType.TryForm do
   the builder would refuse is refused here with the same sentence.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  alias MishkaAutomation.Plugins
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
@@ -159,7 +160,7 @@ defmodule MishkaAutomation.StepType.TryForm do
       {:ok, module} ->
         defaults
         |> Map.take([:site_id, :actor])
-        |> Map.merge(%{step_type: module, settings_module: module.__step_type__().settings})
+        |> Map.merge(%{step_type: module, settings_module: Plugins.values(module).settings})
         |> Typed.setup_keys()
 
       :error ->
@@ -187,7 +188,7 @@ defmodule MishkaAutomation.StepType.TryForm do
 
       case StepTypes.fetch(key) do
         {:ok, module} ->
-          built(module.__step_type__().settings, settings)
+          built(Plugins.values(module).settings, settings)
 
         :error ->
           {:error, field: :key, message: gettext("There is no step type %{type}.", type: key)}

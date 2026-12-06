@@ -13,6 +13,7 @@ defmodule MishkaAutomation.StepType.Fields do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Builder.Typed
 
@@ -35,7 +36,7 @@ defmodule MishkaAutomation.StepType.Fields do
   def rows(nil, _context), do: []
 
   def rows(module, context) do
-    settings = module.__step_type__().settings
+    settings = Plugins.values(module).settings
     ops = ops(settings)
 
     context

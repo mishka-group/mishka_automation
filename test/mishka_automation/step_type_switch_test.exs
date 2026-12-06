@@ -9,6 +9,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   touched. Turning it on again lets it be published, and keeps who turned it off and why.
   """
   use MishkaAutomation.DataCase, async: true
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Resources.Changes.StepTypeSwitched
   alias MishkaAutomation.{StepTypes, StepTypeSwitch}
@@ -116,6 +117,6 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     assert StepTypes.off_keys(ctx.site.id) == []
   end
 
-  defp keys(modules), do: Enum.map(modules, & &1.__step_type__().key)
+  defp keys(modules), do: Enum.map(modules, &Plugins.values(&1).key)
   defp library(ctx), do: ctx |> Library.steps() |> Enum.map(& &1[:type])
 end

@@ -20,15 +20,11 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
     @moduledoc false
     use MishkaAutomation.StepType,
       key: "test.pay",
+      label: "Pay",
+      summary: "Takes a payment.",
       kind: :tool,
       effect: :permanent,
       outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Pay"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Takes a payment."
 
     @impl Jido.Action
     def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}

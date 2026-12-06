@@ -15,15 +15,11 @@ defmodule MishkaAutomation.StepTypes.FanOut do
 
   use MishkaAutomation.StepType,
     key: "fan_out",
+    label: "Fan out",
+    summary: "Starts the steps after it at the same time.",
     kind: :branch,
     effect: :none,
     outcomes: ["ok"]
-
-  @impl MishkaAutomation.StepType
-  def label, do: gettext("Fan out")
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Starts the steps after it at the same time.")
 
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}

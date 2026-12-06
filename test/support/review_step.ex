@@ -16,13 +16,13 @@ defmodule MishkaAutomation.Test.Review do
   run's `input.back_to` names a step it answers `"changes"` with `"back_to"`, so the engine sends
   the run back there; with no `back_to` it answers `ok`.
   """
-  use MishkaAutomation.StepType, key: "test.review", kind: :check, effect: :none, outcomes: ["ok"]
-
-  @impl MishkaAutomation.StepType
-  def label, do: "Review"
-
-  @impl MishkaAutomation.StepType
-  def summary, do: "Asks for changes."
+  use MishkaAutomation.StepType,
+    key: "test.review",
+    label: "Review",
+    summary: "Asks for changes.",
+    kind: :check,
+    effect: :none,
+    outcomes: ["ok"]
 
   @impl Jido.Action
   def run(%{input: input}, _context) do

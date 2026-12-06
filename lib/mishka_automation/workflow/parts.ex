@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.StepTypes
 
@@ -167,7 +168,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   @spec first_outcome(map()) :: String.t()
   def first_outcome(%{type: type}) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> hd(module.__step_type__().outcomes)
+      {:ok, module} -> hd(Plugins.values(module).outcomes)
       :error -> "ok"
     end
   end

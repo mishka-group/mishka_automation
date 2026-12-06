@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   def check!(:step_families, plugin) do
     for module <- StepTypes.all(),
-        do: assert(is_boolean(plugin.member?(MishkaAutomation.StepType.info(module))))
+        do: assert(is_boolean(plugin.member?(module.info())))
   end
 
   def check!(:pipe_kinds, plugin) do

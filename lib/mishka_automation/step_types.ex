@@ -28,6 +28,7 @@ defmodule MishkaAutomation.StepTypes do
   """
 
   require Ash.Query
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepTypes.Core
@@ -45,7 +46,7 @@ defmodule MishkaAutomation.StepTypes do
 
     (Core.types() ++ extensions)
     |> Enum.filter(&StepType.step_type?/1)
-    |> Enum.uniq_by(& &1.__step_type__().key)
+    |> Enum.uniq_by(&Plugins.values(&1).key)
   end
 
   defp extension_types(%{types: types}) when is_list(types), do: types
@@ -54,7 +55,7 @@ defmodule MishkaAutomation.StepTypes do
   @doc "The step type module of `key`."
   @spec fetch(String.t()) :: {:ok, module()} | :error
   def fetch(key) when is_binary(key) do
-    case Enum.find(all(), &(&1.__step_type__().key == key)) do
+    case Enum.find(all(), &(Plugins.values(&1).key == key)) do
       nil -> :error
       module -> {:ok, module}
     end
@@ -62,9 +63,9 @@ defmodule MishkaAutomation.StepTypes do
 
   def fetch(_key), do: :error
 
-  @doc "Every step type's `MishkaAutomation.StepType.info/1`."
-  @spec infos() :: [StepType.info()]
-  def infos, do: Enum.map(all(), &StepType.info/1)
+  @doc "Every step type's `info/0`."
+  @spec infos() :: [StepType.t()]
+  def infos, do: Enum.map(all(), & &1.info())
 
   @doc """
   The step types `site_id` may add to a workflow: `all/0` without the ones turned off there. One
@@ -73,7 +74,7 @@ defmodule MishkaAutomation.StepTypes do
   @spec usable(String.t() | nil) :: [module()]
   def usable(site_id) do
     off = off_keys(site_id)
-    Enum.reject(all(), &(&1.__step_type__().key in off))
+    Enum.reject(all(), &(Plugins.values(&1).key in off))
   end
 
   @doc "The keys of the step types turned off on `site_id`, read as the system (one query)."

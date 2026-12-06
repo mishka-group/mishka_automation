@@ -694,7 +694,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp permanent?(%{type: type}) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().effect == :permanent
+      {:ok, module} -> Plugins.values(module).effect == :permanent
       :error -> false
     end
   end

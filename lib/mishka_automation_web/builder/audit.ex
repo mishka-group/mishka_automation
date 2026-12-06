@@ -763,7 +763,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp type_defaults(type) do
     with {:ok, module} <- StepTypes.fetch(type),
          settings when is_atom(settings) and not is_nil(settings) <-
-           module.__step_type__().settings do
+           Plugins.values(module).settings do
       settings.__struct__()
       |> Map.from_struct()
       |> Map.reject(fn {_key, value} -> is_nil(value) or is_struct(value) end)
@@ -807,7 +807,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp info(type, key) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> Map.get(module.__step_type__(), key)
+      {:ok, module} -> Map.get(Plugins.values(module), key)
       :error -> nil
     end
   end

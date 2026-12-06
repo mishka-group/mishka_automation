@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
@@ -201,7 +202,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
   defp asks?(%{"type" => type}) do
     case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind == :human
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
   end

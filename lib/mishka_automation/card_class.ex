@@ -42,7 +42,7 @@ defmodule MishkaAutomation.CardClass do
   @typedoc """
   What a class is told: the step that asks (`step`, its type's info as `type`) and the types of the
   steps that follow it up to the next step that asks a person (`after`), each a
-  `MishkaAutomation.StepType.info/1`.
+  `MishkaAutomation.StepType` values.
   """
   @type facts :: %{step: map(), type: map() | nil, after: [map()]}
 

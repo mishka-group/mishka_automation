@@ -17,6 +17,8 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
 
   use MishkaAutomation.StepType,
     key: "health_check",
+    label: "Check a web address",
+    summary: "Asks a web address once, and goes on as healthy or unhealthy.",
     kind: :check,
     effect: :none,
     outcomes: ["healthy", "unhealthy"],
@@ -90,9 +92,6 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
-  def label, do: gettext("Check a web address")
-
-  @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
   def labels,
     do: %{
@@ -103,10 +102,6 @@ defmodule MishkaAutomation.StepTypes.HealthCheck do
       contains: gettext("The page contains"),
       timeout_ms: gettext("Wait at most (ms)")
     }
-
-  @impl MishkaAutomation.StepType
-  def summary,
-    do: gettext("Asks a web address once, and goes on as healthy or unhealthy.")
 
   @impl Jido.Action
   def run(%{settings: settings} = params, _context) do

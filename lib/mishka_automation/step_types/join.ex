@@ -14,6 +14,8 @@ defmodule MishkaAutomation.StepTypes.Join do
 
   use MishkaAutomation.StepType,
     key: "join",
+    label: "Join",
+    summary: "Waits for the steps before it, then goes on.",
     kind: :branch,
     effect: :none,
     outcomes: ["ok"],
@@ -104,12 +106,6 @@ defmodule MishkaAutomation.StepTypes.Join do
 
   defp choices(kind),
     do: Enum.map(MishkaAutomation.Plugins.infos(kind), &{&1.label, &1.key})
-
-  @impl MishkaAutomation.StepType
-  def label, do: gettext("Join")
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Waits for the steps before it, then goes on.")
 
   @impl Jido.Action
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}

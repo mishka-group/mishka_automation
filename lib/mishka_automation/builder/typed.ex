@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Builder.Typed do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -298,7 +299,7 @@ defmodule MishkaAutomation.Builder.Typed do
   def setup_defaults(key, settings) do
     with {:ok, module} <- MishkaAutomation.StepTypes.fetch(key) do
       form = setup_form(module)
-      settings_module = module.__step_type__().settings
+      settings_module = Plugins.values(module).settings
       settings = chosen(settings, settings_module)
 
       defaults =

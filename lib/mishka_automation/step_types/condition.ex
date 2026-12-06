@@ -17,6 +17,8 @@ defmodule MishkaAutomation.StepTypes.Condition do
 
   use MishkaAutomation.StepType,
     key: "condition",
+    label: "Choose a path",
+    summary: "Goes one way when its rules hold, and the other way when not.",
     kind: :branch,
     effect: :none,
     outcomes: ["true", "false"],
@@ -97,12 +99,6 @@ defmodule MishkaAutomation.StepTypes.Condition do
   @impl MishkaAutomation.StepType
   @doc "Whether its rules held."
   def output, do: Output
-
-  @impl MishkaAutomation.StepType
-  def label, do: gettext("Choose a path")
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Goes one way when its rules hold, and the other way when not.")
 
   @impl Jido.Action
   def run(%{settings: settings} = params, _context) do

@@ -18,6 +18,8 @@ defmodule MishkaAutomation.StepTypes.Caught do
 
   use MishkaAutomation.StepType,
     key: "caught",
+    label: "Group failed",
+    summary: "Where a failed group's retries and fallback start.",
     kind: :branch,
     effect: :none,
     outcomes: ["ok"],
@@ -36,12 +38,6 @@ defmodule MishkaAutomation.StepTypes.Caught do
       field :fail, boolean(), default: false, derives: "validate(boolean)"
     end
   end
-
-  @impl MishkaAutomation.StepType
-  def label, do: gettext("Group failed")
-
-  @impl MishkaAutomation.StepType
-  def summary, do: gettext("Where a failed group's retries and fallback start.")
 
   @impl Jido.Action
   def run(%{settings: %{fail: true} = settings}, context) do

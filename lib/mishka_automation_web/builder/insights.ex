@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   the workflow with its `recent` numbers and the step ids its last runs reached.
   """
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
@@ -205,7 +206,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
 
   defp effect(type) do
     case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().effect
+      {:ok, module} -> Plugins.values(module).effect
       :error -> nil
     end
   end

@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType.Record do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, StepType, StepTypes, StepTypeSwitch}
+  alias MishkaAutomation.{Plugins, StepTypes, StepTypeSwitch}
   alias MishkaAutomation.StepType.{Fields, Output}
 
   @enforce_keys [:key]
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.StepType.Record do
   end
 
   defp installed(record, module, context) do
-    info = StepType.info(module)
+    info = module.info()
 
     %{
       record

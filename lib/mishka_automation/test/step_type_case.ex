@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   @doc false
   def check_names!(module) do
     assert StepType.step_type?(module), "#{inspect(module)} uses MishkaAutomation.StepType"
-    info = StepType.info(module)
+    info = module.info()
     assert info.label != ""
     assert info.summary != ""
 
