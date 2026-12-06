@@ -19,11 +19,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
+  | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps, nor the trigger | error | Groups and pipes | "Remove the group" (never the first) |
+  | `empty_group`: a group has no steps, nor a trigger | error | Groups and pipes | "Remove the group" (never a start's) |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -52,9 +53,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Defaults, PipeKind, StepTypes}
-  alias MishkaAutomation.PipeKinds.{Always, Loop}
+  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.PipeKind.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
 
@@ -146,11 +148,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.with_index(1)
       |> Map.new(fn {id, n} -> {n, id} end)
 
+    triggers =
+      document.nodes
+      |> Enum.map(&plain/1)
+      |> TriggerPart.ordered()
+      |> Enum.with_index(1)
+      |> Map.new(fn {node, n} -> {n, node["id"]} end)
+
     %{
       names: Map.new(document.containers, &{field(&1, :id), field(&1, :label)}),
       nodes: nodes,
       steps: Map.new(nodes, fn {id, node} -> {id, field(node, :label)} end),
       pipes: pipes,
+      triggers: triggers,
       edges: Map.new(document.edges, &{field(&1, :id), &1}),
       document: document
     }
@@ -193,6 +203,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> Map.put(:node, step)
     |> named(problem, Map.get(steps, step) || step, at)
   end
+
+  defp pin(found, %{"trigger" => n}, %{triggers: triggers}) when is_map_key(triggers, n),
+    do: Map.put(found, :node, triggers[n])
 
   defp pin(found, %{"pipe" => _n, "group" => group}, _at) when is_binary(group),
     do: Map.put(found, :container, group)
@@ -324,6 +337,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         fixes: []
       })
 
+  defp described(found, "line_read", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A run walks only its own trigger's line, so a step it never passes has handed nothing on."
+          ),
+        suggestion:
+          gettext(
+            "Read a step every trigger's line passes, or move the read before the lines meet."
+          ),
+        fixes: []
+      })
+
   defp described(found, "answers", _problem, _at),
     do:
       Map.merge(found, %{
@@ -377,7 +405,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp empty_groups(document) do
-    first = first_group(document)
+    starts = start_groups(document)
 
     for container <- document.containers,
         id = field(container, :id),
@@ -390,7 +418,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         message: gettext("No steps yet"),
         detail: gettext("A run that comes into this group finds nothing to do."),
         suggestion: gettext("Add a step from the Library, or remove the group."),
-        fixes: remove_group_fix(id == first)
+        fixes: remove_group_fix(MapSet.member?(starts, id))
       }
     end
   end
@@ -678,7 +706,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp connect_op(document, group, ctx) do
     with from when is_binary(from) <- before(document, group),
          {:ok, item} <- Document.new_edge(from, group, document, ctx) do
-      {:ok, %{kind: :add_edge, item: Map.put(item, "data", %{"kind" => Always.key()})}}
+      {:ok,
+       %{
+         kind: :add_edge,
+         item: Map.put(item, "data", %{"kind" => Plugins.key(Always)})
+       }}
     else
       {:error, sentence} ->
         {:error, sentence}
@@ -693,7 +725,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp always_ops(document, %{} = edge, ctx) do
     id = field(edge, :id)
 
-    case Document.convert(document, id, Always.key(), %{}, fix_extra(ctx)) do
+    case Document.convert(document, id, Plugins.key(Always), %{}, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -707,7 +739,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
   # tone and the words on its badge change together; a cap the kind refuses is set as it is.
   defp loop_ops(document, id, params, ctx) do
-    case Document.convert(document, id, Loop.key(), params, fix_extra(ctx)) do
+    case Document.convert(
+           document,
+           id,
+           Plugins.key(Loop),
+           params,
+           fix_extra(ctx)
+         ) do
       {:ops, ops, _words} ->
         ops
 
@@ -716,10 +754,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           %{
             kind: :set_edge,
             id: id,
-            item: %{"max_visits" => params["max_visits"] || loop_cap(), "tone" => Loop.tone()}
+            item: %{
+              "max_visits" => params["max_visits"] || loop_cap(),
+              "tone" => Loop.info().tone
+            }
           },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
-          %{kind: :set_data, id: id, path: ["kind"], value: Loop.key()}
+          %{kind: :set_data, id: id, path: ["kind"], value: Plugins.key(Loop)}
         ]
     end
   end
@@ -747,9 +788,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp setting_default(type, key), do: type |> type_defaults() |> Map.get(key)
 
   defp type_defaults(type) do
-    with {:ok, module} <- StepTypes.fetch(type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          settings when is_atom(settings) and not is_nil(settings) <-
-           module.__step_type__().settings do
+           Plugins.values(module).settings do
       settings.__struct__()
       |> Map.from_struct()
       |> Map.reject(fn {_key, value} -> is_nil(value) or is_struct(value) end)
@@ -773,10 +814,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp node_type(at, id), do: at.nodes[id] && field(at.nodes[id], :type)
   defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
 
-  defp first_group(document) do
-    case Enum.find(document.nodes, &trigger?/1) do
-      nil -> document.containers |> List.first() |> then(&(&1 && field(&1, :id)))
-      trigger -> field(trigger, :container)
+  # The groups a start begins in: each trigger's, or the first group when there is none.
+  defp start_groups(document) do
+    case Enum.filter(document.nodes, &trigger?/1) do
+      [] -> document.containers |> Enum.take(1) |> MapSet.new(&field(&1, :id))
+      triggers -> MapSet.new(triggers, &field(&1, :container))
     end
   end
 
@@ -792,8 +834,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp trigger?(node), do: node |> plain() |> TriggerPart.trigger?()
 
   defp info(type, key) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> Map.get(module.__step_type__(), key)
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Map.get(Plugins.values(module), key)
       :error -> nil
     end
   end

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   engine locks, wakes on and expires is the card. What the deck filters, sorts and counts on is a
   column of its own; the rest is the `decision` map (`MishkaAutomation.Decisions.Card`).
 
-    * `card_class`: the kind of card, a key of `MishkaAutomation.CardClasses` (`pub`, `out`,
+    * `card_class`: the kind of card, a key of a `MishkaAutomation.CardClass` (`pub`, `out`,
       `risk`, `ask`, or an extension's);
     * `title`: the card's title;
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
   (`MishkaAutomation.Resources.Changes.Remind`), and after any change the site's open cards are
-  counted for the menu (`MishkaAutomation.Resources.Changes.CountCards`).
+  counted for the menu, after the commit (`MishkaAutomation.Resources.Notifiers.CountCards`).
 
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
@@ -40,12 +40,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   for a master on All sites; a site user still reads only their own site's.
   """
 
-  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshOban]
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [AshOban],
+    notifiers: [MishkaAutomation.Resources.Notifiers.CountCards]
 
   changes do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
     change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
-    change MishkaAutomation.Resources.Changes.CountCards, on: [:create, :update]
   end
 
   oban do
@@ -139,7 +141,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     attribute :card_class, :string do
       public? true
       constraints max_length: 80
-      description "The kind of card, a key of `MishkaAutomation.CardClasses`."
+      description "The kind of card, a key of a `MishkaAutomation.CardClass`."
     end
 
     attribute :title, :string do

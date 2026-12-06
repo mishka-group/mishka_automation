@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Engine.ScaleTest do
   """
   use ExUnit.Case, async: false
 
+  import MishkaAutomation.Test.Case, only: [plug_in: 2]
+  import MishkaAutomation.Test.Factory
   import MishkaCmsCore.Test.Factory
 
   alias MishkaAutomation.{Repo, Run}
@@ -40,11 +42,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
   end
 
   setup do
-    :ok =
-      MishkaCmsCore.Test.Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     u = "#{System.os_time(:microsecond)}#{System.unique_integer([:positive])}"
@@ -89,11 +87,11 @@ defmodule MishkaAutomation.Engine.ScaleTest do
 
   test "#{@items} items, get then save, every step a Durable piece", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
-    project = MishkaAutomation.create_project!(%{name: "Scale"}, opts)
+    project = create_project!(%{name: "Scale"}, opts)
 
     draft = %{
       "meta" => %{"name" => "Scale"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "limits" => %{"max_steps" => 100_000, "max_items" => 10_000},
       "groups" => [
         %{
@@ -108,8 +106,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     test = self()
     queries = :counters.new(1, [:write_concurrency])
@@ -138,7 +135,7 @@ defmodule MishkaAutomation.Engine.ScaleTest do
     started = System.monotonic_time(:millisecond)
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => Enum.to_list(1..@items)}},
         opts
       )

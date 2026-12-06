@@ -18,10 +18,11 @@ defmodule MishkaAutomation.WorkflowToDoTest do
   listed.
   """
   # One test registers a plugin on a global mishka_installer event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
+
+  import ExUnit.CaptureLog
 
   alias MishkaAutomation.Workflow.ToDo
-  alias MishkaCmsCore.Test.Installer
 
   @step %{
     "id" => "fetch",
@@ -39,14 +40,13 @@ defmodule MishkaAutomation.WorkflowToDoTest do
     "settings" => %{"prompt" => "Go?"}
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     opts = [actor: admin, tenant: site.id]
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Digest", project_id: project.id, trigger_type: "manual"},
         opts
       )
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
   defp draft(steps),
     do: %{
       "meta" => %{"name" => "Digest"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => steps
     }
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
     assert {:error, error} = MishkaAutomation.go_live(workflow, %{}, ctx.opts)
     assert Exception.message(error) =~ "Finish the open things first"
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
     assert Enum.all?(items(workflow, ctx.opts), fn {_key, done} -> done end)
 
     assert {:ok, live} = MishkaAutomation.go_live(workflow, %{}, ctx.opts)
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
 
   test "another extension's item is listed after Automation's, and a malformed one is dropped",
        ctx do
-    Installer.register!(MishkaAutomation.Test.ToDoPlugin, ToDo.event())
+    plug_in(ToDo.event(), MishkaAutomation.Test.ToDoPlugin)
     test_pid = self()
     handler = "to-do-#{inspect(test_pid)}"
 
@@ -118,10 +118,11 @@ defmodule MishkaAutomation.WorkflowToDoTest do
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
-    keys =
-      ctx.workflow |> Ash.load!([:to_do], ctx.opts) |> Map.fetch!(:to_do) |> Enum.map(& &1.key)
+    {workflow, log} = with_log(fn -> Ash.load!(ctx.workflow, [:to_do], ctx.opts) end)
+    keys = Enum.map(workflow.to_do, & &1.key)
 
     assert keys == ["steps", "set_up", "answers", "sandbox", "test_extension.seo"]
+    assert log =~ ~s(dropped a malformed to-do item of a workflow: %{label: "no key"})
 
     workflow_id = ctx.workflow.id
     assert_receive {:listed, %{total: 5, open: 4}, %{workflow_id: ^workflow_id}}

@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   The page is thin. Five tiles count the runs (`MishkaAutomation.Run.List.tiles/2`, a block that
   reads by itself, `MishkaCmsCoreWeb.Live.Admin.Panel`) and each one filters the list; the list is
-  `MishkaAutomationWeb.Runs.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
+  `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
   address in #29's parameters, `state`, `q`, `project`, `by` and `range` (today, week, month),
   which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
   so a shared link opens the same list. Project is the table's combobox of the projects the reader
@@ -31,9 +31,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   ## What other extensions add
 
   The page asks once, when it mounts, for the parts of `"automation.runs"`
-  (`MishkaAutomationWeb.Runs.Table.parts/2`): `:header_action` buttons in its head (pressed, the
+  (`MishkaAutomationWeb.Run.Table.parts/2`): `:header_action` buttons in its head (pressed, the
   part's `handle` runs with the socket; its own Export and All workflows are parts too,
-  `MishkaAutomation.Plugins.RunsPage`), `:filter` controls in its filter row, and the table's
+  `MishkaAutomation.Hooks.RunsPage`), `:filter` controls in its filter row, and the table's
   `:column` and `:row_action` parts.
   """
 
@@ -49,17 +49,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   alias MishkaAutomation.{Run, RunExport, Topics}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, PageFilters}
+  alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaAutomationWeb.Runs.Table
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
-  @page "automation.runs"
+  @page MishkaAutomation.Events.runs_page()
   @path "/admin/dashboard/automation/runs"
   @table "runs-table"
-  @export_window MishkaAutomation.Plugins.RunsPage.export_window()
+  @export_window MishkaAutomation.Hooks.RunsPage.export_window()
   @filters ~w(q state project by)
 
   @impl true

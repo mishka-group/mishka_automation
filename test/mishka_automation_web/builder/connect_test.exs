@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40},
@@ -43,10 +43,10 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
   setup %{site: site} do
     admin = create_admin("connect@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Lines", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Lines", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )

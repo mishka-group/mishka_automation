@@ -53,13 +53,14 @@ defmodule MishkaAutomation.Workflow.ToDo do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
 
   alias MishkaAutomation.Resources.Changes.Draft
 
-  @event "automation:workflow:to_do"
+  @event MishkaAutomation.Events.workflow_to_do()
   @listed [:mishka_cms, :automation_to_do, :listed]
 
   guardedstruct do
@@ -200,8 +201,8 @@ defmodule MishkaAutomation.Workflow.ToDo do
   end
 
   defp asks?(%{"type" => type}) do
-    case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind == :human
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
   end

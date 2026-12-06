@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   The body of a run's `:advance` job: `MishkaAutomation.Engine.Advance.run/2` moves the run as far
   as it can go, then this action writes where it stopped. When the run opened a group, its ready
   branches' jobs are queued after that write, so a branch that ends at once finds its run waiting;
-  a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way.
+  a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
+  that ended here emits `:run_ended` (`MishkaAutomation.Engine.Signals`), so a held run of its
+  workflow may start.
   """
 
   use Ash.Resource.Change
@@ -40,7 +42,18 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
             successor: true
           )
 
-      {:ok, run}
+      ended(changeset, run)
     end)
   end
+
+  defp ended(changeset, %{state: state} = run) when state in [:succeeded, :failed, :cancelled] do
+    with :ok <-
+           Ash.Signals.emit(changeset, MishkaAutomation.Engine.Signals, :run_ended, %{
+             run_id: run.id,
+             workflow_id: run.workflow_id
+           }),
+         do: {:ok, run}
+  end
+
+  defp ended(_changeset, run), do: {:ok, run}
 end

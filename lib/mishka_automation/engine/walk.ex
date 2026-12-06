@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Engine.Walk do
       `exhausted_to`, or fails the cursor when it has none.
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
       for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
-      A run is sent back at most `loops.default` times (`MishkaAutomation.Defaults`, 2 unless
+      A run is sent back at most `loops.default` times (`MishkaAutomation.Settings.Defaults`, 2 unless
       the config says otherwise); one more fails it with the cap's sentence. A new run begun at a
       step (`MishkaAutomation.Engine.Advance.resume_at/3`) is no round.
 
@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Engine.Walk do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
   require Ash.Query
 
@@ -366,7 +367,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc """
   Sends the cursor back to step `to`, one more round of the run's sent-back count, or fails it
-  when the count reached `loops.default` (`MishkaAutomation.Defaults`).
+  when the count reached `loops.default` (`MishkaAutomation.Settings.Defaults`).
   """
   @spec send_back(state(), String.t()) :: term()
   def send_back(state, to) do
@@ -389,7 +390,7 @@ defmodule MishkaAutomation.Engine.Walk do
   """
   @spec sent_back(map(), map()) :: {:ok, pos_integer()} | {:error, String.t()}
   def sent_back(run, data) do
-    cap = MishkaAutomation.Defaults.get(run.site_id).loops.default
+    cap = MishkaAutomation.Settings.Defaults.get(run.site_id).loops.default
     round = (data["sent_back"] || 0) + 1
 
     case round > cap do
@@ -449,8 +450,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp no_edge(state, _outcome), do: state.owner.ended(state, nil)
 
   defp human?(type) do
-    case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind == :human
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind == :human
       :error -> false
     end
   end
@@ -671,7 +672,7 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # A person's card keeps its own expiry when the run does not count time waiting for a person
-  # (`MishkaAutomation.Defaults`, `runs.count_waiting`): only a branch's own limit holds it. Every
+  # (`MishkaAutomation.Settings.Defaults`, `runs.count_waiting`): only a branch's own limit holds it. Every
   # other wait ends by the cursor's nearest limit.
   defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
     do: state |> Map.get(:branch) |> branch_deadline()

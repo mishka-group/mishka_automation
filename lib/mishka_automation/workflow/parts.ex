@@ -15,8 +15,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.StepTypes
+  alias MishkaAutomation.Plugins
 
   @made "__"
 
@@ -166,8 +165,8 @@ defmodule MishkaAutomation.Workflow.Parts do
   @doc "The first outcome of a step's type, `ok` for a type that is not registered."
   @spec first_outcome(map()) :: String.t()
   def first_outcome(%{type: type}) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> hd(module.__step_type__().outcomes)
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> hd(Plugins.values(module).outcomes)
       :error -> "ok"
     end
   end

@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.{Defaults, Plugins}
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
   alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
@@ -317,7 +318,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   defp label(kind, key) when is_binary(key) do
     case Plugins.fetch(kind, key) do
-      {:ok, module} -> String.downcase(module.label())
+      {:ok, module} -> String.downcase(module.info().label)
       :error -> key
     end
   end

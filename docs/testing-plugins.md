@@ -1,0 +1,233 @@
+# Testing a plugin for Mishka Automation
+
+Mishka Automation is extended by plugins: a step type, a trigger type, a template, a connection
+kind and the other kinds `MishkaAutomation.Plugins` lists. A plugin is a module of its kind's
+contract, handed to Automation by a hook on the kind's Mishka Installer event. This page shows how
+a project that writes one tests it with Automation's own test kit, the one Automation's suite runs
+on. Every snippet below ran as a test before it was written here.
+
+| Piece | What it gives a test |
+|---|---|
+| `MishkaAutomation.Test.Case` | `use` it: a sandboxed database per test, the rows and the helpers below |
+| `MishkaAutomation.Test.StepTypeCase` | one `use` line checks a step type's contract |
+| `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
+| `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
+| `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did |
+| helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
+
+## Set up the project's suite
+
+The project boots the CMS in `test/test_helper.exs` as Automation's suite does, with Automation's
+plugins and the prefix of its own test hooks, so a run killed part-way leaves none registered:
+
+```elixir
+:ok =
+  MishkaCmsCore.Test.Boot.start!(
+    otp_app: :my_extension,
+    repo: MyExtension.Repo,
+    endpoint: MyExtension.TestEndpoint,
+    plugins: MishkaCmsCore.Application.plugins() ++ MishkaAutomation.Application.plugins(),
+    sweep: ["Elixir.MyExtension.Test.Hooks."]
+  )
+
+ExUnit.start()
+Ecto.Adapters.SQL.Sandbox.mode(MyExtension.Repo, :manual)
+```
+
+`config/test.exs` keeps the engine's jobs queued until a test drains them, and sends the step
+types' requests to `Req.Test`, so no test reaches the network:
+
+```elixir
+config :mishka_automation, Oban, repo: MyExtension.Repo, testing: :manual, queues: false
+config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepType.Net}]
+```
+
+## A step type
+
+The step type, and the hook that hands it to Automation:
+
+```elixir
+defmodule MyExtension.StepType.Ping do
+  use MishkaAutomation.StepType,
+    key: "my_extension.ping",
+    label: "Ping",
+    summary: "Answers pong.",
+    kind: :tool,
+    effect: :none,
+    outcomes: ["ok"]
+
+  @impl Jido.Action
+  def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{"pong" => true}}}
+end
+
+defmodule MyExtension.AutomationSteps do
+  use MishkaInstaller.Event.Hook, event: "automation:step_types"
+
+  @impl true
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MyExtension.StepType.Ping]}}
+end
+```
+
+Its contract is one line: its key, label and summary, its settings and the form the One step type
+page draws.
+
+```elixir
+defmodule MyExtension.PingContractTest do
+  use MishkaAutomation.Test.StepTypeCase, module: MyExtension.StepType.Ping
+end
+```
+
+Then a run of it, end to end. `setup :automation_site` gives each test a site, its Automation
+admin and a project; `plug_in/2` registers the hook for the length of the test (the event is the
+node's, so the module is `async: false`); `published_workflow!/2` makes and publishes a workflow,
+`start_run!/2` queues its run, `drain/0` runs it, and `step_runs/2` reads what each step did. The
+second test answers the `http` step's request with `stub_net/1` and waits on the request's
+telemetry event with `watch_telemetry/1`:
+
+```elixir
+defmodule MyExtension.PingRunTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  setup :automation_site
+  setup :set_req_test_to_shared
+
+  setup do
+    plug_in(:step_types, MyExtension.AutomationSteps)
+  end
+
+  defp draft(steps) do
+    %{
+      "meta" => %{"name" => "Ping"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => Enum.map(steps, &Map.put(&1, "group", "main"))
+    }
+  end
+
+  test "a run of the ping step succeeds with its output", ctx do
+    assert {:ok, MyExtension.StepType.Ping} =
+             MishkaAutomation.plugin(:step_types, "my_extension.ping")
+
+    steps = [%{"id" => "ping", "type" => "my_extension.ping", "name" => "Ping"}]
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft(steps)}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    drain()
+
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+    assert [%{step_id: "ping", state: :succeeded, output: output}] = step_runs(run, opts(ctx))
+    assert output["pong"] == true
+  end
+
+  test "an http step reaches the stub, and its request is reported", ctx do
+    stub_net(&Req.Test.json(&1, %{"stock" => 3}))
+    ref = watch_telemetry([[:mishka_cms, :automation_request, :stop]])
+
+    steps = [
+      %{
+        "id" => "stock",
+        "type" => "http",
+        "name" => "Stock",
+        "settings" => %{"url" => "http://93.184.215.14/stock", "method" => "GET"}
+      }
+    ]
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft(steps)}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+    assert_received {_event, ^ref, _measurements, %{outcome: :answered, status: 200}}
+  end
+end
+```
+
+## A trigger type
+
+A trigger type and its hook:
+
+```elixir
+defmodule MyExtension.TriggerType.Inbox do
+  use MishkaAutomation.TriggerType,
+    key: "my_extension.inbox",
+    label: "A new email",
+    summary: "An email reaches the inbox.",
+    icon: "chat",
+    started_by: :source,
+    source: "inbox",
+    example: "support@site.test"
+
+  @impl true
+  def title(_settings), do: "A new email"
+
+  @impl true
+  def code(_settings, _context), do: "support@site.test"
+end
+
+defmodule MyExtension.AutomationTriggers do
+  use MishkaInstaller.Event.Hook, event: "automation:trigger_types"
+
+  @impl true
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MyExtension.TriggerType.Inbox]}}
+end
+```
+
+Its contract, then a workflow that gets a trigger of it. `live_workflow/0` makes a site, its admin,
+a project and a published workflow started by hand:
+
+```elixir
+defmodule MyExtension.InboxContractTest do
+  use MishkaAutomation.Test.PluginCase,
+    kind: :trigger_types,
+    module: MyExtension.TriggerType.Inbox
+end
+
+defmodule MyExtension.InboxTriggerTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  setup do
+    plug_in(:trigger_types, MyExtension.AutomationTriggers)
+  end
+
+  test "a workflow gets a trigger of the new type" do
+    %{site: site, admin: admin, workflow: workflow} = live_workflow()
+
+    {:ok, inbox} =
+      MishkaAutomation.add_trigger(
+        %{workflow_id: workflow.id, type: "my_extension.inbox", settings: %{}},
+        actor: admin,
+        tenant: site.id
+      )
+
+    assert inbox.type == "my_extension.inbox"
+
+    assert "my_extension.inbox" in Enum.map(MishkaAutomation.plugin_infos(:trigger_types), & &1.key)
+  end
+end
+```
+
+## The other kinds
+
+Every other kind has its contract in `MishkaAutomation.Test.PluginCase`:
+
+```elixir
+use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRule.Majority
+```
+
+`plug_in/2` takes the kind (`:templates`, `:pipe_kinds`, ...) or one of Automation's event names
+(`MishkaAutomation.Events`), so a hook on a page, a limit or a step's before and after is tested
+the same way. `MishkaAutomation.plugins/1`, `MishkaAutomation.plugin/2` and
+`MishkaAutomation.plugin_infos/1` answer what Automation sees of a kind once the hook is in.
+
+## Rules the kit keeps
+
+- No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event
+  (`watch_telemetry/1`) or a sync call (`drain/0` runs the jobs in the test's process).
+- A rule that must not touch the database proves it with `queries/1`, which answers the queries the
+  test's own process made.
+- A row made with an actor is made as that person makes it, their permissions checked; the call
+  options are `opts(ctx)` (the admin) or `opts(ctx, user)`.

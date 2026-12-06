@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Features
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   def render(assigns) do
     assigns =
       assign(assigns,
-        may?: MishkaAutomation.Plugins.WorkflowPage.publisher?(assigns.context),
+        may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         rows: rows()
       )
 

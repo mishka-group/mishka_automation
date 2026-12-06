@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @moduledoc """
   The workflow builder's library (#33) and what it shows for a step type: its icon, the colour of
   its tile, and the small line under a step's name on the canvas. Every step type registered on
-  `"automation:step_types"` (`MishkaAutomation.StepTypes`) is drawn from here, an extension's as
+  `"automation:step_types"` (`MishkaAutomation.Plugins`) is drawn from here, an extension's as
   well as the core's.
 
   `steps/1` is the Steps tab of the library: every step type, in the section of the first step
@@ -14,12 +14,12 @@ defmodule MishkaAutomationWeb.Builder.Library do
   their order and the step types in theirs. A family that claims none is not shown. The Triggers
   family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
   there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
-  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepTypes.usable/1`).
+  (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepType.usable/1`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Plugins, StepTypes}
+  alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
@@ -61,17 +61,18 @@ defmodule MishkaAutomationWeb.Builder.Library do
     by_family =
       ctx
       |> site()
-      |> StepTypes.usable()
-      |> Enum.map(&MishkaAutomation.StepType.info/1)
+      |> StepType.usable()
+      |> Enum.map(& &1.info())
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
     for family <- families,
         entry <- own(family) ++ Enum.map(Map.get(by_family, family, []), &step_entry/1) do
-      {tile, ink} = Map.get(@colours, family.tone(), @colours.action)
+      info = family.info()
+      {tile, ink} = Map.get(@colours, info.tone, @colours.action)
 
       Map.merge(entry, %{
-        section: family.key(),
-        section_label: family.label(),
+        section: info.key,
+        section_label: info.label,
         tile: tile,
         ink: ink
       })
@@ -93,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
   # The Triggers family holds the ways a workflow starts, which set its trigger
   # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
   defp own(family) do
-    case family.key() do
+    case Plugins.key(family) do
       "triggers" -> TriggerPart.entries()
       _other -> []
     end
@@ -139,8 +140,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @doc "The kind of a step type (`MishkaAutomation.StepType`), or `nil` when it is not installed."
   @spec kind(String.t() | nil) :: MishkaAutomation.StepType.kind() | nil
   def kind(type) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().kind
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind
       :error -> nil
     end
   end
@@ -148,17 +149,20 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @doc """
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
   `"settings"`, `"retry"`): `new · not set up yet` while its settings are not all it needs
-  (`set_up?/1`), then its type and how often it is tried again when it fails
-  (`http · 2 retries`).
+  (`set_up?/1`), then its type, and how often it is tried again when it fails only when the step
+  sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides.
   """
   @spec line(map()) :: String.t()
   def line(step) do
-    retries = (get_in(step, ["retry", "max_attempts"]) || 3) - 1
+    case {set_up?(step), get_in(step, ["retry", "max_attempts"])} do
+      {false, _attempts} ->
+        gettext("new · not set up yet")
 
-    case {set_up?(step), retries} do
-      {false, _retries} -> gettext("new · not set up yet")
-      {true, 0} -> step["type"]
-      {true, n} -> step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", n)
+      {true, attempts} when is_integer(attempts) and attempts > 1 ->
+        step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", attempts - 1)
+
+      {true, _attempts} ->
+        step["type"]
     end
   end
 

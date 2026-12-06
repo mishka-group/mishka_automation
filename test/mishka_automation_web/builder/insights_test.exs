@@ -8,9 +8,9 @@ defmodule MishkaAutomationWeb.Builder.InsightsTest do
   runs did not reach, the risks the draft carries, and the plugin that hands the card only to the
   workflow editor.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Plugins.BuilderAuditInsights
+  alias MishkaAutomation.Hooks.BuilderAuditInsights
   alias MishkaAutomationWeb.Builder.{Insights, WorkflowKind}
 
   @document %{
@@ -44,10 +44,10 @@ defmodule MishkaAutomationWeb.Builder.InsightsTest do
   test "a workflow that never ran reads no numbers and reaches nothing" do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Quiet", project_id: project.id},
+      create_workflow!(%{name: "Quiet", project_id: project.id},
         actor: admin,
         tenant: site.id
       )

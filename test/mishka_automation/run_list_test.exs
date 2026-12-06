@@ -8,13 +8,13 @@ defmodule MishkaAutomation.RunListTest do
   thousands comma, the list keeps #29's order, another site's runs are never read, and the rows,
   their loads and the tiles cost a fixed number of queries whatever the number of runs.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Run
   alias MishkaAutomation.Run.List, as: RunList
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "steps" => [
       %{
         "id" => "wait",
@@ -30,8 +30,8 @@ defmodule MishkaAutomation.RunListTest do
   setup do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    content = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    ops = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    content = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    ops = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
     ctx = %{site: site, admin: admin}
 
     %{
@@ -43,18 +43,15 @@ defmodule MishkaAutomation.RunListTest do
     }
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
-
   defp workflow(ctx, name, project) do
     draft = Map.put(@draft, "meta", %{"name" => name})
 
     %{project_id: project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp run(ctx, workflow, changes \\ %{}) do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     Ash.Seed.update!(run, Map.merge(%{state: :succeeded, steps_total: 1, steps_done: 1}, changes))
   end
 
@@ -90,14 +87,14 @@ defmodule MishkaAutomation.RunListTest do
       )
 
     hers =
-      MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, actor: lena, tenant: ctx.site.id)
+      start_run!(%{workflow_id: ctx.digest.id}, actor: lena, tenant: ctx.site.id)
 
     run(ctx, ctx.digest)
 
     master = create_user_with_permissions!(["*"], email: "boss.m@example.com")
 
     masters =
-      MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id},
+      start_run!(%{workflow_id: ctx.digest.id},
         actor: master,
         tenant: ctx.site.id
       )
@@ -166,7 +163,7 @@ defmodule MishkaAutomation.RunListTest do
       })
 
     finished = run(ctx, ctx.digest, %{inserted_at: DateTime.add(DateTime.utc_now(), -5, :minute)})
-    mine = MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    mine = start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
 
     assert list(ctx, %{}) == [mine.number, old_live.number, finished.number]
   end
@@ -263,7 +260,7 @@ defmodule MishkaAutomation.RunListTest do
     run(ctx, ctx.restock)
     run(ctx, ctx.restock, %{sandbox: true})
 
-    ref = :telemetry_test.attach_event_handlers(self(), [RunList.tiles_event()])
+    ref = watch_telemetry([RunList.tiles_event()])
     tiles = RunList.tiles(ctx.admin, range: "today")
 
     assert %{running: 1, failed: 2, failed_workflows: 2, well: 1, sandbox: 1, total: 5} = tiles
@@ -276,29 +273,18 @@ defmodule MishkaAutomation.RunListTest do
 
   test "rows and their loads cost the same few queries for 3 runs or 12", ctx do
     for _ <- 1..3, do: run(ctx, ctx.digest)
-    few = queries(fn -> list(ctx, %{range: "today"}) end)
+    few = query_count(fn -> list(ctx, %{range: "today"}) end)
 
     for _ <- 1..9, do: run(ctx, ctx.restock)
-    many = queries(fn -> list(ctx, %{range: "today"}) end)
-    tiles = queries(fn -> RunList.tiles(ctx.admin, range: "today") end)
+    many = query_count(fn -> list(ctx, %{range: "today"}) end)
+    tiles = query_count(fn -> RunList.tiles(ctx.admin, range: "today") end)
 
     assert few == many
     assert tiles == 3
   end
 
-  defp queries(fun) do
-    ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_automation, :repo, :query]])
-    fun.()
-    :telemetry.detach(ref)
-    count(ref, 0)
-  end
-
-  defp count(ref, seen) do
-    receive do
-      {[:mishka_automation, :repo, :query], ^ref, _measurements, _metadata} ->
-        count(ref, seen + 1)
-    after
-      0 -> seen
-    end
+  defp query_count(fun) do
+    {_result, sources} = queries(fun)
+    length(sources)
   end
 end

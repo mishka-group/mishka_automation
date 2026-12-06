@@ -3,23 +3,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.AdvanceTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   import Ash.Signals.Test
   import Req.Test, only: [set_req_test_to_shared: 1]
-
-  alias MishkaAutomation.StepTypes.Net
 
   @workflow "admin:dashboard:automation:workflow"
   @url "http://93.184.215.14/hook"
 
   setup :set_req_test_to_shared
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     people =
       for role <- [:runner, :publisher, :viewer], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -32,10 +28,8 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
         {role, user}
       end
 
-    %{site: site, admin: admin, project: project, people: people}
+    %{people: people}
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   defp engine(ctx),
     do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
@@ -45,14 +39,14 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   defp workflow!(ctx, steps, paths) do
     draft = %{
       "meta" => %{"name" => "Engine"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => paths
     }
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: ctx.project.id, draft: draft},
         opts(ctx, ctx.admin)
       )
@@ -61,20 +55,12 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   end
 
   defp run!(ctx, workflow) do
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
   end
 
-  defp drain, do: Oban.drain_queue(queue: :automation, with_recursion: true)
-
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
-
-  defp step_runs(ctx, run) do
-    MishkaAutomation.list_step_runs!(opts(ctx, ctx.admin))
-    |> Enum.filter(&(&1.run_id == run.id))
-    |> Enum.sort_by(& &1.inserted_at, DateTime)
-  end
 
   defp open_wait(ctx, run) do
     MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
@@ -106,7 +92,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   test "a run goes step by step, waits for a person, and finishes after the answer", ctx do
     calls = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(calls, 1, 1)
       Req.Test.json(conn, %{"status" => "ok"})
     end)
@@ -148,7 +134,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert run.finished_at
     assert run.steps_done == 3
 
-    assert Enum.map(step_runs(ctx, run), &{&1.step_id, &1.state}) ==
+    assert Enum.map(step_runs(run, opts(ctx)), &{&1.step_id, &1.state}) ==
              [{"fetch", :succeeded}, {"ask", :waiting}, {"ask", :succeeded}, {"send", :succeeded}]
 
     assert :counters.get(calls, 1) == 2
@@ -156,7 +142,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
   test "each job, piece and wait is reported to telemetry", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_advance, :stop],
         [:mishka_cms, :automation_piece, :stop],
         [:mishka_cms, :automation_wait, :opened],
@@ -193,10 +179,11 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
                      %{run_id: ^run_id, state: :succeeded, steps_done: 1}}
   end
 
+  @tag :capture_log
   test "a failed step is tried again after its backoff, then the run goes on", ctx do
     calls = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(calls, 1, 1)
       status = if :counters.get(calls, 1) == 1, do: 503, else: 200
       Plug.Conn.send_resp(conn, status, "")
@@ -213,14 +200,15 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run = reload(ctx, run)
     assert run.state == :succeeded
 
-    assert Enum.map(step_runs(ctx, run), &{&1.attempt, &1.state}) == [
+    assert Enum.map(step_runs(run, opts(ctx)), &{&1.attempt, &1.state}) == [
              {1, :failed},
              {2, :succeeded}
            ]
   end
 
+  @tag :capture_log
   test "a step that keeps failing follows its error edge, or fails the run", ctx do
-    Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 500, ""))
+    stub_net(&Plug.Conn.send_resp(&1, 500, ""))
 
     handled =
       workflow!(ctx, [http("send", %{"max_attempts" => 1}), approval("ask")], [
@@ -238,7 +226,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   end
 
   test "a loop stops at its cap", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{}))
+    stub_net(&Req.Test.json(&1, %{}))
 
     check = %{
       "id" => "check",
@@ -265,14 +253,14 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
        ctx do
     calls = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(calls, 1, 1)
       Req.Test.json(conn, %{})
     end)
 
     draft = %{
       "meta" => %{"name" => "Together"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "share", "name" => "Share", "mode" => "together"}],
       "steps" => [
         Map.put(http("blog"), "group", "share"),
@@ -282,10 +270,9 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
-      |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+      |> published_workflow!(opts(ctx, ctx.admin))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
 
     for _round <- 1..3,
         queue <- [:automation, :automation_branches],
@@ -320,7 +307,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   test "a job run again after its progress was lost runs no step twice", ctx do
     calls = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(calls, 1, 1)
       Req.Test.json(conn, %{})
     end)
@@ -367,7 +354,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     assert {:ok, %{state: :cancelled}} =
              assert_emits_signal(
-               MishkaAutomation.Signals,
+               MishkaAutomation.Engine.Signals,
                :run_cancelled,
                %{run_id: ^run_id},
                fn ->
@@ -399,7 +386,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run_id = run.id
 
     assert_emits_signal(
-      MishkaAutomation.Signals,
+      MishkaAutomation.Engine.Signals,
       :wait_ended,
       %{run_id: ^run_id, step_id: "ask", payload: %{"answer" => "approved"}},
       fn ->
@@ -420,7 +407,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
   end
 
   test "nobody but the engine moves a run", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{}))
+    stub_net(&Req.Test.json(&1, %{}))
     run = run!(ctx, workflow!(ctx, [http("fetch")], []))
 
     assert {:error, %Ash.Error.Forbidden{}} =

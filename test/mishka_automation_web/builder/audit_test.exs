@@ -24,17 +24,16 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   suggestion and fixes, and each fix's ops clearing its finding as one History row.
   """
   # One test registers a plugin on a global mishka_installer event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
-  alias MishkaCmsCore.Test.Installer
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40}
@@ -58,19 +57,17 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     "pipes" => [%{"from" => "collect", "to" => "decide"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Publish a post", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
-    %{admin: admin, site: site, workflow: workflow}
+    %{workflow: workflow}
   end
 
   defp ctx(%{admin: admin}), do: %{actor: admin}
@@ -292,6 +289,43 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     end
   end
 
+  test "a step after the lines meet that reads a step its trigger's line never passes is pinned on it",
+       ctx do
+    choose = %{
+      "id" => "choose",
+      "group" => "decide",
+      "type" => "condition",
+      "name" => "Choose",
+      "settings" => %{"rules" => [%{"path" => "steps.fetch.output", "op" => "not_empty"}]}
+    }
+
+    groups = @draft["groups"] ++ [%{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}]
+    refund = %{"id" => "refund_call", "group" => "back", "type" => "http", "name" => "Refund"}
+
+    draft =
+      [
+        Enum.at(@draft["steps"], 0),
+        choose,
+        Map.put(refund, "settings", %{"url" => "https://example.com"})
+      ]
+      |> with_steps(
+        groups,
+        @draft["pipes"] ++ [%{"from" => "back", "to" => "decide", "kind" => "meet"}]
+      )
+      |> Map.put("triggers", [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "refund", "group" => "back"}
+      ])
+
+    found = draft |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{node: "choose", group: "Steps", level: :error, message: message}] =
+             ruled(found, "line_read")
+
+    assert message ==
+             "Choose reads Fetch the page, but runs from Refunds never pass Fetch the page."
+  end
+
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 
@@ -414,7 +448,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do
-    Installer.register!(MishkaAutomation.Test.AuditToDoPlugin, ToDo.event())
+    plug_in(ToDo.event(), MishkaAutomation.Test.AuditToDoPlugin)
     found = @draft |> document() |> Audit.findings(ctx(ctx))
 
     assert [%{group: "Search", level: :error, message: "Give it a page title"}] =

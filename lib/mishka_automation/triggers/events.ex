@@ -11,11 +11,11 @@ defmodule MishkaAutomation.Triggers.Events do
 
   The core's are a post published, a comment made, a document version published and a file
   uploaded; each of their installer events has one listener, `MishkaAutomation.Triggers.Listeners.*`,
-  started with the extension, that hands the record to `MishkaAutomation.Triggers.heard/3`. Its
-  cost when no trigger listens is one indexed read.
+  started with the extension, that hands the record to `heard/3`. Its cost when no trigger listens
+  is one indexed read.
 
   Another extension adds a choice on `"automation:trigger_events"`, and calls
-  `MishkaAutomation.Triggers.heard/3` from its own plugin on the event:
+  `MishkaAutomation.Triggers.Events.heard/3` from its own plugin on the event:
 
       defmodule MyShop.AutomationEvents do
         use MishkaInstaller.Event.Hook, event: "automation:trigger_events", initial: %{priority: 50}
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
         @impl true
         def call(order, meta) do
-          MishkaAutomation.Triggers.heard("shop:order:after_paid", order, meta)
+          MishkaAutomation.Triggers.Events.heard("shop:order:after_paid", order, meta)
           {:reply, order}
         end
       end
@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Triggers.Events do
 
   require Logger
 
-  @event "automation:trigger_events"
+  @event MishkaAutomation.Events.trigger_events()
+  @engine %{private: %{ash_oban?: true}}
 
   @core [
     %{
@@ -119,44 +120,60 @@ defmodule MishkaAutomation.Triggers.Events do
   @doc "The choices as a select's options, `{label, key}`."
   @spec options() :: [{String.t(), String.t()}]
   def options, do: Enum.map(all(), &{&1.label, &1.key})
-end
 
-defmodule MishkaAutomation.Triggers.Listeners do
-  @moduledoc """
-  One mishka_installer plugin for each installer event of the core's CMS events
-  (`MishkaAutomation.Triggers.Events.core/0`): each hands the record to
-  `MishkaAutomation.Triggers.heard/3` under its choice's key and lets it go on unchanged. They are
-  started by `MishkaAutomation.Application` (`all/0`).
+  @doc """
+  A CMS event (a `key` of a choice) happened to `record`: every trigger of the record's site that
+  listens on it, and whose "Only when" holds, gets a `:hear` job with the event's id and the
+  record's public fields (`fields/1`), through the Trigger's `:signal` action
+  (`MishkaAutomation.Resources.Actions.SignalTriggers`). The cost when no trigger listens is one
+  indexed read. Answers how many triggers were queued.
   """
+  @spec heard(String.t(), struct() | map(), map() | nil) :: non_neg_integer()
+  def heard(key, record, meta) do
+    site_id = (is_map(meta) && meta[:site_id]) || Map.get(record, :site_id)
 
-  @listeners (for %{key: key, heard: heard} <- MishkaAutomation.Triggers.Events.core(),
-                  event <- heard do
-                name =
-                  event
-                  |> String.replace(":", "_")
-                  |> Macro.camelize()
-
-                {Module.concat(__MODULE__, name), event, key}
-              end)
-
-  @doc "Every listener module."
-  @spec all() :: [module()]
-  def all, do: Enum.map(@listeners, &elem(&1, 0))
-
-  for {module, event, key} <- @listeners do
-    Module.create(
-      module,
-      quote do
-        @moduledoc false
-        use MishkaInstaller.Event.Hook, event: unquote(event), initial: %{priority: 90}
-
-        @impl true
-        def call(record, meta) do
-          MishkaAutomation.Triggers.heard(unquote(key), record, meta)
-          {:reply, record}
-        end
-      end,
-      Macro.Env.location(__ENV__)
+    MishkaAutomation.signal_triggers!(
+      key,
+      %{type: "event", event_id: record_id(key, record), payload: fields(record)},
+      tenant: site_id,
+      context: @engine
     )
   end
+
+  defp record_id(key, %{id: id} = record) do
+    at = Map.get(record, :updated_at) || Map.get(record, :inserted_at)
+    "#{key}:#{id}:#{at && DateTime.to_unix(at, :microsecond)}"
+  end
+
+  defp record_id(_key, _record), do: nil
+
+  @doc "The public fields of an event's record, as plain data a run takes as its input."
+  @spec fields(struct() | map()) :: map()
+  def fields(%resource{} = record) do
+    case Ash.Resource.Info.resource?(resource) do
+      true ->
+        resource
+        |> Ash.Resource.Info.public_attributes()
+        |> Map.new(&{to_string(&1.name), plain(Map.get(record, &1.name))})
+
+      false ->
+        record |> Map.from_struct() |> plain()
+    end
+  end
+
+  def fields(record) when is_map(record), do: plain(record)
+
+  defp plain(%DateTime{} = at), do: DateTime.to_iso8601(at)
+  defp plain(%NaiveDateTime{} = at), do: NaiveDateTime.to_iso8601(at)
+  defp plain(%Date{} = at), do: Date.to_iso8601(at)
+  defp plain(%Decimal{} = number), do: Decimal.to_string(number)
+  defp plain(%Ash.CiString{} = text), do: to_string(text)
+  defp plain(%_struct{}), do: nil
+
+  defp plain(map) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), plain(value)} end)
+
+  defp plain(list) when is_list(list), do: Enum.map(list, &plain/1)
+  defp plain(atom) when is_atom(atom) and atom not in [nil, true, false], do: to_string(atom)
+  defp plain(value), do: value
 end

@@ -70,7 +70,7 @@ around it:
 - Less of our own engine: no step-by-step checkpointing, no input receipts, no retry loop inside
   a piece. Ours is cutting the Definition into pieces, the host job and the rows.
 - **Effectively once, not exactly once** (as ADR 0003). A step can run again after a crash; a step
-  with an outside effect sends `run:step:visit` as its key (`StepTypes.Net` already does).
+  with an outside effect sends `run:step:visit` as its key (`StepType.Net` already does).
 - A step's settings and its Action must be portable data, as Jido's store requires.
 - **Measured cost (2026-11-30, Jido `14424fe4`, local Postgres):** one one-step piece makes 100
   queries (66 reads, 19 inserts, 15 updates of `mishka_automation_durable_records`) and takes about

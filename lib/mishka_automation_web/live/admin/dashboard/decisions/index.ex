@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.CardClasses
+  alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Topics
@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
-  @page "automation.decisions"
+  @page MishkaAutomation.Events.decisions_page()
   @path "/admin/dashboard/automation/decisions"
   @drawer "card-drawer"
   @reject "reject-window"
@@ -214,7 +214,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_event("approve", %{"id" => id}, socket) do
     with_card(socket, id, fn card ->
-      case CardClasses.fetch(card.card_class).confirm() do
+      case CardClass.fetch(card.card_class).info().confirm do
         nil ->
           approve(socket, card)
 
@@ -747,7 +747,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp chosen_card(assigns) do
     card = assigns.card
     d = card.decision || %{}
-    class = CardClasses.fetch(card.card_class)
+    class = CardClass.fetch(card.card_class).info()
     options = Parts.options(card)
 
     assigns =
@@ -758,7 +758,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"]),
-        confirm?: class.confirm() != nil
+        confirm?: class.confirm != nil
       )
 
     ~H"""

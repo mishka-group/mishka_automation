@@ -215,8 +215,9 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   ## The panel under the lane
 
-  @doc "The panel the run's state draws: `:running`, `:waiting` (a person), `:timer` (its own time), `:failed`, `:finished`, `:sandbox` or `:stopped`."
+  @doc "The panel the run's state draws: `:held` (it waits its turn), `:running`, `:waiting` (a person), `:timer` (its own time), `:failed`, `:finished`, `:sandbox` or `:stopped`."
   @spec panel(Run.t()) :: atom()
+  def panel(%{shown_state: :held}), do: :held
   def panel(%{shown_state: :run}), do: :running
 
   def panel(%{shown_state: :wait}), do: :waiting

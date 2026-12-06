@@ -6,18 +6,17 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   @moduledoc """
   Plugins act before a step, after it and when it fails (`MishkaAutomation.Engine.Hooks`): one
   stops a step with its sentence, they run in priority order, and one that raises fails the step
-  with a plain sentence while the run's job goes on. `MishkaAutomation.StepHooks` lists the
+  with a plain sentence while the run's job goes on. `MishkaAutomation.Engine.Hooks` lists the
   engine's own acts and the plugins for a page.
   """
 
   # `register!/3` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  import ExUnit.CaptureLog
 
-  alias MishkaAutomation.StepHooks
+  alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   defmodule Stop do
     @moduledoc false
@@ -59,20 +58,12 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   setup do
     Process.register(self(), :step_hooks_test)
 
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Hooks"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp run!(ctx, ids) do
     steps =
@@ -89,7 +80,7 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
     draft = %{
       "meta" => %{"name" => "Hooks"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(ids, &%{"key" => &1, "name" => &1}),
       "steps" => steps,
       "pipes" =>
@@ -100,10 +91,9 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
@@ -113,8 +103,8 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
       Enum.any?(Work.effects(), fn {key, _n} -> String.starts_with?(key, "#{run.id}:#{step}:") end)
 
   test "a plugin stops a step with its sentence, and the step never runs", ctx do
-    :ok = Installer.register!(Stop, "automation:step:before_run")
-    :ok = Installer.register!(Told, "automation:step:on_error")
+    :ok = plug_in("automation:step:before_run", Stop)
+    :ok = plug_in("automation:step:on_error", Told)
 
     run = run!(ctx, ["a", "b", "c"])
 
@@ -126,8 +116,8 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   end
 
   test "plugins before a step run in priority order", ctx do
-    :ok = Installer.register!(Second, "automation:step:before_run", %{priority: 60})
-    :ok = Installer.register!(First, "automation:step:before_run", %{priority: 10})
+    :ok = plug_in("automation:step:before_run", Second, %{priority: 60})
+    :ok = plug_in("automation:step:before_run", First, %{priority: 10})
 
     run = run!(ctx, ["a"])
 
@@ -140,28 +130,30 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
   end
 
   test "a plugin that raises fails the step with a plain sentence, not the run's job", ctx do
-    :ok = Installer.register!(Raises, "automation:step:after_run")
+    :ok = plug_in("automation:step:after_run", Raises)
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_step_hook, :stopped]
       ])
 
-    run = run!(ctx, ["a"])
+    {run, log} = with_log(fn -> run!(ctx, ["a"]) end)
 
     assert run.state == :failed
     assert run.error =~ "A plugin of this step failed"
+    assert log =~ ~s(a plugin of event "automation:step:after_run" raised)
+    assert log =~ "boom"
     assert_received {[:mishka_cms, :automation_step_hook, :stopped], ^ref, _, %{why: :raised}}
   end
 
   test "the page's list shows the engine's own acts, then the plugins by priority", _ctx do
-    :ok = Installer.register!(Second, "automation:step:before_run", %{priority: 60})
-    :ok = Installer.register!(First, "automation:step:before_run", %{priority: 10})
+    :ok = plug_in("automation:step:before_run", Second, %{priority: 60})
+    :ok = plug_in("automation:step:before_run", First, %{priority: 10})
 
-    keys = "automation:step:before_run" |> StepHooks.of_event() |> Enum.map(&{&1.key, &1.own?})
+    keys = "automation:step:before_run" |> Hooks.of_event() |> Enum.map(&{&1.key, &1.own?})
 
     assert [{"automation.act_as", true}, {"automation.sandbox", true} | plugins] = keys
     assert plugins == [{inspect(First), false}, {inspect(Second), false}]
-    assert StepHooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
+    assert Hooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
   end
 end

@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     * **Delete**, shown only while it holds no workflow, asks first.
 
   The head's buttons are the page's `:header_action` parts, "New project" ours
-  (`MishkaAutomation.Plugins.ProjectsPage`), each pressed through its `handle`. Every write goes
+  (`MishkaAutomation.Hooks.ProjectsPage`), each pressed through its `handle`. Every write goes
   through the project's own actions as the person on the page, so its policies decide. The list
   follows the site's projects live (`MishkaAutomation.Topics.projects/1`).
   """
@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
-  @page "automation.projects"
+  @page MishkaAutomation.Events.projects_page()
   @table "projects-table"
   @window "project-window"
   @drawer "project-drawer"

@@ -13,11 +13,11 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Templates
+  alias MishkaAutomation.Template
 
   @draft %{
     "meta" => %{"name" => "Weekly digest", "description" => "Sends the weekly digest."},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -35,10 +35,10 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+    project = create_project!(%{name: "Content"}, opts)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft}, opts)
+      create_workflow!(%{project_id: project.id, draft: @draft}, opts)
 
     %{
       admin: admin,
@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}
-      |> Templates.list()
+      |> Template.list()
       |> Enum.filter(& &1.saved?)
 
     assert entry.name == "Digest, ready made"
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     assert [%{name: "Digest everywhere", every_site?: true}] =
              %{actor: ctx.admin, site_id: ctx.site.id}
-             |> Templates.list()
+             |> Template.list()
              |> Enum.filter(& &1.saved?)
   end
 end

@@ -45,7 +45,9 @@ defmodule MishkaAutomation.Run.List do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.{Features, Run, Wait, Workflow}
+  alias MishkaAutomation.{Run, Wait, Workflow}
+
+  alias MishkaAutomation.Settings.Features
 
   @states %{
     "running" => [:run],
@@ -73,7 +75,7 @@ defmodule MishkaAutomation.Run.List do
 
   @ranges ~w(today week month)
   @tiles_event [:mishka_cms, :automation_runs, :tiles]
-  @filters_event "automation:runs:filters"
+  @filters_event MishkaAutomation.Events.runs_filters()
 
   @doc "The words of the State filter, in the order the select lists them."
   @spec states() :: [String.t()]
@@ -85,7 +87,7 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The words of the Started by filter with the kind each keeps, in the select's order. "A chat
-  message" is left out while chat is off (`MishkaAutomation.Features`).
+  message" is left out while chat is off (`MishkaAutomation.Settings.Features`).
   """
   @spec starters() :: [{String.t(), atom()}]
   def starters do

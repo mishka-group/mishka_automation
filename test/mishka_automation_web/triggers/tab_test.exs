@@ -17,13 +17,11 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Test.Triggers, as: Setup
-
   setup :serve_localhost!
 
   setup %{site: site} do
     ctx =
-      Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+      live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
         site: site
       )
 
@@ -215,13 +213,64 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(view, "[data-testid=trigger-switch][aria-pressed=false]")
   end
 
+  describe "a workflow with two starts" do
+    setup ctx do
+      draft =
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}
+        |> trigger_draft()
+        |> Map.update!(
+          "triggers",
+          &(&1 ++ [%{"type" => "manual", "key" => "trigger_2", "group" => "back"}])
+        )
+        |> Map.update!("groups", &(&1 ++ [%{"key" => "back", "name" => "Refunds"}]))
+        |> Map.update!("steps", fn [wait] ->
+          [wait, %{wait | "id" => "pause", "group" => "back"}]
+        end)
+
+      workflow =
+        published_workflow!(
+          name: "Two starts",
+          project_id: ctx.project.id,
+          draft: draft,
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      %{workflow: workflow}
+    end
+
+    test "each builder row names its start", ctx do
+      view = open(ctx)
+
+      assert has_element?(view, "[data-testid=trigger-start]", "Start: g")
+      assert has_element?(view, "[data-testid=trigger-start]", "Start: Refunds")
+      refute has_element?(view, "[data-testid=trigger-builder-changed]")
+    end
+
+    test "the overview and the list line name the main trigger and how many more starts", ctx do
+      {:ok, view, _html} =
+        live(ctx.conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}")
+
+      assert has_element?(view, "[data-testid=fact-starts]", "+1 start")
+
+      line =
+        MishkaAutomationWeb.Templates.WorkflowParts.where(%{
+          ctx.workflow
+          | start_count: 3,
+            step_count: 2
+        })
+
+      assert line =~ "+2 starts · 2 steps"
+    end
+  end
+
   test "a draft shows the builder's card as it will be, dashed", ctx do
     draft =
       %{
         project_id: ctx.project.id,
-        draft: Setup.draft(%{"type" => "signal", "settings" => %{"name" => "x"}})
+        draft: trigger_draft(%{"type" => "signal", "settings" => %{"name" => "x"}})
       }
-      |> MishkaAutomation.create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
+      |> create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
 
     {:ok, view, _html} =
       live(ctx.conn, "/admin/dashboard/automation/workflows/#{draft.id}?tab=triggers")

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Builder.StepLogsTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
@@ -12,10 +12,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogsTest do
   setup do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Logs", project_id: project.id},
+      create_workflow!(%{name: "Logs", project_id: project.id},
         actor: admin,
         tenant: site.id
       )

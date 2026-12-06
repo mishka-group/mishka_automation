@@ -4,27 +4,19 @@
 
 defmodule MishkaAutomation.Engine.NestedBranchesTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Nested"}, actor: admin, tenant: site.id)
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -33,10 +25,8 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp work(id, group),
     do: %{
@@ -60,7 +50,7 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
   defp run!(ctx, think_rules, ask_steps, input) do
     draft = %{
       "meta" => %{"name" => "Cluster"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{"key" => "think", "name" => "Think", "mode" => "together", "rules" => think_rules},
         %{
@@ -79,10 +69,9 @@ defmodule MishkaAutomation.Engine.NestedBranchesTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end

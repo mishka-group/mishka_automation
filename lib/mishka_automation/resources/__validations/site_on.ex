@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Validations.SiteOn do
   @moduledoc """
-  Refuses a run on a site whose Automation is switched off (`MishkaAutomation.Switch`), whoever or
+  Refuses a run on a site whose Automation is switched off (`MishkaAutomation.Settings.Switch`), whoever or
   whatever starts it: a person's "Run now", a trigger, another extension. A run that is going is
   not touched; only a new one is refused, with the sentence the page shows. The error names no field, so a
   form shows it above its fields rather than under a hidden one.
@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Resources.Validations.SiteOn do
 
   @impl true
   def validate(changeset, _opts, _context) do
-    case MishkaAutomation.Switch.on?(changeset.tenant) do
+    case MishkaAutomation.Settings.Switch.on?(changeset.tenant) do
       true ->
         :ok
 

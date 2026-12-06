@@ -8,14 +8,16 @@ defmodule MishkaAutomation.Trigger do
   named signal, or a type another extension adds (`MishkaAutomation.TriggerType`). A trigger is a
   live row outside the workflow's versions: switching it off works at once, with no publish.
 
-  ## The builder's trigger and the rows
+  ## The builder's triggers and the rows
 
-  The builder's trigger card (the draft's `trigger`) is where a workflow's first trigger is
-  designed. Each time the workflow goes live (`:publish`, `:restore`), that card is copied onto
-  one row with `from_draft: true` (`MishkaAutomation.Resources.Changes.SyncTriggers`): made the
-  first time, then its type and settings follow the card, while its switch, its secret and when it
-  last fired stay. The Triggers tab edits that row only through the builder; it can switch it off.
-  Every other row is added on the Triggers tab and is never touched by a publish. A draft that
+  The draft's `triggers` are designed in the builder; the first is the main start. Each time the
+  workflow goes live (`:publish`, `:restore`), each one is copied onto its own row with
+  `from_draft: true` (`MishkaAutomation.Resources.Changes.SyncTriggers`), known by `start_key`, the
+  trigger's own key (the main one's is `"trigger"`), so moving or renaming the group it starts in
+  keeps the row and its secret: made the first time, then its type and settings follow the draft, while its
+  switch, its secret and when it last fired stay; a start that left the draft gets `removed_at`.
+  The Triggers tab edits those rows only through the builder; it can switch them off. Every other
+  row is added on the Triggers tab, has no `start_key`, and is never touched by a publish. A draft that
   was never published has no row from the builder yet, and nothing fires for a workflow that is not
   active (`MishkaAutomation.Resources.Changes.StartRun` refuses it).
 
@@ -24,21 +26,27 @@ defmodule MishkaAutomation.Trigger do
     * `schedule`: every minute AshOban's `:tick` scheduler reads, over every site at once
       (`:engine_read`), the rows whose `next_at` has come, and each job fires its row once
       (`MishkaAutomation.Resources.Changes.Tick`), then moves `next_at` on.
-    * `event`: a listener of the CMS event (`MishkaAutomation.Triggers.heard/3`) queues the
-      `:hear` job of each row of the site that listens on it, with the event's id and data.
+    * `event`: a listener of the CMS event (`MishkaAutomation.Triggers.Events.heard/3`) runs
+      `:signal`, which queues the `:hear` job of each row of the site that listens on it, with the
+      event's id and data.
     * `webhook`: `MishkaAutomationWeb.WebhookController` checks the call and fires the row.
-    * `signal`: `MishkaAutomation.Triggers.signal/4` queues `:hear` on each row with that name.
+    * `signal`: `MishkaAutomation.signal/4` runs `:signal`, which queues `:hear` on each row with
+      that name (`MishkaAutomation.Resources.Actions.SignalTriggers`).
 
-  Each one fires through `MishkaAutomation.Triggers.fire/2`, which starts the run with
-  `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`.
+  Each one fires through `:fire` (`MishkaAutomation.Resources.Actions.Fire`), which starts the
+  run with `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`.
+  `:send_test` sends a sandbox run as the person on the Triggers tab, and hands the stored signal
+  back in the record's metadata (`:signal`); the row itself is not written, so nothing is
+  broadcast.
 
   ## Who may do what
 
   The workflow area opens it; reading needs the `viewer` role in the workflow's project, and
   adding, changing, switching and removing need `publisher`, since a trigger acts on the live
   workflow (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all
-  of Automation hold every role. `:tick`, `:hear`, `:sync` and `:fired` are the engine's: only
-  AshOban's private context passes them.
+  of Automation hold every role. `:send_test` needs `runner`, as starting a run by hand does; the
+  run it starts holds the person's own rights. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`,
+  `:fire` and `:signal` are the engine's: only AshOban's private context passes them.
 
   A webhook's secret is kept sealed (`MishkaAutomation.Triggers.Secret`) in `secret`, which no page
   reads; its first eight characters are `secret_hint`. `:add` hands the whole secret back once, in
@@ -57,7 +65,7 @@ defmodule MishkaAutomation.Trigger do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.{Actions, Changes}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
@@ -74,6 +82,8 @@ defmodule MishkaAutomation.Trigger do
       reference :workflow, on_delete: :delete
       reference :created_by, on_delete: :nilify
     end
+
+    identity_wheres_to_sql one_per_start: "from_draft = true"
 
     custom_indexes do
       index [:workflow_id]
@@ -197,8 +207,8 @@ defmodule MishkaAutomation.Trigger do
     end
 
     create :sync do
-      description "The engine copies the builder's trigger card onto the workflow's first row as it goes live."
-      accept [:workflow_id, :type, :settings, :from_draft]
+      description "The engine copies one of the draft's triggers onto its own row as the workflow goes live."
+      accept [:workflow_id, :type, :settings, :from_draft, :start_key]
       change Changes.BuildTrigger
     end
 
@@ -230,6 +240,43 @@ defmodule MishkaAutomation.Trigger do
       description "The engine keeps when a trigger last fired and when it fires next."
       accept [:last_fired_at, :next_at]
     end
+
+    action :fire, :struct do
+      description "Fires a trigger with what arrived: the checks, the start and the stored signal, under the workflow's lock."
+      constraints instance_of: MishkaAutomation.Signal
+      argument :trigger, :struct, allow_nil?: false, constraints: [instance_of: __MODULE__]
+      argument :source, :string, constraints: [max_length: 40]
+      argument :event_id, :string, constraints: [max_length: 200]
+      argument :payload, :map
+      run Actions.Fire
+    end
+
+    update :send_test do
+      description "Sends a test of the trigger as the actor: a sandbox run of its workflow, stored as a test signal (metadata `:signal`); the row itself is not written."
+      require_atomic? false
+      transaction? false
+      accept []
+
+      metadata :signal, :struct do
+        allow_nil? false
+        constraints instance_of: MishkaAutomation.Signal
+      end
+
+      change after_action(fn _changeset, trigger, context ->
+               with {:ok, signal} <- Actions.Fire.send_test(trigger, context.actor) do
+                 {:ok, Ash.Resource.put_metadata(trigger, :signal, signal)}
+               end
+             end)
+    end
+
+    action :signal, :integer do
+      description "Queues `:hear` on every trigger of the site listening on a named signal or a CMS event; answers how many."
+      argument :type, :string, default: "signal", constraints: [match: ~r/^(signal|event)$/]
+      argument :name, :string, allow_nil?: false
+      argument :payload, :map, allow_nil?: false, default: %{}
+      argument :event_id, :string, constraints: [max_length: 200]
+      run Actions.SignalTriggers
+    end
   end
 
   policies do
@@ -237,11 +284,24 @@ defmodule MishkaAutomation.Trigger do
       authorize_if always()
     end
 
-    bypass [action([:tick, :hear, :sync, :follow, :fired]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:tick, :hear, :sync, :follow, :fired, :fire, :signal]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :listening, :tick, :hear, :sync, :follow, :fired]) do
+    policy action([
+             :engine_read,
+             :listening,
+             :tick,
+             :hear,
+             :sync,
+             :follow,
+             :fired,
+             :fire,
+             :signal
+           ]) do
       forbid_if always()
     end
 
@@ -260,6 +320,12 @@ defmodule MishkaAutomation.Trigger do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
+    policy action(:send_test) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :runner, through: [:workflow]}
+    end
+
     policy action([:add, :edit, :switch, :remove, :bring_back]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
@@ -272,7 +338,7 @@ defmodule MishkaAutomation.Trigger do
     prefix "automation:trigger"
 
     publish_all :create, [:workflow_id]
-    publish_all :update, [:workflow_id]
+    publish_all :update, [:workflow_id], except: [:send_test]
   end
 
   multitenancy do
@@ -320,7 +386,14 @@ defmodule MishkaAutomation.Trigger do
       allow_nil? false
       public? true
       default false
-      description "The builder's trigger card, copied here each time the workflow goes live."
+      description "One of the draft's triggers, copied here each time the workflow goes live."
+    end
+
+    attribute :start_key, :string do
+      public? true
+      constraints max_length: 40
+
+      description "The key of the draft's trigger the row follows (`trigger` for the main one); a run it fires starts there. Empty on a row added on the Triggers tab, whose runs start at the main one."
     end
 
     attribute :secret, :string do
@@ -353,6 +426,13 @@ defmodule MishkaAutomation.Trigger do
       public? true
       read_action :related
       sortable? false
+    end
+  end
+
+  identities do
+    identity :one_per_start, [:workflow_id, :start_key] do
+      where expr(from_draft == true)
+      message dgettext_noop("errors", "Two of the workflow's triggers have one key.")
     end
   end
 end

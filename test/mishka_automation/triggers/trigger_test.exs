@@ -10,18 +10,18 @@ defmodule MishkaAutomation.TriggerTest do
   """
 
   # The settings cache is every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  require Ash.Query
+
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.{Defaults, Secret}
+  alias MishkaAutomationWeb.Triggers.SettingsPart
   alias MishkaCmsCore.Settings
 
   setup do
-    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}})
+    live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}})
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp add(ctx, attrs),
     do: MishkaAutomation.add_trigger(Map.put(attrs, :workflow_id, ctx.workflow.id), opts(ctx))
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.TriggerTest do
 
     {:ok, _off} = MishkaAutomation.switch_trigger(row, false, opts(ctx))
 
-    draft = Setup.draft(%{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}})
+    draft = trigger_draft(%{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}})
 
     ctx.workflow
     |> MishkaAutomation.save_draft!(draft, opts(ctx))
@@ -56,6 +56,128 @@ defmodule MishkaAutomation.TriggerTest do
                %{settings: %{"cron" => "* * * * *"}},
                opts(ctx)
              )
+  end
+
+  defp wait(id, group),
+    do: %{
+      "id" => id,
+      "group" => group,
+      "type" => "delay",
+      "name" => id,
+      "settings" => %{"seconds" => 60}
+    }
+
+  # One start runs both groups; with a second start, each group is one start's line.
+  defp starts_draft(triggers, first \\ "g", second \\ "later") do
+    pipes = if length(triggers) == 1, do: [%{"from" => first, "to" => second}], else: []
+
+    %{
+      "meta" => %{"name" => "Nightly check"},
+      "triggers" => triggers,
+      "groups" => [%{"key" => first, "name" => first}, %{"key" => second, "name" => second}],
+      "steps" => [wait("wait", first), wait("then", second)],
+      "pipes" => pipes
+    }
+  end
+
+  defp publish(ctx, draft) do
+    ctx.workflow
+    |> MishkaAutomation.save_draft!(draft, opts(ctx))
+    |> MishkaAutomation.publish_workflow!(opts(ctx))
+  end
+
+  defp builder_rows(ctx) do
+    Trigger
+    |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and from_draft == true)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "each of the draft's triggers keeps its own row, known by its key", ctx do
+    [main] = builder_rows(ctx)
+    assert main.start_key == "trigger"
+
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{
+          "type" => "signal",
+          "key" => "paid",
+          "group" => "later",
+          "settings" => %{"name" => "billing.paid"}
+        }
+      ])
+    )
+
+    assert [first, later] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
+    assert first.id == main.id
+    assert later.from_draft and later.start_key == "paid" and later.type == "signal"
+  end
+
+  test "a start follows its trigger, and one that left the draft is removed", ctx do
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{
+          "type" => "signal",
+          "key" => "paid",
+          "group" => "later",
+          "settings" => %{"name" => "billing.paid"}
+        }
+      ])
+    )
+
+    [main, later] = builder_rows(ctx)
+
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "30 7 * * 1"}},
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
+      ])
+    )
+
+    assert [followed_main, followed_later] = builder_rows(ctx)
+    assert followed_main.id == main.id and followed_main.title == "Every Monday at 07:30"
+    assert followed_later.id == later.id and followed_later.type == "webhook"
+
+    publish(ctx, starts_draft([%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}]))
+
+    assert [%{id: id, removed_at: nil}, %{id: gone_id, removed_at: %DateTime{}}] =
+             builder_rows(ctx)
+
+    assert id == main.id and gone_id == later.id
+    assert [%{id: ^id}] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
+
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
+      ])
+    )
+
+    assert [%{removed_at: nil}, %{id: ^gone_id, removed_at: nil}] = builder_rows(ctx)
+  end
+
+  test "renaming or moving a start's group keeps its row and its webhook secret", ctx do
+    hook = %{"type" => "webhook", "key" => "paid", "group" => "later"}
+    publish(ctx, starts_draft([%{"type" => "webhook"}, hook]))
+    [main, later] = builder_rows(ctx)
+    assert is_binary(main.secret) and is_binary(later.secret)
+
+    moved =
+      starts_draft([%{"type" => "webhook"}, %{hook | "group" => "after"}], "renamed", "after")
+
+    publish(ctx, moved)
+
+    assert [%{id: main_id, secret: main_secret}, %{id: later_id, secret: later_secret}] =
+             builder_rows(ctx)
+
+    assert {main_id, main_secret} == {main.id, main.secret}
+    assert {later_id, later_secret} == {later.id, later.secret}
   end
 
   test "a trigger is added, edited, switched, removed and brought back", ctx do
@@ -161,36 +283,29 @@ defmodule MishkaAutomation.TriggerTest do
              MishkaAutomation.list_triggers(ctx.workflow.id, actor: stranger, tenant: other.id)
   end
 
-  test "the workflows by their first trigger are counted per kind in one read", ctx do
-    Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+  test "the workflows by their main trigger are counted per kind in one read", ctx do
+    live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
       site: ctx.site,
       admin: ctx.admin
     )
 
-    Setup.live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
+    live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
     {:ok, _added} = add(ctx, %{type: "webhook", settings: %{}})
 
-    handler = "trigger-kind-counts-#{ctx.site.id}"
-    me = self()
-
-    :telemetry.attach(
-      handler,
-      [:mishka_automation, :repo, :query],
-      fn _event, _measures, meta, _ -> send(me, {:query, meta.source}) end,
-      nil
+    publish(
+      ctx,
+      starts_draft([
+        %{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}},
+        %{"type" => "webhook", "key" => "paid", "group" => "later"}
+      ])
     )
 
-    counts =
-      try do
-        MishkaAutomation.Triggers.kind_counts(ctx.site.id, ~w(manual schedule webhook event))
-      after
-        :telemetry.detach(handler)
-      end
+    {counts, queries} =
+      queries(fn -> SettingsPart.kind_counts(ctx.site.id, ~w(manual schedule webhook event)) end)
 
     assert counts == %{"manual" => 1, "schedule" => 2, "webhook" => 0, "event" => 0}
-    assert_received {:query, "mishka_automation_triggers"}
-    refute_received {:query, _source}
+    assert queries == ["mishka_automation_triggers"]
 
-    assert MishkaAutomation.Triggers.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
+    assert SettingsPart.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
   end
 end

@@ -10,9 +10,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
   waiting, and the journal says so; with nobody left to ask, it ends and the run stops.
   """
 
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Decisions.{People, Settings}
 
@@ -21,7 +19,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
   setup do
     site = create_site!()
     owner = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ends"}, actor: owner, tenant: site.id)
+    project = create_project!(%{name: "Ends"}, actor: owner, tenant: site.id)
 
     publishers =
       for _n <- 1..2 do
@@ -39,15 +37,13 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     %{site: site, owner: owner, project: project, publishers: publishers}
   end
 
-  defp opts(ctx), do: [actor: ctx.owner, tenant: ctx.site.id]
-
   defp engine(ctx),
     do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
 
   defp run!(ctx, extra) do
     draft = %{
       "meta" => %{"name" => "Ends"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "ask_group", "name" => "Ask"}],
       "steps" => [
         %{
@@ -63,10 +59,9 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
       |> Map.merge(extra)
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx, ctx.owner))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.owner))
     drain()
     run
   end
@@ -74,14 +69,14 @@ defmodule MishkaAutomation.Engine.CardEndTest do
   defp card(ctx, run),
     do:
       ctx
-      |> opts()
+      |> opts(ctx.owner)
       |> MishkaAutomation.list_waits!()
       |> Enum.find(&(&1.run_id == run.id))
 
   defp expire!(ctx, wait),
     do: wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update!()
 
-  defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
+  defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx, ctx.owner))
 
   test "the owner's workflow: an ended card goes to its owner with a new end time", ctx do
     run = run!(ctx, %{card_then: "owner"})
@@ -89,7 +84,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     span = DateTime.diff(card.until, card.inserted_at)
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_card, :passed_on]])
+      watch_telemetry([[:mishka_cms, :automation_card, :passed_on]])
 
     passed = expire!(ctx, card)
 
@@ -106,7 +101,7 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     drain()
     assert reload(ctx, run).state == :waiting
 
-    line = run.id |> MishkaAutomation.run_journal!(opts(ctx)) |> List.last()
+    line = run.id |> MishkaAutomation.run_journal!(opts(ctx, ctx.owner)) |> List.last()
     assert line.kind == "card_passed"
     assert line.message =~ to_string(ctx.owner.email)
 
@@ -125,13 +120,13 @@ defmodule MishkaAutomation.Engine.CardEndTest do
 
     walked =
       Enum.map(people, fn _person ->
-        wait = Ash.get!(MishkaAutomation.Wait, card.id, opts(ctx))
+        wait = Ash.get!(MishkaAutomation.Wait, card.id, opts(ctx, ctx.owner))
         expire!(ctx, wait).given_to_id
       end)
 
     assert walked == people
 
-    last = Ash.get!(MishkaAutomation.Wait, card.id, opts(ctx))
+    last = Ash.get!(MishkaAutomation.Wait, card.id, opts(ctx, ctx.owner))
     assert expire!(ctx, last).state == :expired
     drain()
     assert reload(ctx, run).state == :cancelled

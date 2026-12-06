@@ -4,30 +4,29 @@
 
 defmodule MishkaAutomation.ConnCase do
   @moduledoc """
-  Test case for the extension's pages, standing in for the CMS's `MishkaCmsWeb.ConnCase`: a
-  sandboxed connection per test and a `conn` pointed at `MishkaAutomation.TestEndpoint`, so the
-  suite runs without the CMS around it.
+  Test case for the extension's pages, standing in for the CMS's `MishkaCmsWeb.ConnCase`:
+  `MishkaAutomation.Test.Case` (the sandbox, the rows and the helpers) and a `conn` pointed at
+  `MishkaAutomation.TestEndpoint`, so the suite runs without the CMS around it.
 
-  The rest is the core's, which ships it in its `lib` for an extension's suite: the sandbox
-  (`MishkaCmsCore.DataCase.setup_sandbox/1`), the request helpers (`MishkaCmsCore.ConnCase`) and the
-  sites and users a request needs (`MishkaCmsCore.Test.Factory`).
+  The request helpers are the core's, which ships them in its `lib` for an extension's suite
+  (`MishkaCmsCore.ConnCase`).
   """
 
   use ExUnit.CaseTemplate
 
-  using do
+  using opts do
     quote do
+      use MishkaAutomation.Test.Case, unquote(opts)
+
       @endpoint MishkaAutomation.TestEndpoint
       import Plug.Conn
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
       import MishkaCmsCore.ConnCase
-      import MishkaCmsCore.Test.Factory
     end
   end
 
-  setup tags do
-    MishkaCmsCore.DataCase.setup_sandbox(tags)
+  setup do
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 end

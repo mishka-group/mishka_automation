@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Events do
+  @moduledoc """
+  The one module that names Automation's mishka_installer events and the keys of its admin pages,
+  so the code that fires an event, the hook that listens on it and the page that asks for its
+  parts never spell the name twice. It holds names only, the way `MishkaAutomation.Topics` holds
+  the live topics.
+
+  ## Plugin kinds
+
+  The event of each kind of plugin (`MishkaAutomation.Plugins`), handed the kind's core modules:
+
+  | Function | Event |
+  |---|---|
+  | `step_types/0` | `"automation:step_types"` |
+  | `group_modes/0` | `"automation:group_modes"` |
+  | `join_rules/0` | `"automation:join_rules"` |
+  | `failure_rules/0` | `"automation:failure_rules"` |
+  | `fallbacks/0` | `"automation:fallbacks"` |
+  | `step_families/0` | `"automation:step_families"` |
+  | `card_classes/0` | `"automation:card_classes"` |
+  | `connection_kinds/0` | `"automation:connection_kinds"` |
+  | `trigger_types/0` | `"automation:trigger_types"` |
+  | `templates/0` | `"automation:templates"` |
+  | `pipe_kinds/0` | `"automation:pipe_kinds"` |
+
+  ## Other events
+
+  | Function | Event | Fired by |
+  |---|---|---|
+  | `limits/0` | `"automation:limits"` | `MishkaAutomation.Settings.Defaults` |
+  | `settings_limits/0` | `"automation:settings:limits"` | `MishkaAutomation.Settings.SiteLimits` |
+  | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
+  | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
+  | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
+  | `runs_filters/0` | `"automation:runs:filters"` | `MishkaAutomation.Run.List` |
+  | `run_before_start/0` | `"automation:run:before_start"` | `MishkaAutomation.Engine.BeforeStart` |
+  | `step_before_run/0` | `"automation:step:before_run"` | `MishkaAutomation.Engine.Hooks` |
+  | `step_after_run/0` | `"automation:step:after_run"` | `MishkaAutomation.Engine.Hooks` |
+  | `step_on_error/0` | `"automation:step:on_error"` | `MishkaAutomation.Engine.Hooks` |
+
+  ## Page keys
+
+  The keys Automation's admin pages ask `"dashboard:page_parts"` with
+  (`MishkaCmsCoreWeb.Live.Admin.PageParts`), so a hook adds its parts to the right page:
+
+  | Function | Key | Page |
+  |---|---|---|
+  | `workflow_page/0` | `"automation.workflow"` | One workflow |
+  | `workflow_runs_page/0` | `"automation.workflow.runs"` | One workflow's Runs tab |
+  | `runs_page/0` | `"automation.runs"` | Runs |
+  | `run_page/0` | `"automation.run"` | One run |
+  | `settings_page/0` | `"automation.settings"` | Settings |
+  | `decisions_page/0` | `"automation.decisions"` | Decisions |
+  | `templates_page/0` | `"automation.templates"` | Templates |
+  | `projects_page/0` | `"automation.projects"` | Projects |
+  | `step_type_page/0` | `"automation.step_type"` | One step type |
+
+  A function here is read where the name is needed, and in a module attribute where a pattern
+  matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
+  """
+
+  @doc ~s(The event of the `:step_types` kind: `"automation:step_types"`.)
+  @spec step_types() :: String.t()
+  def step_types, do: "automation:step_types"
+
+  @doc ~s(The event of the `:group_modes` kind: `"automation:group_modes"`.)
+  @spec group_modes() :: String.t()
+  def group_modes, do: "automation:group_modes"
+
+  @doc ~s(The event of the `:join_rules` kind: `"automation:join_rules"`.)
+  @spec join_rules() :: String.t()
+  def join_rules, do: "automation:join_rules"
+
+  @doc ~s(The event of the `:failure_rules` kind: `"automation:failure_rules"`.)
+  @spec failure_rules() :: String.t()
+  def failure_rules, do: "automation:failure_rules"
+
+  @doc ~s(The event of the `:fallbacks` kind: `"automation:fallbacks"`.)
+  @spec fallbacks() :: String.t()
+  def fallbacks, do: "automation:fallbacks"
+
+  @doc ~s(The event of the `:step_families` kind: `"automation:step_families"`.)
+  @spec step_families() :: String.t()
+  def step_families, do: "automation:step_families"
+
+  @doc ~s(The event of the `:card_classes` kind: `"automation:card_classes"`.)
+  @spec card_classes() :: String.t()
+  def card_classes, do: "automation:card_classes"
+
+  @doc ~s(The event of the `:connection_kinds` kind: `"automation:connection_kinds"`.)
+  @spec connection_kinds() :: String.t()
+  def connection_kinds, do: "automation:connection_kinds"
+
+  @doc ~s(The event of the `:trigger_types` kind: `"automation:trigger_types"`.)
+  @spec trigger_types() :: String.t()
+  def trigger_types, do: "automation:trigger_types"
+
+  @doc ~s(The event of the `:templates` kind: `"automation:templates"`.)
+  @spec templates() :: String.t()
+  def templates, do: "automation:templates"
+
+  @doc ~s(The event of the `:pipe_kinds` kind: `"automation:pipe_kinds"`.)
+  @spec pipe_kinds() :: String.t()
+  def pipe_kinds, do: "automation:pipe_kinds"
+
+  @doc ~s(The engine's limits and defaults, changed by code: `"automation:limits"`.)
+  @spec limits() :: String.t()
+  def limits, do: "automation:limits"
+
+  @doc ~s(The rows of the Settings page's Limits part: `"automation:settings:limits"`.)
+  @spec settings_limits() :: String.t()
+  def settings_limits, do: "automation:settings:limits"
+
+  @doc ~s(The CMS events a trigger may start on: `"automation:trigger_events"`.)
+  @spec trigger_events() :: String.t()
+  def trigger_events, do: "automation:trigger_events"
+
+  @doc ~s(What a workflow still needs before it is published: `"automation:workflow:to_do"`.)
+  @spec workflow_to_do() :: String.t()
+  def workflow_to_do, do: "automation:workflow:to_do"
+
+  @doc ~s(The column groups of a runs export: `"automation:export:columns"`.)
+  @spec export_columns() :: String.t()
+  def export_columns, do: "automation:export:columns"
+
+  @doc ~s(The filters of a runs table a plugin adds: `"automation:runs:filters"`.)
+  @spec runs_filters() :: String.t()
+  def runs_filters, do: "automation:runs:filters"
+
+  @doc ~s(The checks before a run starts: `"automation:run:before_start"`.)
+  @spec run_before_start() :: String.t()
+  def run_before_start, do: "automation:run:before_start"
+
+  @doc ~s(Before a step runs: `"automation:step:before_run"`.)
+  @spec step_before_run() :: String.t()
+  def step_before_run, do: "automation:step:before_run"
+
+  @doc ~s(After a step answered: `"automation:step:after_run"`.)
+  @spec step_after_run() :: String.t()
+  def step_after_run, do: "automation:step:after_run"
+
+  @doc ~s(When a step failed: `"automation:step:on_error"`.)
+  @spec step_on_error() :: String.t()
+  def step_on_error, do: "automation:step:on_error"
+
+  @doc ~s(The page key of One workflow: `"automation.workflow"`.)
+  @spec workflow_page() :: String.t()
+  def workflow_page, do: "automation.workflow"
+
+  @doc ~s(The page key of One workflow's Runs tab: `"automation.workflow.runs"`.)
+  @spec workflow_runs_page() :: String.t()
+  def workflow_runs_page, do: "automation.workflow.runs"
+
+  @doc ~s(The page key of the Runs page: `"automation.runs"`.)
+  @spec runs_page() :: String.t()
+  def runs_page, do: "automation.runs"
+
+  @doc ~s(The page key of One run: `"automation.run"`.)
+  @spec run_page() :: String.t()
+  def run_page, do: "automation.run"
+
+  @doc ~s(The page key of the Settings page: `"automation.settings"`.)
+  @spec settings_page() :: String.t()
+  def settings_page, do: "automation.settings"
+
+  @doc ~s(The page key of the Decisions page: `"automation.decisions"`.)
+  @spec decisions_page() :: String.t()
+  def decisions_page, do: "automation.decisions"
+
+  @doc ~s(The page key of the Templates page: `"automation.templates"`.)
+  @spec templates_page() :: String.t()
+  def templates_page, do: "automation.templates"
+
+  @doc ~s(The page key of the Projects page: `"automation.projects"`.)
+  @spec projects_page() :: String.t()
+  def projects_page, do: "automation.projects"
+
+  @doc ~s(The page key of One step type: `"automation.step_type"`.)
+  @spec step_type_page() :: String.t()
+  def step_type_page, do: "automation.step_type"
+end

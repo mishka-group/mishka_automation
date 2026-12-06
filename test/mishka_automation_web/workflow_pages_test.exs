@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
   @root "/admin/dashboard/automation"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -60,16 +60,16 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
     opts = [actor: admin, tenant: site.id]
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: project.id, draft: Map.put(@draft, "meta", %{"name" => "Weekly digest"})},
         opts
       )
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
     %{workflow: workflow, run: run}
   end
 
@@ -118,10 +118,10 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
     other = create_site!()
     owner = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
     theirs_opts = [actor: owner, tenant: other.id]
-    project = MishkaAutomation.create_project!(%{name: "Theirs"}, theirs_opts)
+    project = create_project!(%{name: "Theirs"}, theirs_opts)
 
     theirs =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: project.id, draft: Map.put(@draft, "meta", %{"name" => "Theirs"})},
         theirs_opts
       )

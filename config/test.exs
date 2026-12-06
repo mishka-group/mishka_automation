@@ -14,7 +14,8 @@ config :mishka_automation, MishkaAutomation.Repo,
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   # the scale benchmark runs twenty engine jobs at once, each with Jido's writes
-  pool_size: String.to_integer(System.get_env("AUTOMATION_POOL", "10")),
+  pool_size:
+    String.to_integer(System.get_env("AUTOMATION_POOL", "#{System.schedulers_online() * 2}")),
   # a test whose processes share the sandbox's one connection (two trigger events at once) waits
   # for the other's whole transaction, longer than the default 50 ms under a busy machine
   queue_target: 5_000
@@ -91,6 +92,23 @@ config :bcrypt_elixir, log_rounds: 1
 config :logger, level: :warning
 config :phoenix, :plug_init_mode, :runtime
 
+# The core's runtime asset compilers read these even when a test never invokes the binaries; without
+# them the suite logs "esbuild/tailwind version is not configured". The profile names follow
+# `:"#{host_app}_js"` / `:"#{host_app}_css"`, as `mishka_blog` and `mishka_document` name theirs.
+config :esbuild,
+  version: "0.28.2",
+  mishka_automation_js: [
+    args: [],
+    env: %{"NODE_PATH" => Path.expand("../priv/static/temp/js_assets/node_modules", __DIR__)}
+  ]
+
+config :tailwind,
+  version: "4.3.5",
+  mishka_automation_css: [
+    args: ~w(),
+    cd: Path.expand("..", __DIR__)
+  ]
+
 # Swoosh boots an HTTP client for real delivery and refuses to start without one. Tests neither send
 # nor need it — the test adapter captures what would have been sent.
 config :swoosh, api_client: false
@@ -121,6 +139,6 @@ config :mishka_installer, MishkaInstaller.MnesiaRepo,
 # Whose admin routes `extension_routes(:admin)` mounts — on its own, this extension's.
 config :mishka_cms_core, extensions: [MishkaAutomationWeb]
 
-# Step types reach other servers through Req (`MishkaAutomation.StepTypes.Net`); in the suite every
+# Step types reach other servers through Req (`MishkaAutomation.StepType.Net`); in the suite every
 # request goes to a `Req.Test` stub instead of the network.
-config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepTypes.Net}]
+config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepType.Net}]

@@ -27,8 +27,53 @@ defmodule MishkaAutomation.MixProject do
       docs: [
         main: "readme",
         source_ref: "v#{@version}",
-        extras: ["README.md", "CHANGELOG.md", LICENSE: [title: "License"]],
-        source_url: @source_url
+        extras: [
+          "README.md",
+          "docs/testing-plugins.md",
+          "CHANGELOG.md",
+          LICENSE: [title: "License"]
+        ],
+        source_url: @source_url,
+        groups_for_modules: [
+          Public: [
+            MishkaAutomation,
+            MishkaAutomation.Application,
+            MishkaAutomation.Plugins,
+            MishkaAutomation.Provision,
+            MishkaAutomation.Topics,
+            MishkaAutomation.Triggers.Events,
+            MishkaAutomation.Branch,
+            MishkaAutomation.Connection,
+            MishkaAutomation.DurableRecord,
+            MishkaAutomation.LevelChange,
+            MishkaAutomation.Project,
+            MishkaAutomation.ProjectMember,
+            MishkaAutomation.Run,
+            MishkaAutomation.RunEvent,
+            MishkaAutomation.RunExport,
+            MishkaAutomation.SavedTemplate,
+            MishkaAutomation.Signal,
+            MishkaAutomation.StepRun,
+            MishkaAutomation.StepTypeSwitch,
+            MishkaAutomation.Trigger,
+            MishkaAutomation.Version,
+            MishkaAutomation.Wait,
+            MishkaAutomation.Workflow,
+            MishkaAutomation.WorkflowDraft,
+            MishkaAutomationWeb.Routes,
+            MishkaAutomationWeb.SidebarMenu
+          ],
+          SDK: [
+            ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind)(\.[A-Za-z]+)?$/,
+            ~r/^MishkaAutomation\.Workflow\.(Definition|Draft|Edge|GroupRules|Parts|Step|ToDo|Trigger)$/,
+            ~r/^MishkaAutomation\.(Schema|Test)(\..+)?$/,
+            ~r/^MishkaAutomationWeb\.(Components|Design)(\..+)?$/,
+            MishkaAutomation.Events,
+            MishkaAutomation.Fragments.Plugin,
+            MishkaAutomation.Shapes
+          ],
+          Internal: ~r/.*/
+        ]
       ],
       # `test/support` is compiled in the test env, where `mix ci` runs dialyzer. It calls `Mix`
       # and, from `mix mishka_automation.credence`, Credence; neither is in the default PLT.
@@ -107,10 +152,10 @@ defmodule MishkaAutomation.MixProject do
       {:oban, "~> 2.24"},
       {:ash_oban, "~> 0.10"},
       # Every struct and map-shaped value, inside a resource or outside it.
-      {:guarded_struct, "~> 0.1.11"},
+      mishka_dep(:guarded_struct, "~> 0.1.11", override: true),
       # A schedule trigger's cron line is checked when the workflow is saved.
       {:crontab, "~> 1.2"},
-      # Step types reach other servers through it (`MishkaAutomation.StepTypes.Net`).
+      # Step types reach other servers through it (`MishkaAutomation.StepType.Net`).
       {:req, "~> 0.7"},
       # Every outside request and every publish is a span a host can watch and a test can wait on.
       {:telemetry, "~> 1.4"},

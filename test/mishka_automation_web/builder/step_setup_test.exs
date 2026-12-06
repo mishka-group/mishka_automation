@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => []
   }
@@ -27,10 +27,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
   setup %{site: site} do
     admin = create_admin("automation@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -107,6 +107,19 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a trigger tile is pressed, never dragged, and says so when carried a little",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    assert has_element?(
+             view,
+             "[data-graph-entry$='trigger.schedule'][draggable=false][data-drag-tip*='chosen start']"
+           )
+
+    assert has_element?(view, "[data-graph-entry$='steps:delay'][draggable=true]")
+    refute has_element?(view, "[data-graph-entry$='steps:delay'][data-drag-tip]")
+  end
+
   test "Expected status codes keeps a list, whether one code or several are typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -129,7 +142,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert settings["expect_status"] == kept
 
       assert {:ok, _settings} =
-               MishkaAutomation.StepTypes.HealthCheck.Settings.builder(settings)
+               MishkaAutomation.StepType.HealthCheck.Settings.builder(settings)
     end
   end
 
@@ -179,7 +192,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     later = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 7})])
 
     workflow = MishkaAutomation.save_draft!(workflow, first, opts)
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
 
     {:ok, _} =
       MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
@@ -221,7 +234,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     later = Map.put(named, "steps", [ask.(["user:" <> mate.id])])
 
     workflow = MishkaAutomation.save_draft!(workflow, first, opts)
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
 
     {:ok, _} =
       MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "First"}, %{
@@ -290,7 +303,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     named = Map.put(@draft, "meta", %{"name" => "Walk"})
     draft = Map.put(named, "steps", [Map.put(step, "settings", %{"seconds" => 1})])
     workflow = MishkaAutomation.save_draft!(workflow, draft, opts)
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
     short = String.slice(run.id, 0, 8)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -431,6 +444,36 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert step_line(view, "condition") =~ "not set up yet"
   end
 
+  test "a Choose a path step's rules name every start trigger.start may hold",
+       %{conn: conn, workflow: workflow, admin: admin} do
+    draft = %{
+      "triggers" => [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "refund", "group" => "back"}
+      ],
+      "groups" => [%{"key" => "main", "name" => "Main"}, %{"key" => "back", "name" => "Refunds"}],
+      "steps" => [
+        %{"id" => "choose", "group" => "main", "type" => "condition", "name" => "Choose"},
+        %{"id" => "wait", "group" => "back", "type" => "delay", "name" => "Wait"}
+      ]
+    }
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(workflow, draft, actor: admin, tenant: workflow.site_id)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "choose"))
+
+    words =
+      view
+      |> element("#step-setup-choose-form")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+
+    assert words =~ "trigger.start is the start a run began at"
+    assert words =~ "trigger for Main" and words =~ "refund for Refunds"
+  end
+
   test "a rule row whose operator takes no value draws no Compared with, and one that does draws it",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -502,7 +545,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   describe "a group inside a group" do
     setup %{site: site, workflow: workflow} do
       draft = %{
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [
           %{"key" => "main", "name" => "Main"},
           %{"key" => "each", "name" => "Each"},

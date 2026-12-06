@@ -126,4 +126,29 @@ defmodule MishkaAutomationWeb.Routes do
 
   defp editor_path(workflow_id, true), do: builder_path(workflow_id)
   defp editor_path(workflow_id, false), do: workflow_path(workflow_id)
+
+  @doc """
+  Opens the editor of a workflow just made, from a LiveView event: a page load into the builder,
+  a live navigation to the workflow's own page.
+  """
+  @spec open_editor(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def open_editor(socket, workflow_id) do
+    case link_to(editor_path(workflow_id)) do
+      %{href: path} -> Phoenix.LiveView.redirect(socket, to: path)
+      %{navigate: path} -> Phoenix.LiveView.push_navigate(socket, to: path)
+    end
+  end
+
+  @doc """
+  How a link reaches `path`. The builder is mishka_cms_builder's page in a `live_session` of its
+  own, which LiveView cannot navigate into live, so a link to it loads the page (`href`); every
+  other Automation page is reached live (`navigate`).
+  """
+  @spec link_to(String.t()) :: %{href: String.t()} | %{navigate: String.t()}
+  def link_to(path) do
+    case String.split(URI.parse(path).path || "", "/", trim: true) do
+      ["admin", "dashboard", "automation", "workflows", _id, "edit"] -> %{href: path}
+      _live -> %{navigate: path}
+    end
+  end
 end

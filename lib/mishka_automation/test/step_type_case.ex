@@ -9,12 +9,12 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
       defmodule MyExtension.PingTest do
         use MishkaAutomation.Test.StepTypeCase,
-          module: MyExtension.StepTypes.Ping,
+          module: MyExtension.StepType.Ping,
           output: %{"ms" => 42}
       end
 
   It checks its key, label and summary, that its settings module builds (when it has one) and
-  that the One step type page can list its form (`MishkaAutomation.StepType.Fields`). When the
+  that the One step type page can list its form (`MishkaAutomation.StepType.Page.Fields`). When the
   type says what it hands on (`output/0`), its output shape must be a guarded_struct that names
   every value it holds, and the `output:` example, an output as a run of it gives one, must build
   with that shape.
@@ -42,13 +42,15 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepType.{Fields, Output}
+  alias MishkaAutomation.StepType.Output
+  alias MishkaAutomation.StepType.Page.Fields
 
   @doc false
   def check_names!(module) do
-    assert StepType.step_type?(module), "#{inspect(module)} uses MishkaAutomation.StepType"
-    info = StepType.info(module)
+    assert MishkaAutomation.Plugins.kind?(:step_types, module),
+           "#{inspect(module)} uses MishkaAutomation.StepType"
+
+    info = module.info()
     assert info.label != ""
     assert info.summary != ""
 

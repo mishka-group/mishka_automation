@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   # one test registers a plugin on a global event.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   alias MishkaCmsCore.Test.Installer
@@ -19,7 +20,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   @path "/admin/dashboard/automation/runs"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -43,23 +44,20 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
     ctx = %{site: site, admin: admin, project: project}
     %{admin: admin, project: project, digest: workflow(ctx, "Weekly digest")}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp workflow(ctx, name) do
     draft = Map.put(@draft, "meta", %{"name" => name})
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp run(ctx, changes \\ %{}) do
-    run = MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    run = start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
 
     Ash.Seed.update!(
       run,
@@ -153,24 +151,30 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   test "older runs that fail to load show the error bar, and the rows stay", ctx do
     :ok =
       Installer.register!(
-        MishkaAutomation.Test.Plugins.RunsLoads,
+        MishkaAutomation.Test.Hooks.RunsLoads,
         MishkaCmsCoreWeb.Live.Admin.PageParts.event()
       )
 
-    on_exit(fn -> :persistent_term.erase(MishkaAutomation.Test.Plugins.RunsLoads) end)
+    on_exit(fn -> :persistent_term.erase(MishkaAutomation.Test.Hooks.RunsLoads) end)
 
     for _ <- 1..16, do: run(ctx)
     view = open(ctx.conn)
     assert length(numbers(view)) == 14
 
-    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [:not_a_field])
-    view |> element("[data-role=gervaz-load-more]") |> render_click()
-    render_async(view)
+    :persistent_term.put(MishkaAutomation.Test.Hooks.RunsLoads, [:not_a_field])
+
+    log =
+      capture_log(fn ->
+        view |> element("[data-role=gervaz-load-more]") |> render_click()
+        render_async(view)
+      end)
+
+    assert log =~ "Failed to load page 1 of MishkaAutomation.Run"
 
     assert has_element?(view, "[data-testid=runs-more-error]", "Older runs could not be loaded")
     assert length(numbers(view)) == 14
 
-    :persistent_term.put(MishkaAutomation.Test.Plugins.RunsLoads, [])
+    :persistent_term.put(MishkaAutomation.Test.Hooks.RunsLoads, [])
     view |> element("[data-testid=runs-more-retry]") |> render_click()
     render_async(view)
 
@@ -227,7 +231,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
   test "Project searches the projects the reader sees, and its pick is written into the address",
        ctx do
     run(ctx)
-    ops = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    ops = create_project!(%{name: "Ops"}, opts(ctx))
     view = open(log_in(build_conn_for_host(), ctx.admin))
     combobox = "#search-select-runs-table-project"
 
@@ -260,7 +264,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     run(ctx)
     view = open(ctx.conn)
 
-    started = MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    started = start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
     render_async(view)
     assert hd(numbers(view)) == "##{started.number}"
     assert has_element?(view, "[data-state=run]")
@@ -279,7 +283,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     view = open(ctx.conn)
 
     view |> element("[data-testid=runs-live]") |> render_click()
-    MishkaAutomation.start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
     render(view)
 
     assert has_element?(view, "[data-testid=runs-live-band]", "1 change waits")
@@ -299,11 +303,11 @@ defmodule MishkaAutomationWeb.RunsPageTest do
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
     shop_project =
-      MishkaAutomation.create_project!(%{name: "Shop"}, actor: shop_admin, tenant: other.id)
+      create_project!(%{name: "Shop"}, actor: shop_admin, tenant: other.id)
 
     shop = %{site: other, admin: shop_admin, project: shop_project}
     shop_flow = workflow(shop, "Restock")
-    MishkaAutomation.start_run!(%{workflow_id: shop_flow.id}, opts(shop))
+    start_run!(%{workflow_id: shop_flow.id}, opts(shop))
 
     view = open(ctx.conn)
     assert length(numbers(view)) == 2

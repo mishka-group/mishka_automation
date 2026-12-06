@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   ```text
   Draft
-  ├── meta, trigger, inputs, limits, metadata   as the Definition takes them, passed on as given
+  ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
   └── pipes    from group, to group, kind, on, label, tone, condition, max_visits
@@ -35,9 +35,28 @@ defmodule MishkaAutomation.Workflow.Draft do
   condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
   group, so a loop is capped where the Definition looks for it.
 
-  The first top-level group is where a run starts (the Builder keeps the trigger there). It may
-  hold no step: its pipes then say where the run starts, at the first one's condition or at the
-  group its plain pipe enters.
+  ## Starts and lines
+
+  Each trigger of `triggers` is a start (`starts/1`), known by its key
+  (`MishkaAutomation.Workflow.Trigger.key/2`): the first is the main one. A start begins in its
+  own top-level group, its start group: the main one's is the first top-level group unless it
+  names another (`start_group/1`; the Builder keeps the main trigger there), and every other one
+  names its own. No two starts begin in one group.
+
+  A start group may hold no step: its pipes then say where the run starts, at the first one's
+  condition or at the group its plain pipe enters. `compile/2` writes that step, or the group's
+  first step, as the trigger's `entry`, and puts the main one's first among the steps, so the
+  definition's first step stays where a run by hand begins.
+
+  A start's line is every group its start group reaches by pipes (`lines/1`), a pipe that joins
+  another line (a `meet`, `MishkaAutomation.PipeKind.meets?/1`) left out. A group in the lines of
+  two starts is refused ("Group X is in the lines of A and B."), so a run from one trigger never
+  walks another's steps before the point where its line joins the other.
+
+  A line joins another line only by a meet (`MishkaAutomation.PipeKind.Meet`): it goes from one
+  start's line into another's, leaves from its line's last group (one with no other pipe onwards
+  but its failure paths and loops), once per line, and with no `max_visits`. The group it enters
+  runs for both lines' runs; nothing waits there.
 
   An in-order group whose failure rule carries on sends a member that failed for good to the next
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
@@ -58,13 +77,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepTypes
-  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step}
+  alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
 
   @made "__"
+  @tried "tries_from_workflow"
 
   defmodule Group do
     @moduledoc "One group of the Builder: a stage of the workflow whose steps run one way."
@@ -187,7 +206,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives:
           "sanitize(trim, downcase) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
         doc:
-          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
+          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `meet`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
         default: "plain",
@@ -196,7 +215,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
         doc:
-          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
+          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Settings.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
       field :route, map(),
         doc:
@@ -227,7 +246,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
     field :meta, map(), default: %{}
-    field :trigger, map()
+    field :triggers, list()
     field :inputs, map()
     field :limits, map(), default: %{}
     field :groups, list(), default: [], derives: "validate(list, max_len=200)"
@@ -242,12 +261,14 @@ defmodule MishkaAutomation.Workflow.Draft do
          :ok <- unique_keys(built.groups) do
       %{groups: groups, steps: steps, pipes: pipes} = built
       by_key = Map.new(groups, &{&1.key, &1})
+      starts = starts(%{triggers: Map.get(attrs, :triggers), groups: groups})
 
       [
         check_groups(groups, steps),
         check_nesting(groups, by_key, Map.get(attrs, :limits)),
         check_steps(steps, by_key),
-        check_pipes(pipes, by_key, steps, start_key(groups))
+        check_starts(starts, Map.get(attrs, :triggers), by_key, pipes),
+        check_pipes(pipes, by_key, steps, starts |> Enum.map(& &1.group) |> MapSet.new())
       ]
       |> Enum.concat()
       |> checked(Map.merge(attrs, built))
@@ -475,16 +496,263 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp check_pipes(pipes, by_key, steps, start) do
+  defp check_pipes(pipes, by_key, steps, start_groups) do
     filled = steps |> Enum.map(& &1.group) |> MapSet.new()
 
     pipes
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, {filled, start}) end)
+    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, {filled, start_groups}) end)
   end
 
-  # The group a run starts in: the first top-level one, where the Builder keeps the trigger.
-  defp start_key(groups), do: Enum.find_value(groups, &(is_nil(&1.parent) && &1.key))
+  # Every trigger has its key, and every start its own top-level group; only then are the lines
+  # compared, each group in one line.
+  defp check_starts(starts, triggers, by_key, pipes) do
+    errors =
+      Definition.key_errors(triggers) ++
+        Enum.flat_map(starts, &found(start_error(&1, by_key))) ++ shared_starts(starts)
+
+    case errors do
+      [] ->
+        lined = lined(starts, pipes)
+        line_errors(lined, by_key) ++ meet_errors(lined, pipes, by_key)
+
+      errors ->
+        errors
+    end
+  end
+
+  defp start_error(%{group: nil, place: 1}, _by_key), do: nil
+
+  defp start_error(%{group: nil, place: n}, _by_key),
+    do: error(:triggers, gettext("Trigger %{n} names no group to start in.", n: n), trigger: n)
+
+  defp start_error(%{group: group, place: n}, by_key) do
+    case by_key[group] do
+      %{parent: nil} ->
+        nil
+
+      _not_top ->
+        message =
+          gettext("Trigger %{n} starts in %{group}, which is not a top-level group.",
+            n: n,
+            group: group
+          )
+
+        error(:triggers, message, trigger: n)
+    end
+  end
+
+  defp shared_starts(starts) do
+    groups = for %{group: group} <- starts, is_binary(group), do: group
+
+    groups
+    |> Kernel.--(Enum.uniq(groups))
+    |> Enum.uniq()
+    |> Enum.flat_map(fn group ->
+      message = gettext("Two triggers start in group %{key}.", key: group)
+      found(error(:triggers, message, group: group))
+    end)
+  end
+
+  defp line_errors(lined, by_key) do
+    named = Enum.with_index(lined)
+
+    shared =
+      for {{a, line_a}, i} <- named,
+          {{b, line_b}, j} <- named,
+          i < j,
+          group <- line_a |> MapSet.intersection(line_b) |> Enum.sort(),
+          do: {group, a, b}
+
+    shared
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.flat_map(fn {group, a, b} ->
+      message =
+        gettext(
+          "Group %{group} is in the lines of %{a} and %{b}. To go on in another trigger's line, use a pipe that joins another line.",
+          group: by_key[group].name,
+          a: by_key[a.group].name,
+          b: by_key[b.group].name
+        )
+
+      found(error(:groups, message, group: group))
+    end)
+  end
+
+  # A meet goes from one start's line into another's, leaves from its line's last group, has no
+  # rounds, and is its line's only one.
+  defp meet_errors(lined, pipes, by_key) do
+    line_of = for {start, line} <- lined, group <- line, into: %{}, do: {group, start}
+
+    meets =
+      for {pipe, n} <- Enum.with_index(pipes, 1),
+          meet?(pipe),
+          do: {pipe, n, line_of[pipe.from], line_of[pipe.to]}
+
+    placed = Enum.flat_map(meets, &found(meet_error(&1, pipes, by_key)))
+
+    once =
+      meets
+      |> Enum.filter(fn {_pipe, _n, from, to} -> from != nil and to != nil and from != to end)
+      |> Enum.group_by(fn {_pipe, _n, from, _to} -> from.key end)
+      |> Enum.flat_map(fn {_key, [_first | more]} ->
+        Enum.flat_map(more, &once_error(&1, by_key))
+      end)
+
+    placed ++ once
+  end
+
+  defp meet_error({%{max_visits: cap}, n, _from, _to}, _pipes, _by_key) when is_integer(cap),
+    do:
+      error(
+        :pipes,
+        gettext("A pipe that joins another line is taken once: it has no rounds."),
+        pipe: n
+      )
+
+  defp meet_error({_pipe, n, from, to}, _pipes, _by_key)
+       when is_nil(from) or is_nil(to) or from == to,
+       do:
+         error(
+           :pipes,
+           gettext(
+             "A pipe that joins another line goes from one trigger's line into a group of another trigger's line."
+           ),
+           pipe: n
+         )
+
+  defp meet_error({pipe, n, _from, _to}, pipes, by_key) do
+    case Enum.any?(pipes, &onwards?(&1, pipe)) do
+      true ->
+        message =
+          gettext(
+            "A line joins another line from its last group, and %{group} has other pipes onwards.",
+            group: by_key[pipe.from].name
+          )
+
+        error(:pipes, message, pipe: n)
+
+      false ->
+        nil
+    end
+  end
+
+  defp once_error({_pipe, n, from, _to}, by_key) do
+    message =
+      gettext("A line leaves to another line once, and the line of %{line} already does.",
+        line: by_key[from.group].name
+      )
+
+    found(error(:pipes, message, pipe: n))
+  end
+
+  # Another pipe from the meet's group that a run may take onwards: not a failure path, a loop
+  # or a meet.
+  defp onwards?(other, meet) do
+    other != meet and other.from == meet.from and
+      case Plugins.fetch(:pipe_kinds, other.kind) do
+        {:ok, kind} ->
+          not (PipeKind.back?(kind) or PipeKind.meets?(kind) or kind.info().tone == "no")
+
+        :error ->
+          true
+      end
+  end
+
+  defp meet?(pipe) do
+    case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
+      {:ok, kind} -> PipeKind.meets?(kind)
+      :error -> false
+    end
+  end
+
+  @doc """
+  Each start of a draft (built, or as stored), the main one first: its `key`
+  (`MishkaAutomation.Workflow.Trigger.key/2`), the `group` it starts in (its own, or for the main
+  one without it `start_group/1`), its `trigger` as the draft keeps it and its `place` from 1. A
+  draft that keeps no trigger has one start, by hand.
+  """
+  @spec starts(t() | map()) :: [
+          %{key: String.t() | nil, group: String.t() | nil, trigger: map(), place: pos_integer()}
+        ]
+  def starts(draft) do
+    groups = field(draft, :groups) || []
+
+    case field(draft, :triggers) do
+      [_ | _] = triggers -> triggers |> Enum.with_index(1) |> Enum.map(&start(&1, groups))
+      _none -> [start({%{"type" => "manual"}, 1}, groups)]
+    end
+  end
+
+  defp start({trigger, n}, groups) do
+    trigger = if is_map(trigger), do: trigger, else: %{}
+
+    %{
+      key: Trigger.key(trigger, n),
+      group: start_in(field(trigger, :group), n, groups),
+      trigger: trigger,
+      place: n
+    }
+  end
+
+  @doc """
+  Each start of a workflow's `triggers` with the name a person knows it by, the main one first:
+  `{key, name}`, its start group's name (`starts/1`), or "trigger N" when that group is not among
+  `groups`. Takes built or stored triggers and groups, as a draft or a definition keeps them.
+  """
+  @spec start_names(list(), list()) :: [{String.t() | nil, String.t()}]
+  def start_names(triggers, groups) do
+    names =
+      for group <- groups, is_map(group), into: %{}, do: {field(group, :key), field(group, :name)}
+
+    for start <- starts(%{triggers: triggers, groups: groups}),
+        do: {start.key, names[start.group] || gettext("trigger %{n}", n: start.place)}
+  end
+
+  defp start_in(group, 1, groups) when group in [nil, ""], do: start_group(groups)
+  defp start_in("", _n, _groups), do: nil
+  defp start_in(group, _n, _groups), do: group
+
+  @doc """
+  Each start's line, by its key: the keys of the top-level groups a run from it may reach, its
+  start group included, along the draft's pipes (`MishkaAutomation.Workflow.Definition.reach/2`)
+  but those that join another line (`MishkaAutomation.PipeKind.meets?/1`), so a group a meet
+  enters stays in its own line only. A start with no group has an empty line.
+  """
+  @spec lines(t() | map()) :: %{optional(String.t() | nil) => MapSet.t(String.t())}
+  def lines(draft) do
+    draft
+    |> starts()
+    |> lined(field(draft, :pipes) || [])
+    |> Map.new(fn {start, line} -> {start.key, line} end)
+  end
+
+  defp lined(starts, pipes) do
+    pairs =
+      for pipe <- pipes,
+          is_map(pipe),
+          not meet?(pipe),
+          do: {field(pipe, :from), field(pipe, :to)}
+
+    Enum.map(starts, &{&1, line_of(&1.group, pairs)})
+  end
+
+  defp line_of(nil, _pairs), do: MapSet.new()
+  defp line_of(group, pairs), do: Definition.reach(pairs, [group])
+
+  @doc """
+  The key of the group a run from the main trigger starts in when it names none: the first
+  top-level one, where the Builder keeps that trigger. Takes built groups or stored ones; `nil`
+  when there is none.
+  """
+  @spec start_group([Group.t() | map()]) :: String.t() | nil
+  def start_group(groups) when is_list(groups), do: Enum.find_value(groups, &top_key/1)
+  def start_group(_groups), do: nil
+
+  defp top_key(%{parent: nil, key: key}), do: key
+  defp top_key(%{"key" => key} = group) when not is_map_key(group, "parent"), do: key
+  defp top_key(%{"key" => key, "parent" => nil}), do: key
+  defp top_key(_group), do: nil
 
   defp pipe_errors(pipe, n, by_key, filled) do
     [
@@ -566,16 +834,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  # A pipe may leave the start group while it holds no step (the trigger alone): the run then
+  # A pipe may leave a start group while it holds no step (the trigger alone): the run then
   # starts where the pipe leads.
-  defp joined(%{from: start, to: to}, start), do: [to]
-  defp joined(pipe, _start), do: [pipe.from, pipe.to]
+  defp joined(%{from: from, to: to}, start_groups) do
+    case MapSet.member?(start_groups, from) do
+      true -> [to]
+      false -> [from, to]
+    end
+  end
 
   defp child?(%{parent: parent}) when is_binary(parent), do: true
   defp child?(_group), do: false
 
   defp unanswered?(%{is: is, compared_with: with}) when with in [nil, ""],
-    do: MishkaAutomation.StepTypes.Condition.valued?(is)
+    do: MishkaAutomation.StepType.Condition.valued?(is)
 
   defp unanswered?(_condition), do: false
 
@@ -583,7 +855,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   The attrs `MishkaAutomation.Workflow.Definition.builder/1` takes for a draft (a map, as stored,
   or built), or the draft's own errors. See the moduledoc for how groups and pipes compile. A
   group's rules it sets none of come from the defaults of `site_id`, the workflow's site
-  (`MishkaAutomation.Defaults.get/1`; nil is every site's).
+  (`MishkaAutomation.Settings.Defaults.get/1`; nil is every site's).
   """
   @spec compile(map() | t(), String.t() | nil) :: {:ok, map()} | {:error, [map()]}
   def compile(draft, site_id \\ nil)
@@ -600,14 +872,82 @@ defmodule MishkaAutomation.Workflow.Draft do
   that does not compile still says each step that is not set up and each rule path that reads
   nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
   is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
+
+  `step_retries:` in `opts` is the workflow's "When a step fails": a step of a stored draft that
+  sets no `retry.max_attempts` is tried that many times again (`step_retries + 1` tries), and the
+  steps it filled are named in the definition's `metadata`, so `of/1` gives the draft back
+  without them. A step that sets its own keeps it; without the option, a step takes
+  `MishkaAutomation.Workflow.Step.Retry`'s default.
   """
-  @spec definition(map() | t(), String.t() | nil) :: {:ok, Definition.t()} | {:error, [map()]}
-  def definition(draft, site_id \\ nil) do
-    case compile(draft, site_id) do
-      {:ok, attrs} -> built(Definition.builder(attrs), attrs)
-      {:error, errors} -> {:error, errors ++ settings_errors(draft, errors) ++ path_errors(draft)}
+  @spec definition(map() | t(), String.t() | nil, keyword()) ::
+          {:ok, Definition.t()} | {:error, [map()]}
+  def definition(draft, site_id \\ nil, opts \\ []) do
+    draft = tried(draft, opts[:step_retries])
+
+    case {compile(draft, site_id), starts_errors(draft, site_id)} do
+      {{:ok, attrs}, []} ->
+        built(Definition.builder(attrs), attrs)
+
+      {{:ok, _attrs}, over} ->
+        {:error, over}
+
+      {{:error, errors}, over} ->
+        {:error, errors ++ over ++ settings_errors(draft, errors) ++ path_errors(draft)}
     end
   end
+
+  defp tried(%{} = draft, retries)
+       when is_integer(retries) and retries >= 0 and not is_struct(draft) do
+    data = Shapes.to_data(draft)
+
+    case Enum.map_reduce(data["steps"] || [], [], &tried_step(&1, &2, retries + 1)) do
+      {_steps, []} ->
+        data
+
+      {steps, filled} ->
+        metadata = Map.put(data["metadata"] || %{}, @tried, Enum.reverse(filled))
+        Map.merge(data, %{"steps" => steps, "metadata" => metadata})
+    end
+  end
+
+  defp tried(draft, _retries), do: draft
+
+  defp tried_step(%{"retry" => %{"max_attempts" => attempts}} = step, filled, _tries)
+       when not is_nil(attempts),
+       do: {step, filled}
+
+  defp tried_step(%{"id" => id} = step, filled, tries) when is_binary(id) do
+    retry = Map.put(step["retry"] || %{}, "max_attempts", tries)
+    {Map.put(step, "retry", retry), [id | filled]}
+  end
+
+  defp tried_step(step, filled, _tries), do: {step, filled}
+
+  # More triggers than the site allows (`MishkaAutomation.Settings.Defaults.max_starts/1`).
+  defp starts_errors(draft, site_id) do
+    count = draft |> raw_triggers() |> length()
+    max = Defaults.max_starts(site_id)
+
+    case count > max do
+      true ->
+        :triggers
+        |> error(
+          gettext("This workflow has %{count} starts; this site allows at most %{max}.",
+            count: count,
+            max: max
+          )
+        )
+        |> found()
+
+      false ->
+        []
+    end
+  end
+
+  defp raw_triggers(%__MODULE__{triggers: triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(%{"triggers" => triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(%{triggers: triggers}) when is_list(triggers), do: triggers
+  defp raw_triggers(_draft), do: []
 
   defp built({:ok, definition}, _attrs), do: {:ok, definition}
   defp built({:error, errors}, attrs), do: {:error, Enum.map(errors, &locate(&1, attrs))}
@@ -693,8 +1033,8 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp retried?(_group), do: false
 
   defp permanent?(%{type: type}) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().effect == :permanent
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).effect == :permanent
       :error -> false
     end
   end
@@ -703,21 +1043,46 @@ defmodule MishkaAutomation.Workflow.Draft do
   The draft a built definition was compiled from, as stored data: its groups, its pipes and the
   steps a person made. Publishing and restoring put it back on the workflow. A limit the person
   left empty stays out of it, so the draft never holds a value nobody typed: a run limit left
-  empty keeps taking the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  empty keeps taking the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`), and a step's
+  tries filled from the workflow's "When a step fails" (`definition/3`) keep taking it.
   """
   @spec of(Definition.t() | map()) :: map()
   def of(definition) do
     data = Shapes.to_data(definition)
+    filled = get_in(data, ["metadata", @tried]) || []
 
     data
-    |> Map.take(["meta", "trigger", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.take(["meta", "triggers", "inputs", "limits", "metadata", "groups", "pipes"])
     |> Map.update("limits", nil, &set_limits/1)
-    |> Map.put("steps", Enum.reject(data["steps"] || [], &made?/1))
+    |> Map.update("triggers", nil, &unentered/1)
+    |> Map.update("metadata", nil, &untried_metadata/1)
+    |> Map.put(
+      "steps",
+      for(step <- data["steps"] || [], not made?(step), do: untried(step, filled))
+    )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
+  defp untried_metadata(%{} = metadata), do: Map.delete(metadata, @tried)
+  defp untried_metadata(metadata), do: metadata
+
+  defp untried(%{"id" => id, "retry" => %{} = retry} = step, filled) do
+    case id in filled do
+      true -> Map.put(step, "retry", Map.delete(retry, "max_attempts"))
+      false -> step
+    end
+  end
+
+  defp untried(step, _filled), do: step
+
   defp set_limits(%{} = limits), do: Map.reject(limits, fn {_key, value} -> is_nil(value) end)
   defp set_limits(limits), do: limits
+
+  # A trigger's entry is written by `compile/2`, never by a person.
+  defp unentered(triggers) when is_list(triggers),
+    do: Enum.map(triggers, &if(is_map(&1), do: Map.delete(&1, "entry"), else: &1))
+
+  defp unentered(triggers), do: triggers
 
   @doc "Whether a step of a definition was made by `compile/1`, not by a person."
   @spec made?(map()) :: boolean()
@@ -763,15 +1128,18 @@ defmodule MishkaAutomation.Workflow.Draft do
       Enum.flat_map(parts, & &1.steps) ++
         List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps)
 
+    entries =
+      Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
+
     %{
       "meta" => draft.meta,
-      "trigger" => draft.trigger,
+      "triggers" => entered(draft.triggers, entries),
       "inputs" => draft.inputs,
       "limits" => draft.limits,
       "metadata" => draft.metadata,
       "groups" => draft.groups,
       "pipes" => draft.pipes,
-      "steps" => opened(steps, opening(parts, piped, by_key)),
+      "steps" => opened(steps, entries[1]),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
           List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
@@ -839,7 +1207,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp carry_on_edges(group, part, rules, pipes, by_key) do
     with false <- gate?(part),
          {:ok, rule} <- Plugins.fetch(:failure_rules, rules["on_failure"] || "fail"),
-         :skip <- rule.chain() do
+         :skip <- rule.info().chain do
       links = Enum.map(part.members, &Parts.link/1)
       targets = pipe_targets(group, part, pipes, by_key)
       after_last = if targets.error_pipe, do: nil, else: targets.carry_on
@@ -925,9 +1293,12 @@ defmodule MishkaAutomation.Workflow.Draft do
     mode.compile(group, members, context)
   end
 
-  # Where a run starts when the start group holds no step: the first condition of the pipes that
-  # leave it, or else where its first pipe leads. Nil when the start group has a step.
-  defp opening([%{entry: nil, key: start} | _parts], piped, by_key) do
+  # Where a run from a start begins: its start group's first step, or when the group holds none,
+  # the first condition of the pipes that leave it, or else where its first pipe leads. Nil for a
+  # start with no group, or an empty one no pipe leaves.
+  defp entry(nil, _piped, _by_key), do: nil
+
+  defp entry(%{entry: nil, key: start}, piped, by_key) do
     out = Enum.filter(piped, fn {pipe, _n} -> pipe.from == start end)
 
     case Enum.find(out, fn {pipe, _n} -> pipe.condition end) do
@@ -936,7 +1307,21 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp opening(_parts, _piped, _by_key), do: nil
+  defp entry(%{entry: entry}, _piped, _by_key), do: entry
+
+  defp entered(triggers, entries) when is_list(triggers) do
+    triggers
+    |> Enum.with_index(1)
+    |> Enum.map(fn
+      {trigger, n} when is_map(trigger) ->
+        trigger |> Map.drop([:entry, "entry"]) |> Map.put("entry", entries[n])
+
+      {trigger, _n} ->
+        trigger
+    end)
+  end
+
+  defp entered(triggers, _entries), do: triggers
 
   defp opened(steps, nil), do: steps
 

@@ -4,35 +4,24 @@
 
 defmodule MishkaAutomation.Engine.SlicesTest do
   # The app config and a global event are changed.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     on_exit(fn -> Application.delete_env(:mishka_automation, :engine) end)
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Slices"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp start!(ctx, step) do
     draft = %{
       "meta" => %{"name" => "Slices"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         Map.merge(
@@ -44,10 +33,9 @@ defmodule MishkaAutomation.Engine.SlicesTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    start_run!(%{workflow_id: workflow.id}, opts(ctx))
   end
 
   defp step_run(ctx, run),
@@ -57,7 +45,7 @@ defmodule MishkaAutomation.Engine.SlicesTest do
     Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_piece, :sliced]])
+      watch_telemetry([[:mishka_cms, :automation_piece, :sliced]])
 
     run = start!(ctx, %{})
     drain()

@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   ## The table
 
   It reads with `:lanes` (one site) or `:master_read` (every site, a master on All sites), which
-  load what a row draws (`MishkaAutomation.Workflow.Lanes.loads/0`). Its two templates are the
+  load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
   (`per_state`).
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   require Ash.Query
 
-  alias MishkaAutomation.Workflow.Lanes
+  alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Pickers

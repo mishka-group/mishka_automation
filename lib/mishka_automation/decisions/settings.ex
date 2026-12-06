@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 (UTC); the end keeps counting | `true` |
 
   A step's own `timeout_hours` wins over the workflow's `limits.card_hours`, which wins over
-  `ends_after` (`card_hours/3`). `MishkaAutomation.Plugins.CardSettings` registers the keys with
+  `ends_after` (`card_hours/3`). `MishkaAutomation.Hooks.CardSettings` registers the keys with
   the Settings page; the Decisions page writes them with the person as the actor.
   """
 

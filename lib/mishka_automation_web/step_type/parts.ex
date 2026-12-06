@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.StepType.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.StepType.Record
+  alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.{Components, Routes}
 
   @doc """
@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     """
   end
 
-  @doc "The table of a settings form's fields, `rows` from `MishkaAutomation.StepType.Fields`."
+  @doc "The table of a settings form's fields, `rows` from `MishkaAutomation.StepType.Page.Fields`."
   attr(:rows, :list, required: true)
   attr(:needed, :boolean, default: true, doc: "whether to show the column \"Needed\"")
 

@@ -2,31 +2,25 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.KilledStepTypes do
+defmodule MishkaAutomation.Test.Hooks.KilledStepTypes do
   @moduledoc false
-  def call(%{types: types} = data),
-    do: {:reply, %{data | types: types ++ [MishkaAutomation.Engine.UncertainTest.DiesOnce]}}
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Engine.UncertainTest.DiesOnce]}}
 end
 
 defmodule MishkaAutomation.Engine.UncertainTest do
   # `register!/2` rebuilds a global event.
-  use MishkaAutomation.DataCase, async: false
-
-  alias MishkaCmsCore.Test.Installer
+  use MishkaAutomation.Test.Case, async: false
 
   defmodule DiesOnce do
     @moduledoc false
     use MishkaAutomation.StepType,
       key: "test.dies_once",
+      label: "Dies once",
+      summary: "Its process is killed on the first attempt.",
       kind: :tool,
       effect: :outside,
       outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Dies once"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Its process is killed on the first attempt."
 
     @impl Jido.Action
     def run(_params, %{key: key}) do
@@ -45,18 +39,12 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     :persistent_term.put({DiesOnce, :calls}, :counters.new(1, []))
     :persistent_term.put({DiesOnce, :test}, self())
 
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.KilledStepTypes,
-        MishkaAutomation.StepTypes.event()
-      )
-
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.KilledStepTypes)
   end
 
+  setup :automation_site
+
+  @tag :capture_log
   test "a step whose process is killed ends uncertain, and its next attempt sends the same key",
        ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
@@ -71,16 +59,16 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
     draft = %{
       "meta" => %{"name" => "Risky"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [step]
     }
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
 
     workflow = MishkaAutomation.publish_workflow!(workflow, opts)
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
     Oban.drain_queue(queue: :automation, with_recursion: true)
 
     assert_receive {:called, key}

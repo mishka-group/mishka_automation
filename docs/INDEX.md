@@ -12,6 +12,7 @@ whether it is current.
 | [agents/jido.md](agents/jido.md) | where to read Jido 3, ash_jido and Ash AI, and how to fetch their source | current |
 | [agents/extension-wiring.md](agents/extension-wiring.md) | how the extension joins the CMS: application plugins, routes, sidebar, install, admin pages | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
+| [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, a trigger type or any kind with Automation's test kit | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |
 | [../FRICTION.md](../FRICTION.md) | the guesses log and what catches each one now | current |
 | [../GLOSSARY.md](../GLOSSARY.md) | the words this project uses | current |

@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @moduledoc """
   What a workflow row of the Workflows page (#28) shows, read from the row the list loaded
-  (`MishkaAutomation.Workflow.Lanes.loads/0`), shared by the Lanes and the Board
+  (`MishkaAutomation.Workflow.Page.Lanes.loads/0`), shared by the Lanes and the Board
   (`MishkaAutomationWeb.Templates.WorkflowLanes`, `MishkaAutomationWeb.Templates.WorkflowBoard`)
   and the page: the step segments of its newest run, the line under them, its last 20 results,
   its owner, and who may do what with it. It reads nothing of its own.
@@ -180,7 +180,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp result(%{state: :succeeded, asked: true}), do: :asked
   defp result(%{state: :succeeded}), do: :ok
   defp result(%{state: :failed}), do: :fail
-  defp result(%{state: state}) when state in [:queued, :running], do: :run
+  defp result(%{state: state}) when state in [:held, :queued, :running], do: :run
   defp result(%{state: :waiting}), do: :asked
   defp result(_cancelled), do: :none
 
@@ -195,12 +195,25 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     "#{shown}%"
   end
 
-  @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\"."
+  @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()
   def where(workflow) do
     steps = ngettext("%{count} step", "%{count} steps", workflow.step_count || 0)
-    Design.trigger_text(workflow.trigger) <> " · " <> steps
+    starts(workflow) <> " · " <> steps
   end
+
+  @doc """
+  How it starts: its main trigger, and when it has more starts (`start_count`) how many more,
+  \"On a schedule · 0 2 * * * +1 start\".
+  """
+  @spec starts(map()) :: String.t()
+  def starts(%{start_count: count} = workflow) when is_integer(count) and count > 1,
+    do:
+      Design.trigger_text(workflow.trigger) <>
+        " " <>
+        ngettext("+1 start", "+%{count} starts", count - 1)
+
+  def starts(workflow), do: Design.trigger_text(workflow.trigger)
 
   ## People
 

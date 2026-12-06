@@ -16,6 +16,7 @@ Mishka code follows one shape across its repos. New code should look like it was
    - Does Phoenix or LiveView, including `Phoenix.LiveView.JS`, already do it?
 
    Write new code only for what none of them does, and say in your report that you checked.
+   Before you add a file or a module, find its place in one that exists. Read `references/refactor.md` when you refactor, when a change seems to need new files, or when a library is shaped into a framework others extend: service modules become resource actions, registries merge into one, constant behaviours become guarded_struct contracts, plus the layout steps, the permission sweep, live_session links and the gotchas of mechanical moves.
 3. **Read the docs for the tools you touch.** That means the relevant Ash guides in `deps/ash/documentation` (and AshOban's, Spark's), the OTP design principles, Elixir's anti-patterns pages, and LiveView's security model when you touch LiveView. The owner's rule is "without knowledge do not do anything". A guess that ignores what the library offers costs a rewrite later.
 
 ## Where to read the code
@@ -85,10 +86,10 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 
 Tests prove behaviour, not exact output. Each test checks what the code does: a dry run writes nothing, a re-run doesn't duplicate, one site can't see another's data, a user without permission is refused. Assert on results and meaning, not on whole strings or markup.
 
-- **No sleeps, retries, polling loops or longer timeouts.** Wait on the real thing:
+- **No sleeps, retries, polling loops or longer timeouts.** A test that waits on a process by time locks and flakes under load. Wait on the real thing:
   - a sync call to the process (a `GenServer` call returns after its `handle_continue`);
   - `Process.monitor` with `assert_receive {:DOWN, …}`;
-  - a message or telemetry event the code sends;
+  - a PubSub broadcast, message or telemetry event the code sends (add one when the code sends none);
   - running Oban jobs inline.
 
   A flaky test gets a deterministic fix, proven with `mix test <file> --repeat-until-failure 300`.
@@ -97,7 +98,7 @@ Tests prove behaviour, not exact output. Each test checks what the code does: a 
 - **Test against the real external system.** Mocks replay responses recorded from it.
 - **Run only the tests your change touches while working, then the full gate once:** `mix ci` (or the repo's CI alias) and, for Ash repos, a fresh `MIX_ENV=test mix ash.codegen setup && mix test`.
 
-Details and examples: `references/testing.md`.
+Details and examples, and how to keep a suite async and fast (own records per test, one-time setup, fake clocks, low receive timeout): `references/testing.md`.
 
 ## Git, commits and PRs
 

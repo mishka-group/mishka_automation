@@ -7,28 +7,43 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
   one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
   workflow's level, the number of steps, its time limit (the workflow's own `max_run_seconds`,
-  else the site's, `MishkaAutomation.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
+  else the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
   nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
   sandbox run of a published workflow runs its draft, not its live version, and keeps that draft
   as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
   acts outside. Before anything is written, the checks before a
-  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, "already running", plugins) may
+  start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence.
+
+  A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
+  the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
+  one. Its cursor (`current_step_id`) is put on that start's entry, and `steps_total` counts the
+  steps of that start's line (`MishkaAutomation.Workflow.Definition.line/2`). A start the
+  definition does not have is refused.
+
+  A run a person starts outside the sandbox takes the workflow's start lock
+  (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
+  turn (`held`, `Fire.hold?/1`) when older runs wait or no slot is free, as a trigger's fire does,
+  emitting `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same
+  lock by its fire.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Defaults
+  alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Schema
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Workflow.{Definition, Draft, Trigger}
 
   @impl true
   def change(changeset, _opts, context) do
-    Changeset.before_action(changeset, &start(&1, context))
+    changeset
+    |> Changeset.before_action(&start(&1, context))
+    |> Changeset.after_action(&told/2)
   end
 
   defp start(changeset, context) do
@@ -39,22 +54,66 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
-         {:ok, definition} <- stored |> build(version_id, workflow.site_id) |> built(),
+         {:ok, definition} <- stored |> build(version_id, workflow) |> built(),
          defaults = Defaults.get(workflow.site_id),
+         {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
         definition: snapshot(version_id, definition),
         level_at_start: workflow.level,
-        steps_total: length(definition.steps),
+        start_key: key,
+        current_step_id: entry.id,
+        steps_total: definition |> Definition.line(key) |> MapSet.size(),
         deadline_at: deadline(workflow.max_run_seconds, defaults),
         waiting_counts: defaults.runs.count_waiting,
         input: input
       })
+      |> held(workflow, sandbox)
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
       {:error, errors} -> Changeset.add_error(changeset, errors)
+    end
+  end
+
+  defp held(%{context: %{automation_trigger: %{}}} = changeset, _workflow, _sandbox),
+    do: changeset
+
+  defp held(changeset, _workflow, true), do: changeset
+
+  defp held(changeset, workflow, false) do
+    :ok = Fire.lock!(workflow)
+
+    case Fire.hold?(workflow) do
+      true -> Changeset.force_change_attribute(changeset, :state, :held)
+      false -> changeset
+    end
+  end
+
+  defp told(changeset, %{state: :held} = run) do
+    if is_nil(changeset.context[:automation_trigger]) do
+      :telemetry.execute(Fire.held_event(), %{}, %{
+        site_id: run.site_id,
+        workflow_id: run.workflow_id,
+        run_id: run.id,
+        trigger_id: nil
+      })
+    end
+
+    {:ok, run}
+  end
+
+  defp told(_changeset, run), do: {:ok, run}
+
+  defp start_key(definition, changeset) do
+    key =
+      Changeset.get_argument(changeset, :start_key) ||
+        Changeset.get_attribute(changeset, :start_key) || Trigger.main_key()
+
+    case Definition.start(definition, key) do
+      %{} = entry -> {:ok, key, entry}
+      nil -> {:error, :start_key, gettext("This workflow has no start %{key}.", key: key)}
     end
   end
 
@@ -73,7 +132,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  # The workflow's own limit, else the site's (`MishkaAutomation.Defaults.run_limit/2`).
+  # The workflow's own limit, else the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
   defp deadline(own, defaults) do
     case Defaults.run_limit(own, defaults) do
       nil -> nil
@@ -81,8 +140,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  defp build(draft, nil, site_id), do: Draft.definition(draft, site_id)
-  defp build(stored, _version_id, _site_id), do: Definition.builder(stored)
+  defp build(draft, nil, workflow),
+    do: Draft.definition(draft, workflow.site_id, step_retries: workflow.step_retries)
+
+  defp build(stored, _version_id, _workflow), do: Definition.builder(stored)
 
   defp snapshot(nil, definition), do: Definition.dump(definition)
   defp snapshot(_version_id, _definition), do: nil

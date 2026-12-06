@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @spec kind_label(String.t()) :: String.t()
   def kind_label(key) do
     case Plugins.fetch(:connection_kinds, key) do
-      {:ok, module} -> module.label()
+      {:ok, module} -> module.info().label
       :error -> key
     end
   end
@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   def option_keys(state) do
     with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :kind, "api_key"),
          {:ok, module} <- Plugins.fetch(:connection_kinds, key),
-         settings when not is_nil(settings) <- module.settings() do
+         settings when not is_nil(settings) <- module.info().settings do
       MishkaCmsCoreWeb.Forms.GuardedKeys.keys(settings)
     else
       _none -> []
@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
            :connection_kinds,
            MishkaAutomationWeb.FormState.value(state, :kind, "api_key")
          ) do
-      {:ok, module} -> module.sends?()
+      {:ok, module} -> module.info().sends?
       :error -> true
     end
   end

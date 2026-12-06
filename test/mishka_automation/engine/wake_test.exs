@@ -8,32 +8,25 @@ defmodule MishkaAutomation.Engine.WakeTest do
   time comes and not at the scheduler's next minute; a person's card is no different.
   """
 
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   use Oban.Testing, repo: MishkaAutomation.Repo
 
   alias MishkaAutomation.Engine.Workers.Expire
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp workflow!(ctx, step) do
     draft = %{
       "meta" => %{"name" => "Wake"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "g", "name" => "g"}],
       "steps" => [Map.put(step, "group", "g")],
       "pipes" => []
     }
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
 
     MishkaAutomation.publish_workflow!(workflow, opts(ctx))
   end
@@ -51,7 +44,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
       "settings" => %{"seconds" => 10}
     }
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
     Oban.drain_queue(queue: :automation)
 
     wait = open_wait(ctx, run)
@@ -90,7 +83,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
       "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
     }
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
     Oban.drain_queue(queue: :automation)
 
     wait = open_wait(ctx, run)

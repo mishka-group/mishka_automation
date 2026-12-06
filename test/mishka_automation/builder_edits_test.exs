@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.Builder.{AddPipe, MoveStep, PipeRule, Rename}
-  alias MishkaAutomation.StepTypes.Condition
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.FormWindow
   alias MishkaCmsBuilder.Graph
 
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
       item = edit.op["item"]
 
       assert item["label"] ==
-               MishkaAutomation.PipeKinds.fit(~s(steps.fetch.output.status == "200"))
+               MishkaAutomation.PipeKind.fit(~s(steps.fetch.output.status == "200"))
 
       refute item["data"]["name"]
       refute edit.said =~ "If approved"

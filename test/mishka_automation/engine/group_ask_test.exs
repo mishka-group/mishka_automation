@@ -4,27 +4,19 @@
 
 defmodule MishkaAutomation.Engine.GroupAskTest do
   # `register!/2` rebuilds a global event; the app config is changed.
-  use MishkaAutomation.DataCase, async: false
-
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Test.Work
-  alias MishkaCmsCore.Test.Installer
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
     on_exit(fn -> Application.delete_env(:mishka_automation, :loops) end)
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ask"}, actor: admin, tenant: site.id)
     publisher = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(
@@ -33,10 +25,8 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
       tenant: site.id
     )
 
-    %{site: site, admin: admin, project: project, publisher: publisher}
+    %{publisher: publisher}
   end
-
-  defp opts(ctx, actor \\ nil), do: [actor: actor || ctx.admin, tenant: ctx.site.id]
 
   defp work(id, group),
     do: %{
@@ -50,7 +40,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
   defp run!(ctx, items) do
     draft = %{
       "meta" => %{"name" => "Ask"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       # no run time limit, so the card keeps its own 72 hours
       "limits" => %{"max_run_seconds" => 0},
       "groups" => [
@@ -68,11 +58,10 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{workflow_id: workflow.id, input: %{"items" => items}},
         opts(ctx)
       )
@@ -97,6 +86,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 
+  @tag :capture_log
   test "a failed group asks a person, who may try it again", ctx do
     run = run!(ctx, [%{"fail_once" => "x"}])
     assert run.state == :waiting
@@ -112,12 +102,14 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.data["steps"]["last"]["outcome"] == "ok"
   end
 
+  @tag :capture_log
   test "carry on goes on past the failed group", ctx do
     run = ctx |> run!([%{"fail" => true}]) |> then(&answer!(ctx, &1, %{"answer" => "carry_on"}))
     assert run.state == :succeeded
     assert run.data["steps"]["last"]["outcome"] == "ok"
   end
 
+  @tag :capture_log
   test "stop fails the run with the person's note", ctx do
     run = run!(ctx, [%{"fail" => true}])
     run = answer!(ctx, run, %{"answer" => "stop", "note" => "Not today."})
@@ -125,6 +117,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.error =~ "Not today."
   end
 
+  @tag :capture_log
   test "trying again past the loop ceiling fails the run with the group's sentence", ctx do
     Application.put_env(:mishka_automation, :loops, max: 1)
     run = run!(ctx, [%{"fail" => true}])
@@ -135,6 +128,7 @@ defmodule MishkaAutomation.Engine.GroupAskTest do
     assert run.error =~ "Group Each failed"
   end
 
+  @tag :capture_log
   test "nobody answering in time fails the run", ctx do
     run = run!(ctx, [%{"fail" => true}])
 

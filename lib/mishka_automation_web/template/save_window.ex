@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   "Save as a template" on One workflow (#56, #34): the window of the gervaz form of
   `MishkaAutomation.SavedTemplate` (name, what it is for, what its setup asks, and for a master
   "Every site of this install"), drawn by One workflow as a `:banner` part and opened by the
-  `:menu_item` part `save_template` (`MishkaAutomation.Plugins.TemplateParts`).
+  `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`).
 
   The form's `after_save` hook (`saved/2`) says so in a toast whose link opens the template under
   "Saved here", and closes the window through this component (`send_update/2`), so One workflow
@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
     Toast.send_toast(:ok, gettext(~s("%{name}" was saved as a template.), name: name),
       navigate:
         "/admin/dashboard/automation/templates?" <>
-          URI.encode_query(%{"cat" => MishkaAutomation.Templates.saved_group()}),
+          URI.encode_query(%{"cat" => MishkaAutomation.Template.saved_group()}),
       link_label: gettext("See it")
     )
 

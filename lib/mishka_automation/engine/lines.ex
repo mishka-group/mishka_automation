@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Engine.Lines do
   @moduledoc """
   The sentences the engine writes in a run's journal and in its steps' logs (#57), each one row
-  through `MishkaAutomation.Journal.write/3`. A step's line carries its step run, so the step's Log
+  through `MishkaAutomation.Engine.Journal.write/3`. A step's line carries its step run, so the step's Log
   tab lists it; the kinds in `MishkaAutomation.RunEvent.journal_kinds/0` are listed in the run's
   journal too, so one row serves both.
 
@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   Each line of one moment carries a key (the run's start and end, a step run's start, end, card or
   wait, a gate's opening and close, a round sent back): a job that runs again after a crash
-  writes the same lines, and each is kept once (`MishkaAutomation.Journal.write/3`, `:key`).
+  writes the same lines, and each is kept once (`MishkaAutomation.Engine.Journal.write/3`, `:key`).
 
   A line that cannot be written is logged and the run goes on: the journal tells, it never decides.
   """
@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   require Logger
 
-  alias MishkaAutomation.Journal
+  alias MishkaAutomation.Engine.Journal
 
   @max 1_900
   @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i

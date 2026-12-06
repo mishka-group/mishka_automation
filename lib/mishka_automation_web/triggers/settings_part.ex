@@ -8,11 +8,11 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
     * **Kinds**: a tile for each installed trigger type with how many workflows start that way
       (their builder trigger, `from_draft`), counted per kind in one read
-      (`MishkaAutomation.Triggers.kind_counts/2`); a tile opens a drawer with what it is, an
+      (`kind_counts/2`); a tile opens a drawer with what it is, an
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
       "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
-      form (`MishkaAutomation.Settings.TriggerDefaultsForm`).
+      form (`MishkaAutomation.Triggers.DefaultsForm`).
     * **Signals, as they arrive**: the site's stored signals (`MishkaAutomation.Signal :log`),
       newest on top, live on `automation:signal:<site>:created`, with the count of today; All,
       Started something, Started nothing; Hold stops the log and counts what arrives, Follow again
@@ -27,9 +27,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   require Ash.Query
 
-  alias MishkaAutomation.Settings.TriggerDefaultsForm
-  alias MishkaAutomation.{Signal, Topics}
+  alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
   alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaCmsCore.Localized
@@ -97,9 +97,49 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     site_id = site(socket)
 
     kinds = Words.kinds()
-    counts = MishkaAutomation.Triggers.kind_counts(site_id, Enum.map(kinds, & &1.key))
+    counts = kind_counts(site_id, Enum.map(kinds, & &1.key))
 
     assign(socket, :kinds, Enum.map(kinds, &Map.put(&1, :count, counts[&1.key])))
+  end
+
+  @doc """
+  How many workflows of `site_id` start by each kind in `keys`, by their main trigger (the
+  builder's row of the main start, `from_draft` with `start_key` `"trigger"`, not removed), as `%{key => count}`: one read with one filtered
+  count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
+  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
+  kind with no site, is 0.
+  """
+  @spec kind_counts(String.t() | nil, [String.t()]) :: %{String.t() => non_neg_integer()}
+  def kind_counts(nil, keys), do: Map.new(keys, &{&1, 0})
+  def kind_counts(_site_id, []), do: %{}
+
+  def kind_counts(site_id, keys) do
+    main_key = MishkaAutomation.Workflow.Trigger.main_key()
+
+    first =
+      Ash.Query.filter(
+        Trigger,
+        from_draft == true and start_key == ^main_key and is_nil(removed_at)
+      )
+
+    named =
+      for key <- keys, {:ok, module} <- [Plugins.fetch(:trigger_types, key)], do: {key, module}
+
+    aggregates =
+      for {key, module} <- named,
+          do: {module, :count, query: Ash.Query.filter(first, type == ^key)}
+
+    counts = aggregated(first, aggregates, site_id)
+
+    by_key = Map.new(named, fn {key, module} -> {key, Map.get(counts, module) || 0} end)
+    Map.new(keys, &{&1, Map.get(by_key, &1, 0)})
+  end
+
+  defp aggregated(_query, [], _site_id), do: %{}
+
+  defp aggregated(query, aggregates, site_id) do
+    {:ok, counts} = Ash.aggregate(query, aggregates, tenant: site_id, authorize?: false)
+    counts
   end
 
   defp signals(socket) do
@@ -149,12 +189,12 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     end
   end
 
-  defp heard(socket, {:form_saved, :create, %TriggerDefaultsForm{}}) do
+  defp heard(socket, {:form_saved, :create, %DefaultsForm{}}) do
     Toast.send_toast(:ok, gettext("The defaults for triggers are saved."))
     assign(socket, defaults?: false)
   end
 
-  defp heard(socket, {:form_cancelled, TriggerDefaultsForm}), do: assign(socket, defaults?: false)
+  defp heard(socket, {:form_cancelled, DefaultsForm}), do: assign(socket, defaults?: false)
   defp heard(socket, {:settings_changed, "automation.triggers." <> _}), do: socket
   defp heard(socket, _message), do: socket
 
@@ -255,7 +295,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           icon="bolt"
           sub={
             gettext(
-              "What may start a run. Before any start: permission, level, budget and \"already running\" are checked."
+              "What may start a run. Before any start: permission, level and budget are checked; over the workflow's parallel runs, a run waits its turn."
             )
           }
           testid="settings-triggers-kinds"
@@ -430,7 +470,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={"trigger-defaults-#{@round}"}
-          resource={TriggerDefaultsForm}
+          resource={DefaultsForm}
           current_user={@context.actor}
           submit={:external}
           defaults={defaults_values(@context[:site_id])}
@@ -469,7 +509,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           <li>{gettext("The person it runs as may run the workflow.")}</li>
           <li>{gettext("Its level allows it.")}</li>
           <li>{gettext("Its budget is not used up.")}</li>
-          <li>{gettext("It is not already running.")}</li>
+          <li>{gettext("Over its parallel runs, the run waits its turn.")}</li>
         </ul>
         <h3 class="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
           {gettext("The latest signals")}

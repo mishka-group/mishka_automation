@@ -8,16 +8,15 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   to-do list, the stage's words, named drafts and versions as snapshots, a sandbox try of the
   draft, and renaming the workflow.
   """
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Builder.{Publishing, RenameWorkflow, TryDraft}
   alias MishkaAutomation.Run
-  alias MishkaAutomation.Test.Engine
   alias MishkaAutomationWeb.Builder.{Document, DraftsTab, Live, Preview, RunLog, Snapshot}
   alias MishkaCmsBuilder.Graph
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "first", "name" => "First", "x" => 40, "y" => 40},
       %{"key" => "second", "name" => "Second", "x" => 400, "y" => 40}
@@ -31,19 +30,15 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   }
 
   setup do
-    :ok =
-      MishkaCmsCore.Test.Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     MishkaAutomation.Test.Work.reset()
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -52,7 +47,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   end
 
   defp tried(%{workflow: workflow, admin: admin, site: site}) do
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true},
+    start_run!(%{workflow_id: workflow.id, sandbox: true},
       actor: admin,
       tenant: site.id
     )
@@ -128,10 +123,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       kind = MishkaAutomationWeb.Builder.WorkflowKind
       assert {:ok, {Publishing, :read}} = MishkaCmsCore.Builder.Kind.Info.stage_read(kind)
 
-      ref =
-        :telemetry_test.attach_event_handlers(self(), [[:ash, :mishka_automation, :read, :stop]])
-
-      on_exit(fn -> :telemetry.detach(ref) end)
+      ref = watch_telemetry([[:ash, :mishka_automation, :read, :stop]])
 
       shared = Map.put(ctx, :stage, Publishing.read(ctx))
       flush_reads(ref)
@@ -251,7 +243,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     test "a draft of another workflow of the site is never replaced, copied, opened or deleted",
          %{ctx: ctx} = setup do
       other =
-        MishkaAutomation.create_workflow!(
+        create_workflow!(
           %{name: "Other", project_id: setup.workflow.project_id, draft: @draft},
           actor: setup.admin,
           tenant: setup.site.id
@@ -337,7 +329,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       [run] = Ash.read!(Run, actor: ctx.actor, tenant: ctx.actor.site_id)
       assert run.sandbox and is_nil(run.version_id) and run.reason == "Check"
 
-      Engine.drain(scheduled: true)
+      drain(scheduled: true)
       run = Ash.get!(Run, run.id, actor: ctx.actor, tenant: run.site_id)
 
       heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}

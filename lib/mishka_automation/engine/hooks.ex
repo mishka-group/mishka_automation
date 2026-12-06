@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Engine.Hooks do
   @moduledoc """
   What another extension does around each step of a run, on three mishka_installer events, in
-  their plugins' priority order (`MishkaAutomation.StepHooks` lists them for a page):
+  their plugins' priority order:
 
   | Event | When | Data | A plugin may |
   |---|---|---|---|
@@ -34,6 +34,18 @@ defmodule MishkaAutomation.Engine.Hooks do
   goes on and the exception is logged by mishka_installer. An event with no plugin costs one
   lookup.
 
+  ## Listing them
+
+  `all/0` and `of_event/1` list what acts around a step, as the One step type page's Hooks tab
+  shows it (#63): for each event, the engine's own acts first, then every plugin mishka_installer
+  holds on it, in priority order, with its status, read from the installer's own registry
+  (`MishkaInstaller.Event.Event.get(:event, …)`), never a copy. The engine's acts are not plugins
+  and cannot be stopped: they are listed so a page shows the whole order a step goes through.
+
+      Hooks.of_event("automation:step:before_run")
+      # => [%{key: "automation.act_as", own?: true, priority: 0, label: "Acts as the person who started the run, …", …},
+      #     %{key: "MyExtension.QuietHours", own?: false, priority: 50, status: :started, …}]
+
   ## Telemetry
 
   `[:mishka_cms, :automation_step_hook, :stopped]` when a plugin stops a step or raises, with
@@ -42,15 +54,53 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Events
   alias MishkaInstaller.Event.Hook
 
-  @before_run "automation:step:before_run"
-  @after_run "automation:step:after_run"
-  @on_error "automation:step:on_error"
+  @before_run Events.step_before_run()
+  @after_run Events.step_after_run()
+  @on_error Events.step_on_error()
+
+  @typedoc "One act around a step, as `of_event/1` lists it."
+  @type hook :: %{
+          event: String.t(),
+          key: String.t(),
+          label: String.t(),
+          priority: integer(),
+          own?: boolean(),
+          status: atom() | nil,
+          module: module() | nil
+        }
 
   @doc "The three events, in the order a step meets them."
   @spec events() :: [String.t()]
   def events, do: [@before_run, @after_run, @on_error]
+
+  @doc "Every act around a step, event by event, the engine's first, then the plugins' by priority."
+  @spec all() :: [hook()]
+  def all, do: Enum.flat_map(events(), &of_event/1)
+
+  @doc "The acts on one of the three events: the engine's own, then the plugins' by priority."
+  @spec of_event(String.t()) :: [hook()]
+  def of_event(event) do
+    plugins =
+      :event
+      |> MishkaInstaller.Event.Event.get(event)
+      |> Enum.sort_by(& &1.priority)
+      |> Enum.map(fn plugin ->
+        %{
+          event: event,
+          key: inspect(plugin.name),
+          label: inspect(plugin.name),
+          priority: plugin.priority,
+          own?: false,
+          status: plugin.status,
+          module: plugin.name
+        }
+      end)
+
+    own(event) ++ plugins
+  end
 
   @doc "Asks the plugins before a step runs: `:go`, or `{:stop, sentence}`."
   @spec before_run(map(), map(), map(), map() | nil) :: :go | {:stop, String.t()}
@@ -105,6 +155,41 @@ defmodule MishkaAutomation.Engine.Hooks do
 
     {:stop, sentence}
   end
+
+  defp own(@before_run) do
+    [
+      own_act(
+        @before_run,
+        "automation.act_as",
+        gettext("Acts as the person who started the run, on the run's site only")
+      ),
+      own_act(
+        @before_run,
+        "automation.sandbox",
+        gettext("In a sandbox run, writes down an outside action instead of doing it")
+      )
+    ]
+  end
+
+  defp own(@after_run),
+    do: [
+      own_act(@after_run, "automation.save_output", gettext("Saves the step's output and log"))
+    ]
+
+  defp own(@on_error) do
+    [
+      own_act(
+        @on_error,
+        "automation.retry",
+        gettext("Tries the step again by its retry rule, then follows its error path")
+      )
+    ]
+  end
+
+  defp own(_event), do: []
+
+  defp own_act(event, key, label),
+    do: %{event: event, key: key, label: label, priority: 0, own?: true, status: nil, module: nil}
 
   defp raised, do: gettext("A plugin of this step failed, so the step did not go on.")
 end

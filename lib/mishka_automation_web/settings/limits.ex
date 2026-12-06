@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Settings.Limits do
   @moduledoc """
-  The Limits part of the Settings page (#31): every row of `MishkaAutomation.SiteLimits` for the
+  The Limits part of the Settings page (#31): every row of `MishkaAutomation.Settings.SiteLimits` for the
   site the page shows (every site's on All sites), edited in place and saved together through one
   gervaz form (`MishkaAutomation.Settings.LimitsForm`).
 
@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Settings.LimitsForm
-  alias MishkaAutomation.SiteLimits
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.Components
   alias MishkaGervaz.Toast
 

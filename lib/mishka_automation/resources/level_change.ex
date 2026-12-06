@@ -6,8 +6,9 @@ defmodule MishkaAutomation.LevelChange do
   @moduledoc """
   One entry of a workflow's level history (#56, the Trust tab): the level it was made at, or a
   change of its level, with why and who. A row is written only as the listener of
-  `:level_changed` (`MishkaAutomation.Signals`), inline in the workflow's own action, so a level
-  that changes always leaves its row and a row is never written alone.
+  `:level_changed` (`MishkaAutomation.Engine.Signals`), inline in the workflow's own action, so a level
+  that changes always leaves its row and a row is never written alone: `:record` passes only as
+  that listener, and no person may call it.
 
   It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
   """
@@ -18,8 +19,6 @@ defmodule MishkaAutomation.LevelChange do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     fragments: [MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies]
-
-  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
 
   postgres do
     table "mishka_automation_level_changes"
@@ -53,8 +52,12 @@ defmodule MishkaAutomation.LevelChange do
   end
 
   policies do
-    policy action_type(:create) do
-      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions, permissions: @areas}
+    bypass [action(:record), signal_in(MishkaAutomation.Engine.Signals, :level_changed)] do
+      authorize_if always()
+    end
+
+    policy action(:record) do
+      forbid_if always()
     end
   end
 
@@ -111,7 +114,7 @@ defmodule MishkaAutomation.LevelChange do
   end
 
   signals_in do
-    from MishkaAutomation.Signals do
+    from MishkaAutomation.Engine.Signals do
       on :level_changed, :record
     end
   end

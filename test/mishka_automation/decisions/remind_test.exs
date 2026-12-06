@@ -4,19 +4,17 @@
 
 defmodule MishkaAutomation.Decisions.RemindTest do
   # The engine runs: its Jido processes share the sandbox.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Decisions.Settings
-  alias MishkaAutomation.Plugins.CardSettings
-  alias MishkaAutomation.Test.Engine
+  alias MishkaAutomation.Hooks.CardSettings
   alias MishkaCmsCore.Sidebar.Counts
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
     runner = create_user_with_permissions!([@workflow], site_id: site.id)
 
     MishkaAutomation.add_member!(%{project_id: project.id, user_id: runner.id, role: :runner},
@@ -26,7 +24,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
     draft = %{
       "meta" => %{"name" => "Reminders"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -41,14 +39,13 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: runner, tenant: site.id)
-    Engine.drain()
+    start_run!(%{workflow_id: workflow.id}, actor: runner, tenant: site.id)
+    drain()
     {:ok, [card]} = MishkaAutomation.deck_waiting(actor: admin, tenant: site.id)
 
-    %{site: site, admin: admin, card: card}
+    %{card: card}
   end
 
   defp remind!(ctx, card, now) do
@@ -63,7 +60,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
 
   test "a reminder is sent and the next one set; the quiet hours hold it, not the end", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_card, :reminded],
         [:mishka_cms, :automation_card, :held]
       ])
@@ -95,6 +92,19 @@ defmodule MishkaAutomation.Decisions.RemindTest do
       )
 
     assert Counts.for_viewer(ctx.site.id)["automation.decisions"] in [nil, {0, :plain}]
+  end
+
+  test "a cancelled run's card leaves the menu count once the cancel commits", ctx do
+    ref = watch_telemetry([[:mishka_cms, :automation_card, :counted]])
+    site_id = ctx.site.id
+    run = MishkaAutomation.get_run!(ctx.card.run_id, actor: ctx.admin, tenant: site_id)
+
+    MishkaAutomation.cancel_run!(run, actor: ctx.admin, tenant: site_id)
+
+    assert_receive {[:mishka_cms, :automation_card, :counted], ^ref, %{waiting: 0},
+                    %{site_id: ^site_id}}
+
+    assert Counts.for_viewer(site_id)["automation.decisions"] == {0, :plain}
   end
 
   test "the card settings are registered for the Settings page, with their checks" do

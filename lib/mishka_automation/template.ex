@@ -6,90 +6,368 @@ defmodule MishkaAutomation.Template do
   @moduledoc """
   A ready workflow a person starts from on the Templates page (#34): its name, the group and
   source its card shows, the questions it asks, what it needs, and the draft it makes from the
-  answers. The core's are in `MishkaAutomation.Templates.Core`; an extension adds its own on
+  answers. The core's are in `MishkaAutomation.Template.Core`; an extension adds its own on
   `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), the way it adds a
   step type:
 
-      defmodule MyExtension.Templates.SharePost do
-        @behaviour MishkaAutomation.Template
-        use Gettext, backend: MishkaCmsCore.Gettext
+      defmodule MyExtension.Template.SharePost do
+        use MishkaAutomation.Template,
+          key: "my_extension.share_post",
+          label: "Share a published post",
+          summary: "When a post goes live, sends it to your channels after one approval.",
+          settings: MyExtension.Template.SharePost.Questions,
+          group: "Content",
+          source: "My extension",
+          icon: "send",
+          tint: :lavender,
+          needs: [
+            %{
+              kind: :connection,
+              name: "Telegram",
+              help: "To post in your channel",
+              connection_kind: "bearer"
+            }
+          ]
 
         @impl true
-        def key, do: "my_extension.share_post"
+        def sample_input, do: %{"post" => gettext("A sample post")}
+
         @impl true
-        def label, do: gettext("Share a published post")
-        @impl true
-        def summary, do: gettext("When a post goes live, sends it to your channels after one approval.")
-        @impl true
-        def settings, do: MyExtension.Templates.SharePost.Questions
-        @impl true
-        def group, do: gettext("Content")
-        @impl true
-        def source, do: gettext("My extension")
-        @impl true
-        def icon, do: "send"
-        @impl true
-        def tint, do: :lavender
-        @impl true
-        def needs, do: [%{kind: :connection, name: "Telegram", help: gettext("To post in your channel"), connection_kind: "bearer"}]
-        @impl true
-        def sample_input, do: %{"post" => "A sample post"}
-        @impl true
-        def draft(answers), do: %{"meta" => …, "trigger" => …, "groups" => …, "steps" => …}
+        def draft(answers), do: %{"meta" => ..., "triggers" => [...], "groups" => ..., "steps" => ...}
       end
 
-  `settings/0` is the guarded_struct of its questions, or nil for a template that asks none. Every
+  The values are checked when the template compiles, and its text (label, summary, group, source
+  and the help of a need) is translated by `info/0` (`GuardedStruct.Contract`).
+
+  `settings` is the guarded_struct of its questions, or nil for a template that asks none. Every
   field has a default, so a card's steps are drawn from `draft/1` of the defaults. Its fields are
-  drawn as one gervaz form (`MishkaAutomation.Templates.AnswersForm`) the way a step's settings
+  drawn as one gervaz form (`MishkaAutomation.Template.Page.AnswersForm`) the way a step's settings
   are: an optional `setup_keys/1`, given `%{site_id:, actor:}`, names the keys itself, so a
-  question offers the site's people or connections (`MishkaAutomation.Templates.Questions`).
+  question offers the site's people or connections (`MishkaAutomation.Template.Questions`).
 
   `draft/1` is given the built answers and returns the Builder's draft
   (`MishkaAutomation.Workflow.Draft`) with the answers put where they belong: who answers its
   cards, the address it calls. It never holds a secret: a step that signs in names a connection
-  by its name, and `needs/0` lists that name, so the page asks the person to connect it.
+  by its name, and `needs` lists that name, so the page asks the person to connect it.
 
   A need is `%{kind: :connection, name:, help:, connection_kind:}` (connected when the site has a
   `MishkaAutomation.Connection` of that name) or `%{kind: :extension, app:, name:, help:}`
   (connected when that OTP application is loaded).
+
+  The rest of this module is the gallery the Templates page reads: every template in the one shape
+  `MishkaAutomation.Template.Page.Entry` says, whatever it came from:
+
+    * a template module: the core's (`MishkaAutomation.Template.Core`) and every extension's on
+      `"automation:templates"` (`MishkaAutomation.Plugins`, kind `:templates`), found without a
+      query;
+    * a template a person saved from a workflow (`MishkaAutomation.SavedTemplate`), of the site or
+      of every site, read in one query, keyed `saved.<id>`, in the group "Saved here";
+    * one step type (`step.<key>`), never in the gallery: One step type's "Use it in a new
+      workflow" opens it, so the new draft holds one step of that type.
+
+  The page lists with `list/1`, filters with `filter/3`, counts its group chips with `groups/1`,
+  and builds a template's answers (`answers/2`) and draft (`draft/2`). Nothing is cached: an
+  extension turned off takes its templates away at once.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_templates, :listed]` each time the templates are listed, with the
+      measurements `:total` and `:saved`, and the metadata `:site_id`.
   """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   @typedoc "The colour of a card's tile."
   @type tint :: :blue | :green | :lavender | :peach
 
-  @typedoc "Something a template needs before its workflow runs for real."
-  @type need ::
-          %{kind: :connection, name: String.t(), help: String.t(), connection_kind: String.t()}
-          | %{kind: :extension, app: atom(), name: String.t(), help: String.t()}
+  guardedstruct do
+    field :group, String.t(),
+      enforce: true,
+      translate: true,
+      doc: "The group its card sits in, a chip of the gallery."
 
-  @doc "Its key, unique among templates; an extension's starts with its name and a dot."
-  @callback key() :: String.t()
-  @doc "Its name, the card's title and the new workflow's name."
-  @callback label() :: String.t()
-  @doc "What it does, in a sentence or two: the card's text and the new workflow's description."
-  @callback summary() :: String.t()
-  @doc "The guarded_struct of its questions, or nil when it asks none."
-  @callback settings() :: module() | nil
-  @doc "The group its card sits in, a chip of the gallery."
-  @callback group() :: String.t()
-  @doc "Who adds it: the extension or area, the chip on its card."
-  @callback source() :: String.t()
-  @doc "A design icon (`MishkaAutomationWeb.Design.Icons`)."
-  @callback icon() :: String.t()
-  @doc "The tint of its tile."
-  @callback tint() :: tint()
-  @doc "What it needs: connections of the site and installed extensions."
-  @callback needs() :: [need()]
-  @doc "The input of its one sandbox try."
-  @callback sample_input() :: map()
-  @doc "The draft it makes, given the built answers (nil when it asks none)."
-  @callback draft(answers :: struct() | nil) :: map()
-  @doc "The keys of its questions form, given `%{site_id:, actor:}`."
-  @callback setup_keys(context :: map()) :: [keyword()]
+    field :source, String.t(),
+      enforce: true,
+      translate: true,
+      doc: "Who adds it: the extension or area, the chip on its card."
 
-  @optional_callbacks setup_keys: 1
+    field :icon, String.t(),
+      enforce: true,
+      derives: "validate(string, not_empty)",
+      doc: "A design icon (`MishkaAutomationWeb.Design.Icons`)."
 
-  @doc "The tints a template may have."
-  @spec tints() :: [tint()]
-  def tints, do: [:blue, :green, :lavender, :peach]
+    field :tint, atom(),
+      enforce: true,
+      derives: "validate(enum=Atom[blue::green::lavender::peach])",
+      doc: "The tint of its tile."
+
+    conditional_field :needs, any(),
+      structs: true,
+      default: [],
+      doc: "What it needs: connections of the site and installed extensions." do
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :connection_need},
+        doc: "A connection of the site, found by its name." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
+
+        field :connection_kind, String.t(),
+          enforce: true,
+          doc: "The kind it signs in with (`MishkaAutomation.ConnectionKind`)."
+      end
+
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :extension_need},
+        doc: "An extension installed on the site." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
+        field :app, atom(), enforce: true, doc: "Its OTP application."
+      end
+    end
+
+    callback :draft, [answers :: struct() | nil], map(),
+      doc: "The draft it makes, given the built answers (nil when it asks none)."
+
+    callback :sample_input, [], map(),
+      doc:
+        "The input of its one sandbox try, its words in the caller's locale; `%{}` when left out.",
+      optional: true
+
+    callback :setup_keys, [context :: map()], [keyword()],
+      doc: "The keys of its questions form, given `%{site_id:, actor:}`.",
+      optional: true
+  end
+
+  @doc false
+  def connection_need(name, %{kind: :connection} = need), do: {:ok, name, need}
+  def connection_need(name, need), do: {:error, name, need}
+
+  @doc false
+  def extension_need(name, %{kind: :extension} = need), do: {:ok, name, need}
+  def extension_need(name, need), do: {:error, name, need}
+
+  require Ash.Query
+  require Logger
+
+  alias MishkaAutomation.{Plugins, SavedTemplate}
+  alias MishkaAutomation.Template.Page.Entry
+  alias MishkaAutomation.Template.Questions
+  alias MishkaCmsCoreWeb.Forms.GuardedKeys
+
+  @listed [:mishka_cms, :automation_templates, :listed]
+  @saved_prefix "saved."
+  @step_prefix "step."
+  @all "all"
+
+  @doc "The telemetry event of a listing, see the moduledoc."
+  @spec listed_event() :: [atom()]
+  def listed_event, do: @listed
+
+  @doc "The value of the group chip that keeps every template."
+  @spec all_group() :: String.t()
+  def all_group, do: @all
+
+  @doc "The group of the templates people saved."
+  @spec saved_group() :: String.t()
+  def saved_group, do: gettext("Saved here")
+
+  @doc """
+  Every template of the gallery for `context` (`%{actor:, site_id:}`): the modules first, in their
+  order, then the saved ones, newest first. A master on All sites (`site_id` nil) sees the saved
+  templates of every site of this install, not one site's.
+  """
+  @spec list(map()) :: [Entry.t()]
+  def list(context) do
+    modules = Enum.map(Plugins.all(:templates), &Entry.of_module/1)
+    saved = context |> saved() |> Enum.map(&Entry.of_saved(&1, context[:actor]))
+    entries = modules ++ saved
+
+    :telemetry.execute(@listed, %{total: length(entries), saved: length(saved)}, %{
+      site_id: context[:site_id]
+    })
+
+    entries
+  end
+
+  defp saved(%{actor: actor} = context) when not is_nil(actor) do
+    case MishkaAutomation.usable_templates(%{site_id: context[:site_id]}, actor: actor) do
+      {:ok, rows} ->
+        rows
+
+      {:error, error} ->
+        Logger.warning("automation saved templates were not read: #{inspect(error)}")
+        []
+    end
+  end
+
+  defp saved(_context), do: []
+
+  @doc """
+  The template of `key` for `context`: a module's, a saved one (`saved.<id>`) the person may use,
+  or one step type's (`step.<key>`).
+  """
+  @spec fetch(String.t() | nil, map()) :: {:ok, Entry.t()} | :error
+  def fetch(@saved_prefix <> id, %{actor: actor} = context) when not is_nil(actor) do
+    with {:ok, _uuid} <- Ecto.UUID.cast(id),
+         {:ok, [row]} <-
+           MishkaAutomation.usable_templates(%{site_id: context[:site_id], id: id}, actor: actor) do
+      {:ok, Entry.of_saved(row, actor)}
+    else
+      _missing -> :error
+    end
+  end
+
+  def fetch(@step_prefix <> key, _context) do
+    case Plugins.fetch(:step_types, key) do
+      {:ok, module} -> {:ok, Entry.of_step_type(module)}
+      :error -> :error
+    end
+  end
+
+  def fetch(key, _context) when is_binary(key) do
+    case Plugins.fetch(:templates, key) do
+      {:ok, module} -> {:ok, Entry.of_module(module)}
+      :error -> :error
+    end
+  end
+
+  def fetch(_key, _context), do: :error
+
+  @doc "The key of the template that makes a draft with one step of the step type `key`."
+  @spec step_key(String.t()) :: String.t()
+  def step_key(key), do: @step_prefix <> key
+
+  @doc """
+  The templates of group `group` (`"all"` keeps every one) whose name, description or source holds
+  every word of `query`, whatever its case.
+  """
+  @spec filter([Entry.t()], String.t() | nil, String.t() | nil) :: [Entry.t()]
+  def filter(entries, group, query) do
+    words = words(query)
+
+    Enum.filter(entries, fn entry ->
+      in_group?(entry, group) and Enum.all?(words, &String.contains?(haystack(entry), &1))
+    end)
+  end
+
+  defp in_group?(_entry, group) when group in [nil, "", @all], do: true
+  defp in_group?(entry, group), do: entry.group == group
+
+  defp haystack(entry),
+    do: String.downcase(Enum.join([entry.name, entry.description, entry.source], " "))
+
+  defp words(nil), do: []
+  defp words(query), do: query |> String.downcase() |> String.split(~r/\s+/, trim: true)
+
+  @doc """
+  The group chips of `entries`: "All" first with every template, then each group that has one in
+  the order it first appears, and "Saved here" last when a template was saved. Each is
+  `%{value:, label:, count:}`.
+  """
+  @spec groups([Entry.t()]) :: [%{value: String.t(), label: String.t(), count: pos_integer()}]
+  def groups(entries) do
+    saved_group = saved_group()
+    {saved, others} = Enum.split_with(entries, &(&1.group == saved_group))
+
+    counted =
+      others
+      |> Enum.map(& &1.group)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.frequencies()
+
+    order = others |> Enum.map(& &1.group) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    [%{value: @all, label: gettext("All"), count: length(entries)}] ++
+      Enum.map(order, &%{value: &1, label: &1, count: counted[&1]}) ++
+      saved_chip(saved, saved_group)
+  end
+
+  defp saved_chip([], _group), do: []
+  defp saved_chip(saved, group), do: [%{value: group, label: group, count: length(saved)}]
+
+  @doc """
+  The answers to `entry`'s questions from what a form posted (`params`, text keys or atoms), built
+  with its questions' guarded_struct. A refused answer is `{:error, [%{field:, message:}]}` with
+  the sentence the page shows under it ("This is needed.").
+  """
+  @spec answers(Entry.t(), map()) :: {:ok, struct() | nil} | {:error, [map()]}
+  def answers(%Entry{questions: nil}, _params), do: {:ok, nil}
+
+  def answers(%Entry{questions: module}, params) do
+    case module.builder(GuardedKeys.cast(params || %{}, module)) do
+      {:ok, built} -> {:ok, built}
+      {:error, errors} -> {:error, Enum.flat_map(List.wrap(errors), &Questions.error/1)}
+    end
+  end
+
+  @doc "`entry`'s answers as its questions start: each field's default."
+  @spec default_answers(Entry.t()) :: map()
+  def default_answers(%Entry{questions: nil}), do: %{}
+
+  def default_answers(%Entry{questions: module}) do
+    case module.builder(%{}) do
+      {:ok, built} -> built |> Map.from_struct() |> Map.new(fn {k, v} -> {to_string(k), v} end)
+      {:error, _errors} -> %{}
+    end
+  end
+
+  @doc "The draft `entry` makes with the built `answers`."
+  @spec draft(Entry.t(), struct() | nil) :: map()
+  def draft(%Entry{origin: {:module, module}}, answers), do: module.draft(answers)
+
+  def draft(%Entry{origin: {:saved, row}}, answers),
+    do: Questions.put_approver(row.draft, answers && answers.approver)
+
+  def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
+
+  @doc """
+  What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
+  the site (one query for them all), or an extension that is loaded. A master on All sites has no
+  site, so no connection is connected.
+  """
+  @spec needs(Entry.t(), String.t() | nil, map() | nil) :: [map()]
+  def needs(%Entry{needs: []}, _site_id, _actor), do: []
+
+  def needs(%Entry{needs: needs}, site_id, actor) do
+    names = connection_names(needs, site_id, actor)
+    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names)))
+  end
+
+  defp connection_names(needs, site_id, actor) when is_binary(site_id) do
+    wanted = for %{kind: :connection, name: name} <- needs, do: String.downcase(name)
+
+    case wanted do
+      [] -> []
+      names -> site_connections(site_id, actor, names)
+    end
+  end
+
+  defp connection_names(_needs, _site_id, _actor), do: []
+
+  defp site_connections(site_id, actor, names) do
+    MishkaAutomation.Connection
+    |> Ash.Query.filter(fragment("lower(?::text)", name) in ^names)
+    |> Ash.Query.select([:name])
+    |> Ash.read(tenant: site_id, actor: actor)
+    |> case do
+      {:ok, rows} -> Enum.map(rows, &String.downcase(to_string(&1.name)))
+      {:error, _error} -> []
+    end
+  end
+
+  defp connected?(%{kind: :connection, name: name}, names),
+    do: String.downcase(name) in names
+
+  defp connected?(%{kind: :extension, app: app}, _names),
+    do: Application.spec(app, :vsn) != nil
+
+  defp connected?(_need, _names), do: false
+
+  @doc "The saved template row of `entry`, or nil for one that was not saved."
+  @spec saved_row(Entry.t()) :: SavedTemplate.t() | nil
+  def saved_row(%Entry{origin: {:saved, row}}), do: row
+  def saved_row(_entry), do: nil
 end

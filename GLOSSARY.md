@@ -28,9 +28,17 @@ A package the host installs and wires through Mishka Installer; Mishka Automatio
 _Avoid_: module, app, add-on
 
 **Plugin**:
-A module registered on a Mishka Installer event (`use MishkaInstaller.Event.Hook`) that adds or
-changes behaviour without touching the code that fires the event.
-_Avoid_: hook (for the module), callback, integration
+A module of one of the 11 kinds `MishkaAutomation.Plugins` lists (a step type, a group mode, a
+join rule, a failure rule, a fallback, a step family, a card class, a connection kind, a trigger
+type, a template, a pipe kind): it uses the kind's contract and is handed back on the kind's event.
+_Avoid_: hook (for a plugin), add-on, integration
+
+**Hook**:
+A `use MishkaInstaller.Event.Hook` module: it registers on a Mishka Installer event and adds or
+changes behaviour (a page's parts, a setting, a seed, a builder entry) without touching the code
+that fires the event. Automation's own live in `lib/mishka_automation/hooks/`; the event names are
+in `MishkaAutomation.Events`.
+_Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 
 ## Building
 
@@ -49,14 +57,34 @@ _Avoid_: CMS tool, command
 
 **Trigger**:
 What starts a run: schedule, webhook, CMS event, chat message, button or MCP client, turned into one
-signal shape.
+signal shape. A workflow keeps a list of them (`triggers`); the first is its main start, and each
+other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
+
+**Start**:
+One trigger of a workflow with the top-level group it starts in; the first is the main start
+(`trigger`), each other one has its own `key`. A run keeps the start it came in by (`start_key`).
+_Avoid_: entry, entry point, second trigger
+
+**Line**:
+The groups a start reaches along its pipes, leaving out pipes that join another line. Each start
+has its own line, and a step after lines meet reads only what every line that comes in passed.
+_Avoid_: branch (a branch is one group's way out), path, lane
+
+**Lines meet**:
+A pipe of the `meet` kind from the last group of one line into a group of another; the run goes on
+there without waiting for the other line. A line meets another at most once.
+_Avoid_: join (a join waits for branches), merge, link
 
 ## Running
 
 **Run**:
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
+
+**Held run**:
+A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
+_Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)
 
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.

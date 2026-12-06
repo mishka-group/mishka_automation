@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.Insights do
   @moduledoc """
   The workflow editor's card over its Audit (`builder:audit:insights`, registered by
-  `MishkaAutomation.Plugins.BuilderAuditInsights`): what the workflow's own runs say about the
+  `MishkaAutomation.Hooks.BuilderAuditInsights`): what the workflow's own runs say about the
   draft, read once when the Audit opens.
 
     * **Last runs**: of its last 20 runs, how many finished, the share that went well, the usual
@@ -21,12 +21,13 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   the workflow with its `recent` numbers and the step ids its last runs reached.
   """
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Run, StepRun, StepTypes}
+  alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Workflow.Page
 
@@ -204,8 +205,8 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   def risks(_document), do: []
 
   defp effect(type) do
-    case StepTypes.fetch(type) do
-      {:ok, module} -> module.__step_type__().effect
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).effect
       :error -> nil
     end
   end

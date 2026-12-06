@@ -7,10 +7,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
   in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
   right its facts. A part of `automation.workflow`'s `:tab` slot
-  (`MishkaAutomation.Plugins.WorkflowPage`).
+  (`MishkaAutomation.Hooks.WorkflowPage`).
   """
 
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @blocks %{"activity" => :activity, "latest" => :latest}
@@ -33,8 +34,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       socket
       |> assign(workflow: workflow, lane: Page.lane(workflow), context: assigns.context)
       |> assign(
-        facts: PageParts.all("automation.workflow", :fact, assigns.context),
-        panels: PageParts.all("automation.workflow", :panel, assigns.context)
+        facts: PageParts.all(MishkaAutomation.Events.workflow_page(), :fact, assigns.context),
+        panels: PageParts.all(MishkaAutomation.Events.workflow_page(), :panel, assigns.context)
       )
       |> read_once()
 
@@ -92,7 +93,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               </div>
             </div>
             <.link
-              navigate={Routes.builder_path(@workflow.id)}
+              href={Routes.builder_path(@workflow.id)}
               class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
               data-testid="lane-builder"
             >
@@ -163,8 +164,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
             {gettext("Activity")}
           </h2>
-          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
-            {gettext("Runs each day, last 14 days. Rose is failed.")}
+          <div
+            class="mt-[3px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#6f6d68]"
+            data-testid="activity-legend"
+          >
+            <span>{gettext("Runs each day, last 14 days.")}</span>
+            <span class="inline-flex items-center gap-1.5" data-testid="activity-legend-failed">
+              <span
+                class="size-2.5 rounded-[3px] bg-[#c8546d]"
+                aria-hidden="true"
+                data-testid="activity-legend-swatch"
+              ></span>
+              {gettext("Failed runs")}
+            </span>
           </div>
           <Panel.panel :let={activity} async={@activity} key={:activity}>
             <div
@@ -228,6 +240,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 <span
                   class="rounded-t-[3px] bg-[#c8546d]"
                   style={"height: #{Page.bar(day["failed"], activity)}%"}
+                  data-testid="activity-failed"
                 ></span>
               </span>
             </div>
@@ -312,7 +325,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
             <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
             <.fact label={gettext("Site")} testid="fact-site">{site_name(@workflow)}</.fact>
             <.fact label={gettext("Starts")} testid="fact-starts">
-              {Design.trigger_text(@workflow.trigger)}
+              {WorkflowParts.starts(@workflow)}
             </.fact>
             <.fact label={gettext("Version")} testid="fact-version">
               {Page.version_fact(@workflow)}
@@ -403,8 +416,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kind/1`)."
   @spec kind(String.t() | nil) :: map()
   def kind(type) do
-    case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> Design.step_kind(module.__step_type__().kind)
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Design.step_kind(Plugins.values(module).kind)
       :error -> Design.step_kind(:auto)
     end
   end

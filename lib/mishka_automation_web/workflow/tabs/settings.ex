@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   @moduledoc """
   The Settings tab of One workflow (#56): its settings saved in place, all together
-  (`MishkaAutomation.Workflow.SettingsForm`, a gervaz form), with "Changes not saved" while the
+  (`MishkaAutomation.Workflow.Page.SettingsForm`, a gervaz form), with "Changes not saved" while the
   form holds changes and Discard; and the Danger zone, Archive and Delete, which the page asks
   about first. A person who may not change it reads the same values without the form's buttons.
 
@@ -15,8 +15,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Defaults
   alias MishkaAutomation.Resources.Validations.MayDelete
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   def render(assigns) do
     assigns =
       assign(assigns,
-        may?: MishkaAutomation.Plugins.WorkflowPage.publisher?(assigns.context),
+        may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         form_id: "workflow-settings-#{assigns.round}"
       )
 
@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={@form_id}
-              resource={MishkaAutomation.Workflow.SettingsForm}
+              resource={MishkaAutomation.Workflow.Page.SettingsForm}
               current_user={@context.actor}
               submit={:external}
               notify_dirty

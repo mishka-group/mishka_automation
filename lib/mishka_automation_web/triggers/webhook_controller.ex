@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   | Answer | When |
   |---|---|
-  | `202` | a run started: `%{result: "started", run: number}` |
+  | `202` | a run started, or waits for a free slot: `%{result: "started" or "queued", run: number}` |
   | `200` | stored, but nothing started: `%{result: outcome, note: sentence}` |
   | `401` | refused: not signed, signed wrong, or too old |
   | `404` | no such webhook on this site |
@@ -42,9 +42,10 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   require Logger
 
-  alias MishkaAutomation.{Trigger, Triggers}
+  alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.Secret
 
+  @engine %{private: %{ash_oban?: true}}
   @window 300
 
   @doc false
@@ -146,20 +147,21 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
         event_id: event_id && String.slice(event_id, 0, 200),
         payload: payload
       },
-      context: Triggers.engine()
+      context: @engine
     )
     |> Ash.update()
     |> heard(conn)
   end
 
-  defp heard({:ok, %{__metadata__: %{signal: %{outcome: :started, run_id: run_id}}}}, conn) do
+  defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, run_id: run_id}}}}, conn)
+       when outcome in [:started, :queued] do
     number =
       case Ash.get(MishkaAutomation.Run, run_id, action: :read_any, authorize?: false) do
         {:ok, run} -> run.number
         _gone -> nil
       end
 
-    reply(conn, 202, %{result: "started", run: number})
+    reply(conn, 202, %{result: to_string(outcome), run: number})
   end
 
   defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, note: note}}}}, conn),
@@ -171,15 +173,18 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   end
 
   defp refuse(conn, trigger, note, payload) do
-    Triggers.refused(trigger.site_id, %{
-      source: "webhook",
-      kind: trigger.type,
-      outcome: :refused,
-      note: note,
-      payload: payload,
-      trigger_id: trigger.id,
-      workflow_id: trigger.workflow_id
-    })
+    MishkaAutomation.store_refused_signal(
+      %{
+        source: "webhook",
+        kind: trigger.type,
+        note: note,
+        payload: payload,
+        trigger_id: trigger.id,
+        workflow_id: trigger.workflow_id
+      },
+      tenant: trigger.site_id,
+      context: @engine
+    )
 
     reply(conn, 401, %{error: "refused", note: note})
   end

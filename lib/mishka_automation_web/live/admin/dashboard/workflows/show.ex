@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   Everything another extension may add comes through `MishkaCmsCoreWeb.Live.Admin.PageParts`
   for the page `automation.workflow`, ours registered the same way
-  (`MishkaAutomation.Plugins.WorkflowPage`):
+  (`MishkaAutomation.Hooks.WorkflowPage`):
 
     * `:tab`: the tabs; an unknown `tab=` opens the first. Each tab reads its own data when it
       opens, and a "Try again" of one of its blocks (`MishkaCmsCoreWeb.Live.Admin.Panel`'s
@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Run, Topics}
-  alias MishkaAutomation.Workflow.{LowerForm, SettingsForm}
+  alias MishkaAutomation.Workflow.Page.{LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
 
-  @page "automation.workflow"
+  @page MishkaAutomation.Events.workflow_page()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -195,6 +195,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   @impl true
   def handle_event("run_now", _params, socket), do: {:noreply, open_run(socket, false)}
+
+  def handle_event("restore", _params, socket) do
+    new_socket =
+      socket
+      |> Actions.restore(socket.assigns.workflow.id)
+      |> reload()
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("try", _params, socket), do: {:noreply, open_run(socket, true)}
 
   def handle_event("pause", _params, socket),
@@ -571,6 +581,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           <Parts.actions workflow={@workflow} may={@may} />
           <Components.action_button
             :for={part <- @header_parts}
+            :if={@workflow.state != :archived}
             icon={part.icon}
             phx-click="part"
             phx-value-kind="header_action"
@@ -579,7 +590,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           >
             {label(part)}
           </Components.action_button>
-          <RecordPage.more :if={@menu != []} id="workflow-more">
+          <RecordPage.more :if={@menu != [] and @workflow.state != :archived} id="workflow-more">
             <button
               :for={part <- @menu}
               type="button"

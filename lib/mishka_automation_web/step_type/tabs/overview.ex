@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.StepType.Record
+  alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.StepType.Parts
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, RecordPage}

@@ -3,21 +3,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.GateTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   import Ash.Signals.Test
 
-  alias MishkaAutomation.{Branch, Signals, StepRun}
+  alias MishkaAutomation.{Branch, StepRun}
+
+  alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes.CloseGate
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Gate"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Gate"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -32,10 +32,9 @@ defmodule MishkaAutomation.Engine.GateTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+    run = start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
 
     # the run waits at its join, as the engine leaves it once a group is open
     MishkaAutomation.Repo.query!(
@@ -43,7 +42,7 @@ defmodule MishkaAutomation.Engine.GateTest do
       [Ecto.UUID.dump!(run.id)]
     )
 
-    %{site: site, admin: admin, run: run, engine: engine(site)}
+    %{run: run, engine: engine(site)}
   end
 
   defp engine(site), do: [tenant: site.id, context: %{private: %{ash_oban?: true}}]
@@ -140,7 +139,7 @@ defmodule MishkaAutomation.Engine.GateTest do
 
     test "a rule no plugin offers any more falls back to all and fail, and says so" do
       ref =
-        :telemetry_test.attach_event_handlers(self(), [
+        watch_telemetry([
           [:mishka_cms, :automation_gate, :rule_missing]
         ])
 
@@ -221,7 +220,7 @@ defmodule MishkaAutomation.Engine.GateTest do
   test "the first failure closes the gate under the fail rule: the open and pending branches are skipped",
        ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_gate, :closed]])
+      watch_telemetry([[:mishka_cms, :automation_gate, :closed]])
 
     {gate, [first | _] = branches} = open!(ctx, 3, 3, 2, "fail")
 

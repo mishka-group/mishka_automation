@@ -34,7 +34,6 @@ defmodule MishkaAutomationWeb.RunPageTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
 
   alias MishkaAutomation.Test.Work
   alias MishkaCmsCore.Test.Installer
@@ -44,17 +43,13 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   setup :serve_localhost!
 
-  setup %{site: site} do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+  setup :automation_site
+
+  setup %{site: site, admin: admin} do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Pages"}, actor: admin, tenant: site.id)
-    %{admin: admin, project: project, opts: [actor: admin, tenant: site.id]}
+    %{opts: [actor: admin, tenant: site.id]}
   end
 
   defp workflow!(ctx, ids) do
@@ -76,20 +71,19 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     draft = %{
       "meta" => %{"name" => "Three steps"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => pipes
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(ctx.opts)
-    |> MishkaAutomation.publish_workflow!(ctx.opts)
+    |> published_workflow!(ctx.opts)
   end
 
   defp run!(ctx, input \\ %{}) do
     workflow = workflow!(ctx, ["a", "b", "c"])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id, input: input}, ctx.opts)
     drain()
     MishkaAutomation.get_run!(run.id, ctx.opts)
   end
@@ -114,7 +108,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   test "Config draws the step type's own form as it ran, every field disabled", ctx do
     draft = %{
       "meta" => %{"name" => "Wait a minute"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -129,10 +123,9 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(ctx.opts)
-      |> MishkaAutomation.publish_workflow!(ctx.opts)
+      |> published_workflow!(ctx.opts)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
     drain()
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pause&tab=config")
@@ -171,6 +164,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-log-line]")
   end
 
+  @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
@@ -194,7 +188,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   test "Stop asks first, then the run is stopped by the person", ctx do
     workflow = workflow!(ctx, ["a", "b"])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
     view |> element("[data-testid=run-stop]") |> render_click()
@@ -207,7 +201,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   test "lines appear without a reload as the run moves", ctx do
     workflow = workflow!(ctx, ["a"])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
     render_async(view)
     refute render(view) =~ "Run finished well"
@@ -236,7 +230,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   test "a viewer of the project reads the run, with no Stop, Run again or builder link", ctx do
     workflow = workflow!(ctx, ["a", "b"])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
 
     viewer =
       create_admin("viewer#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
@@ -260,7 +254,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     setup ctx do
       draft = %{
         "meta" => %{"name" => "Ask first"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
         "steps" => [
           %{
@@ -282,10 +276,9 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
       workflow =
         %{project_id: ctx.project.id, draft: draft}
-        |> MishkaAutomation.create_workflow!(ctx.opts)
-        |> MishkaAutomation.publish_workflow!(ctx.opts)
+        |> published_workflow!(ctx.opts)
 
-      run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
       drain()
       %{run: MishkaAutomation.get_run!(run.id, ctx.opts)}
     end

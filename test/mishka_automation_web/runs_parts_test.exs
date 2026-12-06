@@ -4,21 +4,21 @@
 
 defmodule MishkaAutomationWeb.RunsPartsColumnTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :column
 end
 
 defmodule MishkaAutomationWeb.RunsPartsRowActionTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :row_action
 end
 
 defmodule MishkaAutomationWeb.RunsPartsFilterTest do
   use MishkaCmsCore.Test.PagePartsCase,
-    plugin: MishkaAutomation.Test.Plugins.RunsParts,
+    plugin: MishkaAutomation.Test.Hooks.RunsParts,
     page: "automation.runs",
     kind: :filter
 end
@@ -26,7 +26,7 @@ end
 defmodule MishkaAutomationWeb.RunsPartsTest do
   @moduledoc """
   Another extension adds to the Runs page (#29) a column, a filter, a row action and a header
-  action (`MishkaAutomation.Test.Plugins.RunsParts`): each is drawn, the filter keeps the runs its
+  action (`MishkaAutomation.Test.Hooks.RunsParts`): each is drawn, the filter keeps the runs its
   plugin asks for and stays in the address, and the actions run their plugin's `handle`.
   """
   # serve_localhost!/1 caches the master site, and the plugins join global events.
@@ -41,7 +41,7 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
 
   @draft %{
     "meta" => %{"name" => "Weekly digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -57,27 +57,23 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
   setup :serve_localhost!
 
   setup %{site: site} do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.RunsParts, PageParts.event())
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.RunsParts, PageParts.event())
 
     :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.RunsFilter,
-        MishkaAutomation.Run.List.filters_event()
-      )
+      plug_in(MishkaAutomation.Run.List.filters_event(), MishkaAutomation.Test.Hooks.RunsFilter)
 
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
-    project = MishkaAutomation.create_project!(%{name: "Content"}, opts)
+    project = create_project!(%{name: "Content"}, opts)
 
     workflow =
       %{project_id: project.id, draft: @draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
     runs =
       for label <- ["Telegram", "GitHub"] do
         %{workflow_id: workflow.id}
-        |> MishkaAutomation.start_run!(opts)
+        |> start_run!(opts)
         |> Ash.Seed.update!(%{state: :succeeded, started_by_label: label})
       end
 

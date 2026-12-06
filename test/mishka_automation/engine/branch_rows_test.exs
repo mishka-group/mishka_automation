@@ -3,18 +3,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Engine.BranchRowsTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.{Branch, StepRun}
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Rows"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     draft = %{
       "meta" => %{"name" => "Rows"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -29,11 +27,10 @@ defmodule MishkaAutomation.Engine.BranchRowsTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, run: run}
+    run = start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+    %{run: run}
   end
 
   defp engine(ctx), do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}]

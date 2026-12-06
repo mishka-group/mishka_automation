@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   @area "admin:dashboard:automation:workflow"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -32,18 +32,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
     %{admin: admin, project: project}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp workflow(ctx, name, publish? \\ true, project \\ nil) do
     draft = Map.put(@draft, "meta", %{"name" => name})
     project_id = (project || ctx.project).id
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: project_id, draft: draft}, opts(ctx))
+      create_workflow!(%{project_id: project_id, draft: draft}, opts(ctx))
 
     if publish?, do: MishkaAutomation.publish_workflow!(workflow, opts(ctx)), else: workflow
   end
@@ -108,7 +106,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   test "the filters live in the address, as #28 names them", ctx do
-    other = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    other = create_project!(%{name: "Ops"}, opts(ctx))
     workflow(ctx, "Publish a post")
     workflow(ctx, "Restock", true, other)
     workflow(ctx, "A draft", false)
@@ -166,7 +164,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "Project and Owner search what the reader sees, and a pick is written into the address",
        ctx do
-    other = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    other = create_project!(%{name: "Ops"}, opts(ctx))
     workflow(ctx, "Publish a post")
     workflow(ctx, "Restock", true, other)
 
@@ -199,7 +197,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   test "a person with a role in one project is offered only that project", ctx do
-    MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+    create_project!(%{name: "Ops"}, opts(ctx))
     editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
 
     MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: editor.id, role: :editor},
@@ -245,9 +243,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
     project =
-      MishkaAutomation.create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+      create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
 
-    MishkaAutomation.create_workflow!(%{project_id: project.id, name: "There"},
+    create_workflow!(%{project_id: project.id, name: "There"},
       actor: other_admin,
       tenant: other.id
     )
@@ -360,7 +358,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       view = ctx.conn |> open() |> pick_site(ctx.site)
       assert has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
 
-      general = MishkaAutomation.create_project!(%{name: "General"}, opts(ctx))
+      general = create_project!(%{name: "General"}, opts(ctx))
       view |> element("[data-testid=workflows-first-new]") |> render_click()
 
       refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
@@ -406,7 +404,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     Enum.each(workflows, &tick(view, &1))
     assert has_element?(view, "[data-testid=workflows-selection-count]", "3 selected")
 
-    ref = :telemetry_test.attach_event_handlers(self(), [Index.bulk_event()])
+    ref = watch_telemetry([Index.bulk_event()])
     view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
     assert render(view) =~ "Pause 3 workflows?"
     render_submit(view, "question_confirm", %{})
@@ -440,7 +438,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert html =~ "Please say why, in a few words."
       assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.level == 2))
 
-      ref = :telemetry_test.attach_event_handlers(self(), [Index.bulk_event()])
+      ref = watch_telemetry([Index.bulk_event()])
 
       bulk_form(view)
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
@@ -457,7 +455,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     test "Move picks the project in a combobox of the site's projects, then moves them", ctx do
-      ops = MishkaAutomation.create_project!(%{name: "Ops"}, opts(ctx))
+      ops = create_project!(%{name: "Ops"}, opts(ctx))
       workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
 
@@ -711,8 +709,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         })
 
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
       view = ctx.conn |> open() |> press_run()
 
@@ -805,7 +802,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         "form" => %{"name" => "On deploy", "trigger_type" => "signal", "signal" => "deploy.done"}
       })
 
-      assert [%{draft: %{"trigger" => %{"settings" => %{"name" => "deploy.done"}}}}] =
+      assert [%{draft: %{"triggers" => [%{"settings" => %{"name" => "deploy.done"}}]}}] =
                Workflow
                |> Ash.Query.filter_input(%{name: "On deploy"})
                |> Ash.read!(opts(ctx))

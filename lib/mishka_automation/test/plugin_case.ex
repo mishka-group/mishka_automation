@@ -8,33 +8,35 @@ defmodule MishkaAutomation.Test.PluginCase do
   developer's own suite:
 
       defmodule MyExtension.MajorityTest do
-        use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRules.Majority
+        use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.JoinRule.Majority
       end
 
-  Every kind is checked for its key (a core key, or an extension's with its name and a dot), its
-  label and summary, and its settings module. Then by kind:
+  Every kind is a guarded_struct contract (`GuardedStruct.Contract`), so a module's key, label,
+  summary, settings and the data fields of its kind are checked when it compiles. This case reads
+  its `info/0` and checks that its settings module builds, then the behaviour of its code
+  callbacks by kind:
 
     * `:join_rules`: `met?/2` answers a boolean and `unmet/2` (when given) `:succeeded` or
       `:failed`, for a spread of counts, a thousand times with no database query, since the gate
       asks it under its row lock.
-    * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way, and `chain/0` is
-      `:stop` or `:skip`.
+    * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way.
     * `:group_modes`: `compile/3` of a group of two steps answers a part whose entry and exit are
       among its steps, every edge joins two of its steps, and every step it makes has a
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
-    * `:card_classes`: `tone/0` is one of the design's, `confirm/0` is nil or a title and a
-      button, and `claims?/1` answers a boolean for an approval and a question before steps of
+    * `:step_families`: `member?/1` answers a boolean for every registered step type.
+    * `:pipe_kinds`: `offered?/2` answers a boolean and `badge/2` text or nil for a pipe forwards
+      and back, with and without outcomes; where it is offered, `apply/3` answers `{:ok, fields}`
+      or `{:error, sentence}`, and `outcomes/1` (when given) is text.
+    * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
-    * `:connection_kinds`: `sends?/0` is a boolean, and a kind that is sent answers `headers/2`
-      with header names and values, all text, from its settings as they build with nothing typed
-      (when they do) and a secret.
-    * `:trigger_types`: `icon/0`, `source/0` and `example/0` are text, `started_by/0` is a kind
-      `MishkaAutomation.Run` keeps, `title/1` and `code/2` answer text for its settings built
-      from nothing (or for none), and `next_at/2`, when given, answers a later time or nil.
-    * `:templates`: its group, source and icon are words, its tint one of the design's, its needs
-      well formed, every question has a default, and the draft of the default answers builds
+    * `:connection_kinds`: a kind that sends defines `attach/3`, which answers a `Req.Request` that
+      reaches the server with more than the unsigned one, from its settings as they build with
+      nothing typed (when they do) and a secret.
+    * `:trigger_types`: `title/1` and `code/2` answer text for its settings built from nothing (or
+      for none), and `next_at/2`, when given, answers a later time or nil.
+    * `:templates`: every question has a default, and the draft of the default answers builds
       (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
       registered step type.
   """
@@ -61,19 +63,17 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.{Defaults, StepTypes}
-  alias MishkaAutomation.Workflow.GroupRules
+  alias MishkaAutomation.Plugins
 
-  @key ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Workflow.GroupRules
 
   @doc false
   def check_names!(plugin) do
-    assert is_binary(plugin.key()) and Regex.match?(@key, plugin.key()),
-           "a key like \"all\" or \"ext.name\""
+    info = plugin.info()
 
-    assert is_binary(plugin.label())
-    assert is_binary(plugin.summary())
-    settings!(plugin.settings())
+    assert is_binary(info.key) and is_binary(info.label) and is_binary(info.summary)
+    settings!(info.settings)
   end
 
   defp settings!(nil), do: :ok
@@ -103,12 +103,16 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:failure_rules, plugin) do
-    assert plugin.chain() in [:stop, :skip]
     pure!(fn counts -> assert plugin.on_failed(counts, %{}) in [:close, :open] end)
   end
 
   def check!(:group_modes, plugin) do
-    group = %{key: "probe", name: "Probe", mode: plugin.key(), rules: %{items: "input.items"}}
+    group = %{
+      key: "probe",
+      name: "Probe",
+      mode: Plugins.key(plugin),
+      rules: %{items: "input.items"}
+    }
 
     members =
       for id <- ["one", "two"],
@@ -133,14 +137,31 @@ defmodule MishkaAutomation.Test.PluginCase do
     registered!(fall.steps)
   end
 
-  def check!(:card_classes, plugin) do
-    assert plugin.tone() in [:amber, :indigo, :rose, :grey], "a tone of the design"
+  def check!(:step_families, plugin) do
+    for module <- Plugins.all(:step_types),
+        do: assert(is_boolean(plugin.member?(module.info())))
+  end
 
-    case plugin.confirm() do
-      nil -> :ok
-      confirm -> assert is_binary(confirm.title) and is_binary(confirm.ok)
+  def check!(:pipe_kinds, plugin) do
+    for back? <- [false, true],
+        outcomes <- [[], ["ok", "error"]],
+        pipe <- [%{}, %{"on" => "ok", "condition" => nil, "max_visits" => 3}] do
+      ctx = %{back?: back?, outcomes: outcomes, failures: ["error"], labels: %{}, step_ids: []}
+
+      assert is_boolean(plugin.offered?(pipe, ctx))
+      badge!(plugin.badge(pipe, ctx))
+
+      if plugin.offered?(pipe, ctx) do
+        assert {result, _detail} = plugin.apply(pipe, %{}, ctx)
+        assert result in [:ok, :error]
+      end
+
+      if function_exported?(plugin, :outcomes, 1),
+        do: assert(Enum.all?(plugin.outcomes(ctx), &is_binary/1))
     end
+  end
 
+  def check!(:card_classes, plugin) do
     for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
         type <- ["approval", "question"] do
       assert is_boolean(plugin.claims?(%{step: %{type: type}, type: nil, after: after_steps}))
@@ -148,22 +169,24 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:connection_kinds, plugin) do
-    assert is_boolean(plugin.sends?())
+    values = Plugins.values(plugin)
 
-    with true <- plugin.sends?(),
-         {:ok, settings} <- built_or_nil(plugin.settings()) do
-      headers = plugin.headers(settings, "a-secret-for-the-contract")
-      assert is_map(headers) and map_size(headers) > 0
-      assert Enum.all?(headers, fn {name, value} -> is_binary(name) and is_binary(value) end)
+    with true <- values.sends?,
+         {:ok, settings} <- built_or_nil(values.settings) do
+      assert function_exported?(plugin, :attach, 3), "a kind that sends defines attach/3"
+
+      req = Req.new(url: "https://plugin-case.test/", method: :post, body: "{}", retry: false)
+      signed = plugin.attach(req, settings, "a-secret-for-the-contract")
+
+      assert %Req.Request{} = signed, "attach/3 answers a Req request"
+
+      assert received_headers(signed) != received_headers(req),
+             "the signed request reaches the server with what the kind adds"
     end
   end
 
   def check!(:trigger_types, plugin) do
-    assert is_binary(plugin.icon()) and is_binary(plugin.source()) and is_binary(plugin.example())
-
-    assert plugin.started_by() in [:person, :schedule, :event, :webhook, :chat, :signal, :source]
-
-    settings = trigger_settings(plugin.settings())
+    settings = trigger_settings(plugin.info().settings)
     assert is_binary(plugin.title(settings))
     assert is_binary(plugin.code(settings, %{host: "site.test"}))
 
@@ -178,12 +201,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:templates, plugin) do
-    assert is_binary(plugin.group()) and is_binary(plugin.source()) and is_binary(plugin.icon())
-    assert plugin.tint() in MishkaAutomation.Template.tints(), "a tint of the design"
-    assert is_map(plugin.sample_input())
-    Enum.each(plugin.needs(), &need!/1)
-
-    {:ok, answers} = built_or_nil(plugin.settings())
+    {:ok, answers} = built_or_nil(plugin.info().settings)
     draft = plugin.draft(answers)
 
     assert {:ok, _definition} = MishkaAutomation.Workflow.Draft.definition(draft),
@@ -192,13 +210,13 @@ defmodule MishkaAutomation.Test.PluginCase do
     registered!(for step <- draft["steps"], do: %{type: step["type"]})
   end
 
-  defp need!(%{kind: :connection, name: name, help: help, connection_kind: kind}),
-    do: assert(is_binary(name) and is_binary(help) and is_binary(kind))
+  defp badge!(nil), do: :ok
+  defp badge!(badge), do: assert(is_binary(badge), "a badge is text or nil")
 
-  defp need!(%{kind: :extension, app: app, name: name, help: help}),
-    do: assert(is_atom(app) and is_binary(name) and is_binary(help))
-
-  defp need!(need), do: flunk("a need of a connection or an extension, not #{inspect(need)}")
+  defp received_headers(req) do
+    echo = fn conn -> Req.Test.json(conn, Map.new(conn.req_headers)) end
+    Req.request!(req, plug: echo).body
+  end
 
   defp built_or_nil(nil), do: {:ok, nil}
   defp built_or_nil(module), do: module.builder(%{})
@@ -214,34 +232,20 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   defp registered!(steps) do
     for step <- steps,
-        do: assert({:ok, _module} = StepTypes.fetch(step.type), "no step type #{step.type}")
+        do:
+          assert(
+            {:ok, _module} = Plugins.fetch(:step_types, step.type),
+            "no step type #{step.type}"
+          )
   end
-
-  @doc false
-  # only this process's queries: other tests run beside it
-  def queried(_event, _measurements, _metadata, parent) when parent == self(),
-    do: send(parent, :queried)
-
-  def queried(_event, _measurements, _metadata, _parent), do: :ok
 
   # a rule the gate asks under its row lock may not touch the database
   defp pure!(check) do
-    handler = "plugin-case-#{inspect(self())}"
-    parent = self()
+    {_checked, queries} =
+      MishkaAutomation.Test.Case.queries(fn ->
+        for _round <- 1..20, counts <- @counts, do: check.(counts)
+      end)
 
-    :telemetry.attach(
-      handler,
-      [:mishka_automation, :repo, :query],
-      &__MODULE__.queried/4,
-      parent
-    )
-
-    try do
-      for _round <- 1..20, counts <- @counts, do: check.(counts)
-    after
-      :telemetry.detach(handler)
-    end
-
-    refute_received :queried, "a rule the gate asks under its row lock read the database"
+    assert queries == [], "a rule the gate asks under its row lock read the database"
   end
 end

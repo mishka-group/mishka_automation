@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Branch do
     extensions: [AshOban],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Signals
 
   @open [:pending, :ready, :running, :waiting]
 

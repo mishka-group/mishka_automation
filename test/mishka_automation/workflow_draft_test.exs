@@ -3,14 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.WorkflowDraftTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.WorkflowDraft
 
   @workflow "admin:dashboard:automation:workflow"
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -23,18 +23,16 @@ defmodule MishkaAutomation.WorkflowDraftTest do
     ]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
-    %{site: site, admin: admin, project: project, workflow: workflow}
+    %{workflow: workflow}
   end
 
   defp save(ctx, name, actor \\ nil) do
@@ -96,10 +94,10 @@ defmodule MishkaAutomation.WorkflowDraftTest do
   test "a copy is made only from the named workflow's drafts, and only where the actor edits",
        ctx do
     other_project =
-      MishkaAutomation.create_project!(%{name: "Other"}, actor: ctx.admin, tenant: ctx.site.id)
+      create_project!(%{name: "Other"}, actor: ctx.admin, tenant: ctx.site.id)
 
     other =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Other", project_id: other_project.id, draft: @draft},
         actor: ctx.admin,
         tenant: ctx.site.id

@@ -11,9 +11,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   `MishkaAutomationWeb.StepType.Parts.type_link/1`) until a Library page exists, and keeps
   Workflows marked.
 
-  The page is thin: the step type is `MishkaAutomation.StepType.Record.of/2` (the registry and
+  The page is thin: the step type is `MishkaAutomation.StepType.Page.Record.of/2` (the registry and
   one query for the site's switch) with the count of the workflows that hold it; the other
-  numbers read in their own block (`MishkaAutomation.StepType.Numbers`, one query), and each tab
+  numbers read in their own block (`MishkaAutomation.StepType.Page.Numbers`, one query), and each tab
   reads its own. A key no plugin registers is a missing step type, drawn with its rose banner and
   no buttons, never an error; only a key that cannot be a step type's is "not here".
 
@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   Everything another extension may add comes through `MishkaCmsCoreWeb.Live.Admin.PageParts`
   for the page `automation.step_type`, ours registered the same way
-  (`MishkaAutomation.Plugins.StepTypePage`):
+  (`MishkaAutomation.Hooks.StepTypePage`):
 
     * `:tab`: the tabs, each a LiveComponent given the record;
     * `:header_action`: the buttons of the head, pressed through their `handle`
@@ -50,8 +50,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Plugins.StepTypePage
-  alias MishkaAutomation.StepType.{Numbers, Record, TryForm}
+  alias MishkaAutomation.Hooks.StepTypePage
+  alias MishkaAutomation.StepType.Page.{Numbers, Record, TryForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.StepType.{Actions, Parts}
@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
-  @page "automation.step_type"
+  @page MishkaAutomation.Events.step_type_page()
   @hook_drawer "step-type-hook-drawer"
   @key ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
 

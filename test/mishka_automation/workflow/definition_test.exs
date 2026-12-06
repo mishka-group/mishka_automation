@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Workflow.DefinitionTest do
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.StepTypes.{Approval, Condition, Http}
+  alias MishkaAutomation.StepType.{Approval, Condition, Http}
   alias MishkaAutomation.Workflow.{Definition, Edge, Step, Trigger}
 
   @url "https://example.com/hook"
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     Map.merge(
       %{
         "meta" => %{"name" => "  Daily   digest ", "tags" => [" News ", "news", ""]},
-        "trigger" => %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        "triggers" => [%{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}}],
         "steps" => [fetch(), check(), ask()],
         "edges" => [
           %{"from" => "fetch", "to" => "check"},
@@ -56,8 +56,8 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert built.meta.name == "Daily digest"
     assert built.meta.tags == ["news"]
 
-    assert %Trigger{type: "schedule", settings: %Trigger.Schedule{cron: "0 9 * * 1"}} =
-             built.trigger
+    assert [%Trigger{type: "schedule", settings: %Trigger.Schedule{cron: "0 9 * * 1"}}] =
+             built.triggers
 
     assert [
              %Step{settings: %Http.Settings{}},
@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
              %Step{} = ask
            ] = built.steps
 
-    assert %MishkaAutomation.StepTypes.Human{} = ask.settings
+    assert %MishkaAutomation.StepType.Human{} = ask.settings
     assert [%Edge{on: "ok"}, %Edge{on: "true"}] = built.edges
     assert built.limits.level == 2
     assert Definition.start(built).id == "fetch"
@@ -231,9 +231,140 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
           {%{"type" => "signal", "settings" => %{"name" => "billing.paid"}}, true},
           {%{"type" => "email"}, false}
         ] do
-      result = Definition.builder(definition(%{"trigger" => trigger}))
+      result = Definition.builder(definition(%{"triggers" => [trigger]}))
       assert match?({:ok, _}, result) == ok?, inspect(trigger)
     end
+  end
+
+  test "keeps a list of triggers, the first the main start, and round-trips through storage" do
+    triggers = [
+      %{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+      %{"type" => "webhook", "key" => "trigger_2", "group" => "later", "entry" => "ask"}
+    ]
+
+    assert {:ok, built} = Definition.builder(definition(%{"triggers" => triggers}))
+
+    assert [
+             %Trigger{type: "schedule", key: "trigger", entry: "fetch"},
+             %Trigger{
+               type: "webhook",
+               key: "trigger_2",
+               entry: "ask",
+               settings: %Trigger.Webhook{}
+             }
+           ] = built.triggers
+
+    stored = built |> Definition.dump() |> JSON.encode!() |> JSON.decode!()
+
+    assert [%{"key" => "trigger"}, %{"key" => "trigger_2", "group" => "later"}] =
+             stored["triggers"]
+
+    assert {:ok, ^built} = Definition.builder(stored)
+  end
+
+  test "refuses no triggers, too many, and a trigger error keeps its place" do
+    for none <- [[], nil] do
+      result = Definition.builder(definition(%{"triggers" => none}))
+      assert {:error, _} = result
+      assert messages(result) =~ "A workflow needs at least one trigger."
+    end
+
+    assert {:error, _} = Definition.builder(Map.delete(definition(), "triggers"))
+
+    many = for n <- 1..21, do: %{"type" => "webhook", "group" => "g#{n}"}
+    assert messages(Definition.builder(definition(%{"triggers" => many}))) =~ "at most 20"
+
+    bad = [%{"type" => "manual"}, %{"type" => "schedule", "group" => "b", "settings" => %{}}]
+    assert {:error, errors} = Definition.builder(definition(%{"triggers" => bad}))
+    assert Enum.all?(errors, &(&1[:trigger] == 2))
+  end
+
+  test "every trigger after the main one has its own key, and the main one's is trigger" do
+    unnamed = [%{"type" => "manual"}, %{"type" => "webhook", "entry" => "ask"}]
+    assert {:error, [%{trigger: 2}]} = Definition.builder(definition(%{"triggers" => unnamed}))
+
+    twice = [%{"type" => "manual"}, %{"type" => "webhook", "key" => "trigger", "entry" => "ask"}]
+
+    assert {:error, [%{field: :triggers}]} =
+             Definition.builder(definition(%{"triggers" => twice}))
+
+    renamed = [%{"type" => "manual", "key" => "first"}]
+    assert {:error, [%{trigger: 1}]} = Definition.builder(definition(%{"triggers" => renamed}))
+
+    bad_key = [
+      %{"type" => "manual"},
+      %{"type" => "webhook", "key" => "Two words", "entry" => "ask"}
+    ]
+
+    assert {:error, [%{trigger: 2} | _]} =
+             Definition.builder(definition(%{"triggers" => bad_key}))
+  end
+
+  test "every start has an entry step, said on that start" do
+    none = [%{"type" => "manual"}, %{"type" => "webhook", "key" => "hook"}]
+    assert {:error, [%{trigger: 2}]} = Definition.builder(definition(%{"triggers" => none}))
+
+    missing = [%{"type" => "manual"}, %{"type" => "webhook", "key" => "hook", "entry" => "gone"}]
+    assert {:error, [%{trigger: 2}]} = Definition.builder(definition(%{"triggers" => missing}))
+  end
+
+  defp two_lines do
+    definition(%{
+      "triggers" => [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "hook", "entry" => "ask"}
+      ],
+      "edges" => [%{"from" => "fetch", "to" => "check"}]
+    })
+  end
+
+  test "a step is reached from some start's entry, and each start has its own line" do
+    assert {:error, [%{step: "ask", rule: "unreached"}]} =
+             two_lines() |> Map.put("triggers", [%{"type" => "manual"}]) |> Definition.builder()
+
+    assert {:ok, built} = Definition.builder(two_lines())
+
+    assert Definition.start(built).id == "fetch"
+    assert Definition.start(built, nil).id == "fetch"
+    assert Definition.start(built, "hook").id == "ask"
+    assert Definition.start(built, "nope") == nil
+    assert %Trigger{type: "webhook"} = Definition.trigger(built, "hook")
+
+    assert Definition.line(built, "trigger") == MapSet.new(["fetch", "check"])
+    assert Definition.line(built, "hook") == MapSet.new(["ask"])
+    assert Definition.line(built, "nope") == MapSet.new()
+  end
+
+  test "a step reads no step its start's line never passes, named by the start" do
+    meeting =
+      Map.put(two_lines(), "edges", [
+        %{"from" => "fetch", "to" => "check"},
+        %{"from" => "ask", "to" => "check", "on" => "approved"}
+      ])
+
+    assert {:error, [%{step: "check", rule: "line_read", message: message}]} =
+             Definition.builder(meeting)
+
+    assert message == "Is it there? reads Fetch, but runs from trigger 2 never pass Fetch."
+
+    assert {:ok, _built} =
+             meeting
+             |> Map.put("triggers", [%{"type" => "manual"}])
+             |> Map.put("edges", [
+               %{"from" => "fetch", "to" => "check"},
+               %{"from" => "check", "to" => "ask", "on" => "true"}
+             ])
+             |> Definition.builder()
+  end
+
+  test "a rule reads the start and the type of the trigger a run began at" do
+    rule = fn path ->
+      put_in(check(), ["settings", "rules"], [%{"path" => path, "op" => "eq", "value" => "x"}])
+    end
+
+    assert [] = Definition.path_errors([rule.("trigger.start")])
+    assert [] = Definition.path_errors([rule.("trigger.type")])
+    assert [%{rule: "rule_path"}] = Definition.path_errors([rule.("trigger.secret")])
   end
 
   test "needs a name" do

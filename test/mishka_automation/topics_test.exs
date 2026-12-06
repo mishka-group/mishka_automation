@@ -10,7 +10,9 @@ defmodule MishkaAutomation.TopicsTest do
   # The feature test changes the app's env.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.{Features, Topics}
+  alias MishkaAutomation.Topics
+
+  alias MishkaAutomation.Settings.Features
 
   test "a site's runs and workflows, and every site's for nil" do
     assert Topics.runs("s1") == ["automation:run:s1:created", "automation:run:s1:updated"]

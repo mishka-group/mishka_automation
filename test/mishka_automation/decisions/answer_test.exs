@@ -4,17 +4,13 @@
 
 defmodule MishkaAutomation.Decisions.AnswerTest do
   # The engine runs: its Jido processes share the sandbox.
-  use MishkaAutomation.DataCase, async: false
-
-  alias MishkaAutomation.Test.Engine
+  use MishkaAutomation.Test.Case, async: false
 
   @workflow "admin:dashboard:automation:workflow"
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     people =
       for role <- [:runner, :viewer, :publisher, :second], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -31,7 +27,7 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     draft = %{
       "meta" => %{"name" => "Answers"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -46,22 +42,19 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
     run =
-      MishkaAutomation.start_run!(%{workflow_id: workflow.id},
+      start_run!(%{workflow_id: workflow.id},
         actor: people.runner,
         tenant: site.id
       )
 
-    Engine.drain()
+    drain()
     {:ok, [card]} = MishkaAutomation.deck_waiting(actor: people.publisher, tenant: site.id)
 
-    %{site: site, admin: admin, people: people, run: run, card: card}
+    %{people: people, run: run, card: card}
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   test "a refusal without words is refused with the page's sentence", ctx do
     assert {:error, error} =
@@ -100,14 +93,14 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     assert answered.answer_kind == :approved
     assert answered.reason_kind == nil
-    Engine.drain()
+    drain()
     assert MishkaAutomation.get_run!(ctx.run.id, opts(ctx, ctx.admin)).state == :succeeded
   end
 
   test "a card is given only to a person who may answer it, and the giver may still answer",
        ctx do
     publisher = ctx.people.publisher
-    ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_card, :given]])
+    ref = watch_telemetry([[:mishka_cms, :automation_card, :given]])
 
     assert {:error, error} =
              MishkaAutomation.give_card(ctx.card, ctx.people.viewer.id, opts(ctx, publisher))
@@ -184,7 +177,7 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     draft = %{
       "meta" => %{"name" => "Rounds"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "first", "name" => "First"}, %{"key" => "ask", "name" => "Ask"}],
       "steps" => [
         %{
@@ -213,11 +206,10 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
 
     workflow =
       %{project_id: project_id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx, ctx.admin))
-      |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+      |> published_workflow!(opts(ctx, ctx.admin))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
-    Engine.drain()
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+    drain()
 
     card = fn ->
       MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
@@ -234,7 +226,7 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
       assert {:ok, %{answer_kind: :changes}} =
                MishkaAutomation.answer_wait(open, words, opts(ctx, publisher))
 
-      Engine.drain()
+      drain()
     end
 
     last = card.()

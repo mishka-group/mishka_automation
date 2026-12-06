@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "pause", "name" => "Pause", "x" => 40, "y" => 40},
       %{"key" => "call", "name" => "Call", "x" => 420, "y" => 40}
@@ -47,10 +47,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
   setup %{site: site} do
     admin = create_admin("pipes@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Pipes", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Pipes", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     refute setup_form(view) =~ "value=\"loop\""
 
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_builder, :pipe_kind, :changed]
       ])
 
@@ -272,6 +272,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       plain = edge("pause", "call")
       choose(view, plain.id)
       before = length(session().past)
+
+      assert view |> element("[data-testid=pipe-rule]") |> render() =~
+               "trigger.start is the start a run began at: trigger for Pause."
 
       for line <- [~s(steps.wait.output.done == "y"), ~s(steps.wait.output.done == "yes")] do
         view

@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     * a kind that is sent needs a `base_url` (http or https, with a host, kept without its trailing
       `/`); one that is never sent keeps none;
     * the `secret` argument, at least 8 characters, is sealed into `sealed_secret`
-      (`MishkaAutomation.Connections.seal/1`); a create needs one, an update without one keeps the
+      (`MishkaAutomation.Resources.Actions.Sign.seal/1`); a create needs one, an update without one keeps the
       saved secret;
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
@@ -25,8 +25,9 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.{Connections, Plugins, Shapes}
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.Resources.Actions.Sign
+  alias MishkaAutomation.StepType.Net
 
   @days %{"30" => 30, "90" => 90, "365" => 365}
 
@@ -42,7 +43,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   defp kind(changeset) do
     case Plugins.fetch(:connection_kinds, Changeset.get_attribute(changeset, :kind)) do
       {:ok, module} ->
-        changeset |> options(module.settings()) |> base_url(module.sends?())
+        info = module.info()
+        changeset |> options(info.settings) |> base_url(info.sends?)
 
       :error ->
         refuse(changeset, :kind, gettext("Choose how it signs in."))
@@ -97,7 +99,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
         refuse(changeset, :secret, gettext("This looks too short for a secret."), :argument)
 
       {typed, _type} ->
-        Changeset.force_change_attribute(changeset, :sealed_secret, Connections.seal(typed))
+        Changeset.force_change_attribute(changeset, :sealed_secret, Sign.seal(typed))
     end
   end
 

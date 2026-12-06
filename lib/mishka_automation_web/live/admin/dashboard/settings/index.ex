@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       searches the sites (`MishkaAutomation.Settings.SiteForm`), a site admin sees only their own
       site.
     * **Automation is on** switches the site's Automation off, with a reason the others read
-      (`MishkaAutomation.Switch`): a rose band says so, with who and why, and "Turn it on again";
+      (`MishkaAutomation.Settings.Switch`): a rose band says so, with who and why, and "Turn it on again";
       the toast has Undo. On All sites there is no switch: it is one site's.
 
   A part draws its own windows and asks the page to open and close them
@@ -39,14 +39,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.{SiteLimits, Switch}
+  alias MishkaAutomation.Settings.SiteLimits
+
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
 
-  @page "automation.settings"
+  @page MishkaAutomation.Events.settings_page()
   @path "/admin/dashboard/automation/settings"
   @section_id "settings-section"
 

@@ -9,26 +9,18 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   says its round, a step run keeps what it received with no secret, and a stopped run says so.
   """
 
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.{Journal, RunEvent}
-  alias MishkaAutomation.StepTypes.Net
+  alias MishkaAutomation.Engine.{Journal, Lines}
+  alias MishkaAutomation.RunEvent
 
   @url "http://93.184.215.14/hook"
 
   setup :set_req_test_to_shared
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp workflow!(ctx, steps) do
     paths =
@@ -38,14 +30,14 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     draft = %{
       "meta" => %{"name" => "Journal"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => paths
     }
 
     workflow =
-      MishkaAutomation.create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
 
     MishkaAutomation.publish_workflow!(workflow, opts(ctx))
   end
@@ -62,22 +54,14 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
         extra
       )
 
-  defp drain, do: Oban.drain_queue(queue: :automation, with_recursion: true)
-
   defp journal(ctx, run), do: MishkaAutomation.run_journal!(run.id, opts(ctx))
 
-  defp step_runs(ctx, run) do
-    MishkaAutomation.list_step_runs!(opts(ctx))
-    |> Enum.filter(&(&1.run_id == run.id))
-    |> Enum.sort_by(& &1.inserted_at, DateTime)
-  end
-
   test "a three-step run leaves its lines in order, each with a higher seq", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{"ok" => true}))
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
     workflow = workflow!(ctx, [http("a"), http("b"), http("c")])
 
-    ref = :telemetry_test.attach_event_handlers(self(), [Journal.written_event()])
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    ref = watch_telemetry([Journal.written_event()])
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
 
     lines = journal(ctx, run)
@@ -104,15 +88,16 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     assert_receive {[:mishka_cms, :automation_journal, :written], ^ref, %{count: 1},
                     %{run_id: ^run_id, kind: "run_finished"}}
 
-    [first | _] = step_runs(ctx, run)
+    [first | _] = step_runs(run, opts(ctx))
     log = MishkaAutomation.step_log!(first.id, opts(ctx))
     assert Enum.map(log, & &1.kind) == ["step_started", "step_done"]
   end
 
+  @tag :capture_log
   test "a retried step has two step runs and its second says round 2", ctx do
     calls = :counters.new(1, [])
 
-    Req.Test.stub(Net, fn conn ->
+    stub_net(fn conn ->
       :counters.add(calls, 1, 1)
 
       case :counters.get(calls, 1) do
@@ -124,7 +109,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     workflow =
       workflow!(ctx, [http("a", %{"retry" => %{"max_attempts" => 2, "backoff_seconds" => 1}})])
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     drain()
 
     [wait] = Enum.filter(MishkaAutomation.list_waits!(opts(ctx)), &(&1.run_id == run.id))
@@ -139,7 +124,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     drain()
 
-    assert [%{attempt: 1, state: :failed}, %{attempt: 2, state: :succeeded}] = step_runs(ctx, run)
+    assert [%{attempt: 1, state: :failed}, %{attempt: 2, state: :succeeded}] =
+             step_runs(run, opts(ctx))
 
     kinds = ctx |> journal(run) |> Enum.map(&{&1.kind, &1.message})
     assert {"step_retried", retried} = Enum.find(kinds, &(elem(&1, 0) == "step_retried"))
@@ -153,10 +139,10 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   end
 
   test "a step run keeps what it received, with no secret", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{"ok" => true}))
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
 
     run =
-      MishkaAutomation.start_run!(
+      start_run!(
         %{
           workflow_id: workflow!(ctx, [http("a")]).id,
           input: %{"api_token" => "t0k", "lang" => "fa"}
@@ -166,7 +152,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     drain()
 
-    [%{input: input}] = step_runs(ctx, run)
+    [%{input: input}] = step_runs(run, opts(ctx))
     assert %{"url" => @url, "method" => "POST"} = input["settings"]
     assert input["input"] == %{"api_token" => "[hidden]", "lang" => "fa"}
     refute inspect(input) =~ "t0k"
@@ -176,8 +162,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   end
 
   test "a run a person stops says so in its journal, with the reason", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{"ok" => true}))
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
+    run = start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))
 
     MishkaAutomation.cancel_run!(run, %{reason: "Moving the shop"}, opts(ctx))
 
@@ -186,8 +172,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   end
 
   test "a run whose job failed for good says so in its journal, once", ctx do
-    Req.Test.stub(Net, &Req.Test.json(&1, %{"ok" => true}))
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
+    run = start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))
     engine = [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
 
     failed =

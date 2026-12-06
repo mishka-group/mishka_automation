@@ -2,9 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Every core group mode, join rule, failure rule, fallback, card class, connection kind, trigger type
-# and template keeps the contract an extension's plugin is held to (`MishkaAutomation.Test.PluginCase`).
+# Every core module of every plugin kind keeps the contract an extension's plugin is held to
+# (`MishkaAutomation.Test.PluginCase`).
 for kind <- [
+      :step_families,
+      :pipe_kinds,
       :group_modes,
       :join_rules,
       :failure_rules,

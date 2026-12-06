@@ -35,18 +35,18 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   defmodule Refund do
-    @behaviour MishkaAutomation.CardClass
-    def key, do: "test.refund"
-    def label, do: "Refund"
-    def summary, do: "Money goes back."
-    def settings, do: nil
-    def tone, do: :rose
-    def confirm, do: %{title: "Approve this refund?", ok: "Yes, refund"}
+    use MishkaAutomation.CardClass,
+      key: "test.refund",
+      label: "Refund",
+      summary: "Money goes back.",
+      tone: :rose,
+      confirm: %{title: "Approve this refund?", ok: "Yes, refund"}
+
+    @impl true
     def claims?(%{after: after_steps}), do: Enum.any?(after_steps, &(&1.key == "condition"))
   end
 
@@ -54,16 +54,16 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   setup :serve_localhost!
 
-  setup %{site: site} do
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
-    %{admin: admin, project: project, opts: [actor: admin, tenant: site.id]}
+  setup :automation_site
+
+  setup %{site: site, admin: admin} do
+    %{opts: [actor: admin, tenant: site.id]}
   end
 
   defp run!(ctx, name, steps, pipes \\ []) do
     draft = %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
       "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
       "pipes" => pipes
@@ -71,11 +71,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(ctx.opts)
-      |> MishkaAutomation.publish_workflow!(ctx.opts)
+      |> published_workflow!(ctx.opts)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, ctx.opts)
-    Engine.drain()
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
     run
   end
 
@@ -222,7 +221,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert render(view) =~ "Approved. The run goes on."
     assert render(view) =~ "Follow the run"
     assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
-    Engine.drain()
+    drain()
     assert reload_run(ctx, first).state == :succeeded
 
     view |> element("[data-testid=deck-tabs-answered]") |> render_click()
@@ -232,10 +231,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   end
 
   test "a risky card asks first; a refusal needs words; a question needs an option", ctx do
-    Installer.register!(
-      MishkaAutomation.Test.RiskyCards,
-      MishkaAutomation.Plugins.event(:card_classes)
-    )
+    plug_in(:card_classes, MishkaAutomation.Test.RiskyCards)
 
     risky =
       run!(ctx, "Refunds", [ask("ask", "Refund order 20418"), check("pay")], [

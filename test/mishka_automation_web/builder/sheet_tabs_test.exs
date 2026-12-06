@@ -12,13 +12,13 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Plugins.BuilderSheetTabs
+  alias MishkaAutomation.Hooks.BuilderSheetTabs
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main", "x" => 40, "y" => 40}],
     "steps" => [
       %{
@@ -36,10 +36,10 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
 
   setup %{site: site} do
     admin = create_admin("sheet@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Sheet", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Sheet", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     workflow: workflow
   } do
     opts = [actor: admin, tenant: site.id]
-    MishkaAutomation.start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
     {:ok, live} = MishkaAutomation.go_live(workflow, %{note: "One"}, opts)
     {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
 

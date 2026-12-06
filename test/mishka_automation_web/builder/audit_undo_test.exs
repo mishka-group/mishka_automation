@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -41,10 +41,10 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
 
   setup %{site: site} do
     admin = create_admin("automation@example.com")
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )

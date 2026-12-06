@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   @moduledoc """
-  The Runs tab of One workflow (#56): the Runs page's table (`MishkaAutomationWeb.Runs.Table`,
+  The Runs tab of One workflow (#56): the Runs page's table (`MishkaAutomationWeb.Run.Table`,
   with the columns and actions other extensions add on `automation.workflow.runs`) kept to this
   workflow, one result at a time from a segmented control whose every choice carries its count
   from one grouped read (`run_counts`), and the way to all its runs on the Runs page, its name in
@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
 
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Runs.Table
+  alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.{Panel, UrlNames}
 
@@ -41,7 +41,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
       socket
       |> assign(workflow: assigns.record, context: assigns.context)
       |> assign_new(:result, fn -> "all" end)
-      |> assign_new(:parts, fn -> Table.parts("automation.workflow.runs", assigns.context) end)
+      |> assign_new(:parts, fn ->
+        Table.parts(MishkaAutomation.Events.workflow_runs_page(), assigns.context)
+      end)
       |> url_state()
       |> read_once()
 

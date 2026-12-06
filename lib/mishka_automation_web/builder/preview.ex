@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   The builder saves the draft, refuses while it has errors, then opens the kind's `preview form`
   (`MishkaAutomationWeb.Builder.Preview.Window`: the sample input and why, with the sandbox
   stated), runs `builder:preview:document`, and calls `preview(:start, params, …)`, which starts
-  `MishkaAutomation.Run`'s `:start` with `sandbox: true` and `draft: true` as the actor: the run
+  `MishkaAutomation.Run`'s `:start` with `sandbox: true`, `draft: true` and the start the form
+  chose (`start_key`) as the actor: the run begins at that start and walks its line; it
   keeps the draft it ran, and every outside action is only written down. It answers the run's
   topics (`MishkaAutomation.Topics.run/1`), which the builder follows; each message goes to
   `MishkaAutomationWeb.Builder.Live.overlay/3`, which draws the step dots, the pipes walked, the
@@ -34,6 +35,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, Topics}
+  alias MishkaAutomationWeb.Builder.Document
 
   @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
   @spec preview(:start | :stop, map(), map(), map()) ::
@@ -61,6 +63,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
       workflow_id: workflow.id,
       input: param(params, :input) || %{},
       reason: param(params, :reason),
+      start_key: param(params, :start_key),
       sandbox: true,
       draft: true
     }
@@ -112,8 +115,10 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   defp param(params, key), do: Map.get(params, key) || Map.get(params, Atom.to_string(key))
 
   @doc """
-  What the Preview's form opens with for the workflow the builder has open: its id and the names
-  of its draft's input (its input shape's fields, or `input`).
+  What the Preview's form opens with for the workflow the builder has open: its id, the names
+  of its draft's input (its input shape's fields, or `input`), and its starts as the form's
+  choices (`{name, key}`, the main one first and chosen), which it asks only when there are more
+  than one.
   """
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document}) do
@@ -123,7 +128,15 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         _none -> ["input"]
       end
 
-    %{workflow_id: id, input_names: names}
+    starts =
+      for {key, name} <- Document.start_names(document), do: {name, key}
+
+    %{
+      workflow_id: id,
+      input_names: names,
+      starts: starts,
+      start_key: starts |> List.first({nil, nil}) |> elem(1)
+    }
   end
 end
 
@@ -145,7 +158,8 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
   def update(%{saved: record}, socket) do
     KindHost.preview(%{
       "input" => record.input,
-      "reason" => record.reason
+      "reason" => record.reason,
+      "start_key" => record.start_key
     })
 
     {:ok, socket}

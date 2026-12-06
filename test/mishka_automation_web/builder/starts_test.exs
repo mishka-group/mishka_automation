@@ -1,0 +1,296 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.StartsTest do
+  @moduledoc """
+  Several starts in the builder: "Add another start" adds a start group with its trigger as one
+  undo step, a Triggers tile sets the chosen start only, "Remove this start" takes one away as
+  one undo step and names first the lines that meet into it, the Workflow tab lists the starts,
+  and the Preview begins its run at the start it is given.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Run
+  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.{Document, Live, Preview}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @one %{
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [%{"key" => "main", "name" => "Main", "x" => 40, "y" => 40}],
+    "steps" => [
+      %{
+        "id" => "wait",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 1}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{admin: admin, project: project}
+  end
+
+  defp workflow!(%{admin: admin, project: project, site: site}, draft) do
+    create_workflow!(%{name: "Starts", project_id: project.id, draft: draft},
+      actor: admin,
+      tenant: site.id
+    )
+  end
+
+  # Two starts: the main one in Main, a webhook in Refunds; `pipes` join their lines.
+  defp two_starts(pipes) do
+    step = fn id, group ->
+      %{
+        "id" => id,
+        "group" => group,
+        "type" => "delay",
+        "name" => id,
+        "settings" => %{"seconds" => 1}
+      }
+    end
+
+    %{
+      "triggers" => [
+        %{"type" => "manual"},
+        %{"type" => "manual", "key" => "trigger_2", "group" => "back"}
+      ],
+      "groups" => [
+        %{"key" => "main", "name" => "Main", "x" => 40, "y" => 40},
+        %{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}
+      ],
+      "steps" => [step.("wait", "main"), step.("refund", "back")],
+      "pipes" => pipes
+    }
+  end
+
+  defp session do
+    [token] =
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
+          do: token
+
+    {:ok, session} = DocumentSession.fetch(token)
+    session
+  end
+
+  defp part(id), do: Enum.find(session().document.nodes, &(&1.id == id))
+  defp group(id), do: Enum.find(session().document.containers, &(&1.id == id))
+
+  defp choose(view, id) do
+    view
+    |> element("#pb-graph")
+    |> render_hook("select", %{"type" => "node", "id" => id})
+  end
+
+  defp press(view, entry), do: render_hook(view, "add_entry", %{"key" => "steps:" <> entry})
+
+  test "Add another start adds a start group with its trigger as one undo step", ctx do
+    workflow = workflow!(ctx, @one)
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    before = length(session().past)
+
+    press(view, "trigger.start")
+
+    assert %{container: "start_2", type: "trigger", label: "By hand"} = part("trigger_2")
+    assert %{label: "Start 2", parent: nil} = group("start_2")
+    assert group("start_2").y > group("main").y
+    assert length(session().past) == before + 1
+    assert hd(session().past).label == "Added a start"
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+
+    assert is_nil(part("trigger_2")) and is_nil(group("start_2"))
+    assert part("trigger")
+  end
+
+  test "a Triggers tile sets the chosen start only, else the main one", ctx do
+    workflow = workflow!(ctx, two_starts([]))
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+
+    choose(view, "refund")
+    press(view, "trigger.schedule")
+
+    assert part("trigger_2").label == "Schedule"
+    assert part("trigger").label == "By hand"
+    assert hd(session().past).label == ~s("Refunds" starts: Schedule)
+
+    render_hook(view, "select", %{})
+    press(view, "trigger.webhook")
+
+    assert part("trigger").label == "Webhook"
+    assert part("trigger_2").label == "Schedule"
+  end
+
+  test "Remove this start takes a start group and its trigger away as one undo step", ctx do
+    workflow = workflow!(ctx, @one)
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    press(view, "trigger.start")
+    before = length(session().past)
+
+    choose(view, "trigger")
+    refute has_element?(view, "#trigger-remove-start")
+
+    choose(view, "trigger_2")
+    view |> element("#trigger-remove-start") |> render_click()
+
+    assert is_nil(part("trigger_2")) and is_nil(group("start_2"))
+    assert length(session().past) == before + 1
+    refute has_element?(view, "[data-testid=builder-remove-start]")
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert part("trigger_2") && group("start_2")
+  end
+
+  test "removing a start another line meets into names that line first", ctx do
+    workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+
+    choose(view, "trigger_2")
+    view |> element("#trigger-remove-start") |> render_click()
+
+    assert part("trigger_2")
+
+    assert view
+           |> element("[data-testid=builder-remove-start]")
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("[data-testid=builder-remove-start-line]")
+           |> LazyHTML.text()
+           |> String.trim() == "Main"
+
+    view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
+    refute has_element?(view, "[data-testid=builder-remove-start]")
+    assert part("trigger_2")
+
+    before = length(session().past)
+    view |> element("#trigger-remove-start") |> render_click()
+    view |> element("[data-testid=builder-remove-start-confirm]") |> render_click()
+
+    assert is_nil(part("trigger_2"))
+    assert %{label: "Refunds"} = group("back")
+    assert part("refund").container == "back"
+    assert session().document.edges == []
+    assert length(session().past) == before + 1
+
+    draft = session().document |> MishkaCmsBuilder.Graph.dump() |> Document.to_draft()
+    assert {:ok, _draft} = Draft.builder(draft)
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert part("trigger_2") && match?([_meet], session().document.edges)
+  end
+
+  test "the canvas never removes or moves a start's trigger by hand", ctx do
+    workflow = workflow!(ctx, two_starts([]))
+    {:ok, _view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    token = session().token
+
+    assert {:error, said} =
+             DocumentSession.apply_op(token, %{"kind" => "remove_node", "id" => "trigger_2"})
+
+    assert said =~ "Remove a start from its Step tab."
+
+    assert {:error, _main} =
+             DocumentSession.apply_op(token, %{"kind" => "remove_node", "id" => "trigger"})
+
+    assert {:error, _moved} =
+             DocumentSession.apply_op(token, %{
+               "kind" => "move_node",
+               "id" => "trigger_2",
+               "container" => "main"
+             })
+  end
+
+  test "the Workflow tab lists the starts, the main one first", ctx do
+    workflow = workflow!(ctx, two_starts([]))
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    render_hook(view, "set_left_tab", %{"tab" => "inspector"})
+
+    starts =
+      view
+      |> element("[data-testid=workflow-rail-starts]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("li")
+      |> Enum.map(&(&1 |> LazyHTML.attribute("data-start") |> hd()))
+
+    assert starts == ["trigger", "trigger_2"]
+  end
+
+  test "the Preview begins its run at the start it is given", ctx do
+    workflow = workflow!(ctx, two_starts([]))
+    {:ok, _view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    preview_ctx = %{id: workflow.id, actor: ctx.admin}
+
+    assert %{starts: [{"Main", "trigger"}, {"Refunds", "trigger_2"}], start_key: "trigger"} =
+             Preview.defaults(session())
+
+    assert {:ok, _started} =
+             Preview.preview(:start, %{"start_key" => "trigger_2"}, %{}, preview_ctx)
+
+    [run] = Ash.read!(Run, actor: ctx.admin, tenant: ctx.site.id)
+    assert {run.start_key, run.current_step_id} == {"trigger_2", "refund"}
+
+    drain(scheduled: true)
+    run = Ash.get!(Run, run.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
+    assert {:ok, overlay} = Live.overlay(heard, %{shown?: true}, preview_ctx)
+    assert overlay.steps["trigger_2"] == :done and Map.has_key?(overlay.steps, "refund")
+    refute Map.has_key?(overlay.steps, "trigger") or Map.has_key?(overlay.steps, "wait")
+  end
+
+  test "where another line comes in is marked on the canvas and follows a delete and an undo",
+       ctx do
+    workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+    mark = "#pb-graph-stage [data-step=refund] [data-testid=node-mark]"
+
+    assert view |> element(mark) |> render() =~ "Main joins here"
+    refute has_element?(view, "#pb-graph-stage [data-step=wait] [data-testid=node-mark]")
+
+    [edge] = session().document.edges
+
+    {:ok, _session} =
+      DocumentSession.apply_op(session().token, %{"kind" => "remove_edge", "id" => edge.id})
+
+    refute has_element?(view, mark)
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert has_element?(view, mark)
+  end
+
+  test "a step's run dot shows only while a run is drawn over the canvas" do
+    node = %MishkaCmsBuilder.Graph.Node{id: "wait", type: "delay", label: "Wait", data: %{}}
+    ran = %{shown?: true, run: %{id: "r"}, steps: %{}}
+
+    refute render_component(&MishkaAutomationWeb.Builder.Nodes.step/1, node: node) =~ "step-dot"
+
+    assert render_component(&MishkaAutomationWeb.Builder.Nodes.step/1, node: node, overlay: ran) =~
+             ~s(data-state="not_reached")
+
+    refute render_component(&MishkaAutomationWeb.Builder.Nodes.step/1,
+             node: node,
+             overlay: %{ran | shown?: false}
+           ) =~ "step-dot"
+  end
+end

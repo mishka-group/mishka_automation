@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Workflow do
   and an active workflow by its newest run: `running` (queued or running), `waiting`, `failing`
   (it failed), else `healthy`. The Workflows list reads it with the newest run (`latest_run`), the
   last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
-  `trigger_kind`) and its steps (`step_count`), all in the page's own read: aggregates and
+  `trigger_kind`, `start_count`) and its steps (`step_count`), all in the page's own read: aggregates and
   calculations, and two relationship loads for the whole page.
 
   The list reads with `:lanes` (one site) or `:master_read` (every site, for a master on All
@@ -136,7 +136,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Lanes.site_loads())
+      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
 
     read :master_read do
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Workflow do
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
-      prepare build(load: MishkaAutomation.Workflow.Lanes.loads())
+      prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
     end
 
     read :read_any do
@@ -163,6 +163,8 @@ defmodule MishkaAutomation.Workflow do
       description "Starts a workflow as a draft: a name, and a draft from a template or an import."
       primary? true
       accept [:name, :project_id]
+      allow_nil_input [:project_id]
+      allow_post_action_authorization? true
 
       argument :draft, :map do
         description "A definition to start from, as data; a manual trigger and no steps when empty."
@@ -219,7 +221,7 @@ defmodule MishkaAutomation.Workflow do
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
 
-      emit MishkaAutomation.Signals, :level_changed,
+      emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
         values: [by_id: actor(:id)]
     end
@@ -302,7 +304,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
       change Changes.LowerLevel
 
-      emit MishkaAutomation.Signals, :level_changed,
+      emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
         values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
         where: [changing(:level)]
@@ -519,7 +521,7 @@ defmodule MishkaAutomation.Workflow do
                   state == :draft -> :draft
                   state == :paused -> :paused
                   state == :archived -> :archived
-                  latest_run_state in [:queued, :running] -> :running
+                  latest_run_state in [:held, :queued, :running] -> :running
                   latest_run_state == :waiting -> :waiting
                   latest_run_state == :failed -> :failing
                   true -> :healthy
@@ -535,26 +537,43 @@ defmodule MishkaAutomation.Workflow do
               :map,
               expr(
                 if is_nil(live_version_id) do
-                  draft[:trigger]
+                  fragment("(? -> 'triggers' -> 0)", draft)
                 else
-                  live_version.definition[:trigger]
+                  fragment("(? -> 'triggers' -> 0)", live_version.definition)
                 end
               ) do
       public? true
 
-      description "How it starts: the live version's trigger, or the draft's before the first publish."
+      description "How it starts: the live version's main trigger (the first of `triggers`), or the draft's before the first publish."
     end
 
     calculate :trigger_kind,
               :string,
               expr(
                 if is_nil(live_version_id) do
-                  draft[:trigger][:type]
+                  fragment("(? -> 'triggers' -> 0 ->> 'type')", draft)
                 else
-                  live_version.definition[:trigger][:type]
+                  fragment("(? -> 'triggers' -> 0 ->> 'type')", live_version.definition)
                 end
               ) do
       public? true
+    end
+
+    calculate :start_count,
+              :integer,
+              expr(
+                if is_nil(live_version_id) do
+                  fragment("jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))", draft)
+                else
+                  fragment(
+                    "jsonb_array_length(COALESCE(? -> 'triggers', '[]'::jsonb))",
+                    live_version.definition
+                  )
+                end
+              ) do
+      public? true
+
+      description "How many starts it has: the live version's triggers, or the draft's before the first publish."
     end
 
     calculate :step_count,

@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   and the cost of a run (none is recorded yet). One read per page.
   """
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
@@ -173,8 +174,8 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   defp what(%{state: :running}), do: gettext("Running")
 
   defp what(%{state: :waiting, type: type}) do
-    case MishkaAutomation.StepTypes.fetch(type) do
-      {:ok, module} -> waits(module.__step_type__().kind)
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> waits(Plugins.values(module).kind)
       :error -> waits(nil)
     end
   end

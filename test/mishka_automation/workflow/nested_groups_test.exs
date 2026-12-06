@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Workflow.NestedGroupsTest do
   defp draft(groups, steps, pipes \\ []) do
     %{
       "meta" => %{"name" => "Nested"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps,
       "pipes" => pipes

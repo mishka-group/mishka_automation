@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   glows once (lavender, 2.4 s); a master on All sites sees each row's site.
 
   The page's filter row is drawn above the card (the table's `filter_actions` slot, whose `parts`
-  are the page's `MishkaAutomationWeb.Runs.Table.parts/2`; the slot is handed the table for its
+  are the page's `MishkaAutomationWeb.Run.Table.parts/2`; the slot is handed the table for its
   filters, `MishkaAutomationWeb.PageFilters`), the card's heading at its top
   (`before_table`). After the table's own cells come the cells of other extensions' `:column`
   parts and their `:row_action` buttons.
@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   reads the older rows again. The footer says how many rows are shown of how many, and holds
   "Load older runs".
 
-  There is no Cost column: no run records a cost yet (`MishkaAutomation.Features.on?(:spend)`).
+  There is no Cost column: no run records a cost yet (`MishkaAutomation.Settings.Features.on?(:spend)`).
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -33,8 +33,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaAutomationWeb.Runs.Table
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell

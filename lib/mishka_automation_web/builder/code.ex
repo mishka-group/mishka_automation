@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
        the text changed build with the step type's own settings, and every loop has a cap. A ring
        of pipes none of which has `max_visits` is named on the pipe the text added that closes it,
        else on the pipe that goes back in the flow's order (groups in their order, pipes in
-       theirs); the cap's range is `MishkaAutomation.Defaults.loop_ceiling/0`. A step the text
+       theirs); the cap's range is `MishkaAutomation.Settings.Defaults.loop_ceiling/0`. A step the text
        adds (or whose type it changes) must be one the person's library offers
        (`MishkaCmsBuilderWeb.Live.KindParts.palette/2` with the editor's ctx), as a paste or a
        duplicate must, so a step type switched off for the site, or one another extension keeps
@@ -35,15 +35,17 @@ defmodule MishkaAutomationWeb.Builder.Code do
   finding here: the canvas allows it while it is drawn, and the Checks tab lists it after Apply.
 
   `part_code/3` and `from_part_code/4` do the same for one chosen part, for the code drawer under
-  the canvas: a step, a group, a pipe or the trigger as JSON, read back into the smallest ops
-  (`rename`, `set_data`, `set_edge`, `place`) that make it so.
+  the canvas: a step, a group, a pipe or a trigger as JSON, read back into the smallest ops
+  (`rename`, `set_data`, `set_edge`, `place`) that make it so. A trigger node is its own start's
+  entry in the draft's `triggers` (its node id is the start's key), whose `key` and `group` stay.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  alias MishkaAutomation.Plugins
 
-  alias MishkaAutomation.{Defaults, StepTypes}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Workflow.{Draft, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilderWeb.Live.KindParts
@@ -226,7 +228,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     name = step["name"] || step["id"]
     settings = step["settings"] || %{}
 
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       :error ->
         gettext(~s(Step "%{name}": the step type "%{type}" is not installed.),
           name: name,
@@ -247,7 +249,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp step_problem(_step, _before), do: nil
 
   defp settings_problem(module, settings, name) do
-    case module.__step_type__().settings do
+    case Plugins.values(module).settings do
       nil ->
         gettext(~s(Step "%{name}": this step type takes no settings.), name: name)
 
@@ -405,19 +407,21 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp place(group, x, _top), do: {group, x}
 
   @doc """
-  The code of one part for the code drawer: a step, a group, a pipe or the trigger, as the draft
-  keeps it. `:none` when the part is not on the canvas.
+  The code of one part for the code drawer: a step, a group, a pipe or a trigger (its own entry
+  in `triggers`), as the draft keeps it. `:none` when the part is not on the canvas.
   """
   @spec part_code(MishkaCmsCore.Builder.Kind.Document.target(), map(), map()) ::
           {:ok, String.t()} | :none
   def part_code(target, document, _ctx) do
-    case part(target, Document.to_draft(document)) do
+    draft = Document.to_draft(document)
+
+    case part(aimed(target, draft), draft) do
       nil -> :none
       item -> {:ok, json(item)}
     end
   end
 
-  defp part({:node, "trigger"}, draft), do: draft["trigger"]
+  defp part({:trigger, id}, draft), do: start_trigger(draft, id)
 
   defp part({:node, id}, draft),
     do: draft["steps"] |> Enum.find(&(&1["id"] == id)) |> drop("group")
@@ -433,6 +437,22 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp part(_target, _draft), do: nil
 
+  # A node that is a trigger is its start's entry in the draft's `triggers`, by its key.
+  defp aimed({:node, id} = target, draft) do
+    case start_trigger(draft, id) do
+      nil -> target
+      _trigger -> {:trigger, id}
+    end
+  end
+
+  defp aimed(target, _draft), do: target
+
+  defp start_trigger(draft, id) do
+    (draft["triggers"] || [])
+    |> Enum.with_index(1)
+    |> Enum.find_value(fn {trigger, n} -> Trigger.key(trigger, n) == id && trigger end)
+  end
+
   defp drop(nil, _key), do: nil
   defp drop(map, key), do: Map.delete(map, key)
 
@@ -444,7 +464,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   @spec from_part_code(MishkaCmsCore.Builder.Kind.Document.target(), String.t(), map(), map()) ::
           {:ok, [map()]} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
   def from_part_code(target, text, document, _ctx) do
-    current = part(target, Document.to_draft(document))
+    draft = Document.to_draft(document)
+    target = aimed(target, draft)
+    current = part(target, draft)
 
     with {:ok, data} <- decode(text),
          :ok <- present(current),
@@ -458,15 +480,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp present(_current), do: :ok
 
-  defp part_shape({:node, "trigger"}, data, _current, _text) do
-    case TriggerPart.settings_module(data) do
-      nil ->
-        trigger_type(data)
-
-      module ->
-        with {:ok, _type} <- trigger_type(data),
-             do: built(module.builder(data["settings"] || %{}), 1)
-    end
+  defp part_shape({:trigger, _id}, data, current, text) do
+    with :ok <- kept(data, current, "key", current["key"], text),
+         :ok <- kept(data, current, "group", current["group"], text),
+         do: trigger_shape(data)
   end
 
   defp part_shape({:node, id}, data, current, text) do
@@ -491,6 +508,17 @@ defmodule MishkaAutomationWeb.Builder.Code do
     with :ok <- kept(data, current, "from", current["from"], text),
          :ok <- kept(data, current, "to", current["to"], text),
          do: built(Draft.Pipe.builder(data), 1)
+  end
+
+  defp trigger_shape(data) do
+    case TriggerPart.settings_module(data) do
+      nil ->
+        trigger_type(data)
+
+      module ->
+        with {:ok, _type} <- trigger_type(data),
+             do: built(module.builder(data["settings"] || %{}), 1)
+    end
   end
 
   defp trigger_type(%{"type" => type}) when is_binary(type) do
@@ -534,10 +562,8 @@ defmodule MishkaAutomationWeb.Builder.Code do
     {:error, found}
   end
 
-  defp ops({:node, "trigger"}, data, _current) do
-    {:ok,
-     [%{"kind" => "set_data", "id" => TriggerPart.id(), "path" => ["trigger"], "value" => data}]}
-  end
+  defp ops({:trigger, id}, data, _current),
+    do: {:ok, [%{"kind" => "set_data", "id" => id, "path" => ["trigger"], "value" => data}]}
 
   defp ops({:node, id}, data, current) do
     data_ops =

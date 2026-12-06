@@ -8,20 +8,27 @@ defmodule MishkaAutomation.Triggers.FireTest do
   rule), a CMS event and a named signal start one in the record's site only, every incoming event
   is one stored signal with its outcome, a repeated id starts nothing, and nothing starts while
   the trigger, the site's Automation or the workflow is off. Every start goes through
-  `MishkaAutomation.start_run` and says what started it.
+  `MishkaAutomation.start_run` and says what started it. Fires at the same instant are each their
+  own run, up to the workflow's `max_parallel_runs`; over it the run is held and starts, oldest
+  first, when a run ends.
   """
 
   # The settings cache, the compiled events and the job queue are every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.{Run, Signal, Switch, Trigger, Triggers}
-  alias MishkaAutomation.Test.Triggers, as: Setup
+  alias MishkaAutomation.{Run, Signal, Trigger}
+
+  alias MishkaAutomation.Resources.Actions.{Fire, ReleaseHeld}
+  alias MishkaAutomation.Resources.Changes.StoreSignal
+  alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Test.Engine
+  alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Settings
 
   @engine %{private: %{ash_oban?: true}}
 
   setup do
-    ctx = Setup.live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "* * * * *"}})
+    ctx = live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "* * * * *"}})
 
     [row] =
       MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
@@ -29,7 +36,29 @@ defmodule MishkaAutomation.Triggers.FireTest do
     Map.put(ctx, :row, row)
   end
 
+  defp fire(row, given),
+    do: MishkaAutomation.fire_trigger(row, given, tenant: row.site_id, context: @engine)
+
   defp runs(ctx), do: MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+
+  defp send_test(trigger, actor, tenant) do
+    with {:ok, %Trigger{} = sent} <-
+           MishkaAutomation.send_trigger_test(trigger, actor: actor, tenant: tenant) do
+      {:ok, sent.__metadata__.signal}
+    end
+  end
+
+  defp member(ctx, role) do
+    person =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: person.id, role: role},
+      opts(ctx)
+    )
+
+    person
+  end
 
   defp signals(ctx),
     do:
@@ -56,7 +85,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   defp tick, do: AshOban.Test.schedule_and_run_triggers({Trigger, :tick})
 
   test "a schedule whose time came starts one run, says so, and moves on", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.fired_event()])
+    ref = watch_telemetry([Fire.fired_event()])
     due(ctx.row, 5)
 
     tick()
@@ -131,50 +160,166 @@ defmodule MishkaAutomation.Triggers.FireTest do
   test "nothing starts while the site's Automation or the trigger is off; a repeat is dropped",
        ctx do
     Settings.put(Switch.keys().on, false, site_id: ctx.site.id)
-    {:ok, off} = Triggers.fire(ctx.row, %{event_id: "a"})
+    {:ok, off} = fire(ctx.row, %{event_id: "a"})
     assert off.outcome == :skipped and off.note =~ "switched off"
 
     Settings.put(Switch.keys().on, true, site_id: ctx.site.id)
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "a"})
 
     cancel_all(ctx)
-    assert {:ok, %{outcome: :repeated}} = Triggers.fire(ctx.row, %{event_id: "a"})
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "b"})
-    assert {:ok, %{outcome: :already_running}} = Triggers.fire(ctx.row, %{event_id: "c"})
+    assert {:ok, %{outcome: :repeated}} = fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "b"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "c"})
 
     switched =
       MishkaAutomation.switch_trigger!(ctx.row, false, actor: ctx.admin, tenant: ctx.site.id)
 
     assert {:ok, %{outcome: :skipped, note: "The trigger is off."}} =
-             Triggers.fire(switched, %{event_id: "d"})
+             fire(switched, %{event_id: "d"})
 
-    assert length(runs(ctx)) == 2
+    assert length(runs(ctx)) == 3
   end
 
-  test "two events of one workflow arriving at once start one run", ctx do
-    fired =
-      for event_id <- ~w(x y z) do
-        Task.async(fn -> Triggers.fire(ctx.row, %{event_id: event_id}) end)
-      end
+  describe "fires at the same instant" do
+    defp at_once(row, ids) do
+      ids
+      |> Enum.map(fn event_id -> Task.async(fn -> fire(row, %{event_id: event_id}) end) end)
       |> Task.await_many()
-      |> Enum.map(fn {:ok, signal} -> signal.outcome end)
-      |> Enum.sort()
+      |> Enum.map(fn {:ok, signal} -> signal end)
+    end
 
-    assert fired == [:already_running, :already_running, :started]
-    assert [_one] = runs(ctx)
+    defp parallel(ctx, count) do
+      MishkaAutomation.update_workflow_settings!(ctx.workflow, %{max_parallel_runs: count},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+    end
+
+    defp states(ctx), do: ctx |> runs() |> Enum.map(& &1.state) |> Enum.frequencies()
+
+    test "each is its own run, up to the workflow's parallel runs", ctx do
+      fired = at_once(ctx.row, ~w(x y z))
+
+      assert Enum.map(fired, & &1.outcome) == [:started, :started, :started]
+      assert fired |> Enum.map(& &1.run_id) |> Enum.uniq() |> length() == 3
+      assert states(ctx) == %{queued: 3}
+    end
+
+    test "over the limit a run is held, and starts oldest first as runs end", ctx do
+      parallel(ctx, 1)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+
+      fired = at_once(ctx.row, ~w(x y z))
+
+      assert fired |> Enum.map(& &1.outcome) |> Enum.sort() == [:queued, :queued, :started]
+      assert states(ctx) == %{queued: 1, held: 2}
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, _}
+
+      [first_held, second_held] =
+        fired |> Enum.filter(&(&1.outcome == :queued)) |> Enum.map(& &1.run_id) |> Enum.sort()
+
+      [going] = Enum.filter(runs(ctx), &(&1.state == :queued))
+      MishkaAutomation.cancel_run!(going, actor: ctx.admin, tenant: ctx.site.id)
+      Engine.drain()
+
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, %{waited_ms: _},
+                       %{run_id: ^first_held}}
+
+      assert %{held: 1, cancelled: 1, waiting: 1} = states(ctx)
+      assert Enum.find(runs(ctx), &(&1.id == second_held)).state == :held
+    end
+
+    test "a fire waits behind older held runs even when a slot is free", ctx do
+      parallel(ctx, 1)
+      assert [%{outcome: :started}] = at_once(ctx.row, ~w(a))
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(b))
+
+      [going] = Enum.filter(runs(ctx), &(&1.state == :queued))
+      MishkaAutomation.cancel_run!(going, actor: ctx.admin, tenant: ctx.site.id)
+
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(c))
+      assert %{held: 2, cancelled: 1} = states(ctx)
+    end
+
+    test "two triggers hearing the same event both start", ctx do
+      {:ok, other} =
+        MishkaAutomation.add_trigger(
+          %{
+            workflow_id: ctx.workflow.id,
+            type: "schedule",
+            settings: %{"cron" => "* * * * *"}
+          },
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      [one, two] =
+        [ctx.row, other]
+        |> Enum.map(fn row -> Task.async(fn -> fire(row, %{event_id: "same"}) end) end)
+        |> Task.await_many()
+
+      assert {:ok, %{outcome: :started}} = one
+      assert {:ok, %{outcome: :started}} = two
+    end
+
+    test "a sandbox run takes no slot", ctx do
+      parallel(ctx, 1)
+
+      {:ok, _sandbox} =
+        MishkaAutomation.start_run(%{workflow_id: ctx.workflow.id, sandbox: true},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert [%{outcome: :started}] = at_once(ctx.row, ~w(a))
+    end
+
+    test "a run by hand over the limit waits its turn too, and starts as a run ends", ctx do
+      parallel(ctx, 1)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+      by_hand = fn -> MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx)) end
+
+      first = by_hand.()
+      second = by_hand.()
+
+      assert first.state == :queued
+      assert second.state == :held
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{trigger_id: nil}}
+      assert [%{outcome: :queued}] = at_once(ctx.row, ~w(a))
+
+      MishkaAutomation.cancel_run!(first, opts(ctx))
+      Engine.drain()
+
+      second_id = second.id
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _, %{run_id: ^second_id}}
+      assert %{held: 1, cancelled: 1} = Map.take(states(ctx), [:held, :cancelled])
+    end
+
+    test "held runs of a workflow that is no longer live are cancelled", ctx do
+      parallel(ctx, 1)
+      at_once(ctx.row, ~w(a))
+      at_once(ctx.row, ~w(b))
+
+      MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+      AshOban.schedule(Run, :release_all_held)
+      Engine.drain()
+
+      assert [held] = Enum.filter(runs(ctx), &(&1.state == :cancelled))
+      assert held.error =~ "stopped being live"
+    end
   end
 
   test "a site's starts a minute hold a busy workflow", ctx do
     Settings.put(MishkaAutomation.Triggers.Defaults.key("per_minute"), 1, site_id: ctx.site.id)
-    assert {:ok, %{outcome: :started}} = Triggers.fire(ctx.row, %{event_id: "a"})
+    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "a"})
     cancel_all(ctx)
-    assert {:ok, %{outcome: :skipped, note: note}} = Triggers.fire(ctx.row, %{event_id: "b"})
+    assert {:ok, %{outcome: :skipped, note: note}} = fire(ctx.row, %{event_id: "b"})
     assert note =~ "starts a minute"
   end
 
   test "a CMS event starts a run in the record's site only, when its condition holds", ctx do
     other =
-      Setup.live_workflow(%{
+      live_workflow(%{
         "type" => "event",
         "settings" => %{"event" => "blog:blog_post:after_publish"}
       })
@@ -194,10 +339,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
       )
 
     post = %{id: Ash.UUID.generate(), site_id: ctx.site.id, language: "de", title: "Hallo"}
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 0
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 0
 
     post = %{post | language: "en"}
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 1
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: ctx.site.id}) == 1
     Oban.drain_queue(queue: :automation)
 
     assert [run] = runs(ctx)
@@ -207,7 +352,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   end
 
   test "a CMS event no trigger takes is told, not stored as a signal", ctx do
-    ref = :telemetry_test.attach_event_handlers(self(), [Triggers.unmatched_event()])
+    ref = watch_telemetry([Fire.unmatched_event()])
     site_id = ctx.site.id
     post = %{id: Ash.UUID.generate(), site_id: site_id, language: "de", title: "Hallo"}
 
@@ -217,8 +362,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
     log =
       ExUnit.CaptureLog.capture_log([level: :debug], fn ->
-        assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+        assert Events.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
       end)
+
+    Logger.configure(level: level)
 
     assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 0},
                      %{site_id: ^site_id, kind: "event", name: "blog:blog_post:after_publish"}}
@@ -240,10 +387,10 @@ defmodule MishkaAutomation.Triggers.FireTest do
         tenant: site_id
       )
 
-    assert Triggers.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
+    assert Events.heard("blog:blog_post:after_publish", post, %{site_id: site_id}) == 0
     assert_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, %{listening: 1}, _meta}
 
-    assert Triggers.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
+    assert Events.heard("blog:blog_post:after_publish", %{post | language: "en"}, %{
              site_id: site_id
            }) == 1
 
@@ -298,8 +445,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "Send a test starts a sandbox run as the person, even of a draft", ctx do
     draft =
-      %{project_id: ctx.project.id, draft: Setup.draft(%{"type" => "manual"})}
-      |> MishkaAutomation.create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
+      %{project_id: ctx.project.id, draft: trigger_draft(%{"type" => "manual"})}
+      |> create_workflow!(actor: ctx.admin, tenant: ctx.site.id)
 
     {:ok, trigger} =
       MishkaAutomation.add_trigger(
@@ -309,7 +456,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
       )
 
     assert {:ok, %Signal{outcome: :started, source: "test", sandbox: true, run_id: run_id}} =
-             Triggers.test(trigger, ctx.admin)
+             send_test(trigger, ctx.admin, ctx.site.id)
 
     run = Ash.get!(Run, run_id, actor: ctx.admin, tenant: ctx.site.id)
     assert run.sandbox and run.workflow_id == draft.id
@@ -319,9 +466,47 @@ defmodule MishkaAutomation.Triggers.FireTest do
            )
   end
 
+  test "a viewer of the project may not send a test; a runner may", ctx do
+    viewer = member(ctx, :viewer)
+    runner = member(ctx, :runner)
+
+    assert {:error, %Ash.Error.Forbidden{}} = send_test(ctx.row, viewer, ctx.site.id)
+    assert [] = signals(ctx)
+
+    assert {:ok, %Signal{outcome: :started, sandbox: true, run_id: run_id}} =
+             send_test(ctx.row, runner, ctx.site.id)
+
+    assert Ash.get!(Run, run_id, opts(ctx)).started_by_id == runner.id
+  end
+
+  test "another site's admin may not send a test of this site's trigger under their own site",
+       ctx do
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    assert {:error, _refused} = send_test(ctx.row, stranger, other.id)
+    assert [] = signals(ctx)
+    assert [] = runs(ctx)
+  end
+
+  test "a master may send a test of any site's trigger", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    [topic] = MishkaAutomation.Topics.triggers(ctx.workflow.id)
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
+    assert {:ok, %Signal{outcome: :started, sandbox: true}} =
+             send_test(ctx.row, master, ctx.site.id)
+
+    refute_received %Phoenix.Socket.Broadcast{topic: ^topic},
+                    "a test writes no trigger row, so its cards are not read again"
+
+    unchanged = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
+    assert unchanged.updated_at == ctx.row.updated_at
+  end
+
   test "a payload keeps no secret and no long text" do
     cut =
-      Triggers.cut(%{
+      StoreSignal.cut(%{
         "token" => "abc",
         "nested" => %{"password" => "x"},
         "text" => String.duplicate("a", 500)

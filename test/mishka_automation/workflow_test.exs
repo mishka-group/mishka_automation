@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.WorkflowTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Version, Workflow}
 
@@ -31,7 +31,7 @@ defmodule MishkaAutomation.WorkflowTest do
     other = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     publisher = create_user_with_permissions!([@area], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     MishkaAutomation.add_member!(
       %{project_id: project.id, user_id: publisher.id, role: :publisher},
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.WorkflowTest do
   defp good_draft(name \\ "Digest") do
     %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "steps" => @steps,
       "groups" => [%{"key" => "main", "name" => "Main"}]
     }
@@ -115,7 +115,7 @@ defmodule MishkaAutomation.WorkflowTest do
     assert workflow.owner_id == ctx.publisher.id
     assert workflow.project_id == ctx.project.id
     assert workflow.draft["meta"]["name"] == "Morning digest"
-    assert workflow.draft["trigger"] == %{"type" => "manual"}
+    assert workflow.draft["triggers"] == [%{"type" => "manual"}]
     assert [%{"field" => "steps"} | _] = workflow.draft_problems
   end
 
@@ -164,7 +164,7 @@ defmodule MishkaAutomation.WorkflowTest do
   end
 
   test "a required field left empty is named in plain words", ctx do
-    draft = Map.put(good_draft(), "trigger", %{"type" => "schedule", "settings" => %{}})
+    draft = Map.put(good_draft(), "triggers", [%{"type" => "schedule", "settings" => %{}}])
     {:ok, workflow} = create(ctx, %{draft: draft})
 
     assert [%{"message" => message}] = workflow.draft_problems
@@ -194,7 +194,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
   test "each publish is a telemetry span with its outcome", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_publish, :stop]])
+      watch_telemetry([[:mishka_cms, :automation_publish, :stop]])
 
     {:ok, broken} = create(ctx, %{name: "Broken"})
     {:error, _} = act(ctx, broken, :publish)

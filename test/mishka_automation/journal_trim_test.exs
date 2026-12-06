@@ -8,27 +8,24 @@ defmodule MishkaAutomation.JournalTrimTest do
   runs stay.
   """
   # The settings cache and the app config are every test's.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Resources.Actions.TrimJournal
-  alias MishkaAutomation.{RunEvent, SiteLimits}
+  alias MishkaAutomation.RunEvent
+  alias MishkaAutomation.Settings.SiteLimits
 
   require Ash.Query
 
-  setup do
-    site = create_site!()
-    other = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
-    %{site: site, other: other, admin: admin, project: project}
-  end
+  setup :automation_site
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup do
+    %{other: create_site!()}
+  end
 
   defp draft(groups \\ nil) do
     %{
       "meta" => %{"name" => "Ops"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups || [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -44,14 +41,21 @@ defmodule MishkaAutomation.JournalTrimTest do
 
   defp published!(ctx, draft \\ draft()) do
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
+  end
+
+  test "the nightly trims run as jobs for every active site", _ctx do
+    AshOban.schedule(RunEvent, :trim)
+    AshOban.schedule(MishkaAutomation.Signal, :trim)
+
+    assert %{failure: 0, discard: 0} =
+             Oban.drain_queue(queue: :automation, with_safety: false, with_recursion: true)
   end
 
   test "the nightly trim takes a site's journal lines older than its days, and the runs stay",
        ctx do
     workflow = published!(ctx)
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     line = fn ->
       Ash.create!(RunEvent, %{run_id: run.id, kind: "log", message: "A line."},
@@ -72,7 +76,7 @@ defmodule MishkaAutomation.JournalTrimTest do
     rows = SiteLimits.rows(ctx.site.id)
     {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"journal_days" => 30})
 
-    ref = :telemetry_test.attach_event_handlers(self(), [TrimJournal.trimmed_event()])
+    ref = watch_telemetry([TrimJournal.trimmed_event()])
 
     assert {:ok, 1} =
              RunEvent
@@ -90,5 +94,32 @@ defmodule MishkaAutomation.JournalTrimTest do
     assert kept.seq in left
     refute old.seq in left
     assert MishkaAutomation.get_run!(run.id, opts(ctx))
+  end
+
+  test "trimming the journal is the night's job, never a person's", ctx do
+    workflow = published!(ctx)
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    line =
+      Ash.create!(RunEvent, %{run_id: run.id, kind: "log", message: "A line."},
+        action: :write,
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             RunEvent
+             |> Ash.ActionInput.for_action(:trim, %{}, opts(ctx))
+             |> Ash.run_action()
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             line
+             |> Ash.Changeset.for_destroy(:trimmed, %{}, opts(ctx))
+             |> Ash.destroy()
+
+    assert [_kept] =
+             RunEvent
+             |> Ash.Query.filter(run_id == ^run.id and kind == "log")
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 end

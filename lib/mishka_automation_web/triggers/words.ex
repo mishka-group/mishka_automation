@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Features, Plugins, Triggers}
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Features
   alias MishkaCmsCore.Localized
 
   @doc "Every installed trigger type a page shows (chat only while it is on)."
@@ -19,15 +20,15 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def kinds do
     for info <- Plugins.infos(:trigger_types),
         info.key != "chat" or Features.on?(:chat),
-        do: Map.merge(info, %{icon: info.module.icon(), example: info.module.example()})
+        do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
 
   @doc "The type module of a trigger, the manual one when its type is not installed any more."
   @spec module(String.t()) :: module()
   def module(key) do
-    case Triggers.type(key) do
+    case Plugins.fetch(:trigger_types, key) do
       {:ok, module} -> module
-      :error -> MishkaAutomation.TriggerTypes.Manual
+      :error -> MishkaAutomation.TriggerType.Manual
     end
   end
 
@@ -74,7 +75,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
-  def detail(%{type: type}), do: module(type).summary()
+  def detail(%{type: type}), do: module(type).info().summary
 
   @doc "The \"last\" line of a trigger card."
   @spec last(MishkaAutomation.Trigger.t()) :: String.t()
@@ -101,7 +102,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   @spec outcome(atom()) :: String.t()
   def outcome(:started), do: gettext("started a run")
   def outcome(:repeated), do: gettext("started nothing: repeated id")
-  def outcome(:already_running), do: gettext("skipped: already running")
+  def outcome(:queued), do: gettext("queued a run: waits for a free slot")
   def outcome(:skipped), do: gettext("skipped")
   def outcome(:refused), do: gettext("refused")
   def outcome(:failed), do: gettext("could not start")
@@ -109,8 +110,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc "The colour of a signal's outcome in the dark log (#31): green, grey, amber, rose."
   @spec tone(atom()) :: String.t()
-  def tone(:started), do: "text-[#5fd39a]"
-  def tone(outcome) when outcome in [:repeated, :already_running], do: "text-[#8a877f]"
+  def tone(outcome) when outcome in [:started, :queued], do: "text-[#5fd39a]"
+  def tone(:repeated), do: "text-[#8a877f]"
   def tone(:skipped), do: "text-[#e9b949]"
   def tone(_refused_or_failed), do: "text-[#f08a8a]"
 end

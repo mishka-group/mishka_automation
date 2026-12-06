@@ -95,7 +95,8 @@ defmodule MishkaAutomationWeb.Design do
 
   @doc """
   The six states of a workflow, the same on every page and in every address (#75). `:pulse` is set for the two that are
-  happening now: a run is going, or a run stopped for a person.
+  happening now: a run is going, or a run stopped for a person. An archived workflow's own page
+  shows `:archived`, which no list filters by.
   """
   @spec workflow_states() :: [atom()]
   def workflow_states, do: [:failing, :waiting, :running, :healthy, :paused, :draft]
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state(:healthy), do: entry(:ok, gettext("Healthy"))
   def workflow_state(:paused), do: entry(:mute, gettext("Paused"))
   def workflow_state(:draft), do: entry(:mute, gettext("Draft"), dot: "bg-[#d6d3cb]")
+  def workflow_state(:archived), do: entry(:mute, gettext("Archived"), dot: "bg-[#d6d3cb]")
 
   @doc "What each workflow state means, as the Patterns board says it."
   @spec workflow_state_meaning(atom()) :: String.t()
@@ -117,11 +119,15 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:paused), do: gettext("Starts nothing until it is turned on.")
   def workflow_state_meaning(:draft), do: gettext("Never published.")
 
-  @doc "The eight states of one run."
+  def workflow_state_meaning(:archived),
+    do: gettext("Starts nothing and is hidden from the list.")
+
+  @doc "The nine states of one run."
   @spec run_states() :: [atom()]
-  def run_states, do: [:run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
+  def run_states, do: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
 
   @spec run_state(atom()) :: entry()
+  def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
   def run_state(:run), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:wait), do: entry(:warn, gettext("Waits for a person"), pulse: :warn)
   def run_state(:timer), do: entry(:info, gettext("Waits for its time"), pulse: :info)

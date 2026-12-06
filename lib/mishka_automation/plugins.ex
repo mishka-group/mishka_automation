@@ -4,14 +4,17 @@
 
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
-  The kinds of group rule (and the builder's step families, pipe kinds and the connection kinds)
-  another extension may add, each a behaviour found the way step types are (`MishkaAutomation.StepTypes`):
-  the core's modules first, then every module a plugin hands back on the kind's mishka_installer
-  event; a module that does not implement the behaviour is dropped, and when two have one key the
-  first one wins. Nothing is cached, so turning a plugin off removes its modules at once.
+  Every kind of plugin another extension may add (step types, group rules, step families, pipe
+  kinds, connection kinds, trigger types, templates, card classes), each a contract found the same
+  way: the core's modules first, then every module a plugin hands back on the kind's
+  mishka_installer event. A module that does not use the kind's contract is dropped, and when two
+  have one key the first one wins. Nothing is cached, so turning a plugin off removes its modules
+  at once. While mishka_installer recompiles a plugin its event answers the data it was handed,
+  so the core's modules never vanish for that moment.
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
+  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
@@ -20,114 +23,142 @@ defmodule MishkaAutomation.Plugins do
   | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
-  | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Templates.Core.templates/0` |
-  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop` |
+  | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
+  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `meet` |
 
-  A plugin adds its modules to the list it is handed:
+  A plugin is handed the list, the core modules first, and answers the one to use: it adds its
+  own, replaces a core one with a module of the same key, or drops one:
 
       defmodule MyExtension.AutomationJoinRules do
         use MishkaInstaller.Event.Hook, event: "automation:join_rules", initial: %{priority: 50}
 
         @impl true
-        def call(%{modules: modules} = data),
-          do: {:reply, %{data | modules: modules ++ [MyExtension.JoinRules.Majority]}}
+        def call(%{modules: modules} = data) do
+          new_modules =
+            modules
+            |> Enum.reject(&(MishkaAutomation.Plugins.key(&1) == "count"))
+            |> Kernel.++([MyExtension.JoinRule.Majority])
+
+          {:reply, %{data | modules: new_modules}}
+        end
       end
 
-  An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every module
-  of every kind answers `key/0`, `label/0`, `summary/0` (through gettext) and `settings/0`
-  (the guarded_struct module of its own options, or nil), so a page draws its choice and its form
-  from `infos/1` alone.
+  An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every kind is
+  a contract (`GuardedStruct.Contract`): a module of it is `use Kind, key: ..., label: ...`, its
+  values checked when it compiles, and `info/0` returns them with `key`, `label` and `summary`
+  (translated) and `settings` (the guarded_struct module of its own options, or nil), so a page
+  draws its choice and its form from `infos/1` alone.
+
+  Another extension reads them through the domain: `MishkaAutomation.plugins/1`,
+  `MishkaAutomation.plugin/2` and `MishkaAutomation.plugin_infos/1`. A plugin is tested with
+  Automation's test kit (`MishkaAutomation.Test.Case`, `docs/testing-plugins.md`).
+
+  The events' names are `MishkaAutomation.Events`'s (`event/1` reads them from there). A plugin is
+  a module of one of these kinds; the extension's own `use MishkaInstaller.Event.Hook` modules
+  (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
-  alias MishkaAutomation.{CardClass, CardClasses}
-  alias MishkaAutomation.{ConnectionKind, ConnectionKinds}
-  alias MishkaAutomation.{FailureRule, FailureRules, Fallback, Fallbacks, GroupMode, GroupModes}
-  alias MishkaAutomation.{JoinRule, JoinRules, PipeKind, PipeKinds, StepFamilies, StepFamily}
-  alias MishkaAutomation.{Template, Templates, TriggerType, TriggerTypes}
+  alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
+  alias MishkaAutomation.{JoinRule, PipeKind, StepFamily, StepType, Template, TriggerType}
 
   @kinds %{
+    step_types: %{
+      event: Events.step_types(),
+      behaviour: StepType,
+      core: [
+        StepType.Http,
+        StepType.HealthCheck,
+        StepType.Delay,
+        StepType.Condition,
+        StepType.Approval,
+        StepType.Question,
+        StepType.FanOut,
+        StepType.ForEach,
+        StepType.Join,
+        StepType.Caught,
+        StepType.Recover
+      ]
+    },
     group_modes: %{
-      event: "automation:group_modes",
+      event: Events.group_modes(),
       behaviour: GroupMode,
-      core: [GroupModes.InOrder, GroupModes.Together, GroupModes.ForEach]
+      core: [GroupMode.InOrder, GroupMode.Together, GroupMode.ForEach]
     },
     join_rules: %{
-      event: "automation:join_rules",
+      event: Events.join_rules(),
       behaviour: JoinRule,
-      core: [JoinRules.All, JoinRules.Count]
+      core: [JoinRule.All, JoinRule.Count]
     },
     failure_rules: %{
-      event: "automation:failure_rules",
+      event: Events.failure_rules(),
       behaviour: FailureRule,
-      core: [FailureRules.Fail, FailureRules.Continue]
+      core: [FailureRule.Fail, FailureRule.Continue]
     },
     fallbacks: %{
-      event: "automation:fallbacks",
+      event: Events.fallbacks(),
       behaviour: Fallback,
-      core: [Fallbacks.Pipe, Fallbacks.CarryOn, Fallbacks.Fail, Fallbacks.Ask]
+      core: [Fallback.Pipe, Fallback.CarryOn, Fallback.Fail, Fallback.Ask]
     },
     step_families: %{
-      event: "automation:step_families",
+      event: Events.step_families(),
       behaviour: StepFamily,
       core: [
-        StepFamilies.Triggers,
-        StepFamilies.Ai,
-        StepFamilies.Logic,
-        StepFamilies.Actions,
-        StepFamilies.People
+        StepFamily.Triggers,
+        StepFamily.Ai,
+        StepFamily.Logic,
+        StepFamily.Actions,
+        StepFamily.People
       ]
     },
-    # Track D
     card_classes: %{
-      event: "automation:card_classes",
+      event: Events.card_classes(),
       behaviour: CardClass,
-      core: [CardClasses.Ask, CardClasses.Risk, CardClasses.Out, CardClasses.Pub]
+      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub]
     },
-    # Track I
     connection_kinds: %{
-      event: "automation:connection_kinds",
+      event: Events.connection_kinds(),
       behaviour: ConnectionKind,
       core: [
-        ConnectionKinds.ApiKey,
-        ConnectionKinds.Bearer,
-        ConnectionKinds.Basic,
-        ConnectionKinds.WebhookSecret
+        ConnectionKind.ApiKey,
+        ConnectionKind.Bearer,
+        ConnectionKind.Basic,
+        ConnectionKind.WebhookSecret
       ]
     },
-    # Track E
     trigger_types: %{
-      event: "automation:trigger_types",
+      event: Events.trigger_types(),
       behaviour: TriggerType,
       core: [
-        TriggerTypes.Manual,
-        TriggerTypes.Schedule,
-        TriggerTypes.Webhook,
-        TriggerTypes.Event,
-        TriggerTypes.Signal
+        TriggerType.Manual,
+        TriggerType.Schedule,
+        TriggerType.Webhook,
+        TriggerType.Event,
+        TriggerType.Signal
       ]
     },
-    # Track F
     templates: %{
-      event: "automation:templates",
+      event: Events.templates(),
       behaviour: Template,
-      core: Templates.Core.templates()
+      core: Template.Core.templates()
     },
     pipe_kinds: %{
-      event: "automation:pipe_kinds",
+      event: Events.pipe_kinds(),
       behaviour: PipeKind,
       core: [
-        PipeKinds.Always,
-        PipeKinds.Condition,
-        PipeKinds.Success,
-        PipeKinds.Failure,
-        PipeKinds.Loop
+        PipeKind.Always,
+        PipeKind.Condition,
+        PipeKind.Success,
+        PipeKind.Failure,
+        PipeKind.Loop,
+        PipeKind.Meet
       ]
     }
   }
 
-  @typedoc "A kind of group rule."
+  @typedoc "A kind of plugin."
   @type kind ::
-          :group_modes
+          :step_types
+          | :group_modes
           | :join_rules
           | :failure_rules
           | :fallbacks
@@ -151,35 +182,57 @@ defmodule MishkaAutomation.Plugins do
   @spec event(kind()) :: String.t()
   def event(kind), do: @kinds[kind].event
 
-  @doc "The core modules of `kind`, which come first and are found without asking the event."
+  @doc "The core modules of `kind`: the list its event starts from."
   @spec core(kind()) :: [module()]
   def core(kind), do: @kinds[kind].core
 
-  @doc "Every module of `kind`, core first, one per key."
+  @doc """
+  Every module of `kind`, one per key. The kind's event is handed the core modules and answers
+  the final list, so a plugin adds a module, replaces a core one (same key, its own module) or
+  drops one; when two modules have one key the first one wins.
+  """
   @spec all(kind()) :: [module()]
   def all(kind) do
     %{event: event, behaviour: behaviour, core: core} = @kinds[kind]
-    added = event |> MishkaInstaller.Event.Hook.call(%{modules: []}) |> added()
 
-    (core ++ added)
-    |> Enum.filter(&implements?(&1, behaviour))
-    |> Enum.uniq_by(& &1.key())
+    event
+    |> MishkaInstaller.Event.Hook.call(%{modules: core})
+    |> modules(core)
+    |> Enum.filter(&(behaviour in behaviours(&1)))
+    |> Enum.uniq_by(&key/1)
   end
 
-  defp added(%{modules: modules}) when is_list(modules), do: modules
-  defp added(_reply), do: []
+  defp modules(%{modules: modules}, _core) when is_list(modules), do: modules
+  defp modules(_reply, core), do: core
 
-  defp implements?(module, behaviour) when is_atom(module) do
-    Code.ensure_loaded?(module) and
-      behaviour in (module.module_info(:attributes)[:behaviour] || [])
+  @doc "Whether `module` is a module of `kind`: it uses the kind's contract."
+  @spec kind?(kind(), term()) :: boolean()
+  def kind?(kind, module), do: @kinds[kind].behaviour in behaviours(module)
+
+  defp behaviours(module) when is_atom(module) do
+    case Code.ensure_loaded?(module) do
+      true -> module.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+      false -> []
+    end
   end
 
-  defp implements?(_module, _behaviour), do: false
+  defp behaviours(_module), do: []
 
-  @doc "The module of `kind` with `key`: a core one without asking the event."
+  @doc """
+  The values a module of any kind declared, as written: no gettext runs, so code that only reads
+  a key, a flag or a settings module stays cheap. A page that shows its words calls `info/0`.
+  """
+  @spec values(module()) :: struct()
+  def values(module), do: module.__contract_values__()
+
+  @doc "The key of a module of any kind (`values/1`)."
+  @spec key(module()) :: String.t()
+  def key(module), do: values(module).key
+
+  @doc "The module of `kind` with `key`, after the kind's plugins had their say."
   @spec fetch(kind(), String.t()) :: {:ok, module()} | :error
   def fetch(kind, key) when is_binary(key) do
-    case Enum.find(core(kind), &(&1.key() == key)) || Enum.find(all(kind), &(&1.key() == key)) do
+    case Enum.find(all(kind), &(key(&1) == key)) do
       nil -> :error
       module -> {:ok, module}
     end
@@ -191,11 +244,13 @@ defmodule MishkaAutomation.Plugins do
   @spec infos(kind()) :: [info()]
   def infos(kind) do
     Enum.map(all(kind), fn module ->
+      info = module.info()
+
       %{
-        key: module.key(),
-        label: module.label(),
-        summary: module.summary(),
-        settings: module.settings(),
+        key: info.key,
+        label: info.label,
+        summary: info.summary,
+        settings: info.settings,
         module: module
       }
     end)

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.StepType.Output do
   its guarded_struct: one entry per field with the kind of its value and its doc, and the same as
   a few lines of code for the One step type page (#63, "What it hands to the next step").
 
-      Output.code(MishkaAutomation.StepTypes.Http)
+      Output.code(MishkaAutomation.StepType.Http)
       #=> ~s({\\n  "status": number,  // The status code, like 200.\\n  ...\\n})
   """
 

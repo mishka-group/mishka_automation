@@ -136,6 +136,9 @@ defmodule MishkaAutomation do
       define :list_connections, action: :read
       define :update_connection, action: :update
       define :destroy_connection, action: :destroy
+      define :list_sendable_connections, action: :sendable
+      define :sign_connection, action: :sign, args: [:run_id, :name, :url]
+      define :connection_used, action: :used, args: [:refused]
     end
 
     resource MishkaAutomation.StepTypeSwitch do
@@ -143,12 +146,12 @@ defmodule MishkaAutomation do
       define :turn_step_type_on, action: :turn_on, args: [:key]
     end
 
-    resource MishkaAutomation.StepType.TryForm
+    resource MishkaAutomation.StepType.Page.TryForm
 
-    resource MishkaAutomation.Workflow.SettingsForm
-    resource MishkaAutomation.Workflow.LowerForm
-    resource MishkaAutomation.Workflow.LowerManyForm
-    resource MishkaAutomation.Workflow.MoveForm
+    resource MishkaAutomation.Workflow.Page.SettingsForm
+    resource MishkaAutomation.Workflow.Page.LowerForm
+    resource MishkaAutomation.Workflow.Page.LowerManyForm
+    resource MishkaAutomation.Workflow.Page.MoveForm
 
     # Projects page: "Add people" of a project's People
     resource MishkaAutomation.Project.PeopleForm
@@ -164,14 +167,18 @@ defmodule MishkaAutomation do
       define :switch_trigger, action: :switch, args: [:on]
       define :remove_trigger, action: :remove
       define :bring_back_trigger, action: :bring_back
+      define :fire_trigger, action: :fire, args: [:trigger]
+      define :send_trigger_test, action: :send_test
+      define :signal_triggers, action: :signal, args: [:name]
     end
 
     resource MishkaAutomation.Signal do
       define :signal_log, action: :log
+      define :store_refused_signal, action: :refused
     end
 
-    resource MishkaAutomation.Settings.TriggerForm
-    resource MishkaAutomation.Settings.TriggerDefaultsForm
+    resource MishkaAutomation.Triggers.TriggerForm
+    resource MishkaAutomation.Triggers.DefaultsForm
 
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable
@@ -179,13 +186,34 @@ defmodule MishkaAutomation do
       define :destroy_saved_template, action: :destroy
     end
 
-    resource MishkaAutomation.Templates.AnswersForm
+    resource MishkaAutomation.Template.Page.AnswersForm
   end
 
   @doc """
-  Sends the named signal `name` on `site_id`: every trigger of the site that listens on it starts
-  its workflow (`MishkaAutomation.Triggers.signal/4`). Answers how many triggers were queued.
+  Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
+  `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow (the Trigger's
+  `:signal` action, `MishkaAutomation.Resources.Actions.SignalTriggers`). For another extension or
+  a step. Answers how many triggers were queued.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
-  defdelegate signal(site_id, name, payload \\ %{}, opts \\ []), to: MishkaAutomation.Triggers
+  defdelegate signal(site_id, name, payload \\ %{}, opts \\ []),
+    to: MishkaAutomation.Resources.Actions.SignalTriggers
+
+  @doc """
+  Every module of a plugin kind (`:step_types`, `:templates`, ... `MishkaAutomation.Plugins`),
+  the core's first, then those other extensions add on the kind's event.
+  """
+  @spec plugins(MishkaAutomation.Plugins.kind()) :: [module()]
+  defdelegate plugins(kind), to: MishkaAutomation.Plugins, as: :all
+
+  @doc ~s[The module of a plugin kind with `key` (`"http"`, `"my_extension.ping"`), or `:error`.]
+  @spec plugin(MishkaAutomation.Plugins.kind(), String.t()) :: {:ok, module()} | :error
+  defdelegate plugin(kind, key), to: MishkaAutomation.Plugins, as: :fetch
+
+  @doc """
+  What a page shows for every module of a plugin kind: its key, label, summary and settings
+  module, to draw a choice and its form.
+  """
+  @spec plugin_infos(MishkaAutomation.Plugins.kind()) :: [MishkaAutomation.Plugins.info()]
+  defdelegate plugin_infos(kind), to: MishkaAutomation.Plugins, as: :infos
 end

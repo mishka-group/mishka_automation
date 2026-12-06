@@ -36,7 +36,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   @doc "Which of the bar's three states the overlay is in: `:none`, `:running` or `:ended`."
   @spec state(map()) :: :none | :running | :ended
-  def state(%{run: %{state: state}}) when state in [:queued, :running, :waiting], do: :running
+  def state(%{run: %{state: state}}) when state in [:held, :queued, :running, :waiting],
+    do: :running
+
   def state(%{run: %{state: _ended}}), do: :ended
   def state(_overlay), do: :none
 

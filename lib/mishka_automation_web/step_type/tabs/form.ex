@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.StepType.Tabs.Form do
   @moduledoc """
   The Its form tab of One step type (#63): every field of its settings form (field, kind, needed,
-  rule or help, `MishkaAutomation.StepType.Fields`), "Try the form" and the line on the three
+  rule or help, `MishkaAutomation.StepType.Page.Fields`), "Try the form" and the line on the three
   things every step has. A missing step type has no form yet.
   """
 

@@ -56,6 +56,14 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
     assert MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch") ==
              "/admin/dashboard/automation/workflows/w1/edit?step=fetch"
 
+    assert %{href: _builder} =
+             MishkaAutomationWeb.Routes.link_to(
+               MishkaAutomationWeb.Routes.builder_path("w1", step: "fetch")
+             )
+
+    assert %{navigate: _page} =
+             MishkaAutomationWeb.Routes.link_to(MishkaAutomationWeb.Routes.workflow_path("w1"))
+
     assert MishkaCmsCore.Builder.Kind.Info.editor_selection_params!(
              MishkaAutomationWeb.Builder.WorkflowKind
            )

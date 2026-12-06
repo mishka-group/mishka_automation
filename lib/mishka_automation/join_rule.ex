@@ -6,25 +6,30 @@ defmodule MishkaAutomation.JoinRule do
   @moduledoc """
   When a together or for-each group is done: asked by its gate each time a branch ends, under the
   gate's row lock (`MishkaAutomation.Resources.Changes.CloseGate`). The core's are `all` and
-  `count` (`MishkaAutomation.JoinRules`); an extension adds its own on
-  `"automation:join_rules"` (`MishkaAutomation.Plugins`).
+  `count`; an extension adds its own on `"automation:join_rules"` (`MishkaAutomation.Plugins`).
 
-      defmodule MyExtension.JoinRules.Majority do
-        @behaviour MishkaAutomation.JoinRule
-        use Gettext, backend: MishkaCmsCore.Gettext
+      defmodule MyExtension.JoinRule.Majority do
+        use MishkaAutomation.JoinRule,
+          key: "my_extension.majority",
+          label: "More than half",
+          summary: "Done once more than half of the branches succeeded."
 
-        def key, do: "my_extension.majority"
-        def label, do: gettext("More than half")
-        def summary, do: gettext("Done once more than half of the branches succeeded.")
-        def settings, do: nil
+        @impl true
         def met?(%{ok: ok, total: total}, _options), do: ok * 2 > total
+
+        @impl true
         def unmet(_counts, _options), do: :failed
       end
+
+  The values are checked when the rule compiles, and its text is translated by `info/0`
+  (`GuardedStruct.Contract`).
 
   **Pure and fast.** It runs inside the gate's transaction: it gets the counts
   (`%{total, needed, ok, failed, open}`) and its options, and never reads the database, calls a
   service or sleeps.
   """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   @typedoc "A gate's counts when a branch ended."
   @type counts :: %{
@@ -35,20 +40,13 @@ defmodule MishkaAutomation.JoinRule do
           open: non_neg_integer()
         }
 
-  @doc "Its key, unique among join rules."
-  @callback key() :: String.t()
-  @doc "The name a page shows."
-  @callback label() :: String.t()
-  @doc "One sentence on what it does."
-  @callback summary() :: String.t()
-  @doc "The guarded_struct module of its own options, or nil."
-  @callback settings() :: module() | nil
+  guardedstruct do
+    callback :met?, [counts :: counts(), options :: map()], boolean(),
+      doc: "Whether the group is done and has succeeded."
 
-  @doc "Whether the group is done and has succeeded."
-  @callback met?(counts(), options :: map()) :: boolean()
-
-  @doc "How the group ends when no branch is open and `met?/2` said no; `:succeeded` when not given."
-  @callback unmet(counts(), options :: map()) :: :succeeded | :failed
-
-  @optional_callbacks unmet: 2
+    callback :unmet, [counts :: counts(), options :: map()], :succeeded | :failed,
+      doc:
+        "How the group ends when no branch is open and `met?/2` said no; `:succeeded` when not given.",
+      optional: true
+  end
 end

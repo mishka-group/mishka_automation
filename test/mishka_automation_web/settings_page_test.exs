@@ -37,7 +37,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.{Defaults, SiteLimits, Switch}
+  alias MishkaAutomation.Settings.Defaults
+
+  alias MishkaAutomation.Settings.SiteLimits
+
+  alias MishkaAutomation.Settings.Switch
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -71,7 +75,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
     assert has_element?(view, "[data-testid=settings-menu-connections][aria-selected=true]")
-    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "4")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "5")
     assert has_element?(view, "[data-testid=settings-connections]")
     refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
 
@@ -118,11 +122,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     test "Run now on a site switched off is refused with the sentence, and starts nothing", ctx do
       opts = [actor: ctx.admin, tenant: ctx.site.id]
-      project = MishkaAutomation.create_project!(%{name: "Ops"}, opts)
+      project = create_project!(%{name: "Ops"}, opts)
 
       draft = %{
         "meta" => %{"name" => "Digest"},
-        "trigger" => %{"type" => "manual"},
+        "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "main", "name" => "Main"}],
         "steps" => [
           %{
@@ -136,8 +140,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       }
 
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts)
-      |> MishkaAutomation.publish_workflow!(opts)
+      |> published_workflow!(opts)
 
       {:ok, _why} = Switch.off(ctx.admin, ctx.site.id, "Moving")
 

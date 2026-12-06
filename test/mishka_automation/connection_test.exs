@@ -10,25 +10,28 @@ defmodule MishkaAutomation.ConnectionTest do
   reads the names, and another site sees nothing. Another extension adds a way to sign in.
   """
   # One test registers a plugin on a global event.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.{Connection, Connections, Plugins}
+  alias MishkaAutomation.{Connection, Plugins}
   alias MishkaAutomationWeb.Settings.Parts
   alias MishkaCmsCore.Sidebar.Counts
-  alias MishkaCmsCore.Test.Installer
 
   @base "https://api.shipping.example"
 
   defmodule Signed do
     @moduledoc false
-    @behaviour MishkaAutomation.ConnectionKind
+    use MishkaAutomation.ConnectionKind,
+      key: "test_extension.signed",
+      label: "A signed request",
+      summary: "Signs the body of each request.",
+      sends?: true
 
-    def key, do: "test_extension.signed"
-    def label, do: "A signed request"
-    def summary, do: "Signs each request."
-    def settings, do: nil
-    def sends?, do: true
-    def headers(_settings, secret), do: %{"x-signature" => "sig:" <> secret}
+    @impl true
+    def attach(req, _settings, secret),
+      do: Req.Request.append_request_steps(req, sign: &sign(&1, secret))
+
+    defp sign(request, secret),
+      do: Req.Request.put_header(request, "x-signature", secret <> ":" <> request.body)
   end
 
   defmodule SignedKinds do
@@ -144,47 +147,44 @@ defmodule MishkaAutomation.ConnectionTest do
   end
 
   test "another extension adds a way to sign in", ctx do
-    Installer.register!(SignedKinds, "automation:connection_kinds")
+    plug_in(:connection_kinds, SignedKinds)
 
     assert {:ok, Signed} = Plugins.fetch(:connection_kinds, "test_extension.signed")
     {:ok, _api} = create(ctx, %{})
     assert {:ok, connection} = create(ctx, %{name: "Signed", kind: "test_extension.signed"})
     assert connection.options == %{}
 
-    assert Connections.choices(ctx.site.id, ctx.admin) == [
-             {"Signed", "Signed"},
-             {"Warehouse API", "Warehouse API"}
-           ]
+    sendable = MishkaAutomation.list_sendable_connections!(tenant: ctx.site.id, actor: ctx.admin)
+    assert Enum.map(sendable, &to_string(&1.name)) == ["Signed", "Warehouse API"]
+
+    echo = fn conn ->
+      Req.Test.json(conn, %{"signature" => Plug.Conn.get_req_header(conn, "x-signature")})
+    end
+
+    req = Req.new(url: "https://shipping.test/", method: :post, body: "hi", plug: echo)
+
+    assert %{"signature" => ["a-secret:hi"]} =
+             Req.request!(Signed.attach(req, nil, "a-secret")).body
   end
 
   test "the Settings menu reads the count from memory, put on every create and remove", ctx do
-    handler = "connections-counted-#{ctx.site.id}"
-    me = self()
-
-    :telemetry.attach(
-      handler,
-      [:mishka_cms, :automation_connection, :counted],
-      fn _event, measures, meta, _ -> send(me, {:counted, measures, meta}) end,
-      nil
-    )
-
-    on_exit(fn -> :telemetry.detach(handler) end)
+    ref = watch_telemetry([[:mishka_cms, :automation_connection, :counted]])
 
     site_id = ctx.site.id
     assert Parts.connection_count(%{site_id: site_id}) == 0
-    assert_received {:counted, %{connections: 0}, %{site_id: ^site_id}}
+    assert_received {_event, ^ref, %{connections: 0}, %{site_id: ^site_id}}
 
     {:ok, first} = create(ctx, %{})
     {:ok, _second} = create(ctx, %{name: "Mail API"})
-    assert_received {:counted, %{connections: 1}, %{site_id: ^site_id}}
-    assert_received {:counted, %{connections: 2}, %{site_id: ^site_id}}
+    assert_received {_event, ^ref, %{connections: 1}, %{site_id: ^site_id}}
+    assert_received {_event, ^ref, %{connections: 2}, %{site_id: ^site_id}}
     assert Counts.for_viewer(site_id)["automation.connections"] == {2, :plain}
 
     :ok = MishkaAutomation.destroy_connection(first, ctx.opts)
-    assert_received {:counted, %{connections: 1}, %{site_id: ^site_id}}
+    assert_received {_event, ^ref, %{connections: 1}, %{site_id: ^site_id}}
 
     Counts.put("automation.connections", 7, :plain, site_id)
     assert Parts.connection_count(%{site_id: site_id}) == 7
-    refute_received {:counted, _measures, _meta}
+    refute_received {_event, ^ref, _measures, _meta}
   end
 end

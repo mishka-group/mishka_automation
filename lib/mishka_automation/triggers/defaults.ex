@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
   What a new trigger starts with on a site, and the rules every trigger of the site keeps (#31,
   "Defaults for triggers"). Each value is one key of the core's settings (`MishkaCmsCore.Settings`)
   for the site, under `automation.` so Automation's settings area gates it
-  (`MishkaAutomation.Plugins.AutomationSettings`):
+  (`MishkaAutomation.Hooks.AutomationSettings`):
 
   | Name | Setting | Default | Range |
   |---|---|---|---|

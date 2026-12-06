@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   @moduledoc """
-  A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Templates`):
+  A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Template`):
 
     * `:create_from_template` makes the draft at level 1 from a template's key and the answers to
       its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), in the project given, else
@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     attribute :template_key, :string do
       public? true
       constraints max_length: 200
-      description "The key of the template it was made from (`MishkaAutomation.Templates`)."
+      description "The key of the template it was made from (`MishkaAutomation.Template`)."
     end
 
     attribute :template_try, :boolean do

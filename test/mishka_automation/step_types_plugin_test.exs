@@ -2,59 +2,63 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Test.Plugins.ExtraStepTypes do
+defmodule MishkaAutomation.Test.Hooks.ExtraStepTypes do
   @moduledoc false
   alias MishkaAutomation.StepTypesPluginTest.{FakeHttp, Ping}
 
-  def call(%{types: types} = data), do: {:reply, %{data | types: types ++ [Ping, FakeHttp]}}
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [Ping, FakeHttp]}}
 end
 
 defmodule MishkaAutomation.StepTypesPluginTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
-  alias MishkaAutomation.StepTypes
-  alias MishkaCmsCore.Test.Installer
+  import MishkaAutomation.Test.Case, only: [plug_in: 2]
+
+  alias MishkaAutomation.StepType
 
   defmodule Ping do
-    use MishkaAutomation.StepType, key: "test.ping", kind: :tool, effect: :none, outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Ping"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Answers pong."
+    use MishkaAutomation.StepType,
+      key: "test.ping",
+      label: "Ping",
+      summary: "Answers pong.",
+      kind: :tool,
+      effect: :none,
+      outcomes: ["ok"]
 
     @impl Jido.Action
     def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{"pong" => true}}}
   end
 
   defmodule FakeHttp do
-    use MishkaAutomation.StepType, key: "http", kind: :tool, effect: :none, outcomes: ["ok"]
-
-    @impl MishkaAutomation.StepType
-    def label, do: "Not the real one"
-
-    @impl MishkaAutomation.StepType
-    def summary, do: "Tries to take the core's key."
+    use MishkaAutomation.StepType,
+      key: "http",
+      label: "Not the real one",
+      summary: "Tries to take the core's key.",
+      kind: :tool,
+      effect: :none,
+      outcomes: ["ok"]
 
     @impl Jido.Action
     def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
   end
 
   test "an extension's step type comes through the event, after the core's, and never replaces one" do
-    :ok = Installer.register!(MishkaAutomation.Test.Plugins.ExtraStepTypes, StepTypes.event())
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)
 
-    assert {:ok, Ping} = StepTypes.fetch("test.ping")
-    assert {:ok, MishkaAutomation.StepTypes.Http} = StepTypes.fetch("http")
+    assert {:ok, Ping} = MishkaAutomation.plugin(:step_types, "test.ping")
 
-    keys = Enum.map(StepTypes.infos(), & &1.key)
+    assert {:ok, StepType.Http} = MishkaAutomation.plugin(:step_types, "http")
+
+    keys = Enum.map(MishkaAutomation.plugin_infos(:step_types), & &1.key)
     assert Enum.take(keys, 6) == ~w(http health_check delay condition approval question)
     assert "test.ping" in keys
   end
 
   test "the core's step types are there with no plugin at all" do
-    assert {:ok, MishkaAutomation.StepTypes.Http} = StepTypes.fetch("http")
-    assert length(StepTypes.all()) >= 6
+    assert {:ok, StepType.Http} = MishkaAutomation.plugin(:step_types, "http")
+
+    assert length(MishkaAutomation.plugins(:step_types)) >= 6
   end
 end

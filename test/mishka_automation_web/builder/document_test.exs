@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Builder.DocumentTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "mode" => "in_order", "x" => 400, "y" => 40}
@@ -50,10 +50,10 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   setup do
     site = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
 
     workflow =
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{name: "Publish a post", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
@@ -101,10 +101,198 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     draft = Document.to_draft(graph)
 
-    assert draft["trigger"] == @draft["trigger"]
+    assert draft["triggers"] == @draft["triggers"]
     assert Enum.map(draft["groups"], & &1["key"]) == ["collect", "decide"]
     assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve"]
     assert [%{"to" => "decide"}, %{"label" => "Redo", "max_visits" => 2}] = draft["pipes"]
+  end
+
+  test "a save keeps the draft's other triggers and their start groups as they were", ctx do
+    second = %{"type" => "webhook", "key" => "refund", "group" => "back"}
+
+    draft =
+      @draft
+      |> Map.put("triggers", [%{"type" => "manual"}, second])
+      |> Map.update!(
+        "groups",
+        &(&1 ++ [%{"key" => "back", "name" => "Refunds", "x" => 40, "y" => 400}])
+      )
+      |> Map.update!(
+        "steps",
+        &(&1 ++
+            [
+              %{
+                "id" => "back",
+                "group" => "back",
+                "type" => "delay",
+                "name" => "Back",
+                "settings" => %{"seconds" => 60}
+              }
+            ])
+      )
+
+    {:ok, _saved} =
+      MishkaAutomation.save_draft(ctx.workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, %{document: graph}} = Document.load(ctx(ctx))
+    assert {:ok, %{problems: []}} = Document.save(Graph.dump(graph), ctx(ctx))
+
+    reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert [%{"type" => "manual"}, %{"key" => "refund", "group" => "back_group"}] =
+             reloaded.draft["triggers"]
+
+    assert "back_group" in Enum.map(reloaded.draft["groups"], & &1["key"])
+  end
+
+  describe "several starts" do
+    # The main start in Collect, a second one in Refunds with its own step.
+    defp two_starts do
+      @draft
+      |> Map.put("triggers", [
+        %{"type" => "manual"},
+        %{"type" => "webhook", "key" => "trigger_2", "group" => "refunds"}
+      ])
+      |> Map.update!(
+        "groups",
+        &(&1 ++ [%{"key" => "refunds", "name" => "Refunds", "x" => 40, "y" => 400}])
+      )
+      |> Map.update!(
+        "steps",
+        &(&1 ++
+            [
+              %{
+                "id" => "pause",
+                "group" => "refunds",
+                "type" => "delay",
+                "name" => "Pause",
+                "settings" => %{"seconds" => 60}
+              }
+            ])
+      )
+    end
+
+    defp graph_of(draft) do
+      {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+      graph
+    end
+
+    test "each start is a trigger node first in its start group, and goes back as it came" do
+      graph = graph_of(two_starts())
+
+      assert [
+               %{id: "trigger", type: "trigger", container: "collect", label: "By hand"},
+               %{id: "trigger_2", type: "trigger", container: "refunds", label: "Webhook"}
+               | _steps
+             ] = graph.nodes
+
+      assert %{"max_run_seconds" => nil} = Graph.get(graph, "trigger").data
+      refute Map.has_key?(Graph.get(graph, "trigger_2").data, "max_run_seconds")
+      refute Map.has_key?(graph.meta["draft"], "triggers")
+
+      draft = Document.to_draft(Graph.dump(graph))
+
+      assert draft["triggers"] == [
+               %{"type" => "manual"},
+               %{"type" => "webhook", "key" => "trigger_2", "group" => "refunds"}
+             ]
+
+      assert Enum.map(draft["steps"], & &1["id"]) == ["fetch", "approve", "pause"]
+
+      assert Document.start_names(Graph.dump(graph)) == [
+               {"trigger", "Collect"},
+               {"trigger_2", "Refunds"}
+             ]
+    end
+
+    test "a start whose group is not in the draft opens in a group of its own" do
+      draft =
+        Map.put(two_starts(), "triggers", [
+          %{"type" => "manual"},
+          %{"type" => "manual", "key" => "trigger_2", "group" => "gone"}
+        ])
+
+      graph = graph_of(draft)
+      assert %{container: "gone"} = Graph.get(graph, "trigger_2")
+      assert %{label: "Start"} = Graph.get(graph, "gone")
+    end
+
+    test "only the Step tab removes a start, the main one never; no trigger moves" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+      remove = %{kind: :remove_node, id: "trigger_2"}
+
+      assert {:error, said} = Document.check(remove, plain, %{})
+      assert said =~ "Remove a start from its Step tab."
+      assert :ok = Document.check(remove, plain, %{params: %{"remove_start" => "trigger_2"}})
+
+      assert {:error, _main} =
+               Document.check(
+                 %{kind: :remove_node, id: "trigger"},
+                 plain,
+                 %{params: %{"remove_start" => "trigger"}}
+               )
+
+      assert {:error, _moved} =
+               Document.check(
+                 %{kind: :move_node, id: "trigger_2", container: "collect"},
+                 plain,
+                 %{}
+               )
+
+      assert {:error, kept} =
+               Document.check(%{kind: :remove_container, id: "refunds"}, plain, %{})
+
+      assert kept =~ "Move its step"
+
+      assert {:error, first} =
+               Document.check(
+                 %{kind: :move_node, id: "fetch", container: "refunds", index: 0},
+                 plain,
+                 %{}
+               )
+
+      assert first =~ "The trigger stays first"
+    end
+
+    test "Add another start is one batch of ops, refused at the site's cap" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+
+      assert {:ops, [group, trigger], "Added a start"} =
+               Document.new_node(%{start: true}, plain, %{})
+
+      assert %{"kind" => "add_container", "item" => %{"id" => "start_3", "label" => "Start 3"}} =
+               group
+
+      assert %{"kind" => "add_node", "container" => "start_3", "item" => %{"id" => "trigger_3"}} =
+               trigger
+
+      assert group["item"]["y"] > 400
+
+      full =
+        Enum.reduce(3..MishkaAutomation.Settings.Defaults.max_starts(nil), plain, fn n, plain ->
+          node =
+            MishkaAutomationWeb.Builder.TriggerPart.node(
+              "trigger_#{n}",
+              %{"type" => "manual"},
+              "refunds"
+            )
+
+          %{plain | nodes: plain.nodes ++ [node]}
+        end)
+
+      assert {:error, said} = Document.new_node(%{start: true}, full, %{})
+      assert said =~ "This site allows"
+    end
+
+    test "a trigger's problem is pinned on its own node" do
+      plain = two_starts() |> graph_of() |> Graph.dump()
+
+      assert [%{node: "trigger_2"}] =
+               MishkaAutomationWeb.Builder.Audit.pinned(
+                 [%{"message" => "Trigger 2 has no step to start at.", "trigger" => 2}],
+                 plain
+               )
+    end
   end
 
   test "a pipe's route set by hand is saved with it and opens again, and a pipe without one has none",
@@ -144,7 +332,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert %{label: "Schedule"} = Graph.get(graph, "trigger")
 
     draft = Document.to_draft(Graph.dump(graph))
-    assert draft["trigger"] == %{"type" => "schedule"}
+    assert draft["triggers"] == [%{"type" => "schedule"}]
     refute Enum.any?(draft["steps"], &(&1["id"] == "trigger"))
 
     assert {:error, _} = Document.check(%{kind: :remove_node, id: "trigger"}, plain, ctx(ctx))
@@ -520,6 +708,126 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     end
   end
 
+  describe "a line dragged from one trigger's line into another's" do
+    # Line A is a1 → a2 from the main trigger, line B is b1 → b2 from a webhook; `pipes` are
+    # added after them.
+    defp two_lines(pipes) do
+      keys = ~w(a1 a2 b1 b2)
+
+      {:ok, graph} =
+        %{
+          "meta" => %{"name" => "Two lines"},
+          "triggers" => [
+            %{"type" => "manual"},
+            %{"type" => "webhook", "key" => "refund", "group" => "b1"}
+          ],
+          "groups" =>
+            keys
+            |> Enum.with_index()
+            |> Enum.map(fn {key, n} ->
+              %{"key" => key, "name" => key, "x" => 40 + n * 360, "y" => 40}
+            end),
+          "steps" =>
+            Enum.map(
+              keys,
+              &%{
+                "id" => &1 <> "_step",
+                "group" => &1,
+                "type" => "delay",
+                "name" => &1,
+                "settings" => %{"seconds" => 60}
+              }
+            ),
+          "pipes" => [%{"from" => "a1", "to" => "a2"}, %{"from" => "b1", "to" => "b2"}] ++ pipes,
+          "metadata" => %{"pipe_ids" => Enum.map(1..(2 + length(pipes)), &"p#{&1}")}
+        }
+        |> Document.to_graph()
+        |> Graph.builder()
+
+      Graph.dump(graph)
+    end
+
+    test "is a pipe that joins another line, offered as that kind only" do
+      plain = two_lines([])
+
+      assert {:ok, %{"data" => %{"kind" => "meet"}, "label" => "Joins another line"} = pipe} =
+               Document.new_edge("b2", "a2", plain, %{})
+
+      assert :ok = Document.check(%{kind: :add_edge, item: pipe}, plain, %{})
+
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+
+      assert Enum.map(Document.pipe_kinds(joined, "p3"), &MishkaAutomation.Plugins.key/1) ==
+               ["meet"]
+
+      assert {:error, said} = Document.convert(joined, "p3", "always", %{})
+      assert said =~ "stays a pipe that joins another line"
+
+      assert {:error, said} = Document.convert(plain, "p1", "meet", %{})
+      assert said =~ "Only a pipe from one trigger's line"
+    end
+
+    test "a second one from the same line is refused, and one back into it would be a loop" do
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+
+      assert {:error, said} = Document.new_edge("b1", "a1", joined, %{})
+      assert said =~ "leaves to another line once"
+
+      op = %{
+        kind: :add_edge,
+        item: %{"from" => "b1", "to" => "a1", "data" => %{"kind" => "meet"}}
+      }
+
+      assert {:error, ^said} = Document.check(op, joined, %{})
+
+      assert {:window, MishkaAutomationWeb.Builder.FormWindow.AddLoop} =
+               Document.new_edge("a2", "b1", joined, %{})
+    end
+
+    test "marks where it comes in, and nothing when that group is in no start's line" do
+      joined = two_lines([%{"from" => "a2", "to" => "b2", "kind" => "meet"}])
+      assert Document.marks(joined, %{}) == %{"b2_step" => ["a1 joins here"]}
+
+      no_start = %{joined | nodes: Enum.reject(joined.nodes, &(&1.id == "refund"))}
+      assert Document.marks(no_start, %{}) == %{}
+    end
+
+    test "leaves only from its line's last group, in the draft's words, and a re-route too" do
+      last = "A line joins another line from its last group, and b1 has other pipes onwards."
+      plain = two_lines([])
+
+      assert {:error, ^last} = Document.new_edge("b1", "a2", plain, %{})
+
+      op = %{
+        kind: :add_edge,
+        item: %{"from" => "b1", "to" => "a2", "data" => %{"kind" => "meet"}}
+      }
+
+      assert {:error, ^last} = Document.check(op, plain, %{})
+
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+      reroute = %{kind: :set_edge, id: "p3", item: %{"from" => "b1"}}
+      assert {:error, ^last} = Document.check(reroute, joined, %{})
+    end
+
+    test "a group a line leaves from takes no other pipe onwards" do
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+      b3 = %{id: "b3", label: "b3", parent: nil, x: 1600, y: 40}
+      joined = %{joined | containers: joined.containers ++ [b3]}
+      last = "A line joins another line from its last group, and b2 has other pipes onwards."
+
+      assert {:error, ^last} = Document.new_edge("b2", "b3", joined, %{})
+
+      onward = %{kind: :add_edge, item: %{"from" => "b2", "to" => "b3"}}
+      assert {:error, ^last} = Document.check(onward, joined, %{})
+
+      reroute = %{kind: :set_edge, id: "p2", item: %{"from" => "b2", "to" => "b3"}}
+      assert {:error, ^last} = Document.check(reroute, joined, %{})
+
+      assert {:ok, _plain} = Document.new_edge("a2", "b3", joined, %{})
+    end
+  end
+
   test "a library entry makes a step with a free id", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     plain = Graph.dump(graph)
@@ -541,7 +849,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
   test "a save is a span with its outcome", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_builder, :save, :stop]
       ])
 
@@ -601,6 +909,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:error, sentence} =
              Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
 
-    assert sentence =~ "one trigger"
+    assert sentence =~ "Add another start"
   end
 end

@@ -10,17 +10,18 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   `read/2` turns the line into the condition a pipe keeps (`MishkaAutomation.Workflow.Draft.Pipe`,
   whose guarded shape checks it as the engine will), or a sentence that says what is wrong. The
-  operators are a Choose a path rule's (`MishkaAutomation.StepTypes.Condition.operators/0`), each
+  operators are a Choose a path rule's (`MishkaAutomation.StepType.Condition.operators/0`), each
   written as a sign: `==`, `!=`, `>`, `>=`, `<`, `<=`, `contains`, `one of`, and `is empty`,
   `is not empty` after the path. A path starts
-  with `input` (what the trigger brought, the only trigger data a run holds) or `steps`, and a step
-  it names is one of the workflow's. `text/1` writes
-  a condition back as its line.
+  with `input` (what the trigger brought), `steps`, or `trigger` (`trigger.start`, the key of the
+  start the run began at, and `trigger.type`), and a step it names is one of the workflow's. `text/1` writes
+  a condition back as its line. Under the line, `description/1` names each start `trigger.start`
+  may hold (`starts` in the form's `defaults`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{PipeRule, Typed}
+  alias MishkaAutomation.Builder.{ConditionSetup, PipeRule, Typed}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow.Draft
@@ -61,12 +62,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
             label fn -> dgettext("mishka_gervaz", "When") end
             placeholder fn -> ~s(steps.check.output.status == "ok") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Empty: every result takes this pipe. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
-              )
-            end
+            description &PipeRule.description/1
           end
         end
       end
@@ -93,6 +89,21 @@ defmodule MishkaAutomation.Builder.PipeRule do
   attributes do
     uuid_primary_key :id
     attribute :rule, :string, public?: true
+  end
+
+  @doc """
+  The words under the "When" line: how a condition is written, then what `trigger.start` holds
+  for the starts the form's `defaults` name (`MishkaAutomation.Builder.ConditionSetup.starts_words/1`).
+  """
+  @spec description(map()) :: String.t()
+  def description(state) do
+    how =
+      dgettext(
+        "mishka_gervaz",
+        "Empty: every result takes this pipe. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
+      )
+
+    Enum.join([how | List.wrap(ConditionSetup.starts_words(state))], " ")
   end
 
   @doc """
@@ -199,6 +210,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
       ["input" | _rest] ->
         :ok
 
+      ["trigger", part] when part in ["start", "type"] ->
+        :ok
+
       ["steps", id | _rest] ->
         case id in step_ids do
           true -> :ok
@@ -208,7 +222,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
       _other ->
         {:error,
          gettext(
-           "A rule reads %{path}; a path starts with input, which holds what the trigger brought, or steps.",
+           "A rule reads %{path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
            path: value
          )}
     end

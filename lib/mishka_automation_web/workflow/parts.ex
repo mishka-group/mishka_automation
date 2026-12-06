@@ -55,11 +55,26 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
-  for a paused one, Open the builder and Publish for a draft, else Edit in the builder. `may` says
-  what the person's role lets them do (`:run`, `:edit`, `:publish`).
+  for a paused one, Open the builder and Publish for a draft, else Edit in the builder; an
+  archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
+  `:publish`).
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+
+  def actions(%{workflow: %{state: :archived}} = assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may.publish}
+      variant={:primary}
+      icon="refresh"
+      phx-click="restore"
+      data-testid="workflow-restore"
+    >
+      {gettext("Restore")}
+    </Components.action_button>
+    """
+  end
 
   def actions(assigns) do
     ~H"""
@@ -90,7 +105,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     <%= if @workflow.shown_state == :draft do %>
       <Components.action_button
         :if={@may.edit}
-        navigate={Routes.builder_path(@workflow.id)}
+        href={Routes.builder_path(@workflow.id)}
         data-testid="workflow-open-builder"
       >
         {gettext("Open the builder")}
@@ -109,7 +124,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         :if={@may.edit}
         variant={:primary}
         icon="edit"
-        navigate={Routes.builder_path(@workflow.id)}
+        href={Routes.builder_path(@workflow.id)}
         data-testid="workflow-edit"
       >
         {gettext("Edit in the builder")}
@@ -370,7 +385,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     ~H"""
     <Components.action_button
       :if={@may.edit}
-      navigate={Routes.builder_path(@workflow.id)}
+      href={Routes.builder_path(@workflow.id)}
       data-testid={"workflow-to-do-#{@item.key}-action"}
     >
       {gettext("Open the builder")}
@@ -628,7 +643,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <Components.action_button
           :if={@it}
           variant={:primary}
-          navigate={Routes.builder_path(@workflow.id, step: @it.id)}
+          href={Routes.builder_path(@workflow.id, step: @it.id)}
           data-testid="step-drawer-builder"
         >
           {gettext("Open this step in the builder")}
@@ -700,7 +715,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         </Components.action_button>
         <Components.action_button
           variant={:primary}
-          navigate={Routes.builder_path(@workflow.id)}
+          href={Routes.builder_path(@workflow.id)}
           data-testid="version-drawer-builder"
         >
           {gettext("Open in the builder")}
@@ -756,7 +771,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
-        resource={MishkaAutomation.Workflow.LowerForm}
+        resource={MishkaAutomation.Workflow.Page.LowerForm}
         current_user={@user}
         submit={:external}
         notify_dirty

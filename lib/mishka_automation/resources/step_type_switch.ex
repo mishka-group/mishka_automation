@@ -8,7 +8,7 @@ defmodule MishkaAutomation.StepTypeSwitch do
   type key, with why it was turned off and who did it.
 
   While a step type is off on a site, the builder's library of that site does not offer it
-  (`MishkaAutomation.StepTypes.usable/1`) and a workflow whose new version holds a step of it is
+  (`MishkaAutomation.StepType.usable/1`) and a workflow whose new version holds a step of it is
   not published (`MishkaAutomation.Resources.Changes.StepTypesOn`). Live versions keep running:
   the engine does not read the switch. The other sites are not touched.
 

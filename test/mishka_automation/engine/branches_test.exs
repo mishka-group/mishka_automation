@@ -4,29 +4,18 @@
 
 defmodule MishkaAutomation.Engine.BranchesTest do
   # `register!/2` rebuilds a global event; the effects table is shared.
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Data
   alias MishkaAutomation.Test.Work
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
-  alias MishkaCmsCore.Test.Installer
-
   setup do
-    :ok =
-      Installer.register!(
-        MishkaAutomation.Test.Plugins.WorkSteps,
-        MishkaAutomation.StepTypes.event()
-      )
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
 
     Work.reset()
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Groups"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
   end
 
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   # one attempt: a retry's backoff is a wait, which these tests do not answer
   defp work(id, group),
@@ -53,7 +42,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
   defp workflow!(ctx, group, steps, last \\ nil) do
     draft = %{
       "meta" => %{"name" => "Groups"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [
         %{"key" => "before", "name" => "Before"},
         group,
@@ -67,12 +56,11 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     }
 
     %{project_id: ctx.project.id, draft: draft}
-    |> MishkaAutomation.create_workflow!(opts(ctx))
-    |> MishkaAutomation.publish_workflow!(opts(ctx))
+    |> published_workflow!(opts(ctx))
   end
 
   defp start!(ctx, workflow, input \\ %{}),
-    do: MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    do: start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
 
   # Runs every queued job of both engine queues until none is left.
   defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
@@ -138,6 +126,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     assert run.data["steps"]["last"] == %{"outcome" => "true", "output" => %{"holds" => true}}
   end
 
+  @tag :capture_log
   test "together, one fails under the default rule: the join fails the run, the rest is skipped or done",
        ctx do
     workflow =
@@ -157,6 +146,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     refute Map.has_key?(run.data["steps"], "last")
   end
 
+  @tag :capture_log
   test "together, carry on: the failure is handed on and the run goes on", ctx do
     workflow =
       workflow!(ctx, together(%{"on_failure" => "continue"}), [
@@ -223,6 +213,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
     assert [%{step_id: "get"}, %{step_id: "get"}] = in_branches
   end
 
+  @tag :capture_log
   test "an item that fails fails the join by default", ctx do
     run =
       start!(ctx, workflow!(ctx, each(%{"max_parallel" => 1}), [work("get", "each")]), %{
@@ -238,7 +229,7 @@ defmodule MishkaAutomation.Engine.BranchesTest do
 
   test "a branch's job is reported to telemetry, and the gate's opening and close too", ctx do
     ref =
-      :telemetry_test.attach_event_handlers(self(), [
+      watch_telemetry([
         [:mishka_cms, :automation_branch, :stop],
         [:mishka_cms, :automation_gate, :opened],
         [:mishka_cms, :automation_gate, :closed]

@@ -6,17 +6,18 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   @moduledoc """
   One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
   the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
-  once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person), Edit and
-  the trash (with Undo); "Add a trigger" opens the trigger form
-  (`MishkaAutomation.Settings.TriggerForm`) in a window the page keeps
+  once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person, for a
+  runner of the project), Edit and the trash (with Undo); "Add a trigger" opens the trigger form
+  (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
   (`MishkaCmsCoreWeb.Live.Admin.Windows`, opened and closed with
   `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
   "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
   "By hand" card.
 
-  The builder's trigger card is designed in the builder; its row here follows it each time the
-  workflow goes live. Its card says so, opens the builder instead of the form, cannot be removed,
-  and says when the builder holds a change that is not live yet. A draft never published shows
+  The builder's trigger cards are designed in the builder, one per start; each row here follows
+  its start (`start_key`) each time the workflow goes live. Its card says so, names its start
+  (its start group's name in the draft), opens the builder instead of the form, cannot be
+  removed, and says when the builder holds a change to that start that is not live yet. A draft never published shows
   the builder's card as it will be, dashed.
 
   A webhook's secret is shown once, right after the trigger is added, with the whole address.
@@ -29,8 +30,10 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.TriggerForm
-  alias MishkaAutomation.{Topics, Trigger, Triggers}
+  alias MishkaAutomation.Resources.Changes.SyncTriggers
+  alias MishkaAutomation.{Topics, Trigger}
+  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaAutomationWeb.UIAdapter
@@ -116,7 +119,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp heard(socket, {:form_saved, :create, %TriggerForm{} = saved}) do
     Toast.send_toast(
       :ok,
-      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).label())
+      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).info().label)
     )
 
     socket
@@ -217,7 +220,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
     case find(socket, id) do
       %Trigger{} = trigger ->
-        trigger |> Triggers.test(socket.assigns.context.actor) |> tested(workflow)
+        trigger
+        |> MishkaAutomation.send_trigger_test(
+          actor: socket.assigns.context.actor,
+          tenant: trigger.site_id
+        )
+        |> tested(workflow)
 
       nil ->
         :ok
@@ -262,7 +270,16 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         gettext("The trigger \"%{title}\" is off. It starts nothing now.", title: trigger.title)
       )
 
-  defp tested({:ok, %{outcome: :started, run_id: run_id}}, workflow) do
+  defp tested({:ok, %Trigger{__metadata__: %{signal: signal}}}, workflow),
+    do: told(signal, workflow)
+
+  defp tested({:error, %Ash.Error.Forbidden{}}, _workflow),
+    do: Toast.send_toast(:error, gettext("You may not send a test of this trigger."))
+
+  defp tested(_failed, _workflow),
+    do: Toast.send_toast(:error, gettext("The test could not start."))
+
+  defp told(%{outcome: :started, run_id: run_id}, workflow) do
     Toast.send_toast(
       :ok,
       gettext("A test was sent. A sandbox run of \"%{name}\" started.", name: workflow.name),
@@ -271,10 +288,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     )
   end
 
-  defp tested({:ok, %{note: note}}, _workflow) when is_binary(note),
-    do: Toast.send_toast(:error, note)
+  defp told(%{note: note}, _workflow) when is_binary(note), do: Toast.send_toast(:error, note)
 
-  defp tested(_failed, _workflow),
+  defp told(_signal, _workflow),
     do: Toast.send_toast(:error, gettext("The test could not start."))
 
   ## Drawing
@@ -283,14 +299,32 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual" and &1.on))
 
   defp draft_card(workflow) do
-    card = Triggers.card(workflow.draft)
+    card = SyncTriggers.card(workflow.draft)
     module = Words.module(card["type"])
+    info = module.info()
 
     %{
       title: module.title(card["settings"] || %{}),
-      label: module.label(),
-      icon: module.icon()
+      label: info.label,
+      icon: info.icon
     }
+  end
+
+  # Each start's name, by its key, as the draft names its start group.
+  defp start_names(draft) do
+    draft = draft || %{}
+    Map.new(Draft.start_names(draft["triggers"] || [], draft["groups"] || []))
+  end
+
+  defp card_changed?(draft, row) do
+    card =
+      Enum.find_value(SyncTriggers.starts(draft), %{"type" => row.type}, fn {key, trigger} ->
+        key == row.start_key && trigger
+      end)
+
+    card["type"] != row.type or
+      Map.reject(card["settings"] || %{}, fn {_key, value} -> is_nil(value) end) !=
+        Map.take(row.settings, Map.keys(card["settings"] || %{}))
   end
 
   @impl true
@@ -298,8 +332,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     assigns =
       assign(assigns,
         builder: builder_row(assigns.triggers || []),
-        changed?:
-          Triggers.card_changed?(assigns.record.draft, builder_row(assigns.triggers || []))
+        starts: start_names(assigns.record.draft)
       )
 
     ~H"""
@@ -393,13 +426,19 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       >
         <div class="flex flex-wrap items-center gap-3">
           <.head
-            icon={Words.module(trigger.type).icon()}
+            icon={Words.module(trigger.type).info().icon}
             title={trigger.title}
             detail={Words.detail(trigger)}
           >
-            <Components.chip>{Words.module(trigger.type).label()}</Components.chip>
+            <Components.chip>{Words.module(trigger.type).info().label}</Components.chip>
             <Components.chip :if={trigger.from_draft} testid="trigger-from-builder">
               {gettext("From the builder")}
+            </Components.chip>
+            <Components.chip
+              :if={trigger.from_draft and is_binary(@starts[trigger.start_key])}
+              testid="trigger-start"
+            >
+              {gettext("Start: %{start}", start: @starts[trigger.start_key])}
             </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]">
@@ -428,7 +467,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           </button>
         </div>
         <p
-          :if={trigger.from_draft and @changed?}
+          :if={trigger.from_draft and card_changed?(@record.draft, trigger)}
           class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
           data-testid="trigger-builder-changed"
         >

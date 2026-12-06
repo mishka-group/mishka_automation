@@ -9,11 +9,25 @@ defmodule MishkaAutomation.Engine.Data do
   group had (ADR 0005); `resolve/2` puts the merged list in its place, one read per join, so the
   next step maps from it like from any output: one entry per branch or item, in fan-out order,
   each with `key`, `status` (`ok`, `failed`, `skipped`), `output` and `error`.
+
+  Beside `input` and `steps`, a step reads `trigger` (`trigger/2`): `trigger.start`, the key of
+  the start its run began at, and `trigger.type`, that start's trigger type, so a Choose a path can
+  go one way per trigger.
   """
 
   alias MishkaAutomation.Branch
 
   @branches "$branches"
+
+  @doc """
+  What a step reads under `trigger` for a run that began at the start `start_key` of
+  `definition`: `"start"`, the key, and `"type"`, its trigger's type.
+  """
+  @spec trigger(MishkaAutomation.Workflow.Definition.t(), String.t()) :: map()
+  def trigger(definition, start_key) do
+    trigger = MishkaAutomation.Workflow.Definition.trigger(definition, start_key)
+    %{"start" => start_key, "type" => trigger && trigger.type}
+  end
 
   @doc "The key of a join's reference to its gate."
   @spec branches() :: String.t()

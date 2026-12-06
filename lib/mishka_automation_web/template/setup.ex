@@ -8,15 +8,15 @@ defmodule MishkaAutomationWeb.Template.Setup do
   Connect, Fill in, Try it) and the body of the step, for the template chosen. One
   LiveComponent: the answers, the connections made, the sandbox try and the workflow made stay
   in it while the person moves between steps, and choosing another card starts it over (a try
-  that was not kept is dropped, `MishkaAutomation.Templates.Try.drop/2`).
+  that was not kept is dropped, `MishkaAutomation.Template.Page.Try.drop/2`).
 
-  The page gives it `entry` (`MishkaAutomation.Templates.Entry`), `step` (from the address),
+  The page gives it `entry` (`MishkaAutomation.Template.Page.Entry`), `step` (from the address),
   `context` (`%{actor:, site_id:}`) and `setup_parts` (the `automation.templates` `:setup_step`
   parts), and hands it what its forms and the try's run say as
   `send_update(Setup, id: "template-setup", heard: message)`:
 
     * `{:template_answers, form_id, answers}` while the questions are typed;
-    * `{:form_saved, :create, %MishkaAutomation.Templates.AnswersForm{}}`: the answers are good;
+    * `{:form_saved, :create, %MishkaAutomation.Template.Page.AnswersForm{}}`: the answers are good;
     * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made;
     * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`).
 
@@ -31,8 +31,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Connection, Templates}
-  alias MishkaAutomation.Templates.{AnswersForm, Try}
+  alias MishkaAutomation.{Connection, Template}
+  alias MishkaAutomation.Template.Page.{AnswersForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -88,14 +88,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
     |> assign(
       entry: entry,
       done: [],
-      answers: Templates.default_answers(entry),
+      answers: Template.default_answers(entry),
       round: socket.assigns.round + 1,
       workflow: nil,
       run: nil,
       created: false,
       try_error: nil
     )
-    |> assign(:needs, Templates.needs(entry, site_id(socket), socket.assigns.context.actor))
+    |> assign(:needs, Template.needs(entry, site_id(socket), socket.assigns.context.actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
   end
 
@@ -121,7 +121,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     send(self(), {:templates_window, :close, @connect})
     Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
-    needs = Templates.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
+    needs = Template.needs(socket.assigns.entry, site_id(socket), socket.assigns.context.actor)
     assign(socket, needs: needs, connecting: nil)
   end
 
@@ -227,7 +227,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         socket
         |> assign(workflow: kept, created: true)
         |> put_flash(:info, message)
-        |> push_navigate(to: Routes.editor_path(kept.id))
+        |> Routes.open_editor(kept.id)
 
       {:error, error} ->
         assign(socket, :try_error, sentence(error, MishkaAutomation.Workflow))

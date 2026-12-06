@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Application do
   @moduledoc """
-  Mishka Automation's OTP application. It supervises the mishka_installer plugins the extension
+  Mishka Automation's OTP application. It supervises the mishka_installer hooks the extension
   ships, each of which registers on its event when it starts, and the dynamic supervisor the
   engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`).
   """
@@ -18,23 +18,23 @@ defmodule MishkaAutomation.Application do
   @provision [MishkaAutomation.Provision]
 
   # The role accounts of a development site's seed (`installer:seed`).
-  @seed [MishkaAutomation.Plugins.Seed]
+  @seed [MishkaAutomation.Hooks.Seed]
 
   # The gate of every Automation setting (`settings:register`).
-  @settings [MishkaAutomation.Plugins.AutomationSettings]
+  @settings [MishkaAutomation.Hooks.AutomationSettings]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
   # page's own tabs (`dashboard:page_parts`).
-  @card_settings [MishkaAutomation.Plugins.CardSettings, MishkaAutomationWeb.Decisions.Parts]
+  @card_settings [MishkaAutomation.Hooks.CardSettings, MishkaAutomationWeb.Decisions.Parts]
 
   # Track H: the parts of Automation's Settings page (`dashboard:page_parts`).
   @settings_page [MishkaAutomationWeb.Settings.Parts]
 
   # Track B: the tabs of One run's step record (`dashboard:page_parts`).
-  @run_page [MishkaAutomation.Plugins.RunPage]
+  @run_page [MishkaAutomation.Hooks.RunPage]
 
   # Track G: One step type's own tabs and buttons (`dashboard:page_parts`).
-  @step_type_page [MishkaAutomation.Plugins.StepTypePage]
+  @step_type_page [MishkaAutomation.Hooks.StepTypePage]
 
   # Track E: the triggers' parts of One workflow and of Settings (`dashboard:page_parts`), and the
   # listeners of the CMS events a trigger may start on.
@@ -42,27 +42,27 @@ defmodule MishkaAutomation.Application do
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"
   # (`dashboard:page_parts`).
-  @templates_page [MishkaAutomation.Plugins.TemplatesPage, MishkaAutomation.Plugins.SaveTemplate]
+  @templates_page [MishkaAutomation.Hooks.TemplatesPage, MishkaAutomation.Hooks.SaveTemplate]
 
   @builder [
-    MishkaAutomation.Plugins.BuilderKind,
-    MishkaAutomation.Plugins.BuilderGroupKeys,
-    MishkaAutomation.Plugins.BuilderSheetTabs,
-    MishkaAutomation.Plugins.PipeMenu,
-    MishkaAutomation.Plugins.BuilderAuditInsights
+    MishkaAutomation.Hooks.BuilderKind,
+    MishkaAutomation.Hooks.BuilderGroupKeys,
+    MishkaAutomation.Hooks.BuilderSheetTabs,
+    MishkaAutomation.Hooks.PipeMenu,
+    MishkaAutomation.Hooks.BuilderAuditInsights
   ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).
-  @workflow_page [MishkaAutomation.Plugins.WorkflowPage]
+  @workflow_page [MishkaAutomation.Hooks.WorkflowPage]
 
   # Follow-ups (pages): the Runs page's own head buttons (`dashboard:page_parts`).
-  @runs_page [MishkaAutomation.Plugins.RunsPage]
+  @runs_page [MishkaAutomation.Hooks.RunsPage]
 
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
-  @projects_page [MishkaAutomation.Plugins.ProjectsPage]
+  @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
   @doc """
-  Every mishka_installer plugin this extension ships, all of which `start/2` supervises. A plugin
+  Every mishka_installer hook this extension ships, all of which `start/2` supervises. A hook
   left out of it never registers, so the event it listens on never reaches it. The builder's (the
   workflow builder, a kind of mishka_cms_builder on `builder:kinds`, the keys of the groups it adds
   on `builder:node:before_add_container`, its History sheet's Drafts and Versions tabs on

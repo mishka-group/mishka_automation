@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Builder.PublishTest do
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Builder.{PublishNote, RollBack}
   alias MishkaAutomation.Workflow
@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
   alias MishkaAutomationWeb.Builder.FormWindow
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -25,23 +25,21 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     ]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
-    %{admin: admin, site: site, workflow: workflow}
+    %{workflow: workflow}
   end
 
   # The draft's one open to-do item is a first try in the sandbox.
   defp tried(ctx) do
-    MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id, sandbox: true},
+    start_run!(%{workflow_id: ctx.workflow.id, sandbox: true},
       actor: ctx.admin,
       tenant: ctx.site.id
     )
@@ -107,7 +105,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
         tenant: ctx.site.id
       )
 
-    MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id},
+    start_run!(%{workflow_id: ctx.workflow.id},
       actor: ctx.admin,
       tenant: ctx.site.id
     )

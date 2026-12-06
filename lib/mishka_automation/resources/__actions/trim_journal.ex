@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
   @moduledoc """
   The `:trim` action of `MishkaAutomation.RunEvent` (`MishkaAutomation.Resources.Fragments.JournalTrim`):
   for the action's site, deletes every journal and log line older than the site's
-  `MishkaAutomation.SiteLimits.journal_days/1`, in one statement (and one count before it). It is also the scheduled
+  `MishkaAutomation.Settings.SiteLimits.journal_days/1`, in one statement (and one count before it). It is also the scheduled
   action's list of tenants: every active site.
 
   ## Telemetry
@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
   """
 
   use Ash.Resource.Actions.Implementation
+
+  @behaviour AshOban.ListTenants
 
   require Ash.Query
 
@@ -28,7 +30,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
   @impl Ash.Resource.Actions.Implementation
   def run(input, _opts, context) do
     site_id = input.tenant || context.tenant
-    days = MishkaAutomation.SiteLimits.journal_days(site_id)
+    days = MishkaAutomation.Settings.SiteLimits.journal_days(site_id)
     before = DateTime.add(DateTime.utc_now(), -days, :day)
 
     old = Ash.Query.filter(MishkaAutomation.RunEvent, at < ^before)
@@ -54,8 +56,11 @@ defmodule MishkaAutomation.Resources.Actions.TrimJournal do
     end
   end
 
-  @doc "Every active site: the tenants the nightly trim runs for."
-  @spec list_tenants() :: [String.t()]
-  def list_tenants,
+  @doc """
+  Every active site: the tenants the nightly trims and the release of held runs run for
+  (`AshOban.ListTenants`).
+  """
+  @impl AshOban.ListTenants
+  def list_tenants(_opts),
     do: Enum.map(MishkaCmsCore.Runtime.States.SiteState.get_active_sites(), & &1.id)
 end

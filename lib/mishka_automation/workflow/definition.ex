@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   ```text
   Definition
   ├── meta      name, description, tags
-  ├── trigger   one of six types, with its settings      (MishkaAutomation.Workflow.Trigger)
+  ├── triggers  1 to 20 ways in, the first the main start (MishkaAutomation.Workflow.Trigger)
   ├── inputs    an admin-made shape, or none             (MishkaAutomation.Schema)
   ├── steps     id, type, name, settings by step type,   (MishkaAutomation.Workflow.Step)
   │             retry, timeout, position on the canvas
@@ -32,20 +32,31 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   **The graph rules are part of the shape** (its main validator):
 
-    * at least one step, at most 500, ids unique; the first step is where a run starts;
+    * at least one trigger, at most 20, each one start known by its key: the main one's is
+      `"trigger"` (filled when left out), every other one names its own, no two the same;
+    * every start has an entry step that exists (`entry`); the main one's is the first step
+      when left out, so a run by hand starts there (`start/1`);
+    * at least one step, at most 500, ids unique;
     * every step's type is registered, and its settings build with that type's settings module
       and pass its `check_settings/1`;
     * every edge joins two steps that exist, on an outcome its step type has (or `error`), and
       one outcome of one step leads to one place, except from a `fan_out` step, whose edges all
       go on at once;
-    * every step can be reached from the first;
+    * every step can be reached from some start's entry;
     * every loop has an edge with `max_visits`, so no run goes round forever;
-    * a condition rule reads `input` or `steps.<id>` of a step that exists, judged even while
-      other parts do not build (`path_errors/1`).
+    * a condition rule reads `input`, `steps.<id>` of a step that exists, or `trigger.start` and
+      `trigger.type`, judged even while other parts do not build (`path_errors/1`);
+    * a step reads only what its run has passed: for each start, a step its line (`line/2`)
+      reaches never reads `steps.<id>` (a Choose a path rule, or a for-each step's `items`) of a
+      step that line never reaches, said on the step as "Step 5 reads Step 2, but runs from
+      Refunds never pass Step 2." (`rule: "line_read"`, the start named by its start group,
+      `MishkaAutomation.Workflow.Draft.start_names/2`). A step its own line reaches is read as
+      before, even on a path a run may skip, so a workflow with one start never meets this rule;
+      judged once the edges, the reach and the loops are sound.
 
-  An error of a step or an edge carries `:step` (the step's id, or its place from 1 when it has
-  no id yet) or `:edge` (its place, from 1) beside guarded_struct's keys, so the Builder shows it
-  on that step or edge.
+  An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
+  step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
+  guarded_struct's keys, so the Builder shows it on that trigger, step or edge.
 
   Every part is built by the main validator: guarded_struct hands it only the plain keys given,
   and builds a `sub_field` default only when the key was sent (`docs/agents/guarded-struct.md`).
@@ -54,15 +65,17 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepTypes
   alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
 
   @max_steps 500
+  @max_triggers 20
+  @main_key Trigger.main_key()
 
   defmodule Meta do
     @moduledoc "The name, description and tags of a workflow."
@@ -96,7 +109,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       field :max_run_seconds, integer(),
         derives: "validate(optional=[integer, min_len=0, max_len=2592000])",
         doc:
-          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Defaults.run_limit/2`)."
+          "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`)."
 
       field :card_hours, integer(),
         derives: "validate(optional=[integer, min_len=1, max_len=720])",
@@ -150,9 +163,10 @@ defmodule MishkaAutomation.Workflow.Definition do
       default: %{},
       doc: "Name, description and tags, built with `MishkaAutomation.Workflow.Definition.Meta`."
 
-    field :trigger, map(),
+    field :triggers, list(),
       enforce: true,
-      doc: "Built with `MishkaAutomation.Workflow.Trigger.build/1`."
+      doc:
+        "Each built with `MishkaAutomation.Workflow.Trigger.build/1`; the first is the main start."
 
     field :inputs, struct(),
       struct: Schema,
@@ -190,9 +204,54 @@ defmodule MishkaAutomation.Workflow.Definition do
   @spec dump(t()) :: map()
   def dump(%__MODULE__{} = definition), do: Shapes.to_data(definition)
 
-  @doc "The first step: a run always starts there, so the Builder draws it as the start."
+  @doc "The first step, the main start's entry: a run by hand starts there, so the Builder draws it as the start."
   @spec start(t()) :: Step.t()
   def start(%__MODULE__{steps: [first | _]}), do: first
+
+  @doc """
+  The entry step of the start `key` (`nil` is the main one's): where a run from that trigger
+  begins. `nil` when the definition has no such start.
+  """
+  @spec start(t(), String.t() | nil) :: Step.t() | nil
+  def start(%__MODULE__{steps: steps} = definition, key) do
+    case trigger(definition, key) do
+      %Trigger{entry: entry} when is_binary(entry) -> Enum.find(steps, &(&1.id == entry))
+      _none -> nil
+    end
+  end
+
+  @doc "The trigger of the start `key` (`nil` is the main one's), or `nil` when there is none."
+  @spec trigger(t(), String.t() | nil) :: Trigger.t() | nil
+  def trigger(definition, nil), do: trigger(definition, @main_key)
+  def trigger(%__MODULE__{triggers: triggers}, key), do: Enum.find(triggers, &(&1.key == key))
+
+  @doc """
+  The ids of the steps a run from the start `key` (`nil` is the main one's) may reach from its
+  entry, along every edge and every loop's way out: that start's line. Empty when there is no
+  such start.
+  """
+  @spec line(t(), String.t() | nil) :: MapSet.t(String.t())
+  def line(%__MODULE__{edges: edges} = definition, key) do
+    case start(definition, key) do
+      %Step{id: id} -> reach(pairs(edges), [id])
+      nil -> MapSet.new()
+    end
+  end
+
+  @doc """
+  Everything reached from the ids `from` along `pairs` (`{from, to}`), `from` included: the walk
+  `line/2`, a definition's reachability and `MishkaAutomation.Workflow.Draft.lines/1` share.
+  """
+  @spec reach([{String.t(), String.t()}], [String.t()]) :: MapSet.t(String.t())
+  def reach(pairs, from) do
+    next = Enum.group_by(pairs, &elem(&1, 0), &elem(&1, 1))
+    walk(from, next, MapSet.new(from))
+  end
+
+  defp pairs(edges) do
+    exhausted = for %{exhausted_to: to} = edge when is_binary(to) <- edges, do: {edge.from, to}
+    Enum.map(edges, &{&1.from, &1.to}) ++ exhausted
+  end
 
   @doc false
   def check(attrs) do
@@ -201,12 +260,16 @@ defmodule MishkaAutomation.Workflow.Definition do
     case build_parts(attrs) do
       {:ok, %{steps: steps, edges: edges} = parts} ->
         by_id = Map.new(steps, &{&1.id, &1})
+        triggers = entered(parts.triggers, steps)
+        entries = for %{entry: id} <- triggers, Map.has_key?(by_id, id), do: id
 
-        edges
-        |> check_edges(by_id)
-        |> walked(steps, edges)
+        graph = edges |> check_edges(by_id) |> walked(steps, edges, entries)
+
+        graph
+        |> Kernel.++(line_reads(graph, %{parts | triggers: triggers}, by_id))
+        |> Kernel.++(entry_errors(triggers, by_id))
         |> Kernel.++(paths)
-        |> checked(Map.merge(attrs, parts))
+        |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
 
       {:error, errors} ->
         {:error, errors ++ paths}
@@ -219,7 +282,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     built = [
       meta: part(attrs, :meta, __MODULE__.Meta),
       limits: part(attrs, :limits, __MODULE__.Limits),
-      trigger: Trigger.build(Map.get(attrs, :trigger)),
+      triggers: build_triggers(Map.get(attrs, :triggers)),
       steps: build_steps(Map.get(attrs, :steps)),
       edges: build_edges(Map.get(attrs, :edges) || []),
       groups: Draft.build_kept(Map.get(attrs, :groups), :groups),
@@ -233,10 +296,37 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   # A run is only walked along edges that are all sound.
-  defp walked(:ok, steps, edges),
-    do: Enum.flat_map([check_reachable(steps, edges), check_loops(steps, edges)], &found/1)
+  defp walked(:ok, steps, edges, entries),
+    do:
+      Enum.flat_map(
+        [check_reachable(steps, edges, entries), check_loops(steps, edges)],
+        &found/1
+      )
 
-  defp walked({:error, errors}, _steps, _edges), do: errors
+  defp walked({:error, errors}, _steps, _edges, _entries), do: errors
+
+  # The main start's key and entry, when left out: `"trigger"` and the first step.
+  defp entered([main | others], [first | _steps]),
+    do: [%{main | key: Trigger.main_key(), entry: main.entry || first.id} | others]
+
+  defp entry_errors(triggers, by_id) do
+    triggers
+    |> Enum.with_index(1)
+    |> Enum.flat_map(fn {trigger, n} -> found(entry_error(trigger, n, by_id)) end)
+  end
+
+  defp entry_error(%{entry: nil}, n, _by_id),
+    do: error(:triggers, gettext("Trigger %{n} has no step to start at.", n: n), trigger: n)
+
+  defp entry_error(%{entry: id}, n, by_id) when not is_map_key(by_id, id),
+    do:
+      error(
+        :triggers,
+        gettext("Trigger %{n} starts at %{id}, which is not a step.", n: n, id: id),
+        trigger: n
+      )
+
+  defp entry_error(_trigger, _n, _by_id), do: nil
 
   defp found({:error, errors}), do: errors
   defp found(_ok), do: []
@@ -270,6 +360,50 @@ defmodule MishkaAutomation.Workflow.Definition do
     {:error, wrapped}
   end
 
+  defp build_triggers(triggers) when is_list(triggers) and length(triggers) in 1..@max_triggers do
+    with {:ok, built} <- triggers |> Shapes.build_all(&Trigger.build/1) |> placed(:trigger) do
+      starts(built)
+    end
+  end
+
+  defp build_triggers(triggers) when is_list(triggers) and triggers != [],
+    do: error(:triggers, gettext("A workflow has at most %{max} triggers.", max: @max_triggers))
+
+  defp build_triggers(_triggers),
+    do: error(:triggers, gettext("A workflow needs at least one trigger."))
+
+  @doc """
+  The errors of the keys of a workflow's triggers, built or as stored, the main one first: its
+  key is `"trigger"` or left out, every other one has its own, and no two are the same. Each
+  carries the trigger's place (`:trigger`). `MishkaAutomation.Workflow.Draft` asks it too.
+  """
+  @spec key_errors([map()]) :: [map()]
+  def key_errors(triggers) when is_list(triggers) do
+    keyed =
+      triggers |> Enum.with_index(1) |> Enum.map(fn {raw, n} -> {Trigger.key(raw, n), n} end)
+
+    keys = for {key, _n} <- keyed, is_binary(key), do: key
+
+    Enum.flat_map(keyed, &found(key_error(&1))) ++
+      Enum.flat_map(Enum.uniq(keys -- Enum.uniq(keys)), &found(twice(&1)))
+  end
+
+  def key_errors(_triggers), do: []
+
+  defp key_error({nil, n}),
+    do: error(:triggers, gettext("Trigger %{n} has no key.", n: n), trigger: n)
+
+  defp key_error({key, 1}) when key != @main_key,
+    do:
+      error(:triggers, gettext("The first trigger's key is %{key}.", key: @main_key), trigger: 1)
+
+  defp key_error(_keyed), do: nil
+
+  defp twice(key),
+    do: error(:triggers, gettext("Two triggers have the key %{key}.", key: key))
+
+  defp starts(triggers), do: triggers |> key_errors() |> checked(triggers)
+
   defp build_steps(steps) when is_list(steps) and length(steps) in 1..@max_steps do
     with {:ok, built} <- steps |> Shapes.build_all(&build_step/1) |> placed(:step) do
       unique_ids(built)
@@ -289,7 +423,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   def build_step(raw) when is_map(raw) do
     with {:ok, step} <- Step.builder(raw),
          {:ok, module} <- step_type(step),
-         {:ok, settings} <- build_settings(module.__step_type__().settings, module, step) do
+         {:ok, settings} <- build_settings(Plugins.values(module).settings, module, step) do
       built = %{step | settings: settings}
       {:ok, built}
     end
@@ -305,10 +439,10 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
   @spec settings_ok?(String.t(), map() | nil) :: boolean()
   def settings_ok?(type, settings) do
-    case StepTypes.fetch(type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         step = %{id: nil, settings: settings}
-        match?({:ok, _built}, build_settings(module.__step_type__().settings, module, step))
+        match?({:ok, _built}, build_settings(Plugins.values(module).settings, module, step))
 
       :error ->
         true
@@ -316,7 +450,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp step_type(step) do
-    case StepTypes.fetch(step.type) do
+    case Plugins.fetch(:step_types, step.type) do
       {:ok, module} ->
         {:ok, module}
 
@@ -462,20 +596,12 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp edge_error(n, message), do: error(:edges, message, edge: n)
 
   defp outcomes(step) do
-    {:ok, module} = StepTypes.fetch(step.type)
-    module.__step_type__().outcomes ++ ["error"]
+    {:ok, module} = Plugins.fetch(:step_types, step.type)
+    Plugins.values(module).outcomes ++ ["error"]
   end
 
-  defp check_reachable([first | _] = steps, edges) do
-    exhausted = for %{exhausted_to: to} = edge when is_binary(to) <- edges, do: {edge.from, to}
-
-    next =
-      edges
-      |> Enum.map(&{&1.from, &1.to})
-      |> Kernel.++(exhausted)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-
-    reached = walk([first.id], next, MapSet.new([first.id]))
+  defp check_reachable(steps, edges, entries) do
+    reached = edges |> pairs() |> reach(entries)
 
     steps
     |> Enum.reject(&MapSet.member?(reached, &1.id))
@@ -540,10 +666,66 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp free(ready, to, 0), do: ready ++ [to]
   defp free(ready, _to, _left), do: ready
 
+  # For each start, a step its line reaches reads no step its line never reaches; judged once the
+  # graph is sound.
+  defp line_reads([], %{steps: steps, edges: edges} = parts, by_id) do
+    pairs = pairs(edges)
+    named = parts.triggers |> Draft.start_names(parts.groups) |> Map.new()
+
+    for %{entry: entry, key: key} <- parts.triggers,
+        is_map_key(by_id, entry),
+        line = reach(pairs, [entry]),
+        %{id: id} = step <- steps,
+        MapSet.member?(line, id),
+        read <- step |> Shapes.to_data() |> reads() |> read_steps(),
+        is_map_key(by_id, read),
+        not MapSet.member?(line, read),
+        found <- found(line_read(step, by_id[read], named[key])),
+        uniq: true,
+        do: found
+  end
+
+  defp line_reads(_errors, _parts, _by_id), do: []
+
+  defp line_read(step, read, start) do
+    message =
+      gettext("%{step} reads %{read}, but runs from %{start} never pass %{read}.",
+        step: step.name || step.id,
+        read: read.name || read.id,
+        start: start
+      )
+
+    error(:steps, message, step: step.id, rule: "line_read")
+  end
+
+  defp read_steps(reads),
+    do: for({"steps." <> rest, _at} <- reads, do: hd(String.split(rest, ".")))
+
+  # The dotted paths a step (as data) reads: each rule of a Choose a path step, with its place
+  # from 1, and the list of a for-each step.
+  defp reads(%{"type" => "condition", "settings" => %{"rules" => [_ | _] = rules}}) do
+    for {%{"path" => path}, at} <- Enum.with_index(rules, 1), read <- dotted(path, at), do: read
+  end
+
+  defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
+  defp reads(_step), do: []
+
+  defp dotted(path, at) when is_binary(path) do
+    path = String.trim(path)
+
+    case dotted?(path) do
+      true -> [{path, at}]
+      false -> []
+    end
+  end
+
+  defp dotted(_path, _at), do: []
+
   @doc """
   One error for each rule of a Choose a path step in `steps` (as given, built or not) whose path
-  reads nothing a run holds: a root other than `input` or `steps`, or a step id that is not one of
-  `steps`. Each carries the step's id (`:step`), `rule: "rule_path"` and the rule's place from 1
+  reads nothing a run holds: a root other than `input`, `steps` or `trigger`, a step id that is
+  not one of `steps`, or a part of `trigger` other than `start` (the key of the start the run
+  began at) and `type` (its trigger's type). Each carries the step's id (`:step`), `rule: "rule_path"` and the rule's place from 1
   (`:rule_at`). A rule is judged whether or not the other steps build, so a step not set up yet
   never hides a bad path; a path that is not written as dotted words is left to the step's own
   settings. `MishkaAutomation.Workflow.Draft.definition/2` reads it for a draft that does not
@@ -554,11 +736,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     data = steps |> Enum.filter(&is_map/1) |> Enum.map(&Shapes.to_data/1)
     ids = MapSet.new(data, & &1["id"])
 
-    for %{"type" => "condition", "settings" => %{"rules" => [_ | _] = rules}} = step <- data,
-        {%{"path" => path}, at} <- Enum.with_index(rules, 1),
-        is_binary(path),
-        path = String.trim(path),
-        dotted?(path),
+    for %{"type" => "condition"} = step <- data,
+        {path, at} <- reads(step),
         found <- found(path_error(String.split(path, "."), path, ids)) do
       Map.merge(found, %{step: step["id"], rule: "rule_path", rule_at: at})
     end
@@ -569,6 +748,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp dotted?(path), do: Regex.match?(~r/^[a-z0-9_]+(\.[a-z0-9_]+)*$/, path)
 
   defp path_error(["input" | _], _path, _ids), do: nil
+  defp path_error(["trigger", part], _path, _ids) when part in ["start", "type"], do: nil
 
   defp path_error(["steps", id | _], _path, ids) do
     case MapSet.member?(ids, id) do
@@ -580,7 +760,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp path_error(_parts, path, _ids) do
     message =
       gettext(
-        "A rule reads %{path}; a path starts with input, which holds what the trigger brought, or steps.",
+        "A rule reads %{path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
         path: path
       )
 
@@ -600,9 +780,9 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."
-  @spec step_type_info(Step.t()) :: StepType.info()
+  @spec step_type_info(Step.t()) :: StepType.t()
   def step_type_info(%{type: type}) do
-    {:ok, module} = StepTypes.fetch(type)
-    StepType.info(module)
+    {:ok, module} = Plugins.fetch(:step_types, type)
+    module.info()
   end
 end

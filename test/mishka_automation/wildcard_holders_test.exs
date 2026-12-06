@@ -8,7 +8,7 @@ defmodule MishkaAutomation.WildcardHoldersTest do
   holding all of Automation still answers cards and reads signals, and someone holding another
   area is not asked to answer.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 

@@ -57,7 +57,12 @@ line, `use MishkaCmsCore.Test.PagePartsCase, plugin: …, page: …, kind: …`.
 | `automation.step_type` | `:tab`, `:header_action`, `:fact` |
 | `automation.settings` | `:section` |
 
-One workflow's own parts are registered by `MishkaAutomation.Plugins.WorkflowPage`: tabs
+Each key is a function of `MishkaAutomation.Events` (`workflow_page/0`, `runs_page/0`, ...): code
+reads it from there, never spells it. A page's own forms and reads that no other page uses sit in
+its area's `__page/` folder (`step_type/__page/` as `MishkaAutomation.StepType.Page.*`,
+`template/__page/`, `workflow/__page/`), and its hooks in `lib/mishka_automation/hooks/`.
+
+One workflow's own parts are registered by `MishkaAutomation.Hooks.WorkflowPage`: tabs
 `overview` 10, `runs` 20, `versions` 30, `trust` 50, `settings` 60 (40 is the Triggers tab's), and
 "More actions" `duplicate` 10 and `archive` 90 (20 to 80 are free, e.g. "Save as a template"). A
 tab is a LiveComponent given `record` and `context`; it reads its blocks with `assign_async` and
@@ -80,18 +85,18 @@ One workflow's step drawer, One run's step record): `MishkaAutomationWeb.Routes.
 or the component `<MishkaAutomationWeb.StepType.Parts.type_link key={step.type} />` (its label in
 `inner_block`, the key when empty). Add `?tab=form|used|hooks` with
 `RecordPage.tab_path(Routes.step_type_path(key), %{}, "form")`. Any key opens: one no plugin brings
-is a missing step type, never an error. The page reads `MishkaAutomation.StepType.Record.of/2`; a
-step type off on a site is `MishkaAutomation.StepTypeSwitch` (`StepTypes.usable/1` for a library,
-`StepTypes.off_keys/1` for a check).
+is a missing step type, never an error. The page reads `MishkaAutomation.StepType.Page.Record.of/2`; a
+step type off on a site is `MishkaAutomation.StepTypeSwitch` (`StepType.usable/1` for a library,
+`StepType.off_keys/1` for a check).
 
 ## The table of runs
 
-The Runs page (#29) and One workflow's Runs tab (#56) draw one table, `MishkaAutomationWeb.Runs.Table`:
+The Runs page (#29) and One workflow's Runs tab (#56) draw one table, `MishkaAutomationWeb.Run.Table`:
 `parts(page, context)` once on mount (`"automation.runs"` or `"automation.workflow.runs"`), the address
-through `UrlNames` with `Runs.Table.names/0` and `Runs.Table.params/2` (`workflow` keeps it to one
-workflow), and `<Runs.Table.table id= current_user= url_state= parts=>` with the page's filter row in
+through `UrlNames` with `Run.Table.names/0` and `Run.Table.params/2` (`workflow` keeps it to one
+workflow), and `<Run.Table.table id= current_user= url_state= parts=>` with the page's filter row in
 `:filters` and the heading's line in `:head`. The page answers `"clear"` and `"runs_row_action"`
-(`Runs.Table.handle_row_action/3`). A plugin's filter is drawn in the filter row and filters the read
+(`Run.Table.handle_row_action/3`). A plugin's filter is drawn in the filter row and filters the read
 on `automation:runs:filters`. A file a page hands the browser is the core's
 `MishkaCmsCoreWeb.DownloadController.route/4` in `routes(:admin)`: the record read under its
 resource's own policy as the signed-in user, its file from a `{module, :file}` function
@@ -106,17 +111,17 @@ its step record's tabs as `automation.run` `:tab` parts, and every live burst re
 
 A template is a plugin (`MishkaAutomation.Template`, kind `:templates` of `MishkaAutomation.Plugins`,
 event `automation:templates`) or a row a person saved (`MishkaAutomation.SavedTemplate`). The
-Templates page reads both through one function, `MishkaAutomation.Templates.list/1`, as
-`MishkaAutomation.Templates.Entry` (a gervaz table lists only rows of one resource, and the
+Templates page reads both through one function, `MishkaAutomation.Template.list/1`, as
+`MishkaAutomation.Template.Page.Entry` (a gervaz table lists only rows of one resource, and the
 plugins' templates are not rows). A template's questions are its guarded_struct, drawn as one gervaz
-`:key_map` form (`MishkaAutomation.Templates.AnswersForm`) the way a step's settings are; shared
-questions (who approves) live in `MishkaAutomation.Templates.Questions`. A template never holds a
+`:key_map` form (`MishkaAutomation.Template.Page.AnswersForm`) the way a step's settings are; shared
+questions (who approves) live in `MishkaAutomation.Template.Questions`. A template never holds a
 secret: a step names a connection, and `needs/0` lists it so the page asks to connect it.
 
 The setup panel (`MishkaAutomationWeb.Template.Setup`) is one LiveComponent; the page hands it its
 forms' messages and its try's run topics, and puts its step in the address. Its try is a real
 sandbox run, so the draft is made first as a try (`template_try`) and kept by "Create the workflow"
-(`MishkaAutomation.Templates.Try`); a try left for another card is dropped with its runs. Another
+(`MishkaAutomation.Template.Page.Try`); a try left for another card is dropped with its runs. Another
 extension adds a block to a step of the panel with a `:setup_step` part whose `area` is `pick`,
 `connect`, `fill` or `try`, given the chosen `Entry` as `record`.
 
@@ -160,7 +165,7 @@ it); Copy is `LivePage.copy/1`.
 
 ## What is AI-only is hidden
 
-`MishkaAutomation.Features.on?(:spend | :evals | :checks | :chat | :assistant | :knowledge)`, all
+`MishkaAutomation.Settings.Features.on?(:spend | :evals | :checks | :chat | :assistant | :knowledge)`, all
 off: a hidden part has no markup, no tab, no column and no dead link.
 
 ## Generic pieces in mishka_cms_core (hard rule 3)

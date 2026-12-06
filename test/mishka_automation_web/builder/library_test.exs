@@ -26,9 +26,19 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
   test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
     triggers = Enum.filter(Library.steps(%{}), &(&1.section == "triggers"))
 
-    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1.trigger) == []
+    assert ~w(schedule webhook event chat) -- Enum.map(triggers, & &1[:trigger]) == []
     assert Enum.all?(triggers, &(&1.pick == false and not Map.has_key?(&1, :type)))
-    assert %{label: "Schedule"} = Enum.find(triggers, &(&1.trigger == "schedule"))
+    assert %{label: "Schedule"} = Enum.find(triggers, &(&1[:trigger] == "schedule"))
+    assert %{key: "trigger.start", label: "Add another start"} = List.last(triggers)
+  end
+
+  test "a card names its retries only when the step sets them itself" do
+    step = %{"type" => "delay", "settings" => %{"seconds" => 60}}
+
+    assert Library.line(step) == "delay"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 3})) == "delay · 2 retries"
+    assert Library.line(put_in(step, ["retry"], %{"max_attempts" => 1})) == "delay"
+    assert Library.line(%{step | "settings" => %{}}) =~ "not set up yet"
   end
 
   test "the steps a group's rules make are not offered" do
@@ -48,18 +58,16 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
   test "the families are plugins, the core's five first" do
     assert ~w(triggers ai logic actions people) ==
-             :step_families |> Plugins.core() |> Enum.map(& &1.key())
+             :step_families |> Plugins.core() |> Enum.map(&Plugins.key(&1))
   end
 
-  test "a step's dot follows the run drawn over it, and is grey when the run is hidden" do
+  test "a step's dot follows the run drawn over it, and is gone when the run is hidden" do
     node = %{id: "fetch", label: "Fetch", line: "http", icon: "globe", tone: "action"}
-    shown = %{shown?: true, steps: %{"fetch" => :running}}
+    shown = %{shown?: true, run: %{id: "run"}, steps: %{"fetch" => :running}}
 
-    html = render(node, shown)
-    assert html =~ ~s(data-state="running")
-
-    hidden = render(node, %{shown | shown?: false})
-    assert hidden =~ ~s(data-state="not_reached")
+    assert render(node, shown) =~ ~s(data-state="running")
+    assert render(%{node | id: "later"}, shown) =~ ~s(data-state="not_reached")
+    refute render(node, %{shown | shown?: false}) =~ "data-state"
   end
 
   test "a group's grip is drawn only on a group that can be dragged: one on the canvas" do

@@ -8,26 +8,25 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   version that holds it is refused, its live versions keep running, and the other sites are not
   touched. Turning it on again lets it be published, and keeps who turned it off and why.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
+  alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Resources.Changes.StepTypeSwitched
-  alias MishkaAutomation.{StepTypes, StepTypeSwitch}
+  alias MishkaAutomation.{StepType, StepTypeSwitch}
   alias MishkaAutomationWeb.Builder.Library
 
   setup do
     site = create_site!()
     other = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
     %{site: site, other: other, admin: admin, project: project}
   end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
 
   defp draft(name) do
     %{
       "meta" => %{"name" => name},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -43,7 +42,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
 
   defp workflow!(ctx, name \\ "Ops"),
     do:
-      MishkaAutomation.create_workflow!(
+      create_workflow!(
         %{project_id: ctx.project.id, draft: draft(name)},
         opts(ctx)
       )
@@ -51,7 +50,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
   test "off on one site: hidden from its library, a new version refused, a live one kept", ctx do
     live = ctx |> workflow!("Live one") |> MishkaAutomation.publish_workflow!(opts(ctx))
     fresh = workflow!(ctx, "Fresh one")
-    ref = :telemetry_test.attach_event_handlers(self(), [StepTypeSwitched.event()])
+    ref = watch_telemetry([StepTypeSwitched.event()])
 
     switch = MishkaAutomation.turn_step_type_off!("delay", "No waiting here", opts(ctx))
 
@@ -59,11 +58,11 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
     assert switch.off_by_id == ctx.admin.id
     assert_receive {_event, ^ref, _measurements, %{key: "delay", off: true}}
 
-    assert StepTypes.off_keys(ctx.site.id) == ["delay"]
-    assert StepTypes.off_keys(ctx.other.id) == []
-    refute "delay" in keys(StepTypes.usable(ctx.site.id))
-    assert "delay" in keys(StepTypes.usable(ctx.other.id))
-    assert "delay" in keys(StepTypes.all())
+    assert StepType.off_keys(ctx.site.id) == ["delay"]
+    assert StepType.off_keys(ctx.other.id) == []
+    refute "delay" in keys(StepType.usable(ctx.site.id))
+    assert "delay" in keys(StepType.usable(ctx.other.id))
+    assert "delay" in keys(Plugins.all(:step_types))
 
     refute "delay" in library(%{site_id: ctx.site.id})
     refute "delay" in library(%{site_id: nil, id: fresh.id})
@@ -86,7 +85,7 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
 
     assert %StepTypeSwitch{off: false, reason: "For a while"} = on
     assert on.off_by_id == ctx.admin.id
-    assert StepTypes.off_keys(ctx.site.id) == []
+    assert StepType.off_keys(ctx.site.id) == []
     assert {:ok, published} = MishkaAutomation.publish_workflow(fresh, opts(ctx))
     assert published.live_version_id
   end
@@ -112,10 +111,10 @@ defmodule MishkaAutomation.StepTypeSwitchTest do
                tenant: ctx.site.id
              )
 
-    assert StepTypes.off_keys(ctx.other.id) == []
-    assert StepTypes.off_keys(ctx.site.id) == []
+    assert StepType.off_keys(ctx.other.id) == []
+    assert StepType.off_keys(ctx.site.id) == []
   end
 
-  defp keys(modules), do: Enum.map(modules, & &1.__step_type__().key)
+  defp keys(modules), do: Enum.map(modules, &Plugins.values(&1).key)
   defp library(ctx), do: ctx |> Library.steps() |> Enum.map(& &1[:type])
 end

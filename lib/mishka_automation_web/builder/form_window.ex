@@ -91,13 +91,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   @doc """
   What the form `form` starts with, read from the draft (`graph`): the subject, its name, the
-  group it is in, and the groups and steps to choose from. The trigger is not a step: what it
-  started the run with is the run's `input`, the path a rule reads it by.
+  group it is in, and the groups and steps to choose from. A trigger is not a step: what it
+  started the run with is the run's `input`, the path a rule reads it by, offered once.
   """
   @spec defaults(atom(), Graph.t(), String.t() | nil) :: map()
   def defaults(form, graph, subject) do
     groups = for container <- graph.containers, do: {container.label, container.id}
-    steps = Enum.map(graph.nodes, &value_of/1)
+    steps = graph.nodes |> Enum.map(&value_of/1) |> Enum.uniq_by(&elem(&1, 1))
 
     item = subject && Graph.get(graph, subject)
     home = home(item, graph)
@@ -326,6 +326,96 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.AddLoop do
 
   @impl true
   def render(assigns), do: FormWindow.render(assigns)
+end
+
+defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
+  @moduledoc """
+  The window the Step tab of a start opens before it removes a start other lines meet into
+  (`MishkaAutomationWeb.Builder.StepRail`): it names the start and each line that loses its way in
+  (`lines`, `MishkaAutomationWeb.Builder.TriggerPart.meeting/2`), and says that the steps only it
+  reached stay, unreached, as the Audit shows. "Remove the start" and "Keep it" go to the rail
+  that opened it (`rail`, `{module, id}`), which removes the start as one undo step or closes it.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Components
+  alias Phoenix.LiveView.JS
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :rail_id, "#" <> elem(assigns.rail, 1))
+
+    ~H"""
+    <div
+      id={@id}
+      data-testid="builder-remove-start"
+      class="fixed inset-0 z-[90] flex items-center justify-center bg-[#17161a]/[.42] px-6 py-8 max-[560px]:p-0"
+      phx-window-keydown={JS.push("close_form", target: @rail_id)}
+      phx-key="Escape"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={@id <> "-title"}
+        class="w-full max-w-[520px] rounded-[20px] bg-white shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:rounded-none"
+      >
+        <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#fbeef1] text-[#a23a52]">
+            <Components.glyph name="trash" size={19} />
+          </span>
+          <div class="min-w-0 flex-1">
+            <h2
+              id={@id <> "-title"}
+              class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]"
+            >
+              {gettext(~s(Remove the start "%{start}"?), start: @start)}
+            </h2>
+            <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
+              {ngettext(
+                "This line meets into its line and loses its way in:",
+                "These lines meet into its line and lose their way in:",
+                length(@lines)
+              )}
+            </p>
+          </div>
+        </div>
+        <ul class="m-0 flex list-none flex-col gap-1.5 px-6 pb-3">
+          <li
+            :for={line <- @lines}
+            data-testid="builder-remove-start-line"
+            class="rounded-[11px] border border-[#f0d5dc] bg-[#fbeef1] px-3 py-2 text-[12.5px] font-semibold text-[#7a3a48]"
+          >
+            {line}
+          </li>
+        </ul>
+        <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext(
+            "The steps only this start reaches stay in the draft, unreached, and the Checks tab names them. Press ⌘Z to bring the start back."
+          )}
+        </p>
+        <div class="flex flex-wrap items-center justify-end gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
+          <button
+            type="button"
+            data-testid="builder-remove-start-keep"
+            phx-click={JS.push("close_form", target: @rail_id)}
+            class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+          >
+            {gettext("Keep it")}
+          </button>
+          <button
+            type="button"
+            data-testid="builder-remove-start-confirm"
+            phx-click={JS.push("confirm_remove_start", target: @rail_id)}
+            class="h-10 rounded-[11px] bg-[#a23a52] px-[18px] text-[13px] font-bold text-white hover:opacity-95"
+          >
+            {gettext("Remove the start")}
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
 end
 
 defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do

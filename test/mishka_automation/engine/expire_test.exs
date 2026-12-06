@@ -10,18 +10,9 @@ defmodule MishkaAutomation.Engine.ExpireTest do
   scheduler's next look.
   """
 
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Engine, only: [drain: 0]
-
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Expire"}, actor: admin, tenant: site.id)
-    %{site: site, admin: admin, project: project}
-  end
-
-  defp opts(ctx), do: [actor: ctx.admin, tenant: ctx.site.id]
+  setup :automation_site
 
   defp engine(ctx),
     do: [tenant: ctx.site.id, context: %{private: %{ash_oban?: true}}, authorize?: false]
@@ -38,17 +29,16 @@ defmodule MishkaAutomation.Engine.ExpireTest do
   defp run!(ctx, groups, steps, input) do
     draft = %{
       "meta" => %{"name" => "Expire"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => groups,
       "steps" => steps
     }
 
     workflow =
       %{project_id: ctx.project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(opts(ctx))
-      |> MishkaAutomation.publish_workflow!(opts(ctx))
+      |> published_workflow!(opts(ctx))
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
@@ -60,7 +50,7 @@ defmodule MishkaAutomation.Engine.ExpireTest do
     do: wait |> Ash.Changeset.for_update(:expire, %{}, engine(ctx)) |> Ash.update()
 
   defp attach,
-    do: :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_wait, :skipped]])
+    do: watch_telemetry([[:mishka_cms, :automation_wait, :skipped]])
 
   test "a for-each's delay whose branch the gate skipped closes quietly when its time comes",
        ctx do

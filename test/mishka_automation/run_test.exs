@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.RunTest do
-  use MishkaAutomation.DataCase, async: false
+  use MishkaAutomation.Test.Case, async: false
 
   @workflow "admin:dashboard:automation:workflow"
 
   @draft %{
     "meta" => %{"name" => "Digest"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "inputs" => %{
       "fields" => [
         %{"name" => "topic", "type" => "string", "label" => "Topic", "required" => true}
@@ -34,11 +34,9 @@ defmodule MishkaAutomation.RunTest do
     "groups" => [%{"key" => "main", "name" => "Main"}]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Content"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     people =
       for role <- [:viewer, :runner, :publisher], into: %{} do
         user = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -52,23 +50,21 @@ defmodule MishkaAutomation.RunTest do
       end
 
     draft =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
     live =
-      MishkaAutomation.create_workflow!(%{project_id: project.id, draft: @draft},
+      create_workflow!(%{project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
 
     live = MishkaAutomation.publish_workflow!(live, actor: admin, tenant: site.id)
 
-    %{site: site, admin: admin, people: people, draft: draft, live: live}
+    %{people: people, draft: draft, live: live}
   end
-
-  defp opts(ctx, actor), do: [actor: actor, tenant: ctx.site.id]
 
   defp start(ctx, workflow, params, actor),
     do: MishkaAutomation.start_run(Map.put(params, :workflow_id, workflow.id), opts(ctx, actor))
@@ -137,6 +133,28 @@ defmodule MishkaAutomation.RunTest do
     assert cancelled.finished_at
     assert cancelled.stopped_by_id == ctx.people.publisher.id
     assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.publisher))
+  end
+
+  test "another site's Automation admin reads none of this site's runs, by any read", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    other = create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    assert {:error, _not_found} =
+             Ash.get(MishkaAutomation.Run, run.id, action: :read_any, actor: stranger)
+
+    assert {:ok, []} = Ash.read(MishkaAutomation.Run, action: :read_any, actor: stranger)
+  end
+
+  test "moving a run's time limit for waiting is the engine's, never a person's", ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+
+    for person <- [ctx.admin, ctx.people.publisher] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               run
+               |> Ash.Changeset.for_update(:spare_waiting, %{seconds: 3600}, opts(ctx, person))
+               |> Ash.update()
+    end
   end
 
   test "someone outside the project sees no run", ctx do

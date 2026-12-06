@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     |> String.reverse()
   end
 
-  @doc "The state word of a shown state (`:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
+  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
   @spec state(atom()) :: String.t()
   def state(shown_state), do: Design.run_state(shown_state).label
 
@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   def progress(_run), do: ""
 
+  defp at(:held, _step), do: gettext("waits its turn")
   defp at(:wait, step), do: gettext("waits at \"%{step}\"", step: step)
   defp at(:timer, step), do: gettext("waits at \"%{step}\" until its time", step: step)
   defp at(:stopped, step), do: gettext("stopped at \"%{step}\"", step: step)

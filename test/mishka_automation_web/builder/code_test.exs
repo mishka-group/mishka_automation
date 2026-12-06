@@ -7,15 +7,15 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   The workflow builder's Code view: the draft as JSON, read back through the workflow's guarded
   shape, with each finding on its line and its part.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Templates.{CallAfterApproval, CheckAddresses, WatchSite}
+  alias MishkaAutomation.Template.{CallAfterApproval, CheckAddresses, WatchSite}
   alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaCmsBuilder.Graph
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [
       %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
       %{"key" => "decide", "name" => "Decide", "x" => 400, "y" => 40}
@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   test "the code read back is the same draft, for the sample and every template" do
     drafts =
       for template <- [WatchSite, CallAfterApproval, CheckAddresses] do
-        {:ok, answers} = template.settings() |> then(&(&1 && &1.builder(%{}))) |> answers()
+        {:ok, answers} = template.info().settings |> then(&(&1 && &1.builder(%{}))) |> answers()
         template.draft(answers)
       end
 
@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
              Code.from_code(text, document, %{})
 
     assert message =~ "Pipe 3"
-    assert message =~ "from 1 to #{MishkaAutomation.Defaults.loop_ceiling()}"
+    assert message =~ "from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
   end
 
   test "a loop's cap outside its range says the range in a sentence" do
@@ -223,7 +223,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                )
 
       assert message =~
-               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Defaults.loop_ceiling()} times."
+               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()} times."
 
       refute message =~ "max_visits field"
     end
@@ -319,6 +319,40 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       assert {:ok,
               [%{"kind" => "set_edge", "item" => %{"max_visits" => 3, "label" => "Redo, max 3"}}]} =
                Code.from_part_code({:edge, loop}, changed, document, %{})
+    end
+
+    test "each trigger node's code is its own start in triggers, its key and group kept" do
+      first = @draft["groups"] |> hd() |> Map.fetch!("key")
+
+      draft =
+        Map.put(@draft, "triggers", [
+          %{"type" => "manual"},
+          %{"type" => "manual", "key" => "trigger_2", "group" => first}
+        ])
+
+      document = document(draft)
+
+      assert {:ok, main} = Code.part_code({:node, "trigger"}, document, %{})
+      assert Jason.decode!(main) == %{"type" => "manual"}
+
+      assert {:ok, text} = Code.part_code({:node, "trigger_2"}, document, %{})
+      assert %{"key" => "trigger_2", "group" => ^first} = Jason.decode!(text)
+
+      changed =
+        text
+        |> Jason.decode!()
+        |> Map.merge(%{"type" => "signal", "settings" => %{"name" => "refund"}})
+        |> Jason.encode!()
+
+      assert {:ok, [%{"kind" => "set_data", "id" => "trigger_2", "path" => ["trigger"]}]} =
+               Code.from_part_code({:node, "trigger_2"}, changed, document, %{})
+
+      moved = text |> Jason.decode!() |> Map.put("group", "elsewhere") |> Jason.encode!()
+
+      assert {:error, [%{message: message}]} =
+               Code.from_part_code({:node, "trigger_2"}, moved, document, %{})
+
+      assert message =~ "group"
     end
 
     test "a part that is not there has no code" do

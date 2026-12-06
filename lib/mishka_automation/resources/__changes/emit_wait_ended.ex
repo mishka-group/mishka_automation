@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   @moduledoc """
-  Emits `:wait_ended` (`MishkaAutomation.Signals`) once a `MishkaAutomation.Wait` of a run has
+  Emits `:wait_ended` (`MishkaAutomation.Engine.Signals`) once a `MishkaAutomation.Wait` of a run has
   ended, or `:branch_wait_ended` for a wait opened inside a branch, with
   what the waiting step is handed: the person's answer as they gave it (`%{"answer" => "approved"}`
   to an approval, `%{"answer" => %{…the form…}}` to a question), `%{}` after a timer,
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Signals
+  alias MishkaAutomation.Engine.Signals
 
   @impl true
   def change(changeset, _opts, _context) do

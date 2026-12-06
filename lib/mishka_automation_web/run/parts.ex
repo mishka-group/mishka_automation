@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     * the step lane and a step's state pill are the core's `MishkaCmsCoreWeb.Live.Admin.Stepper`
       (#57's eight states), drawn from `MishkaAutomationWeb.Run.Page.lane/1`;
     * `record_head/1`, the head of the step record;
-    * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Plugins.RunPage`
+    * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Hooks.RunPage`
       registers them as `automation.run` `:tab` parts);
     * `steps_table/1`, "What each step did", one line per attempt;
     * `facts/1` and `journal/1`, the right column.
@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
             icon="edit"
-            navigate={
+            href={
               MishkaAutomationWeb.Routes.builder_path(@run.workflow_id,
                 step: @at.id,
                 group: @at.group
@@ -213,6 +213,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
           </li>
           <li :for={line <- @made} class="text-[12.5px] font-semibold">✓ {line.text}</li>
         </ul>
+      </.panel_box>
+
+      <.panel_box :if={@kind == :held} tone={:mute} icon="clock">
+        <:title>{gettext("Waits its turn")}</:title>
+        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-held-text">
+          {gettext(
+            "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
+          )}
+        </p>
       </.panel_box>
 
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
@@ -372,7 +381,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <Components.action_button
           :if={@builder}
           icon="edit"
-          navigate={@builder}
+          href={@builder}
           data-testid="run-change-step"
         >
           {gettext("Change this step in the builder")}

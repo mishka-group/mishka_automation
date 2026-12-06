@@ -21,7 +21,7 @@ for it; the owner chose checkpoints.
 2. **Modes, join rules, failure rules and fallbacks are plugins.** Each is a behaviour with a
    registry: the core list first, then a mishka_installer event (`automation:group_modes`,
    `automation:join_rules`, `automation:failure_rules`, `automation:fallbacks`); the first key
-   wins. Defaults and ceilings come from one module, `MishkaAutomation.Defaults`, which reads the
+   wins. Defaults and ceilings come from one module, `MishkaAutomation.Settings.Defaults`, which reads the
    app config and the `automation:limits` event. Another extension builds, checks, runs and draws
    a workflow through the same public calls the builder uses.
 3. **The gate stores rule keys, not an enum.** Join and failure rules run inside the gate's

@@ -5,28 +5,33 @@
 defmodule MishkaAutomation.StepType do
   @moduledoc """
   A kind of step a workflow can use: one Jido 3 Action plus the guarded_struct shape of its
-  settings (ADR 0004). The core ships the basic ones (`MishkaAutomation.StepTypes.Core`); an
-  extension adds its own on the `"automation:step_types"` event (`MishkaAutomation.StepTypes`).
+  settings (ADR 0004), declared as a guarded_struct contract like every plugin kind
+  (`GuardedStruct.Contract`). The core ships the basic ones; an extension adds its own on the
+  `"automation:step_types"` event (`MishkaAutomation.Plugins`, kind `:step_types`).
 
-      defmodule MyExtension.StepTypes.Ping do
+      defmodule MyExtension.StepType.Ping do
         use MishkaAutomation.StepType,
           key: "my_extension.ping",
+          label: "Ping a server",
+          summary: "Sends one request and reports how long it took.",
           kind: :tool,
           effect: :outside,
           outcomes: ["ok"],
-          settings: MyExtension.StepTypes.Ping.Settings
-
-        @impl MishkaAutomation.StepType
-        def label, do: gettext("Ping a server")
-
-        @impl MishkaAutomation.StepType
-        def summary, do: gettext("Sends one request and reports how long it took.")
+          settings: MyExtension.StepType.Ping.Settings
 
         @impl Jido.Action
         def run(%{settings: settings}, context), do: …
       end
 
+  The `use` line also makes the module a `Jido.Action` (named `automation_<key>`) and brings
+  `gettext/1` for its run's sentences. Its values are checked when it compiles, a bad one is a
+  `CompileError` at the `use` line, and `info/0` returns them with `label` and `summary` translated.
+
   ## The options
+
+    * `:label`: the name the Builder shows.
+    * `:summary`: one sentence on what a step of this type does. (Not `description/0`:
+      `Jido.Action` defines that one, for the Action.)
 
     * `:key`: the name a workflow stores, unique among every step type, such as `"http"` or
       `"my_extension.ping"`. An extension's keys start with its own name and a dot.
@@ -43,7 +48,7 @@ defmodule MishkaAutomation.StepType do
     * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
       for-each one branch per item, never in the chunk lane. `false` when not given.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
-      card before it is a Public change (`MishkaAutomation.CardClasses`). `false` when not given.
+      card before it is a Public change (`MishkaAutomation.CardClass`). `false` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -62,7 +67,7 @@ defmodule MishkaAutomation.StepType do
       card on the Decisions page shows (#30), each optional: `title`, `subject`, `body`, `chips`
       (short words from the thing it asks about), `look` (`%{label:, title:, text:}` or
       `code:`, the exact thing the run will use), `next` (`[%{text:, effect:}]`, else read from
-      the steps after it), `why` and `card_class` (a key of `MishkaAutomation.CardClasses`).
+      the steps after it), `why` and `card_class` (a key of a `MishkaAutomation.CardClass`).
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
@@ -71,219 +76,184 @@ defmodule MishkaAutomation.StepType do
   answered in time.
   """
 
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  require Ash.Query
+  alias MishkaAutomation.Plugins
+
   @typedoc "The design's step kinds."
   @type kind :: :auto | :ai | :tool | :check | :human | :agent | :branch
 
   @typedoc "What a run of the step may change."
   @type effect :: :none | :undoable | :outside | :permanent
 
-  @typedoc "What `info/1` says about a step type."
-  @type info :: %{
-          key: String.t(),
-          kind: kind(),
-          effect: effect(),
-          outcomes: [String.t()],
-          failures: [String.t()],
-          waits: boolean(),
-          publishes: boolean(),
-          settings: module() | nil,
-          module: module(),
-          label: String.t(),
-          summary: String.t()
-        }
+  guardedstruct using: {__MODULE__, :jido_action}, main_validator: {__MODULE__, :check} do
+    field :kind, atom(),
+      enforce: true,
+      derives: "validate(enum=Atom[auto::ai::tool::check::human::agent::branch])",
+      doc: "Where it sits in the design's step kinds (`MishkaAutomationWeb.Design.step_kind/1`)."
 
-  @kinds [:auto, :ai, :tool, :check, :human, :agent, :branch]
-  @outcomes_error "step type outcomes must be names other than \"error\""
-  @key_format ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
-  @effects [:none, :undoable, :outside, :permanent]
+    field :effect, atom(),
+      enforce: true,
+      derives: "validate(enum=Atom[none::undoable::outside::permanent])",
+      doc: "What a run of it may change, which the autonomy level reads."
 
-  @doc "The name the Builder shows."
-  @callback label() :: String.t()
+    field :outcomes, list(String.t()),
+      enforce: true,
+      derives: "validate(list, not_empty)",
+      doc: ~s(The names its edges may follow; "error" is always possible and never listed.)
 
-  @doc """
-  One sentence on what a step of this type does. (Not `description/0`: `Jido.Action` defines that
-  one, for the Action.)
-  """
-  @callback summary() :: String.t()
+    field :failures, list(String.t()),
+      default: [],
+      derives: "validate(list)",
+      doc: "The outcomes that mean it did not go well."
 
-  @doc """
-  Rules on the built settings that the shape alone cannot say, such as "a question needs a form"
-  when two step types share one settings module. The Definition reports the error on the step.
-  """
-  @callback check_settings(settings :: struct()) :: :ok | {:error, String.t()}
+    field :waits, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a run of it may wait (for a person, a timer)."
 
-  @doc """
-  The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives them
-  (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a choice
-  from installed plugins or from the site's rows (its connections), or settings the compiler fills
-  that a person does not set. `context` holds the workflow's `:site_id` and the person's `:actor`.
-  """
-  @callback setup_keys(context :: map()) :: [keyword()]
+    field :publishes, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a run of it makes something public (a post, a page)."
 
-  @doc """
-  The words of its Setup's fields in the Builder, by the settings field's name:
-  `%{url: gettext("Address"), timeout_ms: gettext("Wait at most (ms)")}`. A field it does not name
-  is labelled from its name. A person never reads a raw key.
-  """
-  @callback labels() :: %{atom() => String.t()}
+    callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
+      optional: true,
+      doc: """
+      Rules on the built settings that the shape alone cannot say, such as "a question needs a
+      form" when two step types share one settings module. The Definition reports the error on
+      the step.
+      """
 
-  @doc """
-  The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot draw
-  it (rows to add and remove). Its form is saved as it is typed
-  (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
-  """
-  @callback setup_form() :: module()
+    callback :setup_keys, [context :: map()], [keyword()],
+      optional: true,
+      doc: """
+      The keys of its Setup in the Builder, as `MishkaCmsCoreWeb.Forms.GuardedKeys.keys/1` gives
+      them (a `:key_map` field's keys), when the ones drawn from its settings module do not fit: a
+      choice from installed plugins or from the site's rows (its connections), or settings the
+      compiler fills that a person does not set. `context` holds the workflow's `:site_id` and the
+      person's `:actor`.
+      """
 
-  @doc """
-  What a step would send, as a sandbox run writes it down instead of running the step
-  (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
-  sandbox writes the step's settings, every value under a secret's name hidden.
-  """
-  @callback preview(settings :: struct() | nil, context :: map()) :: map()
+    callback :labels, [], %{atom() => String.t()},
+      optional: true,
+      doc: """
+      The words of its Setup's fields in the Builder, by the settings field's name:
+      `%{url: gettext("Address"), timeout_ms: gettext("Wait at most (ms)")}`. A field it does not
+      name is labelled from its name. A person never reads a raw key.
+      """
 
-  @doc """
-  The guarded_struct module of what a step of this type hands to the next step, its `output`, which
-  a later step reads by the step's output name. The One step type page shows it as code
-  (`MishkaAutomation.StepType.Output`); without it the page says the type does not tell.
-  """
-  @callback output() :: module()
+    callback :setup_form, [], module(),
+      optional: true,
+      doc: """
+      The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot
+      draw it (rows to add and remove). Its form is saved as it is typed
+      (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
+      """
 
-  @doc """
-  The settings a new step of this type starts with in the Builder, with string keys, so a step
-  dropped on the canvas is as close to ready as it can be: a question starts with one answer
-  field. Without it a new step starts with no settings.
-  """
-  @callback seed() :: map()
+    callback :preview, [settings :: struct() | nil, context :: map()], map(),
+      optional: true,
+      doc: """
+      What a step would send, as a sandbox run writes it down instead of running the step
+      (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
+      sandbox writes the step's settings, every value under a secret's name hidden.
+      """
+
+    callback :output, [], module(),
+      optional: true,
+      doc: """
+      The guarded_struct module of what a step of this type hands to the next step, its
+      `output`, which a later step reads by the step's output name. The One step type page shows
+      it as code (`MishkaAutomation.StepType.Output`); without it the page says the type does not
+      tell.
+      """
+
+    callback :seed, [], map(),
+      optional: true,
+      doc: """
+      The settings a new step of this type starts with in the Builder, with string keys, so a
+      step dropped on the canvas is as close to ready as it can be: a question starts with one
+      answer field. Without it a new step starts with no settings.
+      """
+  end
 
   @doc false
-  @callback __step_type__() :: map()
+  @spec jido_action(keyword()) :: Macro.t()
+  def jido_action(opts) do
+    key =
+      case Keyword.get(opts, :key) do
+        key when is_binary(key) ->
+          key
 
-  @optional_callbacks seed: 0,
-                      check_settings: 1,
-                      setup_keys: 1,
-                      labels: 0,
-                      setup_form: 0,
-                      preview: 2,
-                      output: 0
-
-  defmacro __using__(opts) do
-    %{
-      key: key,
-      kind: kind,
-      effect: effect,
-      outcomes: outcomes,
-      failures: failures,
-      settings: settings,
-      waits: waits,
-      publishes: publishes
-    } = check_options!(opts)
-
-    action_name = "automation_" <> String.replace(key, ".", "__")
+        other ->
+          raise ArgumentError,
+                "a step type's key is a string written in place, got: #{Macro.to_string(other)}"
+      end
 
     quote do
-      @behaviour MishkaAutomation.StepType
-
       use Jido.Action,
-        name: unquote(action_name),
+        name: unquote("automation_" <> String.replace(key, ".", "__")),
         description: unquote("Mishka Automation step type " <> key),
         schema: Jido.Joi.map()
 
       use Gettext, backend: MishkaCmsCore.Gettext
+    end
+  end
 
-      @impl MishkaAutomation.StepType
-      def __step_type__ do
-        %{
-          key: unquote(key),
-          kind: unquote(kind),
-          effect: unquote(effect),
-          outcomes: unquote(outcomes),
-          failures: unquote(failures),
-          settings: unquote(settings),
-          waits: unquote(waits),
-          publishes: unquote(publishes)
-        }
-      end
+  @doc false
+  def check(attrs) do
+    outcomes = Map.get(attrs, :outcomes, [])
+    failures = Map.get(attrs, :failures, [])
+
+    cond do
+      not is_list(outcomes) or not Enum.all?(outcomes, &(is_binary(&1) and &1 != "error")) ->
+        {:error,
+         %{
+           field: :outcomes,
+           action: :outcomes,
+           message: ~s(Outcomes are names other than "error".)
+         }}
+
+      not is_list(failures) or not Enum.all?(failures, &(&1 in outcomes)) ->
+        {:error,
+         %{field: :failures, action: :failures, message: "Failures are among its outcomes."}}
+
+      true ->
+        {:ok, attrs}
     end
   end
 
   @doc """
-  Checks the options of `use MishkaAutomation.StepType`, raising `ArgumentError` on a bad one, so a
-  bad declaration fails the build.
+  The step types `site_id` may add to a workflow: every one (`MishkaAutomation.Plugins.all/1`)
+  but the ones turned off there (`MishkaAutomation.StepTypeSwitch`). A live version that holds one
+  turned off keeps running. One query; `nil` (no site) is every step type.
   """
-  @spec check_options!(keyword()) :: map()
-  def check_options!(opts) do
-    options = %{
-      key: Keyword.fetch!(opts, :key),
-      kind: Keyword.fetch!(opts, :kind),
-      effect: Keyword.fetch!(opts, :effect),
-      outcomes: Keyword.fetch!(opts, :outcomes),
-      failures: Keyword.get(opts, :failures, []),
-      settings: Keyword.get(opts, :settings),
-      waits: Keyword.get(opts, :waits, false),
-      publishes: Keyword.get(opts, :publishes, false)
-    }
-
-    key!(options.key)
-    kind!(options.kind)
-    effect!(options.effect)
-    outcomes!(options.outcomes)
-    failures!(options.failures, options.outcomes)
-    options
+  @spec usable(String.t() | nil) :: [module()]
+  def usable(site_id) do
+    off = off_keys(site_id)
+    Enum.reject(Plugins.all(:step_types), &(Plugins.key(&1) in off))
   end
-
-  defp key!(key) when is_binary(key), do: key!(key, Regex.match?(@key_format, key))
-
-  defp key!(key), do: refuse!(bad_key(key))
-
-  defp key!(_key, true), do: :ok
-  defp key!(key, false), do: refuse!(bad_key(key))
-
-  defp bad_key(key), do: ~s(step type key must be like "http" or "ext.name", got #{inspect(key)})
-
-  defp kind!(kind) when kind in @kinds, do: :ok
-
-  defp kind!(kind),
-    do: refuse!("step type kind must be one of #{inspect(@kinds)}, got #{inspect(kind)}")
-
-  defp effect!(effect) when effect in @effects, do: :ok
-
-  defp effect!(effect),
-    do: refuse!("step type effect must be one of #{inspect(@effects)}, got #{inspect(effect)}")
-
-  defp outcomes!([_ | _] = outcomes),
-    do: outcomes!(outcomes, Enum.all?(outcomes, &is_binary/1) and "error" not in outcomes)
-
-  defp outcomes!(_outcomes), do: refuse!(@outcomes_error)
-
-  defp outcomes!(_outcomes, true), do: :ok
-  defp outcomes!(_outcomes, false), do: refuse!(@outcomes_error)
-
-  defp failures!(failures, outcomes) when is_list(failures) do
-    case failures -- outcomes do
-      [] -> :ok
-      other -> refuse!("step type failures must be among its outcomes, got #{inspect(other)}")
-    end
-  end
-
-  defp failures!(failures, _outcomes),
-    do: refuse!("step type failures must be a list of outcomes, got #{inspect(failures)}")
-
-  @spec refuse!(String.t()) :: no_return()
-  defp refuse!(message), do: raise(ArgumentError, message)
-
-  @doc "Whether `module` is a step type."
-  @spec step_type?(module()) :: boolean()
-  def step_type?(module) when is_atom(module) do
-    Code.ensure_loaded?(module) and function_exported?(module, :__step_type__, 0)
-  end
-
-  def step_type?(_module), do: false
 
   @doc """
-  The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`. A
-  step type made before the option, or a map without it, has `"error"` alone.
+  The keys of the step types turned off on `site_id`, which a new version may not hold, read as
+  the system (one query).
   """
-  @spec failures(info() | map()) :: [String.t()]
+  @spec off_keys(String.t() | nil) :: [String.t()]
+  def off_keys(nil), do: []
+
+  def off_keys(site_id) do
+    MishkaAutomation.StepTypeSwitch
+    |> Ash.Query.filter(off == true)
+    |> Ash.Query.select([:key])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.map(& &1.key)
+  end
+
+  @doc """
+  The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`.
+  """
+  @spec failures(t() | map()) :: [String.t()]
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
 
@@ -294,12 +264,5 @@ defmodule MishkaAutomation.StepType do
       true -> module.seed()
       false -> %{}
     end
-  end
-
-  @doc "Everything about one step type, with its label and description in the current locale."
-  @spec info(module()) :: info()
-  def info(module) do
-    module.__step_type__()
-    |> Map.merge(%{module: module, label: module.label(), summary: module.summary()})
   end
 end

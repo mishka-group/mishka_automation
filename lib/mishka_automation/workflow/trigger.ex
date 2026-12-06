@@ -7,12 +7,24 @@ defmodule MishkaAutomation.Workflow.Trigger do
   How a workflow starts, one of the design's six ways (`MishkaAutomationWeb.Design.trigger_kind/1`),
   with the settings of that way. `builder/1` checks the type; `MishkaAutomation.Workflow.Definition`
   builds the settings with the module `settings_module/1` names.
+
+  A workflow keeps a list of them (`triggers`); the first is its main start. Each is one start,
+  known by its `key` (lowercase letters, digits and `_`, at most 40, unique in the list), which a
+  run keeps as `start_key` and the trigger's row as its own (`MishkaAutomation.Trigger`), so
+  moving or renaming its group never makes a new row. The main one's key is `"trigger"`
+  (`main_key/0`), and may be left out; every other one names its own.
+
+  `group` names the top-level group a run from this trigger starts in; the main one may leave it
+  empty, which is the first top-level group (`MishkaAutomation.Workflow.Draft.start_group/1`).
+  `entry` is the id of the step such a run begins at, filled by
+  `MishkaAutomation.Workflow.Draft.compile/2`; the main one's is the definition's first step.
   """
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @types ~w(manual schedule webhook event chat signal)
+  @main_key "trigger"
 
   guardedstruct authorized_fields: true do
     field :type, String.t(),
@@ -21,7 +33,38 @@ defmodule MishkaAutomation.Workflow.Trigger do
         "sanitize(trim, downcase) validate(enum=String[manual::schedule::webhook::event::chat::signal])"
 
     dynamic_field :settings, doc: "The settings of the type, built with `settings_module/1`."
+
+    field :key, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z0-9_]+$])",
+      doc: "The key of its start; the main one's is `\"trigger\"` when empty."
+
+    field :group, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+      doc: "The key of the top-level group it starts in; the first one when empty."
+
+    field :entry, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=120])",
+      doc: "The id of the step a run from it begins at."
   end
+
+  @doc "The key of the main start, the first trigger's, which it may leave out."
+  @spec main_key() :: String.t()
+  def main_key, do: @main_key
+
+  @doc """
+  The key of the trigger at `place` (from 1) of a workflow's list, built or as stored: its own, or
+  for the main one (place 1) without one `main_key/0`. `nil` for another one without a key.
+  """
+  @spec key(map(), pos_integer()) :: String.t() | nil
+  def key(%__MODULE__{key: key}, place), do: keyed(key, place)
+  def key(%{"key" => key}, place), do: keyed(key, place)
+  def key(%{key: key}, place), do: keyed(key, place)
+  def key(_trigger, place), do: keyed(nil, place)
+
+  defp keyed(empty, 1) when empty in [nil, ""], do: @main_key
+  defp keyed("", _place), do: nil
+  defp keyed(key, _place), do: key
 
   @doc "Every trigger type."
   @spec types() :: [String.t()]

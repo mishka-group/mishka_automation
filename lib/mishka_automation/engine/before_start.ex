@@ -11,16 +11,13 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   In order:
 
     1. **Permission**: the `:start` action's own policy (a runner of the project, a master).
-    2. **Site switch**: Automation is switched off on the site (`MishkaAutomation.Switch`):
+    2. **Site switch**: Automation is switched off on the site (`MishkaAutomation.Settings.Switch`):
        "Automation is switched off on this site." `MishkaAutomation.Run`'s own validation
        (`Validations.SiteOn`) refuses every create on such a site too; this check answers first
        for a caller that asks before it creates (a trigger).
-    3. **Already running**: a start by a trigger (anything but a person by hand) while the workflow
-       has a run going (queued, running or waiting) starts nothing: "Skipped: this workflow is
-       already running." A person may start one more by hand.
-    4. **Level**: the run copies the workflow's level (`level_at_start`); no level refuses a start
+    3. **Level**: the run copies the workflow's level (`level_at_start`); no level refuses a start
        today.
-    5. **Plugins**, on the mishka_installer event `"automation:run:before_start"`, in priority
+    4. **Plugins**, on the mishka_installer event `"automation:run:before_start"`, in priority
        order, with `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}`;
        a plugin refuses with a sentence in `refuse` (and `{:reply, :halt, data}`). A budget check
        is such a plugin. One that raises refuses with a plain sentence.
@@ -28,17 +25,18 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   ## Telemetry
 
   `[:mishka_cms, :automation_run, :refused]` when a start is refused, with `:site_id`,
-  `:workflow_id` and `:check` (`:site_switch`, `:already_running` or `:plugin`).
+  `:workflow_id` and `:check` (`:site_switch` or `:plugin`).
+
+  How many runs of a workflow go at once is not a check here: a run over `max_parallel_runs` is
+  held, not refused (`MishkaAutomation.Resources.Actions.Fire`,
+  `MishkaAutomation.Resources.Changes.StartRun`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
   alias MishkaInstaller.Event.Hook
 
-  @event "automation:run:before_start"
-  @going [:queued, :running, :waiting]
+  @event MishkaAutomation.Events.run_before_start()
 
   @doc "The event a plugin refuses a start on."
   @spec event() :: String.t()
@@ -47,34 +45,16 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   @doc "Whether `workflow` may start a run now; the sentence that says why not otherwise."
   @spec check(map(), map()) :: :ok | {:error, String.t()}
   def check(workflow, start) do
-    with :ok <- site_switch(workflow),
-         :ok <- already_running(workflow, start) do
-      plugins(workflow, start)
-    end
+    with :ok <- site_switch(workflow), do: plugins(workflow, start)
   end
 
   defp site_switch(workflow) do
-    case MishkaAutomation.Switch.on?(workflow.site_id) do
+    case MishkaAutomation.Settings.Switch.on?(workflow.site_id) do
       true ->
         :ok
 
       false ->
         refused(workflow, :site_switch, gettext("Automation is switched off on this site."))
-    end
-  end
-
-  defp already_running(_workflow, %{started_by_kind: :person}), do: :ok
-
-  defp already_running(workflow, _start) do
-    MishkaAutomation.Run
-    |> Ash.Query.filter(workflow_id == ^workflow.id and state in ^@going)
-    |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
-    |> case do
-      true ->
-        refused(workflow, :already_running, gettext("Skipped: this workflow is already running."))
-
-      false ->
-        :ok
     end
   end
 

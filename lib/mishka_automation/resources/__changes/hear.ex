@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.Hear do
   @moduledoc """
   An event a trigger listens on arrived (`MishkaAutomation.Trigger :hear`): a CMS event, a named
-  signal, a webhook call. It fires the trigger once (`MishkaAutomation.Triggers.fire/2`) with the
+  signal, a webhook call. It fires the trigger once (`MishkaAutomation.fire_trigger/3`) with the
   event's id and data, keeps when it last started a run, and hands the stored signal back in the
   record's `:signal` metadata.
   """
@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Changes.Hear do
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Triggers
+
+  @engine %{private: %{ash_oban?: true}}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -24,14 +25,14 @@ defmodule MishkaAutomation.Resources.Changes.Hear do
     end)
   end
 
-  defp hear(changeset) do
+  defp hear(%{data: trigger} = changeset) do
     given = %{
       source: Changeset.get_argument(changeset, :source),
       event_id: Changeset.get_argument(changeset, :event_id),
       payload: Changeset.get_argument(changeset, :payload) || %{}
     }
 
-    case Triggers.fire(changeset.data, given) do
+    case MishkaAutomation.fire_trigger(trigger, given, tenant: trigger.site_id, context: @engine) do
       {:ok, %{outcome: :started} = signal} ->
         changeset
         |> Changeset.force_change_attribute(:last_fired_at, DateTime.utc_now())

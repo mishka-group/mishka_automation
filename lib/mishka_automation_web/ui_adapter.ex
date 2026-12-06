@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
     * `icon/1`, `button/1` and `nav_link/1` (a `:link` row action): the design has its own 86 icons (`MishkaAutomationWeb.Design.Icons`).
       The stock pieces draw heroicons only, and any other name as an empty box. A design icon name
-      is drawn here; a `hero-*` name still goes to the stock piece.
+      is drawn here; a `hero-*` name still goes to the stock piece. A row link into the builder loads
+      the page (`MishkaAutomationWeb.Routes.link_to/1`), since the stock link navigates live only.
     * `window/1`: the design's window has a 42px icon tile, a larger title, a bordered close
       button, 20px corners and a footer bar on its own warm grey, and a tabs form's strip runs
       across its whole width. It is the stock window with its class options; the stock one draws
@@ -86,7 +87,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
       assigns = assigns |> assign_new(:class, fn -> nil end) |> assign_new(:label, fn -> nil end)
 
       ~H"""
-      <.link navigate={@navigate} class={@class} title={@label}>
+      <.link {MishkaAutomationWeb.Routes.link_to(@navigate)} class={@class} title={@label}>
         <Components.glyph name={@icon} size={14} />
         <span :if={@label not in [nil, ""]} class="lbl">{@label}</span>
       </.link>

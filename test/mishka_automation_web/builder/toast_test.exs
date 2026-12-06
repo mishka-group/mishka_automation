@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
   seam (`MishkaCmsBuilderWeb.Live.KindHost.flash/2`), and a toolbar's window closes once its
   change is made.
   """
-  use MishkaAutomation.DataCase, async: true
+  use MishkaAutomation.Test.Case, async: true
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
   alias MishkaCmsBuilder.DocumentSession
 
   @draft %{
-    "trigger" => %{"type" => "manual"},
+    "triggers" => [%{"type" => "manual"}],
     "groups" => [%{"key" => "main", "name" => "Main"}],
     "steps" => [
       %{
@@ -31,13 +31,11 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
     ]
   }
 
-  setup do
-    site = create_site!()
-    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
-    project = MishkaAutomation.create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+  setup :automation_site
 
+  setup %{site: site, admin: admin, project: project} do
     workflow =
-      MishkaAutomation.create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
+      create_workflow!(%{name: "Wait", project_id: project.id, draft: @draft},
         actor: admin,
         tenant: site.id
       )
@@ -57,7 +55,7 @@ defmodule MishkaAutomationWeb.Builder.ToastTest do
       })
 
     on_exit(fn -> DocumentSession.close(session.token) end)
-    %{admin: admin, session: session}
+    %{session: session}
   end
 
   test "a part's sentence is asked of the builder page as a toast" do

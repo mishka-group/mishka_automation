@@ -15,13 +15,12 @@ defmodule MishkaAutomationWeb.Triggers.WebhookTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Signal
-  alias MishkaAutomation.Test.Triggers, as: Setup
   alias MishkaAutomation.Triggers.Secret
 
   setup :serve_localhost!
 
   setup %{site: site} do
-    ctx = Setup.live_workflow(%{"type" => "manual"}, site: site)
+    ctx = live_workflow(%{"type" => "manual"}, site: site)
 
     {:ok, trigger} =
       MishkaAutomation.add_trigger(

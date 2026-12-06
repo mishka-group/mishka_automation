@@ -5,12 +5,13 @@
 defmodule MishkaAutomation.Resources.Fragments.JournalTrim do
   @moduledoc """
   A run's journal and its steps' logs (`MishkaAutomation.RunEvent`) are kept for as many days as
-  the site says (`MishkaAutomation.SiteLimits.journal_days/1`, "Keep the journal for" on the
+  the site says (`MishkaAutomation.Settings.SiteLimits.journal_days/1`, "Keep the journal for" on the
   Settings page), then trimmed; the run's own row stays.
 
   Every night at 03:17 AshOban runs `:trim` once for each active site
   (`MishkaAutomation.Resources.Actions.TrimJournal`), in the `automation` queue at the lowest
-  priority. Only AshOban's private context passes its policy.
+  priority. Only AshOban's private context passes its policy. A resource lists this fragment
+  ahead of its other policy fragments: a bypass decides only before the policies that come after it.
   """
 
   use Spark.Dsl.Fragment,
@@ -44,6 +45,10 @@ defmodule MishkaAutomation.Resources.Fragments.JournalTrim do
   policies do
     bypass [action([:trim, :trimmed]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
+    end
+
+    policy action([:trim, :trimmed]) do
+      forbid_if always()
     end
   end
 end

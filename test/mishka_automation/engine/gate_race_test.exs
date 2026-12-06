@@ -10,6 +10,7 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
   """
   use ExUnit.Case, async: false
 
+  import MishkaAutomation.Test.Factory
   import MishkaCmsCore.Test.Factory
 
   alias MishkaAutomation.{Branch, Repo, StepRun}
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
         email: "race#{u}@example.com"
       )
 
-    project = MishkaAutomation.create_project!(%{name: "Race"}, actor: admin, tenant: site.id)
+    project = create_project!(%{name: "Race"}, actor: admin, tenant: site.id)
 
     on_exit(fn ->
       id = Ecto.UUID.dump!(site.id)
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
 
     draft = %{
       "meta" => %{"name" => "Race"},
-      "trigger" => %{"type" => "manual"},
+      "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
         %{
@@ -72,10 +73,9 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
 
     workflow =
       %{project_id: project.id, draft: draft}
-      |> MishkaAutomation.create_workflow!(actor: admin, tenant: site.id)
-      |> MishkaAutomation.publish_workflow!(actor: admin, tenant: site.id)
+      |> published_workflow!(actor: admin, tenant: site.id)
 
-    run = MishkaAutomation.start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+    run = start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
     engine = [tenant: site.id, context: %{private: %{ash_oban?: true}}]
 
     run
