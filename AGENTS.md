@@ -196,8 +196,8 @@ Before writing a new piece, find the same shape already built and follow it:
 17. **Apache-2.0 and REUSE**: the code is Apache-2.0 (`LICENSE`). Every new source file starts with
     its SPDX header (`SPDX-FileCopyrightText: 2026 Mishka Group contributors <…/mishka_automation/
     graphs/contributors>` and `SPDX-License-Identifier: Apache-2.0`, as in `mix.exs`); a file that
-    cannot carry one is listed in `REUSE.toml`. `reuse lint` passes before a push. Every change a
-    user sees gets a line in `CHANGELOG.md`.
+    cannot carry one is listed in `REUSE.toml`. `reuse lint` passes before a push. `CHANGELOG.md` says only
+    `- Initial version` under 0.0.1; from 0.0.2 on, every change a user sees gets a line.
 <!-- REUSE-IgnoreEnd -->
 
 18. **Every word a person reads goes through gettext, the CMS's way**: like every CMS extension
