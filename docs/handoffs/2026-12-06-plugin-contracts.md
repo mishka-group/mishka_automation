@@ -23,7 +23,7 @@ ships the contract.
 | Permissions | Every action a person can call passes three checks: the area (core `AccessPermissions`), the site (a master passes) and the project role (`ProjectRole`). This closed the actions that crossed sites or were open to anyone. | `resources/__checks/project_role.ex` |
 | Transactions | a workflow's new project is made before the transaction; card counts run after commit | `resources/__changes/new_project.ex`, `resources/__notifiers/count_cards.ex` |
 | Builder links | The builder lives in its own `live_session`, so every link into it loads the page; a live navigation was refused and logged a warning | `Routes.link_to/1`, `Routes.open_editor/2` |
-| Builder library | a tile dragged out of the library scrolls the canvas only after 2 s held inside its edge (builder) | builder `assets/js/pb_graph.js` |
+| Builder library | a tile dragged out of the library scrolls the canvas only after 2 s held inside its edge; a trigger tile is pressed, and carried a little it says so on the canvas (`drag_tip`) | builder `assets/js/pb_graph.js`, `builder/trigger_part.ex` |
 
 ## Checked
 
@@ -36,9 +36,6 @@ ships the contract.
 
 ## Left
 
-- Trigger tiles are pressed, not dragged: a press sets the trigger of the first group. Proposed: a tip
-  when someone tries to drag one ("A trigger is not dragged. Press it to change how the first group
-  starts.").
 - Open design question: a workflow with several triggers, each starting its own line, where a line
   can join another line at a later step (trigger 2 runs A, B, C, then joins step 5 of trigger 1's
   line). Today extra triggers all start the one line at its first step.
