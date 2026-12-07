@@ -58,43 +58,13 @@ SPDX-License-Identifier: Apache-2.0
         class="grid grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_auto] items-end gap-3 max-[900px]:grid-cols-2"
         data-testid="runs-filters"
       >
-        <form id="runs-search" phx-submit="search" role="search">
-          <label for="runs-q" class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">
-            {gettext("Search")}
-          </label>
-          <div class="relative">
-            <input
-              id="runs-q"
-              type="text"
-              name="q"
-              value={@params["q"]}
-              phx-blur="search"
-              placeholder={gettext("A workflow, a person's address or a run number…")}
-              aria-label={gettext("Search runs")}
-              data-testid="runs-q"
-              class="mk-field box-border h-[42px] w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-9 text-[12.5px] font-medium text-[#3a382f] outline-none"
-            />
-            <span class="absolute top-[13px] left-3 flex text-[#6f6d68]">
-              <Components.glyph name="search" size={15} />
-            </span>
-          </div>
-        </form>
-        <form id="runs-state" phx-change="filter" class="contents">
-          <.filter_select
-            name="state"
-            label={gettext("State")}
-            value={@params["state"]}
-            options={state_options()}
-          />
-        </form>
-        <PageFilters.filter table={table} name={:project} testid="runs-filter-project" />
-        <form id="runs-selects" phx-change="filter" class="contents">
-          <.filter_select
-            name="by"
-            label={gettext("Started by")}
-            value={@params["by"]}
-            options={starter_options()}
-          />
+        <PageFilters.form id="runs-filters-form">
+          <PageFilters.filter table={table} name={:q} testid="runs-filter-q" />
+          <PageFilters.filter table={table} name={:state} testid="runs-filter-state" />
+          <PageFilters.filter table={table} name={:project} testid="runs-filter-project" />
+          <PageFilters.filter table={table} name={:by} testid="runs-filter-by" />
+        </PageFilters.form>
+        <form :if={@parts.filter != []} id="runs-parts-form" phx-change="filter" class="contents">
           <div :for={part <- @parts.filter} data-testid="runs-plugin-filter">
             <PageParts.part
               part={part}

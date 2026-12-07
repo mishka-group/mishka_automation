@@ -41,7 +41,9 @@ defmodule MishkaAutomationWeb.Run.Table do
   """
 
   use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @pages [MishkaAutomation.Events.runs_page(), MishkaAutomation.Events.workflow_runs_page()]
@@ -120,6 +122,34 @@ defmodule MishkaAutomationWeb.Run.Table do
       0 -> Map.delete(params, "x")
       _some -> Map.put(params, "x", URI.encode_query(extra))
     end
+  end
+
+  @doc "The choices of the State filter, each as `{label, value}`."
+  @spec state_options() :: [{String.t(), String.t()}]
+  def state_options,
+    do: [
+      {gettext("Running"), "running"},
+      {gettext("Waiting for a person"), "waiting"},
+      {gettext("Waiting for its time"), "timer"},
+      {gettext("Failed"), "failed"},
+      {gettext("Finished well"), "finished"},
+      {gettext("Stopped by a person"), "stopped"},
+      {gettext("Sandbox"), "sandbox"}
+    ]
+
+  @doc "The choices of the Started by filter, each as `{label, value}`."
+  @spec starter_options() :: [{String.t(), String.t()}]
+  def starter_options do
+    words = %{
+      "hand" => gettext("A person, by hand"),
+      "schedule" => gettext("A schedule"),
+      "event" => gettext("A CMS event"),
+      "chat" => gettext("A chat message"),
+      "webhook" => gettext("A webhook"),
+      "signal" => gettext("A signal")
+    }
+
+    Enum.map(RunList.starters(), fn {word, _kind} -> {words[word], word} end)
   end
 
   @doc "The table: gervaz's table of runs, with the page's filter row and the card's heading."

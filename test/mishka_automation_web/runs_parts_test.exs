@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
     view = open(ctx.conn, @path)
 
     view
-    |> form("#runs-selects")
+    |> form("#runs-parts-form")
     |> render_change(%{"_target" => ["test.channel"], "test.channel" => "Telegram"})
 
     assert_patch(view, @path <> "?test.channel=Telegram")
