@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   project's chip (and the site's for a master), and Publish takes one of three looks
   (`MishkaAutomationWeb.Builder.Live.stage_state/1`): something to publish, blocked by a finding,
   or the live version. The publish window says what a publish does and which runs are in flight;
-  the rail has no Publish tab of its own.
+  the rail has no Publish tab of its own. Its ••• menu offers "Save as a template" to whoever may
+  save one (`MishkaAutomationWeb.Template.SaveWindow.Builder`), the same form as One workflow's.
 
   Its pipes are drawn as the design draws them: 3 px lines with no arrowhead, the two ports they
   join ringed in the pipe's colour, and a badge tinted by its tone; a pipe leaves a group's side on
@@ -34,6 +35,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   down (`direction :down`): Tidy up lays it out in rows, a branch's targets side by side under it
   and a join centred under its branches, and a pipe to a group below leaves its group's foot and
   enters the other's head.
+
+  Its Audit is the builder's own gervaz table and template, mounted with Automation's
+  `MishkaAutomationWeb.UIAdapter.Audit` (`audit ui_adapter`): it falls back to the builder's Audit
+  adapter, so a piece it overrides takes Automation's look and the rest keep the builder's.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -155,6 +160,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
       label: "Rename",
       place: :title,
       run: {:window, MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow}
+
+    action :save_template,
+      label: "Save as a template",
+      icon: "copy",
+      place: :more,
+      shown: {MishkaAutomationWeb.Template.SaveWindow.Builder, :may_save_template?},
+      run: {:window, MishkaAutomationWeb.Template.SaveWindow.Builder}
   end
 
   stage do
@@ -170,6 +182,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   preview do
     form({:window, MishkaAutomationWeb.Builder.Preview.Window})
     label "Try in the sandbox"
+  end
+
+  audit do
+    ui_adapter(MishkaAutomationWeb.UIAdapter.Audit)
   end
 
   @doc "The kind's key: the section of its sessions and the action of its route."

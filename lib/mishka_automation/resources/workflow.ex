@@ -171,8 +171,12 @@ defmodule MishkaAutomation.Workflow do
       end
 
       argument :start_with, :string do
-        description "How it was started: `empty`, the only way until templates and the assistant come."
-        constraints match: ~r/^empty$/
+        description "How the form asked to start: `empty`, or `template`, which the form hands to the Templates page and never creates here."
+        constraints match: ~r/^(empty|template)$/
+      end
+
+      argument :template, :string do
+        description "The template picked in the form; it only opens the Templates page."
       end
 
       argument :description, :string, constraints: [max_length: 200]
@@ -210,6 +214,13 @@ defmodule MishkaAutomation.Workflow do
 
       change Changes.SiteOfMaster
       change Changes.NewProject
+
+      validate argument_does_not_equal(:start_with, "template"),
+        message:
+          dgettext_noop(
+            "errors",
+            "Pick a template in the list: its window on the Templates page makes the workflow."
+          )
 
       validate {TenantIsolation,
                 field: :project_id,

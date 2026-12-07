@@ -12,6 +12,10 @@ defmodule MishkaAutomation.ProjectMember do
   Adding, changing and removing members is the project's publisher's, with the project area. A
   person never adds themselves; the first publisher is written by `MishkaAutomation.Project`'s
   create (`:first`, only through that relationship). The person must belong to the project's site.
+
+  Every change is broadcast on `automation:project_member:<site_id>:changed`, and on
+  `automation:project_member:changed` for a master on All sites, so the Projects table counts the
+  project's people again (`realtime` `also`, `MishkaAutomation.Resources.Fragments.ProjectAdmin`).
   """
 
   use Ash.Resource,
@@ -114,9 +118,9 @@ defmodule MishkaAutomation.ProjectMember do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:project_member"
 
-    publish_all :create, [:project_id, "changed"]
-    publish_all :update, [:project_id, "changed"]
-    publish_all :destroy, [:project_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

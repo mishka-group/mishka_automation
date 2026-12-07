@@ -127,10 +127,24 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       filters do
         filter :q, :text do
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :q, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "A workflow, a person's address or a run number…")
+            end
+          end
         end
 
-        filter :state, :text do
+        filter :state, :select do
+          options &MishkaAutomationWeb.Run.Table.state_options/0
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :state, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "State") end
+            prompt dgettext_noop("mishka_gervaz", "Every state")
+          end
         end
 
         filter :project, :relation do
@@ -154,8 +168,14 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
           end
         end
 
-        filter :by, :text do
+        filter :by, :select do
+          options &MishkaAutomationWeb.Run.Table.starter_options/0
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Started by") end
+            prompt dgettext_noop("mishka_gervaz", "Anything")
+          end
         end
 
         filter :range, :text do

@@ -265,6 +265,13 @@ defmodule MishkaAutomationWeb.Design do
   def trigger_option(:chat), do: gettext("A chat message")
   def trigger_option(:signal), do: gettext("A signal")
 
+  @doc "The words of an autonomy level (1 to 4) in the \"Level\" filter (#28)."
+  @spec level_option(1..4) :: String.t()
+  def level_option(1), do: gettext("Level 1 · asks every time")
+  def level_option(2), do: gettext("Level 2 · asks before outside actions")
+  def level_option(3), do: gettext("Level 3 · asks only when unsure")
+  def level_option(4), do: gettext("Level 4 · runs alone")
+
   @doc """
   How a workflow starts, in a few words, from its trigger as stored (`%{"type" => …, "settings" =>
   …}`, or that map as JSON text, as a read of part of a JSON column gives it): "By hand",

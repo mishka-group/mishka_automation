@@ -62,7 +62,28 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     assert pause["settings"]["seconds"] == 7
     assert workflow.draft["limits"]["level"] == 1
     assert workflow.draft["metadata"]["template"] == "test_ext.ping"
+    assert workflow.draft["metadata"]["template_name"] == "Ping a person"
     assert workflow.draft_problems == []
+  end
+
+  test "a name given wins over the template's, in the workflow and its draft", ctx do
+    assert {:ok, workflow} = make(ctx, %{name: "  Ping the editors  "})
+    assert workflow.name == "Ping the editors"
+    assert workflow.draft["meta"]["name"] == "Ping the editors"
+
+    assert {:ok, unnamed} = make(ctx, %{name: nil})
+    assert unnamed.name == "Ping a person"
+  end
+
+  test "a blank name or one over the workflow name's limit is refused on the name", ctx do
+    for name <- ["", "   ", String.duplicate("a", 121)] do
+      assert {:error, error} = make(ctx, %{name: name})
+      assert [%{field: :name} = refused] = error.errors
+      assert is_binary(Exception.message(refused))
+    end
+
+    assert {:ok, at_limit} = make(ctx, %{name: String.duplicate("a", 120)})
+    assert String.length(at_limit.name) == 120
   end
 
   test "the project given wins, and the person needs to edit it", ctx do

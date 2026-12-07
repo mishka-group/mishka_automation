@@ -202,6 +202,38 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert length(numbers(view)) == 2
   end
 
+  # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.
+  defp filter_form(view), do: form(view, "#runs-filters-form")
+
+  test "State and Started by are the table's selects and live in the address", ctx do
+    run(ctx)
+    failed = run(ctx, %{state: :failed, steps_done: 1, current_step_id: "tell"})
+    view = open(ctx.conn)
+
+    assert has_element?(view, "[data-testid=runs-filter-state] select[name=state]")
+    assert has_element?(view, "[data-testid=runs-filter-by] select[name=by]")
+    assert length(numbers(view)) == 2
+
+    view |> filter_form() |> render_change(%{"state" => "failed"})
+    assert_patch(view, @path <> "?state=failed")
+    render_async(view)
+    assert numbers(view) == ["##{failed.number}"]
+
+    view |> filter_form() |> render_change(%{"state" => "failed", "by" => "schedule"})
+    assert_patch(view, @path <> "?by=schedule&state=failed")
+    render_async(view)
+    assert numbers(view) == []
+
+    view |> filter_form() |> render_change(%{"state" => "", "by" => ""})
+    assert_patch(view, @path)
+    render_async(view)
+    assert length(numbers(view)) == 2
+
+    view = open(ctx.conn, @path <> "?state=failed")
+    assert numbers(view) == ["##{failed.number}"]
+    assert has_element?(view, "[data-testid=runs-filter-state] option[selected][value=failed]")
+  end
+
   test "the filters live in the address and Clear keeps the range", ctx do
     run(ctx)
     old = run(ctx, %{inserted_at: DateTime.add(DateTime.utc_now(), -3, :day), number: 48_214})
@@ -218,7 +250,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     render_async(view)
     assert length(numbers(view)) == 2
 
-    view |> element("#runs-search") |> render_submit(%{"q" => "digest"})
+    view |> filter_form() |> render_change(%{"q" => "digest"})
     assert_patch(view, @path <> "?q=digest&range=week")
     render_async(view)
 

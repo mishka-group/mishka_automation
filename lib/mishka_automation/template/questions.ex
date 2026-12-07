@@ -11,13 +11,17 @@ defmodule MishkaAutomation.Template.Questions do
       workflow's project, `user:<id>` or `permission:<area>` (`MishkaAutomation.StepType.Human`).
       `approver_key/1` offers the roles of the project, "Only me" and the people of the site;
       `put_approver/2` names the answer on every step that asks a person.
+    * `connection`, "Which connection do its steps use?": a connection of the site, by name.
+      `connection_key/1` offers the site's connections that may be sent, after "The one it was
+      saved with" (an empty answer); `put_connection/2` names the answer on every step that signs
+      in with a connection.
 
   It also turns what a questions' guarded_struct refused into the sentences the page shows
   (`error/1`), and lists the connections a draft names (`connections/1`), so a template saved
   from a workflow asks to connect them.
 
   `MishkaAutomation.Template.Questions.Saved` is the questions of a template a person saved: the
-  approver only, asked when its maker chose so.
+  ones its maker chose (`asked/1`), and `saved_draft/3` puts each answer in its place.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -26,6 +30,7 @@ defmodule MishkaAutomation.Template.Questions do
   require Ash.Query
 
   @default_approver "role:editor"
+  @saved_asks [:connection, :approver]
 
   @doc "The answer \"Who approves\" starts with: the editors of the workflow's project."
   @spec default_approver() :: String.t()
@@ -162,12 +167,95 @@ defmodule MishkaAutomation.Template.Questions do
   def error(%{message: message}), do: [%{field: nil, message: message}]
   def error(_other), do: [%{field: nil, message: gettext("These answers are not complete.")}]
 
-  @doc "The keys of the questions of a saved template that asks who approves."
+  @doc """
+  The `:key_map` key of "Which connection do its steps use?" for `context` (`%{site_id:, actor:}`):
+  "The one it was saved with" (empty), then the site's connections that may be sent, by name (one
+  read; none on All sites).
+  """
+  @spec connection_key(map()) :: keyword()
+  def connection_key(context) do
+    [
+      name: :connection,
+      type: :select,
+      options: [{gettext("The one it was saved with"), ""} | site_connections(context)],
+      label: gettext("Which connection do its steps use?")
+    ]
+  end
+
+  defp site_connections(%{site_id: site_id, actor: actor}) when is_binary(site_id) do
+    case MishkaAutomation.list_sendable_connections(tenant: site_id, actor: actor) do
+      {:ok, rows} -> Enum.map(rows, &{to_string(&1.name), to_string(&1.name)})
+      {:error, _error} -> []
+    end
+  end
+
+  defp site_connections(_context), do: []
+
+  @doc """
+  `draft` with `connection` named on every step that signs in with one (its `connection` setting
+  is not empty); the draft as it is when the answer is empty.
+  """
+  @spec put_connection(map(), String.t() | nil) :: map()
+  def put_connection(draft, connection) when is_binary(connection) and connection != "" do
+    steps =
+      draft
+      |> Map.get("steps", [])
+      |> Enum.map(fn
+        %{"settings" => %{"connection" => named} = settings} = step
+        when is_binary(named) and named != "" ->
+          Map.put(step, "settings", Map.put(settings, "connection", connection))
+
+        step ->
+          step
+      end)
+
+    Map.put(draft, "steps", steps)
+  end
+
+  def put_connection(draft, _connection), do: draft
+
+  @doc """
+  The questions a saved template asks, from its row's `asks` (`MishkaAutomation.SavedTemplate`),
+  in the order the form shows them: the connection, then who answers its cards.
+  """
+  @spec asked([String.t()] | nil) :: [atom()]
+  def asked(asks) do
+    given = List.wrap(asks)
+    Enum.filter(@saved_asks, &(Atom.to_string(&1) in given))
+  end
+
+  @doc """
+  The draft a saved template makes from `draft` with the built `answers`: each question it `asks`
+  puts its answer in its place, and a question it does not ask changes nothing.
+  """
+  @spec saved_draft(map(), [atom()] | nil, struct() | nil) :: map()
+  def saved_draft(draft, asks, %{approver: approver, connection: connection}) do
+    Enum.reduce(asks || [], draft, fn
+      :approver, acc -> put_approver(acc, approver)
+      :connection, acc -> put_connection(acc, connection)
+    end)
+  end
+
+  def saved_draft(draft, _asks, _answers), do: draft
+
+  @doc """
+  The keys of the questions of a saved template: the ones `context` names in `asks`
+  (`asked/1`), who approves when it names none.
+  """
   @spec setup_keys(map()) :: [keyword()]
-  def setup_keys(context), do: [approver_key(context)]
+  def setup_keys(context) do
+    Enum.map(context[:asks] || [:approver], fn
+      :approver -> approver_key(context)
+      :connection -> connection_key(context)
+    end)
+  end
 
   defmodule Saved do
-    @moduledoc "The questions of a template a person saved: who approves before it acts."
+    @moduledoc """
+    The questions of a template a person saved: who approves before it acts, and which connection
+    its steps use (empty keeps the one it was saved with). Each has a default, so a question its
+    maker did not choose is never asked.
+    """
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
@@ -175,6 +263,10 @@ defmodule MishkaAutomation.Template.Questions do
         default: "role:editor",
         derives:
           "sanitize(trim) validate(string, not_empty, max_len=160, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$)"
+
+      field :connection, String.t(),
+        default: "",
+        derives: "sanitize(trim) validate(string, max_len=80)"
     end
   end
 end

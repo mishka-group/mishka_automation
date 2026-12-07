@@ -7,7 +7,12 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   The draft a template makes (`:create_from_template`, #34 "What Create the workflow does"): the
   template (`MishkaAutomation.Template.fetch/2`) builds its answers with its questions and puts
   them where they belong (`MishkaAutomation.Template.draft/1`); the workflow takes the template's
-  name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`.
+  name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`, with its
+  key and name in the draft's `metadata` (`template`, `template_name`) so the workflow still says
+  which template it came from once that template is removed
+  (`MishkaAutomationWeb.Template.Origin`). A
+  `name` given wins over the template's; given blank, or longer than a workflow's name may be
+  (the `:name` attribute's `max_length`), it is refused on `:name`.
 
   With no project given it goes to the project named like the template's group, else to the
   first project (by name) the person may edit; a person with none is told to make one. A key no
@@ -32,26 +37,33 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   @impl true
   def change(changeset, _opts, context) do
     template_context = %{actor: context.actor, site_id: changeset.tenant}
+    name = name(Changeset.get_argument(changeset, :name))
 
     with {:ok, entry} <- template(changeset, template_context),
          {:ok, answers} <- answers(entry, Changeset.get_argument(changeset, :answers)),
          {:ok, project_id} <- project(changeset, entry, context.actor) do
+      named = named(name, entry)
+
       draft =
         entry
         |> Template.draft(answers)
-        |> leveled(entry)
+        |> leveled(entry, named)
 
-      changeset
-      |> Changeset.set_argument(:draft, draft)
-      |> Changeset.force_change_attributes(%{
-        name: String.slice(entry.name, 0, 120),
-        level: 1,
-        project_id: project_id,
-        template_key: entry.key,
-        template_try: Changeset.get_argument(changeset, :try) == true
-      })
+      new_changeset =
+        changeset
+        |> Changeset.set_argument(:draft, draft)
+        |> Changeset.force_change_attributes(%{
+          name: named,
+          level: 1,
+          project_id: project_id,
+          template_key: entry.key,
+          template_try: Changeset.get_argument(changeset, :try) == true
+        })
+        |> refuse_name(name)
+
+      new_changeset
     else
-      {:error, errors} -> Changeset.add_error(changeset, errors)
+      {:error, errors} -> changeset |> Changeset.add_error(errors) |> refuse_name(name)
     end
   end
 
@@ -61,6 +73,33 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       :error -> {:error, field: :template, message: gettext("There is no such template.")}
     end
   end
+
+  defp name(nil), do: {:ok, nil}
+
+  defp name(given) do
+    limit = name_limit()
+
+    cond do
+      given == "" ->
+        {:error, field: :name, message: gettext("Give the workflow a name.")}
+
+      String.length(given) > limit ->
+        {:error,
+         field: :name, message: gettext("A name is %{limit} characters at most.", limit: limit)}
+
+      true ->
+        {:ok, given}
+    end
+  end
+
+  defp named({:ok, given}, _entry) when is_binary(given), do: given
+  defp named(_name, entry), do: String.slice(entry.name, 0, name_limit())
+
+  defp refuse_name(changeset, {:error, error}), do: Changeset.add_error(changeset, error)
+  defp refuse_name(changeset, {:ok, _name}), do: changeset
+
+  defp name_limit,
+    do: Ash.Resource.Info.attribute(MishkaAutomation.Workflow, :name).constraints[:max_length]
 
   defp answers(entry, given) do
     case Template.answers(entry, given || %{}) do
@@ -75,14 +114,19 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     end
   end
 
-  defp leveled(draft, entry) do
+  defp leveled(draft, entry, name) do
     meta =
       (draft["meta"] || %{})
-      |> Map.put("name", entry.name)
+      |> Map.put("name", name)
       |> Map.put_new("description", entry.description)
 
     limits = Map.put(draft["limits"] || %{}, "level", 1)
-    metadata = Map.put(draft["metadata"] || %{}, "template", entry.key)
+
+    metadata =
+      Map.merge(draft["metadata"] || %{}, %{
+        "template" => entry.key,
+        "template_name" => entry.name
+      })
 
     Map.merge(draft, %{"meta" => meta, "limits" => limits, "metadata" => metadata})
   end

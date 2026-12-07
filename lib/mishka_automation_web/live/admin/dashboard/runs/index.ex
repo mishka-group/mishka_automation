@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
   address in #29's parameters, `state`, `q`, `project`, `by` and `range` (today, week, month),
   which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
-  so a shared link opens the same list. Project is the table's combobox of the projects the reader
+  so a shared link opens the same list. Search, State and Started by are the table's own filters in
+  one form that sends the page the new values (`MishkaAutomationWeb.PageFilters.form/1`). Project is the table's combobox of the projects the reader
   sees, whose pick the table hands the page (`MishkaAutomationWeb.PageFilters`). "Clear the filters" clears all but the range.
 
   ## Live
@@ -61,6 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @table "runs-table"
   @export_window MishkaAutomation.Hooks.RunsPage.export_window()
   @filters ~w(q state project by)
+  @form_filters ~w(q state by)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -76,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:form_round, 0)
       |> assign(:download, nil)
       |> assign(:tiles_range, nil)
-      |> Windows.attach(start_over: :form_round, outside: ["runs-search"])
+      |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
 
@@ -106,15 +108,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   ## The address
 
   @impl true
-  def handle_event("search", %{"q" => q}, socket), do: {:noreply, search(socket, q)}
-  def handle_event("search", %{"value" => q}, socket), do: {:noreply, search(socket, q)}
-
-  def handle_event("filter", %{"_target" => [name]} = params, socket) do
-    case name in @filters or Enum.any?(socket.assigns.parts.filter, &(&1.key == name)) do
+  def handle_event("filter", %{"_target" => [name]} = params, socket)
+      when name not in @form_filters do
+    case Enum.any?(socket.assigns.parts.filter, &(&1.key == name)) do
       true -> {:noreply, patch(socket, %{name => params[name]})}
       false -> {:noreply, socket}
     end
   end
+
+  def handle_event("filter", params, socket),
+    do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
 
   def handle_event("range", %{"range" => range}, socket),
     do: {:noreply, patch(socket, %{"range" => RunList.range(range)})}
@@ -185,11 +188,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   end
 
   ## The address, written
-
-  defp search(socket, q), do: searched(socket, String.trim(q), socket.assigns.params["q"] || "")
-
-  defp searched(socket, same, same), do: socket
-  defp searched(socket, q, _before), do: patch(socket, %{"q" => q})
 
   defp patch(socket, changes) do
     params = Map.merge(socket.assigns.params, changes)
@@ -303,34 +301,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       )
 
   @doc false
-  def state_options,
-    do: [
-      {"", gettext("Every state")},
-      {"running", gettext("Running")},
-      {"waiting", gettext("Waiting for a person")},
-      {"timer", gettext("Waiting for its time")},
-      {"failed", gettext("Failed")},
-      {"finished", gettext("Finished well")},
-      {"stopped", gettext("Stopped by a person")},
-      {"sandbox", gettext("Sandbox")}
-    ]
-
-  @doc false
-  def starter_options do
-    words = %{
-      "hand" => gettext("A person, by hand"),
-      "schedule" => gettext("A schedule"),
-      "event" => gettext("A CMS event"),
-      "chat" => gettext("A chat message"),
-      "webhook" => gettext("A webhook"),
-      "signal" => gettext("A signal")
-    }
-
-    starters = Enum.map(RunList.starters(), fn {word, _kind} -> {word, words[word]} end)
-    [{"", gettext("Anything")} | starters]
-  end
-
-  @doc false
   def range_options,
     do: [
       %{value: "today", label: gettext("Today")},
@@ -344,29 +314,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   @doc false
   def part_label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
-
-  attr(:name, :string, required: true)
-  attr(:label, :string, required: true)
-  attr(:value, :string, default: nil)
-  attr(:options, :list, required: true)
-
-  defp filter_select(assigns) do
-    ~H"""
-    <label class="block">
-      <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{@label}</span>
-      <select
-        name={@name}
-        aria-label={@label}
-        data-testid={"runs-filter-#{@name}"}
-        class="mk-field box-border h-[42px] w-full cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-2.5 text-[12.5px] font-semibold text-[#3a382f] outline-none"
-      >
-        <option :for={{value, label} <- @options} value={value} selected={value == (@value || "")}>
-          {label}
-        </option>
-      </select>
-    </label>
-    """
-  end
 
   attr(:tile, :map, required: true)
 

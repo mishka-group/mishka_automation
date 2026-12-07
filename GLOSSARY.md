@@ -33,6 +33,13 @@ join rule, a failure rule, a fallback, a step family, a card class, a connection
 type, a template, a pipe kind): it uses the kind's contract and is handed back on the kind's event.
 _Avoid_: hook (for a plugin), add-on, integration
 
+**Template**:
+A ready workflow a person starts from on the Templates page. Every one comes through the event
+`automation:templates`: a module of the `:templates` kind, or a data entry a plugin adds for the
+site and the person, such as a template saved from a workflow (`MishkaAutomation.Hooks.SavedTemplates`,
+ADR 0009).
+_Avoid_: blueprint, recipe, preset (a step preset is another thing)
+
 **Hook**:
 A `use MishkaInstaller.Event.Hook` module: it registers on a Mishka Installer event and adds or
 changes behaviour (a page's parts, a setting, a seed, a builder entry) without touching the code

@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomationWeb.SaveTemplateTest do
   @moduledoc """
-  "Save as a template" on One workflow (#56, #34): the "More actions" entry opens its form, the
-  template it saves is listed under "Saved here" with "Saved by you", and only a master is
-  offered "Every site of this install".
+  "Save as a template" on One workflow (#56, #34, #112): the "More actions" entry opens its form
+  (who may use it, what its setup asks, the icon, tint and group of its card), the template it
+  saves is listed under "Saved here" with "Saved by you", and only a master is offered "Every site
+  of this install".
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -53,7 +54,12 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     view |> element("[data-testid=workflow-menu-save_template]") |> render_click()
     assert has_element?(view, "[data-testid=workflow-save-template]")
-    refute render(view) =~ "Every site of this install"
+    html = render(view)
+    assert html =~ "People of the Content project"
+    assert html =~ "Everyone on this site"
+    refute html =~ "Every site of this install"
+    assert html =~ "Who answers cards"
+    refute html =~ "Budget"
 
     view
     |> element("#workflow-save-template-0-form")
@@ -62,11 +68,12 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
         "workflow_id" => ctx.workflow.id,
         "name" => "Digest, ready made",
         "description" => "The weekly digest, asked first.",
+        "who" => "project",
         "asks" => ["approver"]
       }
     })
 
-    assert render(view) =~ "was saved as a template."
+    assert render(view) =~ ~r/It is in the group (&quot;|")Saved here/
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}
@@ -98,15 +105,51 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
       "form" => %{
         "workflow_id" => ctx.workflow.id,
         "name" => "Digest everywhere",
-        "every_site" => "true"
+        "who" => "every_site"
       }
     })
 
-    assert render(view) =~ "was saved as a template."
+    assert render(view) =~ "is saved."
 
     assert [%{name: "Digest everywhere", every_site?: true}] =
              %{actor: ctx.admin, site_id: ctx.site.id}
              |> Template.list()
              |> Enum.filter(& &1.saved?)
+  end
+
+  test "the card takes the icon, tint and group chosen, and the toast names the group", ctx do
+    {:ok, view, _html} =
+      live(ctx.site_conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}")
+
+    view |> element("[data-testid=workflow-menu-save_template]") |> render_click()
+
+    view
+    |> element("#workflow-save-template-0-form")
+    |> render_submit(%{
+      "form" => %{
+        "workflow_id" => ctx.workflow.id,
+        "name" => "Digest bell",
+        "who" => "site",
+        "icon" => "bell",
+        "tint" => "green",
+        "group" => "Monitoring"
+      }
+    })
+
+    assert render(view) =~ ~r/It is in the group (&quot;|")Monitoring/
+
+    [entry] =
+      %{actor: ctx.admin, site_id: ctx.site.id}
+      |> Template.list()
+      |> Enum.filter(& &1.saved?)
+
+    assert %{icon: "bell", tint: :green, group: "Monitoring"} = entry
+
+    {:ok, view, _html} =
+      live(ctx.site_conn, "/admin/dashboard/automation/templates?cat=Monitoring")
+
+    render_async(view)
+    assert has_element?(view, "[data-testid='template-card-#{entry.key}']")
+    refute has_element?(view, "[data-testid='templates-chip-Saved here']")
   end
 end

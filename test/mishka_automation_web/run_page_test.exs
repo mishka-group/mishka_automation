@@ -100,6 +100,13 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-made]", "The last step handed on its result")
     assert has_element?(view, "[data-testid=run-fact-workflow]", "Three steps")
     assert has_element?(view, "[data-testid=run-again]")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=run-open-builder][href="#{MishkaAutomationWeb.Routes.builder_path(run.workflow_id)}"]),
+             "Open the builder"
+           )
+
     refute has_element?(view, "[data-testid=run-stop]")
     assert render_async(view) =~ "Run finished well"
     assert has_element?(view, "[data-testid=run-step-row]")
@@ -247,6 +254,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-lane]")
     refute has_element?(view, "[data-testid=run-stop]")
     refute has_element?(view, "[data-testid=run-again]")
+    refute has_element?(view, "[data-testid=run-open-builder]")
     refute has_element?(view, "[data-testid=run-change-step]")
   end
 

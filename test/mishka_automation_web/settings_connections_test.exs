@@ -32,6 +32,14 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     render(view)
   end
 
+  # A broadcast reaches the table through the page's forwarder, and the table reads the rows it
+  # names in a burst of its own: each render waits for the messages sent before it.
+  defp settle(view) do
+    render(view)
+    render(view)
+    render_async(view)
+  end
+
   defp typed(name),
     do: %{
       "form" => %{
@@ -113,6 +121,29 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
     assert settled(view) =~ "&quot;Help desk&quot; was removed."
     assert MishkaAutomation.list_connections!(ctx.opts) == []
+  end
+
+  test "a connection saved, renamed or removed elsewhere reaches the open table without a reload",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, @path)
+    render_async(view)
+    refute render(view) =~ "Help desk"
+
+    connection =
+      MishkaAutomation.create_connection!(
+        %{name: "Help desk", kind: "webhook_secret", secret: @secret},
+        ctx.opts
+      )
+
+    assert settle(view) =~ "Help desk"
+
+    renamed = MishkaAutomation.update_connection!(connection, %{name: "Support desk"}, ctx.opts)
+    html = settle(view)
+    assert html =~ "Support desk"
+    refute html =~ "Help desk"
+
+    MishkaAutomation.destroy_connection!(renamed, ctx.opts)
+    refute settle(view) =~ "Support desk"
   end
 
   test "on All sites a master is asked to choose one site", ctx do

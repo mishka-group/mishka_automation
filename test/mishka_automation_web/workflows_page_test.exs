@@ -113,7 +113,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view = open(ctx.conn)
 
-    view |> element("#workflows-search") |> render_submit(%{"q" => "post"})
+    view |> filter_form() |> render_change(%{"q" => "post"})
     assert_patch(view, @path <> "?q=post")
     render_async(view)
     assert names(view) == ["Publish a post"]
@@ -129,6 +129,41 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view = open(ctx.conn, @path <> "?state=draft")
     assert names(view) == ["A draft"]
+  end
+
+  # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.
+  defp filter_form(view), do: form(view, "#workflows-filters-form")
+
+  test "Level and Starts from are the table's selects and live in the address", ctx do
+    workflow(ctx, "Publish a post")
+    view = open(ctx.conn)
+
+    assert has_element?(view, "[data-testid=workflows-filter-level] select[name=level]")
+    assert has_element?(view, "[data-testid=workflows-filter-trigger] select[name=trigger]")
+
+    view |> filter_form() |> render_change(%{"level" => "4"})
+    assert_patch(view, @path <> "?level=4")
+    render_async(view)
+    assert names(view) == []
+
+    view |> filter_form() |> render_change(%{"level" => "2", "trigger" => "schedule"})
+    assert_patch(view, @path <> "?level=2&trigger=schedule")
+    render_async(view)
+    assert names(view) == []
+
+    view |> filter_form() |> render_change(%{"level" => "2", "trigger" => "manual"})
+    assert_patch(view, @path <> "?level=2&trigger=manual")
+    render_async(view)
+    assert names(view) == ["Publish a post"]
+
+    view |> filter_form() |> render_change(%{"level" => "", "trigger" => ""})
+    assert_patch(view, @path)
+    render_async(view)
+    assert names(view) == ["Publish a post"]
+
+    view = open(ctx.conn, @path <> "?level=4")
+    assert names(view) == []
+    assert has_element?(view, "[data-testid=workflows-filter-level] option[selected][value='4']")
   end
 
   # The table's Project or Owner combobox: opened, its options are read as the browser asks.
@@ -544,6 +579,151 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert {path, flash} = assert_redirect(view)
     assert path == MishkaAutomationWeb.Routes.builder_path(made.id)
     assert flash["info"] =~ "was created as a draft."
+  end
+
+  describe "the ways into the Templates page" do
+    @templates "/admin/dashboard/automation/templates"
+    @picker "[id^=search-select-new-workflow-form][id$=-template]"
+
+    defp start_from_template(view) do
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"start_with" => "template"}})
+
+      view
+    end
+
+    defp offered(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{@picker} [role=option]")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    end
+
+    test "From a template in the head opens the gallery", ctx do
+      view = open(ctx.conn)
+
+      {:ok, gallery, _html} =
+        view
+        |> element("[data-testid=workflows-from-template]", "From a template")
+        |> render_click()
+        |> follow_redirect(ctx.conn, @templates)
+
+      assert has_element?(gallery, "[data-testid=templates-page]")
+    end
+
+    test "New workflow offers Start empty and From a template, and the picker shows only for the second",
+         ctx do
+      view = new_window(ctx.conn)
+
+      assert has_element?(view, "input[name='form[start_with]'][value=empty]")
+      assert has_element?(view, "input[name='form[start_with]'][value=template]")
+      refute has_element?(view, @picker)
+
+      start_from_template(view)
+      assert has_element?(view, @picker)
+      refute has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+    end
+
+    test "the picker searches by name and group, and picking one opens its one-click window",
+         ctx do
+      view = ctx.conn |> new_window() |> start_from_template()
+
+      view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "template"})
+      assert "Watch a site and tell a person" in offered(view)
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_search", %{"filter" => "template", "value" => "ADDRESSES"})
+
+      assert offered(view) == ["Check a list of addresses"]
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_search", %{"filter" => "template", "value" => "operations"})
+
+      assert offered(view) == ["Call a service after one approval"]
+
+      view
+      |> element(@picker)
+      |> render_hook("relation_select", %{
+        "filter" => "template",
+        "id" => "watch_site",
+        "label" => "Watch a site and tell a person"
+      })
+
+      assert_redirect(view, @templates <> "?template=watch_site&use=1")
+
+      {:ok, gallery, _html} = live(ctx.conn, @templates <> "?template=watch_site&use=1")
+      assert has_element?(gallery, "[data-testid=template-use-window]")
+    end
+
+    test "the picker reads a page at a time, so a long list is never drawn whole", ctx do
+      for number <- 1..16 do
+        MishkaAutomation.save_template!(
+          %{
+            workflow_id: workflow(ctx, "Source #{number}", false).id,
+            name: "Saved #{String.pad_leading("#{number}", 2, "0")}",
+            who: :site
+          },
+          actor: ctx.admin
+        )
+      end
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "template"})
+      assert length(offered(view)) == 15
+
+      view |> element(@picker) |> render_hook("relation_load_more", %{"filter" => "template"})
+      assert length(offered(view)) == 19
+    end
+
+    test "the three newest templates sit under the search, a saved one first, and one press opens it",
+         ctx do
+      MishkaAutomation.save_template!(
+        %{workflow_id: workflow(ctx, "Source", false).id, name: "Saved just now", who: :site},
+        actor: ctx.admin
+      )
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      cards = "input[name='form[recent_template]']"
+
+      assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(cards) |> Enum.count() ==
+               3
+
+      assert has_element?(view, "[data-value^='saved.']", "Saved just now")
+
+      assert has_element?(
+               view,
+               "[data-testid=new-workflow-every-template] a[href='#{@templates}']",
+               "See every template"
+             )
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{
+        "_target" => ["form", "recent_template"],
+        "form" => %{"start_with" => "template", "recent_template" => "watch_site"}
+      })
+
+      assert_redirect(view, @templates <> "?template=watch_site&use=1")
+    end
+
+    test "Create with From a template chosen and nothing picked makes no workflow", ctx do
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> pick_project(ctx.project)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => %{"name" => "Nothing picked", "start_with" => "template"}})
+
+      assert render(view) =~ "Pick a template in the list"
+
+      assert [] =
+               Workflow
+               |> Ash.Query.filter_input(%{name: "Nothing picked"})
+               |> Ash.read!(opts(ctx))
+    end
   end
 
   describe "the New workflow window's footer" do

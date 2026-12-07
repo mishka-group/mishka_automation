@@ -19,8 +19,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   The head's buttons are the page's `:header_action` parts, "New project" ours
   (`MishkaAutomation.Hooks.ProjectsPage`), each pressed through its `handle`. Every write goes
-  through the project's own actions as the person on the page, so its policies decide. The list
-  follows the site's projects live (`MishkaAutomation.Topics.projects/1`).
+  through the project's own actions as the person on the page, so its policies decide. The table
+  follows its projects, their workflows and their people live through its own `realtime`, its
+  broadcasts handed to it by `MishkaGervaz.Table.Realtime.attach/1`, so a write here or in another
+  tab reads only the rows it touched.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -34,12 +36,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Project, ProjectMember, Topics}
+  alias MishkaAutomation.{Project, ProjectMember}
   alias MishkaAutomation.Project.PeopleForm
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -62,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.projects/1)
+      |> MishkaGervaz.Table.Realtime.attach()
 
     {:ok, new_socket}
   end
@@ -98,9 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     new_socket =
       with {:ok, project} <- project(socket, id),
            :ok <- MishkaAutomation.destroy_project(project, opts(socket, project)) do
-        socket
-        |> Toast.push(:ok, gettext(~s("%{name}" was deleted.), name: project.name))
-        |> refresh()
+        Toast.push(socket, :ok, gettext(~s("%{name}" was deleted.), name: project.name))
       else
         _refused -> Toast.push(socket, :error, gettext("The project could not be deleted."))
       end
@@ -177,7 +177,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
         :ok,
         gettext(~s("%{name}" was made. You are its first publisher.), name: name)
       )
-      |> refresh()
 
     {:noreply, new_socket}
   end
@@ -189,7 +188,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> assign(:editing, nil)
       |> update(:form_round, &(&1 + 1))
       |> Toast.push(:ok, gettext(~s("%{name}" was saved.), name: name))
-      |> refresh()
 
     {:noreply, new_socket}
   end
@@ -198,12 +196,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     send_update(People, id: panel_id("people"), reload: true)
 
     new_socket =
-      socket
-      |> Toast.push(
+      Toast.push(
+        socket,
         :ok,
         ngettext("They have a role in it now.", "%{count} people have a role in it now.", added)
       )
-      |> refresh()
 
     {:noreply, new_socket}
   end
@@ -216,23 +213,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   def handle_info({:form_cancelled, Project}, socket),
     do: {:noreply, Windows.close(socket, @window)}
 
-  def handle_info({:projects_ask, confirm, run}, socket) do
-    after_run = fn page -> page |> run.() |> refresh() end
-    {:noreply, Ask.ask(socket, confirm, nil, after_run)}
-  end
+  def handle_info({:projects_ask, confirm, run}, socket),
+    do: {:noreply, Ask.ask(socket, confirm, nil, run)}
 
   def handle_info({:put_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
 
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
-
   def handle_info(_message, socket), do: {:noreply, socket}
-
-  defp refresh(socket) do
-    send_update(MishkaGervaz.Table.Web.Live, id: @table, gervaz_refresh: true)
-    socket
-  end
 
   ## Reading one project
 

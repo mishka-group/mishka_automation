@@ -12,17 +12,39 @@ SPDX-License-Identifier: Apache-2.0
     crumbs={[%{label: gettext("Automation")}]}
   >
     <:sub>{gettext("You decide what may run on its own.")}</:sub>
+    <:actions>
+      <Components.action_button
+        navigate={Routes.templates_path()}
+        icon="grid"
+        class="h-10"
+        data-testid="home-templates"
+      >
+        {gettext("Templates")}
+      </Components.action_button>
+    </:actions>
   </Components.page_head>
 
-  <Components.card testid="automation-home-empty">
-    <Components.list_state
-      status={:empty}
-      title={gettext("No workflow yet")}
-      text={
-        gettext(
-          "When the first workflow is made, its runs and the decisions it waits for show here."
-        )
-      }
+  <Panel.panel :let={totals} async={@totals} key={:totals} rows={1}>
+    <Components.card :if={totals.workflows == 0} testid="automation-home-empty">
+      <Components.list_state
+        status={:empty}
+        title={gettext("No workflow yet")}
+        text={
+          gettext(
+            "When the first workflow is made, its runs and the decisions it waits for show here."
+          )
+        }
+      />
+    </Components.card>
+    <Components.card
+      :if={totals.workflows > 0}
+      icon="flow"
+      title={ngettext("1 workflow", "%{count} workflows", totals.workflows)}
+      sub={ngettext("1 draft", "%{count} drafts", totals.drafts)}
+      more={gettext("Open Workflows")}
+      more_navigate={Routes.workflows_path()}
+      body_class="pb-[18px]"
+      testid="automation-home-workflows"
     />
-  </Components.card>
+  </Panel.panel>
 </div>

@@ -202,24 +202,19 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
-  `workflow`: its id, the names of its input (its input shape's fields, or `input`), and the
+  `workflow`: its id, the names of its input (its input shape's fields, or `input`) with each
+  box's placeholder (`MishkaAutomation.Schema.input_rows/1`), and the
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox").
   """
   @spec run_defaults(Workflow.t(), boolean()) :: map()
   def run_defaults(workflow, sandbox? \\ false) do
-    names =
-      case workflow.live_version || %{definition: workflow.draft} do
-        %{definition: %{"inputs" => %{"fields" => [_ | _] = fields}}} ->
-          Enum.map(fields, & &1["name"])
-
-        _none ->
-          ["input"]
-      end
+    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+    rows = MishkaAutomation.Schema.input_rows((definition || %{})["inputs"])
 
     %{
       workflow_id: workflow.id,
       sandbox: sandbox? or workflow.state == :draft,
-      input_names: names
+      input_rows: rows
     }
   end
 

@@ -16,7 +16,14 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `shape`: the words under the bars, such as "schedule · check · approval";
     * `questions`: the guarded_struct of its questions, or nil; `keys_from`, the module whose
       `setup_keys/1` names the form's keys, or nil when the keys come from the struct itself;
-    * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`.
+      `asks`, the names of the questions it asks when it asks only some of them (a saved
+      template's choice), or nil for every one;
+    * `usual_cost`: the short text its developer wrote about what a run usually costs, or nil (a
+      saved template has none);
+    * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
+    * `manage?`: whether the person it was read for may rename, update and remove it (a saved
+      template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
+      the person may read it, `:gone` when it was removed, `:hidden` when they may not read it.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,15 +43,19 @@ defmodule MishkaAutomation.Template.Page.Entry do
     :tint,
     :questions,
     :keys_from,
+    :asks,
     :trigger,
     :shape,
+    :usual_cost,
     :origin,
     needs: [],
     sample_input: %{},
     steps: [],
     mix: [],
     saved?: false,
-    every_site?: false
+    every_site?: false,
+    manage?: false,
+    source_workflow: :gone
   ]
 
   @type t :: %__MODULE__{}
@@ -66,6 +77,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
       questions: info.settings,
       keys_from: if(function_exported?(module, :setup_keys, 1), do: module),
       sample_input: sample_input(module),
+      usual_cost: info.usual_cost,
       origin: {:module, module}
     }
     |> with_steps(module.draft(defaults(info.settings)))
@@ -80,26 +92,34 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
   @doc """
   The entry of a template a person saved (`MishkaAutomation.SavedTemplate`), its source "Saved by
-  you" for `actor`'s own, else the person's name.
+  you" for `actor`'s own, else the person's name, in the group, icon and tint chosen when it was
+  saved (the group translated for the reader, `MishkaAutomation.Template.group_label/1`; "Saved
+  here" when no group was). It asks the questions its row `asks`
+  (`MishkaAutomation.Template.Questions.Saved`), none when it asks nothing. `opts` are `:manage?`
+  and `:source_workflow`, as the struct says.
   """
-  @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil) :: t()
-  def of_saved(row, actor) do
-    questions = if "approver" in (row.asks || []), do: Questions.Saved
+  @spec of_saved(MishkaAutomation.SavedTemplate.t(), map() | nil, keyword()) :: t()
+  def of_saved(row, actor, opts \\ []) do
+    asks = Questions.asked(row.asks)
+    questions = if asks != [], do: Questions.Saved
 
     %__MODULE__{
       key: "saved." <> row.id,
       name: row.name,
       description: row.description,
-      group: Template.saved_group(),
+      group: Template.group_label(row.group),
       source: saved_by(row, actor),
-      icon: "grid",
-      tint: :peach,
+      icon: row.icon,
+      tint: row.tint,
       needs: Questions.connections(row.draft),
       questions: questions,
       keys_from: questions && Questions,
+      asks: questions && asks,
       sample_input: row.sample_input || %{},
       saved?: true,
       every_site?: is_nil(row.site_id),
+      manage?: Keyword.get(opts, :manage?, false),
+      source_workflow: Keyword.get(opts, :source_workflow, :gone),
       origin: {:saved, row}
     }
     |> with_steps(row.draft)

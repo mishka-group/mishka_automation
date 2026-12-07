@@ -4,9 +4,16 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @moduledoc """
-  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=`:
+  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=&use=`:
   the gallery of ready workflows on the left, the setup panel of the chosen one on the right
   (`MishkaAutomationWeb.Template.Setup`).
+
+  "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
+  the template's questions, "Create and open in the builder" (a draft at level 1, no sandbox try)
+  and "Set up step by step", which closes it on the panel's first step. A saved template that asks
+  which connection to use warns in the window about the connection answered, not the one in its
+  saved draft (`MishkaAutomation.Template.needs/4`). The window is open while
+  the address holds `use=1`, so a reload or Back shows what the address says.
 
   The page is thin. The templates are `MishkaAutomation.Template.list/1` (the plugins' with no
   query, the saved ones in one), read once in a block of its own (`Panel.read/3`) with card
@@ -14,11 +21,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   (`Template.filter/3`, applied on Enter and when the field is left) work on that one list.
   Nine cards show first, then "Show {n} more of {total}", which a group or a search hides. The
   group, the search, the chosen template and the step are in the address, so a shared link opens
-  the same view; an unknown template opens the first one.
+  the same view; no template in the address opens the first one. A template in the address that is
+  not there for the person (removed, or never theirs) is not replaced by another: the page says
+  "This template is no longer there." and takes `template`, `use` and `step` out of the address, and
+  "Use" on a card checks its template first and refuses the same way, so a stale card never opens
+  the window of another template.
 
-  Nothing on the page moves by itself but the sandbox try: the page follows that one run's topics
-  (`MishkaAutomation.Topics.run/1`) once the panel asks (`{:templates_follow, run_id}`), and hands
-  each message to the panel, as it hands the panel's forms' messages.
+  A saved template the person may change has a menu on its card (`MishkaAutomationWeb.Template.Parts.card_menu/1`):
+  "Rename and describe" opens a window (`MishkaAutomationWeb.Template.RenameWindow`), "Update from
+  its workflow" copies the workflow's draft again and "Remove" asks first. Each is the resource's
+  own action (`:rename`, `:refresh`, `:destroy`), so its policies refuse anyone else, and the card
+  list is read again once, with no skeleton, so the gallery shows the change at once.
+
+  The page follows the saved templates of the site it shows (`MishkaAutomation.Topics.templates/1`
+  through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
+  a template saved, renamed, updated or removed in another tab reads the cards again once for a
+  burst (`LivePage.soon/2`), and the chosen one is read again only when it is the one that changed.
+  The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
+  asks (`{:templates_follow, run_id}`), and the page hands each of those messages to the panel, as
+  it hands the panel's forms' messages.
 
   ## Parts
 
@@ -37,15 +58,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Plugins, Template, Topics}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
-  alias MishkaAutomationWeb.Template.{Parts, Setup}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Panel, Windows}
+  alias MishkaAutomation.{Plugins, SavedTemplate, Template, Topics}
+  alias MishkaAutomation.Template.Page.UseForm
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
   @first 9
-  @names ~w(cat q template step)
+  @names ~w(cat q template step use)
+  @use_form "template-use-"
+  @search_class "h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-medium text-[#3a382f] outline-none transition-shadow focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -61,6 +85,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         more: false,
         entry: nil,
         step: 1,
+        used: false,
+        use_needs: [],
+        use_answers: %{},
+        renaming: nil,
         followed: MapSet.new(),
         form_round: 0,
         header_parts: PageParts.all(@page, :header_action, context),
@@ -68,7 +96,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> Panel.read(:gallery, fn -> {:ok, Template.list(context)} end)
+      |> LivePage.follow(&Topics.templates/1)
+      |> read_gallery()
 
     {:ok, new_socket}
   end
@@ -80,9 +109,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     new_socket =
       socket
       |> assign(params: kept, step: step(kept["step"]))
-      |> choose(kept["template"])
+      |> pick(kept["template"])
+      |> use_window(kept["use"] == "1")
 
     {:noreply, new_socket}
+  end
+
+  # The Use window follows the address: open while it holds `use=1`, closed once it does not.
+  defp use_window(%{assigns: %{entry: %{} = entry, context: context}} = socket, true) do
+    case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
+      true ->
+        socket
+        |> assign(
+          used: true,
+          use_answers: %{},
+          use_needs: Template.needs(entry, context[:site_id], context.actor)
+        )
+        |> Windows.open(UseWindow.window())
+
+      false ->
+        socket
+    end
+  end
+
+  defp use_window(socket, _open) do
+    case Windows.open?(socket.assigns, UseWindow.window()) do
+      true -> Windows.close(socket, UseWindow.window())
+      false -> socket
+    end
+  end
+
+  defp read_gallery(socket) do
+    context = socket.assigns.context
+    Panel.read(socket, :gallery, fn -> {:ok, Template.list(context)} end)
   end
 
   defp step(value) do
@@ -92,11 +151,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  # The address names the template shown: read it only when it names another one.
+  defp pick(%{assigns: %{entry: %{key: key}}} = socket, key), do: socket
+  defp pick(socket, key), do: choose(socket, key)
+
+  defp choose(socket, nil),
+    do: assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
+
   defp choose(socket, key) do
     case Template.fetch(key, socket.assigns.context) do
       {:ok, entry} -> assign(socket, :entry, entry)
-      :error -> assign(socket, :entry, socket.assigns.entry || first(socket.assigns.context))
+      :error -> gone(socket)
     end
+  end
+
+  defp gone(socket) do
+    socket
+    |> assign(:entry, nil)
+    |> put_flash(:error, gettext("This template is no longer there."))
+    |> patch(%{"template" => nil, "use" => nil, "step" => nil})
   end
 
   defp first(context) do
@@ -126,27 +199,162 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("group", %{"cat" => cat}, socket),
     do: {:noreply, patch(socket, %{"cat" => blank_all(cat)})}
 
-  def handle_event("search", params, socket) do
-    q = params |> Map.get("q", "") |> to_string() |> String.trim()
-
-    case q == (socket.assigns.params["q"] || "") do
-      true -> {:noreply, socket}
-      false -> {:noreply, patch(socket, %{"q" => q})}
-    end
-  end
+  def handle_event("filter", params, socket),
+    do: {:noreply, patch(socket, PageFilters.changes(params, ["q"]))}
 
   def handle_event("clear", _params, socket),
     do: {:noreply, patch(socket, %{"cat" => nil, "q" => nil})}
 
   def handle_event("more", _params, socket), do: {:noreply, assign(socket, :more, true)}
 
-  def handle_event("use", %{"template" => key}, socket),
-    do: {:noreply, patch(socket, %{"template" => key, "step" => "1"})}
+  def handle_event("use", %{"template" => key}, socket) do
+    new_socket =
+      case Template.fetch(key, socket.assigns.context) do
+        {:ok, entry} ->
+          socket
+          |> assign(:entry, entry)
+          |> patch(%{"template" => key, "step" => nil, "use" => "1"})
+
+        :error ->
+          gone(socket)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("step_by_step", _params, socket),
+    do: {:noreply, patch(socket, %{"use" => nil, "step" => "1"})}
+
+  def handle_event("use_close", _params, socket) do
+    case Windows.dirty?(socket.assigns) do
+      false ->
+        {:noreply, patch(socket, %{"use" => nil})}
+
+      true ->
+        body = gettext("What you typed in this window is lost.")
+        discard = &(&1 |> Windows.discard(UseWindow.window()) |> patch(%{"use" => nil}))
+        {:noreply, Ask.discard(socket, body, discard)}
+    end
+  end
+
+  def handle_event("template_rename", %{"template" => key}, socket) do
+    case changeable(socket, key) do
+      {:ok, entry} ->
+        new_socket =
+          socket
+          |> assign(:renaming, entry)
+          |> Windows.open(RenameWindow.window())
+
+        {:noreply, new_socket}
+
+      :error ->
+        {:noreply, refused(socket)}
+    end
+  end
+
+  def handle_event("template_refresh", %{"template" => key}, socket) do
+    with {:ok, entry} <- changeable(socket, key),
+         {:ok, _row} <-
+           MishkaAutomation.refresh_saved_template(Template.saved_row(entry),
+             actor: socket.assigns.context.actor
+           ) do
+      new_socket =
+        socket
+        |> Toast.push(
+          :ok,
+          gettext(~s("%{name}" was updated from its workflow.), name: entry.name)
+        )
+        |> changed(key)
+
+      {:noreply, new_socket}
+    else
+      :error -> {:noreply, refused(socket)}
+      {:error, error} -> {:noreply, Toast.push(socket, :error, why(error))}
+    end
+  end
+
+  def handle_event("template_remove", %{"template" => key}, socket) do
+    case changeable(socket, key) do
+      {:ok, entry} ->
+        confirm = [
+          title: gettext(~s(Remove "%{name}"?), name: entry.name),
+          body:
+            gettext(
+              "It leaves the Templates page. Workflows already made from it stay as they are."
+            ),
+          tone: :danger,
+          confirm_label: gettext("Remove")
+        ]
+
+        {:noreply, Ask.ask(socket, confirm, nil, "template_remove_now", %{"template" => key})}
+
+      :error ->
+        {:noreply, refused(socket)}
+    end
+  end
+
+  def handle_event("template_remove_now", %{"template" => key}, socket) do
+    with {:ok, entry} <- changeable(socket, key),
+         :ok <-
+           MishkaAutomation.destroy_saved_template(Template.saved_row(entry),
+             actor: socket.assigns.context.actor
+           ) do
+      new_socket =
+        socket
+        |> Toast.push(:info, gettext(~s("%{name}" was removed.), name: entry.name))
+        |> removed(key)
+
+      {:noreply, new_socket}
+    else
+      :error -> {:noreply, refused(socket)}
+      {:error, error} -> {:noreply, Toast.push(socket, :error, why(error))}
+    end
+  end
 
   def handle_event("part", %{"kind" => "header_action", "key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp changeable(socket, key) do
+    case Template.fetch(key, socket.assigns.context) do
+      {:ok, %{saved?: true, manage?: true} = entry} -> {:ok, entry}
+      _other -> :error
+    end
+  end
+
+  defp refused(socket) do
+    socket
+    |> Toast.push(:error, gettext("You may not change this template, or it is no longer there."))
+    |> read_gallery()
+  end
+
+  defp why(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
+    do: message
+
+  defp why(_error), do: gettext("You may not change this template.")
+
+  defp changed(socket, key) do
+    new_socket = read_gallery(socket)
+
+    case socket.assigns.entry do
+      %{key: ^key} -> choose(new_socket, key)
+      _other -> new_socket
+    end
+  end
+
+  defp removed(socket, key) do
+    case socket.assigns.entry do
+      %{key: ^key} ->
+        socket
+        |> assign(:entry, nil)
+        |> read_gallery()
+        |> patch(%{"template" => nil, "step" => nil})
+
+      _other ->
+        read_gallery(socket)
+    end
+  end
 
   defp blank_all(value) do
     case value == Template.all_group() do
@@ -167,6 +375,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_info({:templates_window, :close, id}, socket),
     do: {:noreply, Windows.close(socket, id)}
 
+  def handle_info({:form_saved, :create, %UseForm{workflow_id: workflow_id, name: name}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(UseWindow.window())
+      |> put_flash(
+        :info,
+        gettext(~s("%{name}" was created as a draft from the template.), name: name)
+      )
+      |> Routes.open_editor(workflow_id)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :update, %SavedTemplate{id: id, name: name}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RenameWindow.window())
+      |> Toast.push(:ok, gettext(~s("%{name}" was renamed.), name: name))
+      |> changed("saved." <> id)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: SavedTemplate, data: %{id: id}}
+        },
+        socket
+      ) do
+    new_socket =
+      socket
+      |> LivePage.soon(&read_gallery/1)
+      |> reread_chosen("saved." <> id)
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:templates_follow, run_id}, socket) do
     case MapSet.member?(socket.assigns.followed, run_id) do
       true ->
@@ -178,10 +423,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  def handle_info({:template_answers, @use_form <> _round, answers} = message, socket) do
+    send_update(Setup, id: "template-setup", heard: message)
+    {:noreply, use_needs(socket, answers)}
+  end
+
   def handle_info(message, socket) do
     send_update(Setup, id: "template-setup", heard: message)
     {:noreply, socket}
   end
+
+  defp reread_chosen(%{assigns: %{entry: %{key: key}}} = socket, key),
+    do: LivePage.soon(socket, &choose_again/1)
+
+  defp reread_chosen(socket, _key), do: socket
+
+  defp choose_again(%{assigns: %{entry: %{key: key}}} = socket), do: choose(socket, key)
+  defp choose_again(socket), do: socket
+
+  # What the Use window warns about follows the connection answered in it: the needs are read again
+  # when the answers name another connection, once, and not on every keystroke.
+  defp use_needs(%{assigns: %{entry: %{} = entry, context: context}} = socket, answers) do
+    names = fn answers -> entry |> Template.wanted(answers) |> Enum.map(& &1.name) end
+
+    case names.(answers) == names.(socket.assigns.use_answers) do
+      true ->
+        socket
+
+      false ->
+        needs = Template.needs(entry, context[:site_id], context.actor, answers)
+        assign(socket, use_answers: answers, use_needs: needs)
+    end
+  end
+
+  defp use_needs(socket, _answers), do: socket
 
   ## Drawing
 
@@ -253,6 +528,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         />
       </.async_result>
 
+      <UseWindow.window
+        :if={@used and @entry != nil}
+        entry={@entry}
+        needs={@use_needs}
+        context={@context}
+        round={@form_round}
+      />
+
+      <RenameWindow.window
+        :if={@renaming != nil}
+        entry={@renaming}
+        context={@context}
+        round={@form_round}
+      />
+
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -281,6 +571,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         groups: Template.groups(assigns.entries),
         shown: shown,
         total: length(list),
+        search_class: @search_class,
         can_more: not narrowed and not assigns.more and length(list) > @first
       )
 
@@ -288,27 +579,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     <div class="flex flex-wrap items-center gap-2" data-testid="templates-groups">
       <Parts.chip :for={chip <- @groups} chip={chip} on={chip.value == @cat} />
       <span class="flex-auto"></span>
-      <form
-        id="templates-search-form"
-        phx-submit="search"
-        phx-change="search"
-        class="relative w-full sm:w-[250px]"
-        role="search"
-      >
-        <input
-          type="text"
+      <PageFilters.form id="templates-search-form" class="w-full sm:w-[250px]">
+        <PageFilters.search
+          id="templates-q"
           name="q"
           value={@q}
-          phx-debounce="blur"
           placeholder={gettext("Search templates…")}
-          aria-label={gettext("Search templates")}
-          data-testid="templates-search"
-          class="mk-field box-border h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[12.5px] font-medium text-[#3a382f] outline-none"
+          class={@search_class}
         />
-        <span class="pointer-events-none absolute top-2.5 left-[11px] flex text-[#6f6d68]">
-          <Components.glyph name="search" size={15} />
-        </span>
-      </form>
+      </PageFilters.form>
     </div>
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_392px]">

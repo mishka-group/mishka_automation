@@ -2,6 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+# A run killed between a test stopping one of this extension's plugins and its `on_exit` leaves the
+# plugin stopped in the installer's Mnesia, where it stays across runs; the boot below would wait
+# for it to join its event for ever. Every plugin of this extension is switched back on first.
+for plugin <- MishkaAutomation.Application.plugins(),
+    %{status: :stopped} <- [MishkaInstaller.Event.Event.get(:name, plugin)] do
+  {:ok, _enabled} = MishkaInstaller.Event.Event.enable(plugin, false)
+end
+
 # The CMS's test boot, as every extension's suite runs it: the repo and its sandbox, the endpoint,
 # the core's plugins and this extension's (`MishkaAutomation.Application.plugins/0`), awaited by
 # message, and the test plugins a killed run left behind swept first.

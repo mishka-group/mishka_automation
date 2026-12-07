@@ -215,6 +215,21 @@ defmodule MishkaAutomation.SchemaTest do
       %{schema: schema}
     end
 
+    test "a list typed as JSON in one box is read as the list; other text is refused",
+         %{schema: schema} do
+      assert {:ok, %{"items" => [%{"sku" => "A"}, %{"sku" => "B"}]}} =
+               Schema.cast(schema, %{
+                 "title" => "T",
+                 "items" => ~s( [{"sku": "A"}, {"sku": "B"}] )
+               })
+
+      assert {:error, [%{field: "items", message: "Items must be a list of entries."}]} =
+               Schema.cast(schema, %{"title" => "T", "items" => "A, B"})
+
+      assert {:error, [%{field: "items.0.sku"} | _]} =
+               Schema.cast(schema, %{"title" => "T", "items" => ~s([{"sku": ""}])})
+    end
+
     test "casts form text to each type, keeps string keys and fills defaults", %{schema: schema} do
       assert {:ok, value} =
                Schema.cast(schema, %{
@@ -321,6 +336,28 @@ defmodule MishkaAutomation.SchemaTest do
                  GuardedStruct.Validate.run(Schema.derives(field), nil)
                )
       end
+    end
+  end
+
+  describe "input_rows/1" do
+    test "a list or a group shows its shape as JSON; a plain field and no shape say value" do
+      shape = %{
+        "fields" => [
+          %{"name" => "addresses", "type" => "list", "fields" => [%{"name" => "address"}]},
+          %{"name" => "tags", "type" => "list"},
+          %{"name" => "who", "type" => "group", "fields" => [%{"name" => "email"}]},
+          %{"name" => "note", "type" => "string"}
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "addresses", placeholder: ~s([{"address":"…"}])},
+               %{name: "tags", placeholder: ~s(["…"])},
+               %{name: "who", placeholder: ~s({"email":"…"})},
+               %{name: "note", placeholder: "value"}
+             ]
+
+      assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
     end
   end
 end

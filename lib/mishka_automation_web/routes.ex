@@ -78,9 +78,27 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_path(workflow_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/workflows/#{workflow_id}", tab)
 
+  @doc "The address of the Workflows list."
+  @spec workflows_path() :: String.t()
+  def workflows_path, do: "/admin/dashboard/automation/workflows"
+
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()
   def projects_path, do: "/admin/dashboard/automation/projects"
+
+  @doc "The address of the Templates page, on the template `key` when one is given."
+  @spec templates_path(String.t() | nil) :: String.t()
+  def templates_path(key \\ nil) when is_binary(key) or is_nil(key) do
+    path = "/admin/dashboard/automation/templates"
+    if key, do: path <> "?" <> URI.encode_query(%{"template" => key}), else: path
+  end
+
+  @doc "The address of the Templates page with the one-click window of the template `key` open."
+  @spec use_template_path(String.t()) :: String.t()
+  def use_template_path(key) when is_binary(key),
+    do:
+      "/admin/dashboard/automation/templates?" <>
+        URI.encode_query(%{"template" => key, "use" => "1"})
 
   @doc "The address of one run's page."
   @spec run_path(String.t()) :: String.t()

@@ -29,6 +29,14 @@ SPDX-License-Identifier: Apache-2.0
     </:sub>
     <:actions>
       <Components.action_button
+        navigate={Routes.templates_path()}
+        icon="grid"
+        class="h-10"
+        data-testid="workflows-from-template"
+      >
+        {gettext("From a template")}
+      </Components.action_button>
+      <Components.action_button
         variant={:primary}
         icon="plus"
         phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
@@ -75,57 +83,18 @@ SPDX-License-Identifier: Apache-2.0
     url_state={@url_state}
   >
     <:filter_actions :let={table}>
-      <div
-        class="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 max-[900px]:grid-cols-2"
-        data-testid="workflows-filters"
-      >
-        <form id="workflows-search" phx-submit="search" role="search">
-          <label for="workflows-q" class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">
-            {gettext("Search")}
-          </label>
-          <div class="relative">
-            <input
-              id="workflows-q"
-              type="text"
-              name="q"
-              value={@params["q"]}
-              phx-blur="search"
-              placeholder={gettext("Search by name, project, owner or trigger…")}
-              aria-label={gettext("Search workflows")}
-              data-testid="workflows-q"
-              class="mk-field box-border h-[42px] w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-9 text-[12.5px] font-medium text-[#3a382f] outline-none"
-            />
-            <span class="absolute top-[13px] left-3 flex text-[#6f6d68]">
-              <Components.glyph name="search" size={15} />
-            </span>
-          </div>
-        </form>
-        <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
-        <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
-        <form id="workflows-selects" phx-change="filter" class="contents">
-          <.filter_select
-            name="level"
-            label={gettext("Level")}
-            value={@params["level"]}
-            options={[
-              {"", gettext("Any level")},
-              {"1", gettext("Level 1 · asks every time")},
-              {"2", gettext("Level 2 · asks before outside actions")},
-              {"3", gettext("Level 3 · asks only when unsure")},
-              {"4", gettext("Level 4 · runs alone")}
-            ]}
-          />
-          <.filter_select
-            name="trigger"
-            label={gettext("Starts from")}
-            value={@params["trigger"]}
-            options={
-              [{"", gettext("Any trigger")}] ++
-                Enum.map(Design.trigger_kinds(), &{to_string(&1), Design.trigger_option(&1)})
-            }
-          />
-        </form>
-      </div>
+      <PageFilters.form id="workflows-filters-form">
+        <div
+          class="flex flex-wrap items-end gap-3"
+          data-testid="workflows-filters"
+        >
+          <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
+          <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+          <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
+          <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />
+          <PageFilters.filter table={table} name={:trigger} testid="workflows-filter-trigger" />
+        </div>
+      </PageFilters.form>
     </:filter_actions>
   </.live_component>
 

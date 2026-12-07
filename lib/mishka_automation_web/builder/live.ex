@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   this workflow that moved is read again with its step runs (two reads), and the overlay is
   `%{run: %{id, state, step, step_name}, steps: %{step_id => state}}`, the run's own start's
   trigger (its `start_key`) done once it started. A run of another workflow
-  is ignored. The first message, `:opened`, reads the newest run.
+  is ignored. The first message, `:opened`, reads the newest run. A run that starts or ends
+  answers `{:ok, overlay, :audit}`, so the Audit's "Never tried in the sandbox" and its runs card follow
+  it without a reload.
 
   The toolbar's "Hide the latest run" flips the overlay's `shown?` (the builder's
   `:toggle_overlay`); `toggle_label/1` is its words. The run log line at the foot of the canvas
@@ -40,8 +42,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   The builder hands this module every message its page hears that the builder does not know. A
   broadcast that one of the sheet's Gervaz tables follows (`MishkaAutomation.WorkflowDraft`'s, a
-  new version) goes on to that table (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab
-  sees a named draft saved in the first without a reload.
+  `MishkaAutomation.Version` published, a workflow whose live version moved) goes on to that table
+  (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab sees a named draft saved, a version
+  published or a roll back in the first without a reload. The page is the builder's, whose kind
+  host hands it here, so this is gervaz's forwarder for a page that keeps its own `handle_info/2`.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
@@ -53,6 +57,8 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
+
+  @ended [:succeeded, :failed, :cancelled]
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -76,8 +82,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
         %Phoenix.Socket.Broadcast{payload: %{data: %Run{workflow_id: id} = run}},
         overlay,
         %{id: id, actor: actor} = ctx
-      ),
-      do: {:ok, overlay |> drawn(run, actor) |> chose_failed(run, ctx)}
+      ) do
+    next = overlay |> drawn(run, actor) |> chose_failed(run, ctx)
+    audited(next, overlay, run)
+  end
 
   def overlay(
         %Phoenix.Socket.Broadcast{payload: %{data: %StepRun{run_id: run_id} = step_run}},
@@ -94,6 +102,18 @@ defmodule MishkaAutomationWeb.Builder.Live do
     MishkaGervaz.Table.Realtime.forward(message)
     :ignore
   end
+
+  # A run that starts or ends changes what the Audit reads from runs ("Never tried in the
+  # sandbox", the last runs' card), so the builder works it out again: once when a run is first
+  # drawn, once when it ends.
+  defp audited(next, %{run: %{id: id, state: state}}, %Run{id: id, state: state}), do: {:ok, next}
+
+  defp audited(next, %{run: %{id: id}}, %Run{id: id, state: state}) when state in @ended,
+    do: {:ok, next, :audit}
+
+  defp audited(next, %{run: %{id: id}}, %Run{id: id}), do: {:ok, next}
+
+  defp audited(next, _overlay, _new_run), do: {:ok, next, :audit}
 
   # A master reads runs of the workflow's site; a site user of their own.
   defp site(%{site_id: nil}, id) do
@@ -304,8 +324,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def level_title(_state), do: gettext("Level")
 
   defp level_words(1), do: gettext("asks every time")
+  defp level_words(2), do: gettext("asks before outside actions")
+  defp level_words(3), do: gettext("asks only when unsure")
   defp level_words(4), do: gettext("runs alone")
-  defp level_words(_level), do: gettext("asks before outside actions")
 
   @doc """
   The Level chip's tint: green while a person is asked every time (level 1), amber when the

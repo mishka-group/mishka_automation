@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Plugins
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -66,12 +67,18 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?cat=Monitoring")
     refute has_element?(view, "[data-testid=template-card-call_after_approval]")
 
-    view |> element("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
+    assert has_element?(
+             view,
+             "#templates-search-form input[type=text][name=q][phx-debounce=blur]"
+           )
+
+    view |> form("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
     assert_patch(view, @root <> "?cat=Monitoring&q=LIST+addresses")
     assert has_element?(view, "[data-testid=template-card-check_addresses]")
     refute has_element?(view, "[data-testid=template-card-watch_site]")
 
-    view |> element("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
+    view |> form("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
+    assert_patch(view, @root <> "?cat=Monitoring&q=nothing+like+it")
 
     assert has_element?(view, "[data-testid=templates-empty]", "No template matches")
 
@@ -85,6 +92,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, _html} = open(ctx)
 
     view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert_patch(view, @root <> "?template=watch_site&use=1")
+    view |> element("[data-testid=template-use-step-by-step]") |> render_click()
     assert_patch(view, @root <> "?step=1&template=watch_site")
     assert has_element?(view, "[data-testid=template-card-watch_site]", "In setup →")
     assert has_element?(view, "[data-testid=template-steps]", "Check the address")
@@ -135,6 +144,224 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     assert [_check, %{"settings" => %{"answered_by" => ["role:publisher"]}}] =
              workflow.draft["steps"]
+  end
+
+  test "the window asks A few questions only of a template that has questions", ctx do
+    {asking, _html} = open(ctx, "?template=watch_site&use=1")
+    assert has_element?(asking, "[data-testid=template-use-window]", "A few questions")
+
+    {plain, _html} = open(ctx, "?template=check_addresses&use=1")
+    assert has_element?(plain, "[data-testid=template-use-window] input[name='form[name]']")
+    refute has_element?(plain, "[data-testid=template-use-window]", "A few questions")
+  end
+
+  test "Use opens a window: a name typed, Create opens the builder with the template's steps",
+       ctx do
+    {view, _html} = open(ctx)
+
+    view |> element("[data-testid=template-card-watch_site]") |> render_click()
+    assert_patch(view, @root <> "?template=watch_site&use=1")
+    assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window] input[value='Watch a site and tell a person']"
+           )
+
+    view
+    |> element("[data-testid=template-use-window] form")
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Watch the shop",
+        "answers" => %{"address" => @public, "approver" => "role:publisher"}
+      }
+    })
+
+    [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    {path, flash} = assert_redirect(view)
+    assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
+    assert flash["info"] =~ "Watch the shop"
+    assert workflow.name == "Watch the shop"
+    assert workflow.state == :draft
+    assert workflow.level == 1
+    refute workflow.template_try
+    assert workflow.template_key == "watch_site"
+
+    assert [%{"settings" => %{"url" => @public}}, %{"settings" => approval}] =
+             workflow.draft["steps"]
+
+    assert approval["answered_by"] == ["role:publisher"]
+    assert [] = MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+  end
+
+  test "a refused name or answer stays in the Use window with its sentence", ctx do
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    form = "[data-testid=template-use-window] form"
+    good = %{"address" => @public, "approver" => "role:publisher"}
+
+    view |> element(form) |> render_submit(%{"form" => %{"name" => "  ", "answers" => good}})
+    assert has_element?(view, "[data-testid=template-use-window]", "Give the workflow a name.")
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{"name" => "Mine", "answers" => %{good | "address" => "ftp://x"}}
+    })
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window]",
+             "The address must start with http:// or https://."
+           )
+
+    assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute render(view) =~ "was created"
+  end
+
+  test "the Use window warns of each missing connection, and closes back to the address", ctx do
+    {view, _html} = open(ctx, "?template=call_after_approval&use=1")
+    assert_push_event(view, "gervaz:exec-js", %{target: "template-use-window"})
+
+    assert has_element?(view, "[data-testid=template-use-need]", "The service")
+    assert has_element?(view, "[data-testid=template-use-create]")
+
+    view |> render_hook("use_close", %{})
+    assert_patch(view, @root <> "?template=call_after_approval")
+  end
+
+  test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows none",
+       ctx do
+    :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, Plugins.event(:templates))
+
+    {view, _html} = open(ctx, "?template=test_ext.ping")
+    assert has_element?(view, "[data-testid=template-step-pick] [data-testid=template-cost]")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-step-pick] [data-testid=template-cost]",
+             "Usual cost: About $0.02 a run"
+           )
+
+    {view, _html} = open(ctx, "?template=test_ext.ping&use=1")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window] [data-testid=template-cost]",
+             "Usual cost: About $0.02 a run"
+           )
+
+    {view, html} = open(ctx, "?template=watch_site")
+    refute has_element?(view, "[data-testid=template-cost]")
+    refute html =~ "Usual cost"
+
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(view, "[data-testid=template-use-window] [data-testid=template-cost]")
+  end
+
+  describe "a saved template whose setup asks which connection to use" do
+    setup ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      [project] = MishkaAutomation.list_projects!(opts)
+
+      draft = %{
+        "meta" => %{"name" => "Call home"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "call",
+            "group" => "main",
+            "type" => "http",
+            "name" => "Call",
+            "settings" => %{"url" => "/ping", "connection" => "Home API"}
+          }
+        ]
+      }
+
+      workflow = create_workflow!(%{project_id: project.id, draft: draft}, opts)
+
+      {:ok, saved} =
+        MishkaAutomation.save_template(
+          %{
+            workflow_id: workflow.id,
+            name: "Home call",
+            who: :site,
+            asks: ["connection", "approver"]
+          },
+          actor: ctx.admin
+        )
+
+      MishkaAutomation.create_connection!(
+        %{
+          name: "Shop API",
+          kind: "bearer",
+          base_url: "https://shop.example.com",
+          secret: "a-long-enough-secret"
+        },
+        opts
+      )
+
+      %{key: "saved." <> saved.id}
+    end
+
+    test "the Connect step names the connection answered, not the one in the saved draft", ctx do
+      {view, _html} = open(ctx, "?template=#{ctx.key}&step=3")
+
+      assert has_element?(view, "[data-testid='template-questions']")
+
+      view
+      |> element("[data-testid=template-mark-2]")
+      |> render_click()
+
+      assert has_element?(view, "[data-testid='template-need-Home API']")
+      assert has_element?(view, "[data-testid=template-needs-warning]")
+
+      view |> element("[data-testid=template-mark-3]") |> render_click()
+
+      view
+      |> element("[data-testid=template-questions] form")
+      |> render_change(%{
+        "form" => %{"answers" => %{"connection" => "Shop API", "approver" => "role:editor"}}
+      })
+
+      view |> element("[data-testid=template-mark-2]") |> render_click()
+
+      refute has_element?(view, "[data-testid='template-need-Home API']")
+      assert has_element?(view, "[data-testid='template-need-Shop API']")
+      assert has_element?(view, "[data-testid=template-need-connected]")
+      refute has_element?(view, "[data-testid=template-needs-warning]")
+    end
+
+    test "the Use window warns about the connection answered, and about none when it is made",
+         ctx do
+      {view, _html} = open(ctx, "?template=#{ctx.key}&use=1")
+      assert has_element?(view, "[data-testid=template-use-need]", "Home API is not connected")
+
+      form = "[data-testid=template-use-window] form"
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "form" => %{
+          "name" => "Mine",
+          "answers" => %{"connection" => "Shop API", "approver" => "role:editor"}
+        }
+      })
+
+      refute has_element?(view, "[data-testid=template-use-need]")
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "form" => %{
+          "name" => "Mine",
+          "answers" => %{"connection" => "Other API", "approver" => "role:editor"}
+        }
+      })
+
+      assert has_element?(view, "[data-testid=template-use-need]", "Other API is not connected")
+      refute render(view) =~ "Home API is not connected"
+    end
   end
 
   test "choosing another card drops a try that was not kept", ctx do
