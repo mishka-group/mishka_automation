@@ -21,6 +21,14 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   alias MishkaAutomationWeb.Workflow.Page
 
   @ai [:ai, :agent]
+  @stand_in_types ["condition", "http"]
+  @stand_ins %{
+    "ai" => :ai,
+    "agent" => :agent,
+    "check" => :check,
+    "tool" => :tool,
+    "auto" => :auto
+  }
 
   @typedoc """
   One group of "What it uses": its chips, each with the page it opens, and what it says when it
@@ -38,17 +46,19 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc """
   The design's kind of a step as the draft holds it (`"type"`, `"id"`): its step type's kind
-  (`Page.step_kind/1`), or, for a condition step the samples put in for a kind Automation has no
-  step type of yet, the kind its id starts with: `ai_` an AI step, `agent_` a coding agent,
+  (`Page.step_kind/1`), or, for a condition or HTTP step the samples put in for a kind Automation
+  has no step type of yet, the kind its id starts with: `ai_` an AI step, `agent_` a coding agent,
   `check_` a check, `tool_` a tool call and `auto_` an automation.
   """
   # TODO: drop the stand-in kinds once AI, coding agent and check step types exist, and re-seed the samples with them
   @spec kind(map()) :: atom()
-  def kind(%{"type" => "condition", "id" => "ai_" <> _rest}), do: :ai
-  def kind(%{"type" => "condition", "id" => "agent_" <> _rest}), do: :agent
-  def kind(%{"type" => "condition", "id" => "check_" <> _rest}), do: :check
-  def kind(%{"type" => "condition", "id" => "tool_" <> _rest}), do: :tool
-  def kind(%{"type" => "condition", "id" => "auto_" <> _rest}), do: :auto
+  def kind(%{"type" => type, "id" => id}) when type in @stand_in_types and is_binary(id) do
+    case String.split(id, "_", parts: 2) do
+      [prefix, _rest] when is_map_key(@stand_ins, prefix) -> Map.fetch!(@stand_ins, prefix)
+      _plain -> Page.step_kind(type)
+    end
+  end
+
   def kind(%{"type" => type}), do: Page.step_kind(type)
   def kind(_step), do: :auto
 
@@ -62,6 +72,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   """
   @spec does(map()) :: String.t()
   def does(%{type: "condition", kind: kind}) when kind != :branch, do: kind_does(kind)
+  def does(%{type: "http", kind: kind}) when kind != :tool, do: kind_does(kind)
   def does(%{type: type}), do: Page.step_summary(type)
 
   # TODO: drop these once AI, coding agent and check step types exist and say it themselves

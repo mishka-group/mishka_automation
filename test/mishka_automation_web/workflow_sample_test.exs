@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.WorkflowSampleTest do
+  @moduledoc """
+  The placeholders the pages show until Automation records them
+  (`MishkaAutomationWeb.Workflow.Sample`): a sample step's stand-in kind and what a run cost.
+  """
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomationWeb.Workflow.Sample
+
+  test "a condition or HTTP step whose id starts with a kind shows that kind; others keep their type's" do
+    assert Sample.kind(%{"type" => "condition", "id" => "ai_write"}) == :ai
+    assert Sample.kind(%{"type" => "http", "id" => "check_code"}) == :check
+    assert Sample.kind(%{"type" => "condition", "id" => "agent_fix"}) == :agent
+    assert Sample.kind(%{"type" => "http", "id" => "fetch"}) == :tool
+
+    assert Sample.kind(%{"type" => "condition", "id" => "plan"}) ==
+             Sample.kind(%{"type" => "condition"})
+
+    assert Sample.kind(%{"type" => "delay", "id" => "ai_wait"}) != :ai
+  end
+
+  test "a run's budget counts only the steps that ran, against the run's cap" do
+    lane = [
+      %{kind: :ai, state: :done, attempts: [%{}]},
+      %{kind: :agent, state: :kept, attempts: []},
+      %{kind: :check, state: :fail, attempts: [%{}, %{}]},
+      %{kind: :ai, state: :todo, attempts: []}
+    ]
+
+    assert Sample.run_budget(lane) == %{spent: "$0.050", cap: "$0.50", pct: 10}
+
+    tiles = Map.new(Sample.step_costs(Enum.at(lane, 2)), &{&1.key, &1})
+    assert tiles["tries"].value == "2"
+    assert tiles["tries"].note == "2 tries"
+    assert tiles["cost"].value == "$0.010"
+    assert tiles["model"].value == "0"
+  end
+end
