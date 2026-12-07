@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.PageFilters do
   use MishkaGervaz.Table.Web.Events.RelationFilterHandler
   use Phoenix.Component
 
+  alias MishkaAutomationWeb.UIAdapter
   alias MishkaGervaz.Table.Templates.Shared
 
   @impl true
@@ -69,13 +70,41 @@ defmodule MishkaAutomationWeb.PageFilters do
   takes no space of its own (`display: contents`).
   """
   attr(:id, :string, required: true)
+  attr(:class, :string, default: "contents")
   slot(:inner_block, required: true)
 
   def form(assigns) do
     ~H"""
-    <form id={@id} phx-change="filter" phx-submit="filter" class="contents" role="search">
+    <form id={@id} phx-change="filter" phx-submit="filter" class={@class} role="search">
       {render_slot(@inner_block)}
     </form>
+    """
+  end
+
+  @doc """
+  A search box drawn by the table's UI adapter (`MishkaAutomationWeb.UIAdapter.text_input/1` with
+  `search`), the piece a `:text` filter is drawn with, for a page whose list is not a gervaz table
+  (the Templates page's cards). Put it in a `form/1`; its text goes to the page's `"filter"` event
+  under `name` once the box loses focus or Enter is pressed.
+  """
+  attr(:id, :string, required: true)
+  attr(:name, :string, required: true)
+  attr(:value, :string, default: nil)
+  attr(:placeholder, :string, required: true)
+  attr(:class, :string, default: nil)
+
+  def search(assigns) do
+    ~H"""
+    <UIAdapter.text_input
+      id={@id}
+      name={@name}
+      value={@value}
+      placeholder={@placeholder}
+      aria_label={@placeholder}
+      class={@class}
+      search
+      phx-debounce="blur"
+    />
     """
   end
 

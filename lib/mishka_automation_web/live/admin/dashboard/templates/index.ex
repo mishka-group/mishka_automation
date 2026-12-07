@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Template, Topics}
   alias MishkaAutomation.Template.Page.UseForm
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @first 9
   @names ~w(cat q template step use)
   @use_form "template-use-"
+  @search_class "h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-medium text-[#3a382f] outline-none transition-shadow focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -198,14 +199,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("group", %{"cat" => cat}, socket),
     do: {:noreply, patch(socket, %{"cat" => blank_all(cat)})}
 
-  def handle_event("search", params, socket) do
-    q = params |> Map.get("q", "") |> to_string() |> String.trim()
-
-    case q == (socket.assigns.params["q"] || "") do
-      true -> {:noreply, socket}
-      false -> {:noreply, patch(socket, %{"q" => q})}
-    end
-  end
+  def handle_event("filter", params, socket),
+    do: {:noreply, patch(socket, PageFilters.changes(params, ["q"]))}
 
   def handle_event("clear", _params, socket),
     do: {:noreply, patch(socket, %{"cat" => nil, "q" => nil})}
@@ -576,6 +571,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         groups: Template.groups(assigns.entries),
         shown: shown,
         total: length(list),
+        search_class: @search_class,
         can_more: not narrowed and not assigns.more and length(list) > @first
       )
 
@@ -583,27 +579,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     <div class="flex flex-wrap items-center gap-2" data-testid="templates-groups">
       <Parts.chip :for={chip <- @groups} chip={chip} on={chip.value == @cat} />
       <span class="flex-auto"></span>
-      <form
-        id="templates-search-form"
-        phx-submit="search"
-        phx-change="search"
-        class="relative w-full sm:w-[250px]"
-        role="search"
-      >
-        <input
-          type="text"
+      <PageFilters.form id="templates-search-form" class="w-full sm:w-[250px]">
+        <PageFilters.search
+          id="templates-q"
           name="q"
           value={@q}
-          phx-debounce="blur"
           placeholder={gettext("Search templates…")}
-          aria-label={gettext("Search templates")}
-          data-testid="templates-search"
-          class="mk-field box-border h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[12.5px] font-medium text-[#3a382f] outline-none"
+          class={@search_class}
         />
-        <span class="pointer-events-none absolute top-2.5 left-[11px] flex text-[#6f6d68]">
-          <Components.glyph name="search" size={15} />
-        </span>
-      </form>
+      </PageFilters.form>
     </div>
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_392px]">

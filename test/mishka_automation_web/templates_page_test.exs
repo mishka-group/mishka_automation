@@ -67,12 +67,18 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?cat=Monitoring")
     refute has_element?(view, "[data-testid=template-card-call_after_approval]")
 
-    view |> element("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
+    assert has_element?(
+             view,
+             "#templates-search-form input[type=text][name=q][phx-debounce=blur]"
+           )
+
+    view |> form("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
     assert_patch(view, @root <> "?cat=Monitoring&q=LIST+addresses")
     assert has_element?(view, "[data-testid=template-card-check_addresses]")
     refute has_element?(view, "[data-testid=template-card-watch_site]")
 
-    view |> element("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
+    view |> form("#templates-search-form") |> render_change(%{"q" => "nothing like it"})
+    assert_patch(view, @root <> "?cat=Monitoring&q=nothing+like+it")
 
     assert has_element?(view, "[data-testid=templates-empty]", "No template matches")
 
