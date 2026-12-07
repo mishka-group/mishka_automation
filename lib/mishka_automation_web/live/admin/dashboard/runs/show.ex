@@ -652,7 +652,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
     gettext("%{workflow} · started %{when} by %{who} · %{version} · level %{level} at the start",
       workflow: run.workflow.name,
-      when: Calendar.strftime(run.inserted_at, "%d %b %H:%M"),
+      when: Words.day_at(run.inserted_at),
       who: Words.started_by(run),
       version: version,
       level: run.level_at_start

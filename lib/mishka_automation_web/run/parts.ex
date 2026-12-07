@@ -938,8 +938,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </div>
       <p :if={@lines == []} class="m-0 text-[12px] text-[#a9a6c9]">{gettext("Nothing yet.")}</p>
       <ol class={["m-0 flex list-none flex-col gap-1.5 p-0 text-[11.5px]", Components.mono_font()]}>
-        <li :for={line <- @lines} class="mk-in flex gap-2" data-testid="run-journal-line">
-          <span class="flex-none text-[#7d7a95]">{Calendar.strftime(line.at, "%H:%M:%S")}</span>
+        <li :for={line <- @lines} class="mk-in leading-[1.5]" data-testid="run-journal-line">
+          <span class="text-[#7d7a95]">{Calendar.strftime(line.at, "%H:%M:%S")}</span>
           <span class={journal_tone(line.kind)}>{line.message}</span>
         </li>
       </ol>

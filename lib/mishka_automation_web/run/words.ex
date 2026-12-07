@@ -57,6 +57,18 @@ defmodule MishkaAutomationWeb.Run.Words do
   defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
   defp at(_running, step), do: gettext("at \"%{step}\"", step: step)
 
+  @doc ~s(A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".)
+  @spec day_at(DateTime.t(), DateTime.t()) :: String.t()
+  def day_at(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    time = Calendar.strftime(at, "%H:%M")
+
+    case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
+      0 -> gettext("today at %{time}", time: time)
+      1 -> gettext("yesterday at %{time}", time: time)
+      _older -> gettext("%{date} at %{time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+    end
+  end
+
   @doc """
   How long the run took, or has taken so far when it has not finished: "45s", "1m 5s", "2h 30m",
   "3d 4h".
