@@ -196,6 +196,47 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-answer-card]")
   end
 
+  test "the lane marks a step's loop round, its retry and a kept step", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "failed", current_step_id: "ask"})
+
+    for {step_id, type, state, extra} <- [
+          {"fetch", "http", :kept, %{}},
+          {"ask", "approval", :succeeded, %{visit: 1}},
+          {"ask", "approval", :failed, %{visit: 2, attempt: 3}}
+        ] do
+      Ash.Seed.seed!(
+        MishkaAutomation.StepRun,
+        Map.merge(
+          %{
+            run_id: run.id,
+            site_id: ctx.site.id,
+            step_id: step_id,
+            type: type,
+            state: state,
+            key: "#{step_id}:#{map_size(extra)}:#{state}",
+            execution_id: "#{step_id}:#{map_size(extra)}:#{state}"
+          },
+          extra
+        )
+      )
+    end
+
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(
+             view,
+             "[data-testid=lane-step-fetch][data-state=kept]",
+             "Kept from before"
+           )
+
+    assert has_element?(view, "[data-testid=lane-step-ask][data-state=fail]")
+    assert has_element?(view, "[data-testid=lane-round-ask]", "round 2")
+    assert has_element?(view, "[data-testid=lane-try-ask]", "try 3")
+    refute has_element?(view, "[data-testid=lane-round-fetch]")
+    refute has_element?(view, "[data-testid=lane-try-fetch]")
+  end
+
   test "failing: where it stopped, the error, and the failed run", ctx do
     workflow = live!(ctx)
 

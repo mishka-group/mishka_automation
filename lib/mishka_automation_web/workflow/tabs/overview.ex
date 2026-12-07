@@ -163,6 +163,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   <span :if={step.note} class="text-[11.5px] font-medium text-[#6f6d68]">
                     {step.note}
                   </span>
+                  <Components.chip :if={step.round} testid={"lane-round-#{step.id}"}>
+                    {gettext("round %{n}", n: step.round)}
+                  </Components.chip>
+                  <Components.chip :if={step.try} testid={"lane-try-#{step.id}"}>
+                    {gettext("try %{n}", n: step.try)}
+                  </Components.chip>
+                  <Components.chip :if={step.branches} testid={"lane-branches-#{step.id}"}>
+                    {step.branches}
+                  </Components.chip>
                   <span class="flex-auto"></span>
                   <span class={["whitespace-nowrap text-[11.5px] font-bold", word_class(step.state)]}>
                     {Page.lane_word(step.state)}
@@ -594,11 +603,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   defp stop_class(:run), do: "mk-pulse-i border-[#6d69e6] bg-[#6d69e6] text-white"
   defp stop_class(:wait), do: "mk-pulse-a border-[#e0a23a] bg-[#e0a23a] text-white"
   defp stop_class(:fail), do: "border-[#c8546d] bg-[#c8546d] text-white"
+  defp stop_class(:kept), do: "border-[#a8a5a0] bg-[#f2f1ec] text-[#5c5a54]"
+  defp stop_class(:stopped), do: "border-[#a8a5a0] bg-[#a8a5a0] text-white"
   defp stop_class(_todo), do: "border-[#dcdad3] bg-white text-[#8a877f]"
 
   defp word_class(:done), do: "text-[#177a53]"
   defp word_class(:run), do: "text-[#4f4bcc]"
   defp word_class(:wait), do: "text-[#8a5a00]"
   defp word_class(:fail), do: "text-[#a23a52]"
+  defp word_class(:kept), do: "text-[#5c5a54]"
+  defp word_class(:stopped), do: "text-[#5c5a54]"
   defp word_class(_todo), do: "text-[#8a877f]"
 end
