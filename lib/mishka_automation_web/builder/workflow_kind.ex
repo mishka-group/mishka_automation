@@ -36,9 +36,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   and a join centred under its branches, and a pipe to a group below leaves its group's foot and
   enters the other's head.
 
-  Its Audit is the builder's own gervaz table and template drawn with Automation's UI adapter
-  (`audit ui_adapter`): a piece of the Audit (`audit_row/1`, `audit_chip/1` …) that
-  `MishkaAutomationWeb.UIAdapter` defines is drawn by it, and the rest keep the builder's look.
+  Its Audit is the builder's own gervaz table and template, mounted with Automation's
+  `MishkaAutomationWeb.UIAdapter.Audit` (`audit ui_adapter`): it falls back to the builder's Audit
+  adapter, so a piece it overrides takes Automation's look and the rest keep the builder's.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -185,7 +185,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   end
 
   audit do
-    ui_adapter(MishkaAutomationWeb.UIAdapter)
+    ui_adapter(MishkaAutomationWeb.UIAdapter.Audit)
   end
 
   @doc "The kind's key: the section of its sessions and the action of its route."

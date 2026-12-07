@@ -68,9 +68,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert note =~ "workflow"
   end
 
-  test "its Audit is the builder's template drawn with Automation's UI adapter" do
-    assert Info.audit_ui_adapter(WorkflowKind) == {:ok, MishkaAutomationWeb.UIAdapter}
+  test "its Audit is the builder's template mounted with Automation's Audit adapter, which takes the builder's pieces" do
+    assert Info.audit_ui_adapter(WorkflowKind) == {:ok, MishkaAutomationWeb.UIAdapter.Audit}
     assert Info.audit_template(WorkflowKind) == :error
+
+    assert MishkaGervaz.Behaviours.UIAdapter.pieces(MishkaAutomationWeb.UIAdapter.Audit) ==
+             MishkaGervaz.Behaviours.UIAdapter.pieces(MishkaCmsBuilderWeb.UIAdapters.Audit)
   end
 
   defp session(run_limit, settings \\ %{"cron" => "0 9 * * 1"}) do
