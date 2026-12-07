@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
         field :answers, :key_map do
           live_errors true
+          visible fn state -> Map.get(state.defaults, :asks?, true) end
           options fn state -> MishkaAutomation.Template.Page.AnswersForm.keys(state.defaults) end
 
           ui do

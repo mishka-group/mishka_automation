@@ -140,6 +140,15 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              workflow.draft["steps"]
   end
 
+  test "the window asks A few questions only of a template that has questions", ctx do
+    {asking, _html} = open(ctx, "?template=watch_site&use=1")
+    assert has_element?(asking, "[data-testid=template-use-window]", "A few questions")
+
+    {plain, _html} = open(ctx, "?template=check_addresses&use=1")
+    assert has_element?(plain, "[data-testid=template-use-window] input[name='form[name]']")
+    refute has_element?(plain, "[data-testid=template-use-window]", "A few questions")
+  end
+
   test "Use opens a window: a name typed, Create opens the builder with the template's steps",
        ctx do
     {view, _html} = open(ctx)

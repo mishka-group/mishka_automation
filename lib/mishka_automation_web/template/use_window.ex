@@ -93,6 +93,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               site_id: @context[:site_id],
               actor: @context.actor,
               name: @entry.name,
+              asks?: not is_nil(@entry.questions),
               answers: Template.default_answers(@entry)
             }
           }
