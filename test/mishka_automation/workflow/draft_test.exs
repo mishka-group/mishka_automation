@@ -538,6 +538,26 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       end
     end
 
+    test "a group inside a group nothing leads to says the pipe goes into the group on the canvas" do
+      groups = [
+        group("write"),
+        group("wrap"),
+        Map.put(group("middle"), "parent", "wrap"),
+        Map.put(group("inner"), "parent", "middle")
+      ]
+
+      steps = [http("a", "write"), http("b", "inner")]
+
+      assert {:error, [%{group: "inner", rule: "unreached"} = error]} =
+               Draft.definition(draft(groups, steps))
+
+      assert error.message ==
+               "Nothing leads to the group Inner. It runs inside Wrap, so draw a pipe into Wrap from the start group or another group."
+
+      assert {:ok, _definition} =
+               Draft.definition(draft(groups, steps, [%{"from" => "write", "to" => "wrap"}]))
+    end
+
     test "the workflow's problems carry the same places" do
       pipes = [%{"from" => "write", "to" => "send", "on" => "maybe"}]
 

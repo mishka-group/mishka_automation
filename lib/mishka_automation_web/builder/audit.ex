@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
-  | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
+  | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
@@ -283,15 +283,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp described(found, "unreached", problem, at) do
     group = problem["group"] || node_group(at, found[:node])
+    top = group && outermost(at.document, group)
 
     found
     |> then(&if(group, do: Map.put(&1, :container, group), else: &1))
     |> Map.merge(%{
       group: groups_group(),
       detail: gettext("No pipe leads into its group, so a run never gets here."),
-      suggestion: gettext("Draw a pipe into its group, or remove what is not needed.")
+      suggestion: unreached_suggestion(at.document, group, top)
     })
-    |> with_fixes(connect_fix(at.document, group))
+    |> with_fixes(connect_fix(at.document, top))
   end
 
   defp described(found, "loop_cap", _problem, _at) do
@@ -402,6 +403,33 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     do: [%{fix: "always", label: PipeKind.make_words(Always)}]
 
   defp always_fix(_found), do: []
+
+  defp unreached_suggestion(_document, group, group),
+    do: gettext("Draw a pipe into its group, or remove what is not needed.")
+
+  defp unreached_suggestion(document, _group, top),
+    do:
+      gettext(
+        "Draw a pipe into %{top}, the group on the canvas it runs inside, or remove what is not needed.",
+        top: label(document, top)
+      )
+
+  # The group on the canvas the group `id` sits inside at any depth, or `id` itself: a group
+  # inside another has no pipes, so a pipe into it goes into that one.
+  defp outermost(document, id), do: outermost(document, id, MapSet.new([id]))
+
+  defp outermost(document, id, seen) do
+    parent =
+      Enum.find_value(document.containers, &(field(&1, :id) == id && field(&1, :parent)))
+
+    case parent in [nil, ""] or MapSet.member?(seen, parent) do
+      true -> id
+      false -> outermost(document, parent, MapSet.put(seen, parent))
+    end
+  end
+
+  defp label(document, id),
+    do: Enum.find_value(document.containers, id, &(field(&1, :id) == id && field(&1, :label)))
 
   defp connect_fix(_document, nil), do: []
 
@@ -725,7 +753,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp fixed("unreached", "connect", found, document, ctx) do
     found
-    |> Enum.map(& &1.container)
+    |> Enum.map(&outermost(document, &1.container))
     |> Enum.uniq()
     |> Enum.reduce_while([], fn group, ops ->
       case connect_op(document, group, ctx) do

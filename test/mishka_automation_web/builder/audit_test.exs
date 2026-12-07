@@ -581,6 +581,27 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
   end
 
+  test "a group inside a group nothing leads into is connected through the group on the canvas holding it",
+       ctx do
+    groups =
+      @draft["groups"] ++
+        [%{"key" => "inner", "name" => "Inner", "parent" => "decide"}]
+
+    approve = %{Enum.at(@draft["steps"], 1) | "group" => "inner"}
+    doc = [hd(@draft["steps"]), approve] |> with_steps(groups, []) |> document()
+
+    assert [%{container: "inner", fixes: [%{fix: "connect"}]} = found] =
+             ruled(Audit.findings(doc, ctx(ctx)), "unreached")
+
+    assert found.message =~ "It runs inside Decide, so draw a pipe into Decide"
+    assert found.suggestion =~ "Draw a pipe into Decide"
+
+    assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
+             Audit.fix("unreached", "connect", [{:container, "inner"}], doc, ctx(ctx))
+
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
+  end
+
   test "a together group nothing leads into is named by the group, never by a step the draft made",
        ctx do
     groups = [

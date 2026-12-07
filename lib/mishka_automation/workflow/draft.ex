@@ -83,7 +83,8 @@ defmodule MishkaAutomation.Workflow.Draft do
   a step or an edge `compile/1` made is moved to the group or pipe that step or edge came from
   (`definition/1`), and its sentence never names a made step's id. A step nothing leads to is
   said on its group, by name, as "Nothing leads to the group Review. Draw a pipe into it from the
-  start group or another group.", whichever step of the group it was.
+  start group or another group.", whichever step of the group it was. A group inside another has
+  no pipes, so its sentence names the group on the canvas holding it, where the pipe goes.
   """
 
   use GuardedStruct
@@ -1037,23 +1038,48 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp built({:ok, definition}, _attrs), do: {:ok, definition}
 
   defp built({:error, errors}, attrs) do
-    names = Map.new(attrs["groups"] || [], &{&1["key"], &1["name"]})
-    {:error, Enum.map(errors, &(&1 |> locate(attrs) |> worded(names)))}
+    groups = Map.new(attrs["groups"] || [], &{&1["key"], &1})
+    {:error, Enum.map(errors, &(&1 |> locate(attrs) |> worded(groups)))}
   end
 
   # A run comes into a group, never into one of its steps, so a step nothing leads to is said on
-  # its group, by the group's name, whether a person made the step or `compile/1` did.
-  defp worded(%{rule: "unreached", group: group} = found, names) when is_map_key(names, group) do
+  # its group, by the group's name, whether a person made the step or `compile/1` did. A group
+  # inside another has no pipes: it runs when the group on the canvas holding it runs, so the
+  # pipe goes into that one.
+  defp worded(%{rule: "unreached", group: group} = found, groups)
+       when is_map_key(groups, group) do
+    name = groups[group]["name"]
+
     message =
-      gettext(
-        "Nothing leads to the group %{group}. Draw a pipe into it from the start group or another group.",
-        group: names[group]
-      )
+      case outermost(group, groups, MapSet.new()) do
+        ^group ->
+          gettext(
+            "Nothing leads to the group %{group}. Draw a pipe into it from the start group or another group.",
+            group: name
+          )
+
+        top ->
+          gettext(
+            "Nothing leads to the group %{group}. It runs inside %{top}, so draw a pipe into %{top} from the start group or another group.",
+            group: name,
+            top: groups[top]["name"]
+          )
+      end
 
     found |> Map.delete(:step) |> Map.put(:message, message)
   end
 
-  defp worded(found, _names), do: found
+  defp worded(found, _groups), do: found
+
+  # The group on the canvas that `key` sits inside at any depth, or `key` itself.
+  defp outermost(key, groups, seen) do
+    parent = groups[key]["parent"]
+
+    case is_map_key(groups, parent) and not MapSet.member?(seen, parent) do
+      true -> outermost(parent, groups, MapSet.put(seen, key))
+      false -> key
+    end
+  end
 
   # A draft that does not build still says every step that is not set up, so a bad pipe never
   # hides them: each step it holds is built as the Definition would (its type and settings). A
