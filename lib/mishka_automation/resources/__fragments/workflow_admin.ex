@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       end
 
       columns do
-        default_sort inserted_at: :desc
+        default_sort urgency: :asc, inserted_at: :desc
 
         column :name do
           static true
@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         filter :owner, :relation do
           source :owner_id
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search
           load &Pickers.seen_people/2
@@ -800,7 +800,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :owner_id, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search
           load_action :picker_read
@@ -809,7 +809,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who owns it") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->
@@ -821,7 +821,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         field :answered_by, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search_multi
           load_action :picker_read
@@ -831,7 +831,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->

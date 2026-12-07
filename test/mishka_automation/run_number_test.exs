@@ -138,7 +138,7 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.number(%{number: 48_214}) == "#48,214"
     assert Words.number(%{number: 7}) == "#7"
     assert Words.state(:asked) == "Finished, asked a person"
-    assert Words.state(:timer) == "Waits for its time"
+    assert Words.state(:timer) == "Running"
 
     assert Words.progress(%{shown_state: :ok}) == "ran to the end"
     assert Words.progress(%{shown_state: :wait, current_step_name: "Ask"}) == ~s(waits at "Ask")

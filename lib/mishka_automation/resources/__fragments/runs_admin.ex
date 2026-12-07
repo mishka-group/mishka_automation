@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   `extra` (another extension's filters), which add up (`MishkaAutomation.Run.List.filter/2`), and
   load what a row draws (`MishkaAutomation.Run.List.loads/0`). Unless the query is already sorted,
   they sort as #29 orders the list: a run the reader started by hand in the last minute first,
-  then the runs that are going or waiting, then the rest, newest first (`list_rank`). The page
+  then the urgent ones (failed in the last day, waiting for a person, running, a wait for its own
+  time counted as running), then the rest, newest first (`list_rank`). The page
   reads 14 rows, then 8 more at each "Load older runs" (`MishkaAutomationWeb.Run.TablePages`).
 
   ## The table
@@ -68,16 +69,22 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
                       inserted_at > ago(1, :minute) ->
                     0
 
-                  state in [:queued, :running, :waiting] ->
+                  state == :failed and inserted_at > ago(1, :day) ->
                     1
 
-                  true ->
+                  state == :waiting and waits_for_person ->
                     2
+
+                  state in [:held, :queued, :running, :waiting] ->
+                    3
+
+                  true ->
+                    4
                 end
               ) do
       public? true
 
-      description "Where the run sits in #29's order: the reader's own just started, then the live ones, then the rest."
+      description "Where the run sits in #29's order: the reader's own just started, then the urgent ones (failed in the last day, waiting for a person, running), then the rest."
     end
   end
 
@@ -220,7 +227,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
 
       url_sync do
         mode :read_only
-        params [:filters]
+        params [:filters, :page_size]
         prefix "rn"
       end
 

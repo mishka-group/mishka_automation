@@ -154,18 +154,25 @@ defmodule MishkaAutomation.RunListTest do
     assert RunList.tiles(ctx.admin, range: "today").total == 1
   end
 
-  test "the list keeps #29's order: the reader's own just started, live ones, then the newest",
+  test "the list keeps #29's order: the reader's own just started, failed, waiting for a person, running, then the newest",
        ctx do
-    old_live =
-      run(ctx, ctx.digest, %{
-        state: :waiting,
-        inserted_at: DateTime.add(DateTime.utc_now(), -2, :hour)
-      })
-
-    finished = run(ctx, ctx.digest, %{inserted_at: DateTime.add(DateTime.utc_now(), -5, :minute)})
+    ago = fn minutes -> DateTime.add(DateTime.utc_now(), -minutes, :minute) end
+    old_live = run(ctx, ctx.digest, %{state: :waiting, inserted_at: ago.(120)})
+    asks = run(ctx, ctx.digest, %{state: :waiting, inserted_at: ago.(180)})
+    wait!(ctx, asks, :decision)
+    failed = run(ctx, ctx.digest, %{state: :failed, inserted_at: ago.(240)})
+    old_failed = run(ctx, ctx.digest, %{state: :failed, inserted_at: ago.(3 * 24 * 60)})
+    finished = run(ctx, ctx.digest, %{inserted_at: ago.(5)})
     mine = start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
 
-    assert list(ctx, %{}) == [mine.number, old_live.number, finished.number]
+    assert list(ctx, %{}) == [
+             mine.number,
+             failed.number,
+             asks.number,
+             old_live.number,
+             finished.number,
+             old_failed.number
+           ]
   end
 
   test "another site's runs are never read", ctx do
@@ -208,17 +215,16 @@ defmodule MishkaAutomation.RunListTest do
     |> Ash.create!()
   end
 
-  test "a run waiting on its timer is kept apart from one waiting for a person", ctx do
+  test "a run waiting on its timer counts as running, apart from one waiting for a person", ctx do
     timer = run(ctx, ctx.digest, %{state: :waiting})
     wait!(ctx, timer, :timer)
     person = run(ctx, ctx.restock, %{state: :waiting})
     wait!(ctx, person, :decision)
     going = run(ctx, ctx.restock, %{state: :running})
 
-    assert list(ctx, %{state: "timer"}) == [timer.number]
     assert list(ctx, %{state: "waiting"}) == [person.number]
-    assert list(ctx, %{state: "running"}) == [going.number]
-    assert "timer" in RunList.states()
+    assert Enum.sort(list(ctx, %{state: "running"})) == Enum.sort([timer.number, going.number])
+    refute "timer" in RunList.states()
 
     viewer =
       create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
@@ -246,11 +252,11 @@ defmodule MishkaAutomation.RunListTest do
 
     across =
       Run
-      |> Ash.Query.for_read(:master_list, %{state: "timer"}, actor: master)
+      |> Ash.Query.for_read(:master_list, %{state: "running"}, actor: master)
       |> Ash.read!()
 
-    assert Enum.map(across, & &1.number) == [timer.number]
-    assert %{running: 1} = RunList.tiles(ctx.admin, range: "today")
+    assert Enum.sort(Enum.map(across, & &1.number)) == Enum.sort([timer.number, going.number])
+    assert %{running: 2} = RunList.tiles(ctx.admin, range: "today")
   end
 
   test "the tiles count each state, the cards that wait and the workflows in view", ctx do

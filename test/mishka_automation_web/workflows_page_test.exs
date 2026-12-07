@@ -106,6 +106,19 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
   end
 
+  test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
+    failing = workflow(ctx, "Older, failing")
+    workflow(ctx, "Newer, healthy")
+
+    %{workflow_id: failing.id}
+    |> start_run!(opts(ctx))
+    |> Ash.Seed.update!(%{state: :failed})
+
+    view = open(ctx.conn)
+    assert names(view) == ["Older, failing", "Newer, healthy"]
+    assert has_element?(view, "[data-state=failing] [data-testid=workflow-state]")
+  end
+
   test "the filters live in the address, as #28 names them", ctx do
     other = create_project!(%{name: "Ops"}, opts(ctx))
     workflow(ctx, "Publish a post")
@@ -226,9 +239,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     settle(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
 
-    assert view |> open_filter("owner") |> filter_options("owner") == [to_string(ctx.admin.email)]
+    assert view |> open_filter("owner") |> filter_options("owner") == [
+             MishkaAutomation.People.display(ctx.admin.email)
+           ]
 
-    pick_filter(view, "owner", ctx.admin.id, to_string(ctx.admin.email))
+    pick_filter(view, "owner", ctx.admin.id, MishkaAutomation.People.display(ctx.admin.email))
     assert_patch(view, @path <> "?owner=#{ctx.admin.id}")
   end
 
@@ -246,7 +261,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert view |> open_filter("project") |> filter_options("project") == ["Content · 0"]
 
     assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
-             Enum.sort([to_string(ctx.admin.email), to_string(editor.email)])
+             Enum.sort([
+               MishkaAutomation.People.display(ctx.admin.email),
+               MishkaAutomation.People.display(editor.email)
+             ])
   end
 
   test "a site's viewer sees the rows and none of the actions a publisher has", ctx do
@@ -1062,9 +1080,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     test "who owns it and who answers its cards search the site's people, many answerers at once",
          ctx do
-      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+      mate = create_user!(site_id: ctx.site.id, email: "mate.one@site.test")
       elsewhere = create_site!(name: "elsewhere")
-      stranger = create_user!(site_id: elsewhere.id, email: "mate@elsewhere.test")
+      stranger = create_user!(site_id: elsewhere.id, email: "mate.two@elsewhere.test")
 
       view =
         ctx.admin |> then(&log_in(build_conn_for_host(), &1)) |> new_window() |> go_to("people")
@@ -1072,23 +1090,27 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(
                view,
                "#new-workflow-form-0-field-answered_by",
-               to_string(ctx.admin.email)
+               MishkaAutomation.People.display(ctx.admin.email)
              )
 
       view
       |> element("[id^=multi-select-new-workflow-form][id$=-answered_by]")
       |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "mate"})
 
-      assert has_element?(view, "#new-workflow-form-0-field-answered_by", to_string(mate.email))
+      assert has_element?(
+               view,
+               "#new-workflow-form-0-field-answered_by",
+               MishkaAutomation.People.display(mate.email)
+             )
 
       refute has_element?(
                view,
                "#new-workflow-form-0-field-answered_by",
-               to_string(stranger.email)
+               MishkaAutomation.People.display(stranger.email)
              )
     end
 
-    test "a master in one site reads the owner as an email, and finds that site's people and the masters",
+    test "a master in one site reads the owner by name, and finds that site's people and the masters",
          ctx do
       boss =
         MishkaCmsCore.Accounts.User
@@ -1097,10 +1119,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(boss, ctx.site.id)
       chief = create_user!(email: "chief@example.com")
-      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+      mate = create_user!(site_id: ctx.site.id, email: "mate.one@site.test")
 
       stranger =
-        create_user!(site_id: create_site!(name: "elsewhere").id, email: "mate@else.test")
+        create_user!(site_id: create_site!(name: "elsewhere").id, email: "mate.two@else.test")
 
       view = ctx.conn |> new_window() |> go_to("people")
       owner = "#new-workflow-form-0-field-owner_id"
@@ -1109,7 +1131,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert has_element?(
                view,
-               owner <> " input[name=_search_owner_id][value='boss@example.com']"
+               owner <> " input[name=_search_owner_id][value='Boss']"
              )
 
       for {typed, found} <- [{"mate", mate}, {"chief", chief}] do
@@ -1117,8 +1139,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
         |> element("[id^=search-select-new-workflow-form][id$=-owner_id]")
         |> render_hook("relation_search", %{"filter" => "owner_id", "value" => typed})
 
-        assert has_element?(view, owner, to_string(found.email))
-        refute has_element?(view, owner, to_string(stranger.email))
+        assert has_element?(view, owner, MishkaAutomation.People.display(found.email))
+        refute has_element?(view, owner, MishkaAutomation.People.display(stranger.email))
       end
     end
   end

@@ -770,6 +770,21 @@ defmodule MishkaAutomation.Workflow do
       description "The state the pages show (#75): its own state, and for one that runs, its newest run's."
     end
 
+    calculate :urgency,
+              :integer,
+              expr(
+                cond do
+                  shown_state == :failing -> 0
+                  shown_state == :waiting -> 1
+                  shown_state == :running -> 2
+                  true -> 3
+                end
+              ) do
+      public? true
+
+      description "Where it sits in the Workflows list's order (#28): failing, waiting for a person, running, then the rest."
+    end
+
     calculate :trigger,
               :map,
               expr(

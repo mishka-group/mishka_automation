@@ -50,9 +50,8 @@ defmodule MishkaAutomation.Run.List do
   alias MishkaAutomation.Settings.Features
 
   @states %{
-    "running" => [:run],
+    "running" => [:run, :timer],
     "waiting" => [:wait],
-    "timer" => [:timer],
     "failed" => [:fail],
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
@@ -62,7 +61,7 @@ defmodule MishkaAutomation.Run.List do
     "asked" => [:asked]
   }
 
-  @state_order ~w(running waiting timer failed finished stopped sandbox)
+  @state_order ~w(running waiting failed finished stopped sandbox)
 
   @starters [
     {"hand", :person},
@@ -294,7 +293,7 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
-  runs going now (shown as running, see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
+  runs going now (running, or waiting for their own time, as the Workflows list counts them; see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
   failed runs and the workflows they failed in, the runs that finished well and their share of
   all, the sandbox runs and all runs; and the workflows in view. `opts[:workflow_id]` keeps them to
   one workflow. Three reads, whatever the number of runs.
@@ -330,7 +329,7 @@ defmodule MishkaAutomation.Run.List do
 
     aggregates = [
       {:running, :count,
-       query: Run |> Ash.Query.filter(shown_state == :run) |> workflow(workflow_id)},
+       query: Run |> Ash.Query.filter(shown_state in [:run, :timer]) |> workflow(workflow_id)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
