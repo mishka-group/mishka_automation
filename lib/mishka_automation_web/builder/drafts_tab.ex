@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.WorkflowDraft
+  alias MishkaAutomation.{Scope, WorkflowDraft}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   defp written(workflow, {_name, replace}, draft, opts) when is_binary(replace) do
     case Ash.get(WorkflowDraft, replace, opts) do
       {:ok, %WorkflowDraft{workflow_id: id} = named} when id == workflow.id ->
-        named |> MishkaAutomation.replace_named_draft(draft, opts) |> said()
+        named |> Scope.update(:replace, %{draft: draft}, opts[:actor]) |> said()
 
       _gone ->
         {:error, gone()}
@@ -72,8 +72,13 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
           {:clash, %{id: taken.id, name: taken.name}}
 
         nil ->
-          %{workflow_id: workflow.id, name: name, draft: draft}
-          |> MishkaAutomation.save_draft_as(opts)
+          WorkflowDraft
+          |> Scope.create(
+            :save_as,
+            %{workflow_id: workflow.id, name: name, draft: draft},
+            opts[:actor],
+            workflow.site_id
+          )
           |> said()
       end
     end
@@ -112,7 +117,13 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
 
     outcome =
       with {:ok, workflow} <- Publishing.workflow(workflow_id, actor) do
-        MishkaAutomation.fork_draft(id, workflow.id, actor: actor, tenant: workflow.site_id)
+        Scope.create(
+          WorkflowDraft,
+          :fork,
+          %{draft_id: id, workflow_id: workflow.id},
+          actor,
+          workflow.site_id
+        )
       end
 
     case outcome do
@@ -134,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     ~H"""
     <div id={"#{@id}-body"} data-role="automation-drafts-tab" data-testid="builder-drafts-tab">
       <div class="mb-3 flex items-center gap-2">
-        <p class="m-0 min-w-0 flex-1 text-[12px] font-medium text-[#6f6d68]">
+        <p class="m-0 min-w-0 flex-1 text-[12px] font-medium text-(--pb-text-hint)">
           {gettext("Named drafts keep the canvas as it was. A workflow keeps 20.")}
         </p>
         <button
@@ -142,7 +153,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
           type="button"
           phx-click="draft_save_as"
           data-testid="builder-drafts-save"
-          class="h-8 flex-none rounded-[9px] bg-[#17161a] px-3 text-[11.5px] font-bold text-white hover:bg-[#2e2c33]"
+          class="h-8 flex-none rounded-[9px] bg-(--pb-inverse) px-3 text-[11.5px] font-bold text-(--pb-on-inverse) hover:bg-(--pb-inverse-hover)"
         >
           {gettext("Save a named draft")}
         </button>
@@ -186,8 +197,8 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
 
     ~H"""
     <span class="flex min-w-0 flex-col" data-testid="builder-draft-row">
-      <span class="truncate text-[12.5px] font-bold text-[#17161a]">{@record.name}</span>
-      <span class="text-[11px] font-medium text-[#6f6d68]">
+      <span class="truncate text-[12.5px] font-bold text-(--pb-ink)">{@record.name}</span>
+      <span class="text-[11px] font-medium text-(--pb-text-hint)">
         {WorkflowParts.email(@record.made_by)} · {WorkflowParts.ago(@record.updated_at)}
       </span>
     </span>
@@ -204,7 +215,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
       phx-click="snapshot_use"
       phx-value-ref={"draft:" <> @record.id}
       data-testid="builder-draft-open"
-      class="h-7 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
+      class="h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-hover)"
     >
       {gettext("Open")}
     </button>
@@ -223,7 +234,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
       }
       data-testid="builder-draft-copy"
       title={gettext("Save as a copy")}
-      class="h-7 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
+      class="h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-hover)"
     >
       {gettext("Copy")}
     </button>

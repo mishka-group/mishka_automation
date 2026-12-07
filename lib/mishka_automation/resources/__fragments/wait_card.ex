@@ -45,9 +45,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     extensions: [AshOban],
     notifiers: [MishkaAutomation.Resources.Notifiers.CountCards]
 
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
   changes do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
-    change MishkaAutomation.Resources.Changes.KeepAnswer, where: [action_is(:answer)]
+
+    change MishkaAutomation.Resources.Changes.KeepAnswer,
+      where: [action_is([:answer, :master_answer])]
   end
 
   oban do
@@ -74,7 +79,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   end
 
   validations do
-    validate MishkaAutomation.Resources.Validations.AnswerShape, where: [action_is(:answer)]
+    validate MishkaAutomation.Resources.Validations.AnswerShape,
+      where: [action_is([:answer, :master_answer])]
   end
 
   actions do
@@ -108,6 +114,22 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     update :give do
       description "Gives the card to someone else who may answer it; the giver may still answer it."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :to_id, :uuid, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.GivenMayAnswer
+      change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :master_give do
+      description "Gives the card to someone else who may answer it; the giver may still answer it, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :to_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_equals(:state, :open)
@@ -127,6 +149,22 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     update :take_back do
       description "The card is only the giver's again."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:state, :open)
+      validate present(:given_to_id), message: "This card is not given to anyone."
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:given_to_id, nil)
+      change set_attribute(:given_by_id, nil)
+      change set_attribute(:given_at, nil)
+      change set_attribute(:given_note, nil)
+    end
+
+    update :master_take_back do
+      description "The card is only the giver's again, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:state, :open)
       validate present(:given_to_id), message: "This card is not given to anyone."
       validate MishkaAutomation.Resources.Validations.MayAnswer

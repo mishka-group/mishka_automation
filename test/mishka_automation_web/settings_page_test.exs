@@ -171,8 +171,31 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.conn, @limits)
 
       refute has_element?(view, "[data-testid=settings-switch]")
+      assert render(view) =~ "Pick a site in the top bar to switch its Automation off."
       assert has_element?(view, "[data-testid=settings-limits-every-site]")
       assert has_element?(view, "[data-testid=settings-site-picker] [role=combobox]")
+    end
+
+    test "a master on All sites is told to pick a site in the top bar for a site's signals, and an empty Connections list says how to add one",
+         ctx do
+      triggers = open(ctx.conn, @path <> "?section=triggers")
+
+      assert has_element?(
+               triggers,
+               "[data-testid=settings-signals-empty]",
+               "Pick a site in the top bar to see its signals."
+             )
+
+      connections = open(ctx.conn, @path <> "?section=connections")
+      render_async(connections)
+
+      assert has_element?(
+               connections,
+               "[data-testid=settings-connections] [data-testid=table-empty]",
+               "No connection yet. New connection makes one."
+             )
+
+      assert has_element?(connections, "[data-testid=settings-connections-new]")
     end
 
     test "a master picks the site in a combobox of the sites, All sites first", ctx do

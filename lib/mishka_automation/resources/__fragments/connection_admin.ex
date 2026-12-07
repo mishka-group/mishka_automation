@@ -9,15 +9,20 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
   ## The table
 
-  One row per connection of the site, newest first: its name with what it is for, its kind,
+  One row per connection of the site, or of every site for a master on All sites (`:master_read`,
+  each row with its site's chip), newest first: its name with what it is for, its kind,
   "sealed ••••" (the secret is never shown), when it was last used and its health. A search on the
   name or the kind, and the switch All / Needs a look (refused, ending within 7 days, ended) /
-  Paused with their counts. Each row has Open, which the part answers with the edit window. Rows
+  Paused with their counts. An empty list says "No connection yet. New connection makes one.",
+  pointing at the card's New connection button, or "No connection matches." while a filter or
+  search is set. Each row has Open, which the part answers with the edit window. Rows
   follow `automation:connection[:<site_id>]:created|updated|destroyed`.
 
   ## The form
 
-  "New connection" and its edit: Name, What it is for, How does it sign in? (one card per
+  "New connection" and its edit, through the site's actions or, for a master on All sites, the
+  master's (`:master_create`, `:master_update`, `:master_get`): a master's Site field (on create
+  only, whatever number of sites there is), Name, What it is for, How does it sign in? (one card per
   `MishkaAutomation.ConnectionKind`), what the chosen kind keeps beside its secret (drawn from the
   kind's settings), Where it may be sent (a kind that is sent), Secret, It ends, and on an edit
   Paused. The secret is a password field that never shows what it holds; left empty on an edit it
@@ -41,12 +46,13 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
       source do
         actions do
-          read :read
-          get :read
+          read {:master_read, :read}
+          get {:master_get, :read}
         end
 
         preload do
           always [:health]
+          master [:site]
         end
       end
 
@@ -55,9 +61,9 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
         column :name do
           static true
-          requires [:id, :name, :description]
+          requires [:id, :name, :description, :site_id, :site]
           label fn -> dgettext("mishka_gervaz", "Name") end
-          render &ConnectionCells.name/1
+          render &ConnectionCells.name/2
 
           ui do
             width "minmax(200px,2fr)"
@@ -153,7 +159,13 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
         max_page_size 50
       end
 
-      empty_state message: dgettext_noop("mishka_gervaz", "No connection matches"), icon: "key"
+      empty_state message:
+                    dgettext_noop(
+                      "mishka_gervaz",
+                      "No connection yet. New connection makes one."
+                    ),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No connection matches."),
+                  icon: "key"
 
       error_state message: dgettext_noop("mishka_gervaz", "The connections could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
@@ -170,15 +182,16 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
       source do
         actions do
-          create :create
-          update :update
-          read :read
+          create {:master_create, :create}
+          update {:master_update, :update}
+          read {:master_get, :read}
         end
       end
 
       groups do
         group :what do
           fields [
+            :site_id,
             :name,
             :description,
             :kind,
@@ -196,6 +209,19 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
       end
 
       fields do
+        field :site_id, :relation do
+          display_field :name
+          search_field :name
+          mode :search
+          required true
+          restricted true
+          show_on :create
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
         field :name, :text do
           required true
           max_length 40

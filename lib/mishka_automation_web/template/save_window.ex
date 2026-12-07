@@ -8,12 +8,13 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   `MishkaAutomation.SavedTemplate` (name, what it is for, who may use it, what its setup asks,
   and the icon, tint and group of its card), drawn by One workflow as a `:banner` part and opened
   by the `:menu_item` part `save_template` (`MishkaAutomation.Hooks.SaveTemplate`). The builder's
-  ••• menu opens the same form (`defaults/2`) in its own window
+  ••• menu opens the same form (`defaults/1`) in its own window
   (`MishkaAutomationWeb.Template.SaveWindow.Builder`).
 
-  "Who may use it" offers the people of the workflow's project (the default), everyone on its
-  site, and, to a master only, every site of this install (`who_choices/2`). Its setup asks for
-  the connection and who answers its cards unless the person takes them off.
+  "Who may use it" offers the people of the workflow's project (the default) and everyone on its
+  site (`who_choices/2`). The template is of the workflow's site: a master's form shows it in its
+  Site field, as Blog's forms do, and saves through `:master_save_from_workflow`. Its setup asks
+  for the connection and who answers its cards unless the person takes them off.
 
   The form's `after_save` hook (`saved/2`) says so in a toast that names the template's group
   (`said/1`), whose link opens the template on the Templates page, and closes the window through
@@ -28,7 +29,6 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
 
   alias MishkaAutomation.{SavedTemplate, Template}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -87,18 +87,19 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   end
 
   @doc """
-  What the form starts with for `workflow` and `actor`: its id, name and what it does, the
+  What the form starts with for `workflow`: its site, id, name and what it does, the
   project's people as who may use it (`who_choices/2`), both questions of its setup, and the
   card's first icon and tint.
   """
-  @spec defaults(map(), map() | nil) :: map()
-  def defaults(workflow, actor) do
+  @spec defaults(map()) :: map()
+  def defaults(workflow) do
     %{
+      site_id: workflow.site_id,
       workflow_id: workflow.id,
       name: workflow.name,
       description: description(workflow),
       who: "project",
-      who_choices: who_choices(workflow, actor),
+      who_choices: who_choices(workflow),
       asks: ["connection", "approver"],
       icon: "grid",
       tint: "peach",
@@ -129,7 +130,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
           resource={SavedTemplate}
           current_user={@context.actor}
           submit={:external}
-          defaults={defaults(@record, @context.actor)}
+          defaults={defaults(@record)}
           notify_dirty
         />
         <:footer>
@@ -155,25 +156,21 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   end
 
   @doc """
-  The answers of "Who may use it" for `workflow` and `actor`, as `{label, value}`: its project's
-  people (named when the project is loaded), everyone on its site, and every site of this install
-  for a master only.
+  The answers of "Who may use it" for `workflow`, as `{label, value}`: its project's people (named
+  when the project is loaded) and everyone on its site.
   """
-  @spec who_choices(map(), map() | nil) :: [{String.t(), String.t()}]
-  def who_choices(workflow, actor) do
+  @spec who_choices(map()) :: [{String.t(), String.t()}]
+  def who_choices(workflow) do
     [
       {project_people(workflow), "project"},
       {gettext("Everyone on this site"), "site"}
-    ] ++ every_site(AdminSite.master?(actor))
+    ]
   end
 
   defp project_people(%{project: %{name: name}}) when is_binary(name),
     do: gettext("People of the %{project} project", project: name)
 
   defp project_people(_workflow), do: gettext("People of its project")
-
-  defp every_site(true), do: [{gettext("Every site of this install"), "every_site"}]
-  defp every_site(false), do: []
 
   defp description(%{draft: %{"meta" => %{"description" => text}}}) when is_binary(text), do: text
   defp description(_workflow), do: nil
@@ -183,7 +180,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
   @moduledoc """
   "Save as a template" in the workflow builder's ••• menu (#111): the top bar action
   `save_template` of `MishkaAutomationWeb.Builder.WorkflowKind` opens this window, which draws
-  One workflow's form (`MishkaAutomationWeb.Template.SaveWindow.defaults/2`) in the builder's
+  One workflow's form (`MishkaAutomationWeb.Template.SaveWindow.defaults/1`) in the builder's
   frame. The workflow is read once, when the window opens.
 
   The entry is shown to whoever may save one (`may_save_template?/1`, the same rule as One
@@ -248,7 +245,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
         form_id: "#{assigns.id}-save-template",
         defaults:
           assigns.workflow
-          |> SaveWindow.defaults(assigns.current_user)
+          |> SaveWindow.defaults()
           |> Map.put(:notify, {__MODULE__, assigns.id})
       )
 

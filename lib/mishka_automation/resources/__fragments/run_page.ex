@@ -18,10 +18,28 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
 
   use Spark.Dsl.Fragment, of: Ash.Resource
 
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
   actions do
     create :start_from do
       description "Starts a failed run again from the step it failed at: the same input, the steps before it kept."
       argument :run_id, :uuid, allow_nil?: false
+      validate {TenantContext, require_master: false}
+      change set_attribute(:started_by_kind, :person)
+      change relate_actor(:started_by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.StartFrom
+      change MishkaAutomation.Resources.Changes.StartRun
+      change MishkaAutomation.Resources.Changes.EnqueueAdvance
+    end
+
+    create :master_start_from do
+      description "Starts a failed run of the site named again from the step it failed at: a master."
+      accept [:site_id]
+      argument :run_id, :uuid, allow_nil?: false
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change set_attribute(:started_by_kind, :person)
       change relate_actor(:started_by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.StartFrom
@@ -31,7 +49,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
   end
 
   changes do
-    change relate_actor(:stopped_by, allow_nil?: true), on: [:update], where: [action_is(:cancel)]
+    change relate_actor(:stopped_by, allow_nil?: true),
+      on: [:update],
+      where: [action_is([:cancel, :master_cancel])]
   end
 
   attributes do

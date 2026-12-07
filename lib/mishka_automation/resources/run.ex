@@ -85,7 +85,8 @@ defmodule MishkaAutomation.Run do
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @run_areas ["admin:dashboard:automation:run", "admin:api:automation:run"]
@@ -185,7 +186,7 @@ defmodule MishkaAutomation.Run do
     end
 
     create :start do
-      description "Starts a run of a workflow by hand, with its input, optionally in the sandbox."
+      description "Starts a run of a workflow of the person's own site by hand, with its input, optionally in the sandbox."
       primary? true
       accept [:workflow_id, :input, :sandbox, :reason]
 
@@ -200,6 +201,39 @@ defmodule MishkaAutomation.Run do
 
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
+
+      validate {TenantContext, require_master: false}
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      change set_attribute(:started_by_kind, :person)
+      change relate_actor(:started_by, allow_nil?: true)
+      change Changes.StartRun
+      change Changes.EnqueueAdvance
+    end
+
+    create :master_start do
+      description "Starts a run of a workflow of the site `site_id` (the workflow's) by hand: a master."
+      accept [:workflow_id, :input, :sandbox, :reason, :site_id]
+
+      argument :draft, :boolean do
+        default false
+
+        description "Runs the workflow's draft, not its live version: the builder's Preview. Sandbox only."
+      end
+
+      argument :start_key, :string do
+        constraints max_length: 40
+
+        description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -305,6 +339,24 @@ defmodule MishkaAutomation.Run do
     update :cancel do
       description "Stops a run that has not finished; its open waits close."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_in(:state, [:held, :queued, :running, :waiting])
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:error, arg(:reason))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit MishkaAutomation.Engine.Signals, :run_cancelled, fields: [run_id: :id]
+
+      emit MishkaAutomation.Engine.Signals, :run_ended,
+        fields: [run_id: :id, workflow_id: :workflow_id]
+    end
+
+    update :master_cancel do
+      description "Stops a run that has not finished; its open waits close, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_in(:state, [:held, :queued, :running, :waiting])
       change set_attribute(:state, :cancelled)
@@ -382,7 +434,7 @@ defmodule MishkaAutomation.Run do
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
-    policy action(:start_from) do
+    policy action([:start_from, :master_start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -393,13 +445,13 @@ defmodule MishkaAutomation.Run do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
-    policy action([:start, :start_from]) do
+    policy action([:start, :master_start, :start_from, :master_start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
     end
 
-    policy action(:cancel) do
+    policy action([:cancel, :master_cancel]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(workflow.owner_id == ^actor(:id))

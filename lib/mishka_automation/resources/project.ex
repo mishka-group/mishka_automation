@@ -33,6 +33,8 @@ defmodule MishkaAutomation.Project do
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @areas ["admin:dashboard:automation:project", "admin:api:automation:project"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @areas
@@ -71,31 +73,63 @@ defmodule MishkaAutomation.Project do
       pagination offset?: true, required?: false
     end
 
+    read :master_get do
+      description "Reads one project of any site by id: a master's Rename and People."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
+
     create :create do
-      description "Makes a project; the person who makes it is its first publisher."
+      description "Makes a project on the person's own site; they are its first publisher."
       primary? true
       accept [:name, :description]
+      validate {TenantContext, require_master: false}
+      change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
+      change MishkaAutomation.Resources.Changes.FirstPublisher
+    end
 
-      argument :site_id, :uuid do
-        description "The site a master makes it on, picked in the form (`Changes.SiteOfMaster`)."
-      end
-
-      change MishkaAutomation.Resources.Changes.SiteOfMaster
+    create :master_create do
+      description "Makes a project on the site a master picks in the form; the master is its first publisher."
+      accept [:name, :description, :site_id]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
     end
 
     update :update do
-      description "Changes its name or description."
+      description "Changes its name or description, on the person's own site."
       primary? true
       require_atomic? false
       accept [:name, :description]
+      validate {TenantContext, require_master: false}
+    end
+
+    update :master_update do
+      description "Changes a project's name or description on any site: a master."
+      require_atomic? false
+      accept [:name, :description]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
     end
 
     destroy :destroy do
-      description "Deletes a project that has no workflows."
+      description "Deletes a project of the person's own site that has no workflows."
       primary? true
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate {MishkaAutomation.Resources.Validations.NoWorkflows, []}
+    end
+
+    destroy :master_destroy do
+      description "Deletes a project of any site that has no workflows: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate {MishkaAutomation.Resources.Validations.NoWorkflows, []}
     end
   end

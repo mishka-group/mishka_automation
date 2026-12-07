@@ -336,6 +336,35 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(Audit.findings(lone, ctx(ctx)), "empty_group")
   end
 
+  test "Remove the group takes an empty group with the empty groups inside it, the deepest first",
+       ctx do
+    groups =
+      @draft["groups"] ++
+        [
+          %{"key" => "outer", "name" => "Outer", "x" => 800, "y" => 40},
+          %{"key" => "middle", "name" => "Middle", "parent" => "outer"},
+          %{"key" => "inner", "name" => "Inner", "parent" => "middle"}
+        ]
+
+    doc = @draft["steps"] |> with_steps(groups) |> document()
+
+    assert {:error, refused} = Document.check(%{kind: :remove_container, id: "outer"}, doc, %{})
+    assert refused =~ "inner group"
+
+    assert {:ops, ops, "Fixed: removed 3 empty groups"} =
+             Audit.fix("empty_group", "remove", [{:container, "outer"}], doc, ctx(ctx))
+
+    assert Enum.map(ops, & &1.id) == ~w(inner middle outer)
+
+    left =
+      Enum.reduce(ops, doc, fn op, doc ->
+        assert :ok = Document.check(op, doc, %{})
+        applied(doc, [op])
+      end)
+
+    refute Enum.any?(left.containers, &(&1.id in ~w(outer middle inner)))
+  end
+
   test "a start group holding only the trigger, piped to an approval with no form, is clean",
        ctx do
     approve = %{
@@ -543,12 +572,66 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{container: "decide", fixes: [%{fix: "connect"}]} = found] =
              ruled(Audit.findings(doc, ctx(ctx)), "unreached")
 
-    target = if found[:node], do: {:node, found.node}, else: {:container, "decide"}
+    refute Map.has_key?(found, :node)
+    assert found.message =~ "Nothing leads to the group Decide."
 
     assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
-             Audit.fix("unreached", "connect", [target], doc, ctx(ctx))
+             Audit.fix("unreached", "connect", [{:container, "decide"}], doc, ctx(ctx))
 
     assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
+  end
+
+  test "a group inside a group nothing leads into is connected through the group on the canvas holding it",
+       ctx do
+    groups =
+      @draft["groups"] ++
+        [%{"key" => "inner", "name" => "Inner", "parent" => "decide"}]
+
+    approve = %{Enum.at(@draft["steps"], 1) | "group" => "inner"}
+    doc = [hd(@draft["steps"]), approve] |> with_steps(groups, []) |> document()
+
+    assert [%{container: "inner", fixes: [%{fix: "connect"}]} = found] =
+             ruled(Audit.findings(doc, ctx(ctx)), "unreached")
+
+    assert found.message =~ "It runs inside Decide, so draw a pipe into Decide"
+    assert found.suggestion =~ "Draw a pipe into Decide"
+
+    assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
+             Audit.fix("unreached", "connect", [{:container, "inner"}], doc, ctx(ctx))
+
+    assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
+  end
+
+  test "a together group nothing leads into is named by the group, never by a step the draft made",
+       ctx do
+    groups = [
+      hd(@draft["groups"]),
+      %{
+        "key" => "c_t8xf2hai",
+        "name" => "Outer stage",
+        "mode" => "together",
+        "x" => 400,
+        "y" => 40
+      }
+    ]
+
+    approve = %{Enum.at(@draft["steps"], 1) | "group" => "c_t8xf2hai"}
+    doc = [hd(@draft["steps"]), approve] |> with_steps(groups, []) |> document()
+
+    assert [%{container: "c_t8xf2hai", message: message, fixes: [%{fix: "connect"}]} = found] =
+             ruled(Audit.findings(doc, ctx(ctx)), "unreached")
+
+    refute Map.has_key?(found, :node)
+    assert message =~ "Nothing leads to the group Outer stage."
+    refute message =~ "__"
+
+    assert [%{message: saved}] =
+             doc
+             |> Document.to_draft()
+             |> MishkaAutomation.Resources.Changes.Draft.problems()
+             |> Audit.pinned(doc)
+
+    assert saved == message
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",

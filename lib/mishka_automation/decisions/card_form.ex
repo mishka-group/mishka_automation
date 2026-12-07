@@ -36,10 +36,6 @@ defmodule MishkaAutomation.Decisions.CardForm do
 
   def card(_id, _actor), do: {:error, gone()}
 
-  @doc "The options the card's action runs with, as `actor` in the card's site."
-  @spec opts(MishkaAutomation.Wait.t(), map()) :: keyword()
-  def opts(card, actor), do: [actor: actor, tenant: card.site_id]
-
   @doc """
   The refusal `error` of a card's action as errors of the form `resource`: an error that names one
   of its fields stays under it, any other is one sentence above the form.

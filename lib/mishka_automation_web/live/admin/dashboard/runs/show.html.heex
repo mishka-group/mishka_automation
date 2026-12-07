@@ -189,7 +189,7 @@
         module={MishkaGervaz.Form.Web.Live}
         id={run_form_id(assigns)}
         resource={MishkaAutomation.Run}
-        current_user={acting(@current_user, @run.site_id)}
+        current_user={@current_user}
         submit={:external}
         notify_dirty
         defaults={run_defaults(@run)}

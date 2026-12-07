@@ -450,7 +450,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             data-testid="settings-signals-empty"
           >
             {if is_nil(@context[:site_id]),
-              do: gettext("Pick a site to see its signals."),
+              do: gettext("Pick a site in the top bar to see its signals."),
               else: gettext("No signal of this kind in the last minutes.")}
           </div>
         </section>

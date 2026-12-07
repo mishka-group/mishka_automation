@@ -135,15 +135,22 @@ defmodule MishkaAutomationWeb.Builder.SaveTemplateTest do
   end
 
   test "the builder's form starts as One workflow's does" do
-    workflow = %{id: "w1", name: "Digest", project: %{name: "Content"}, draft: @draft}
+    workflow = %{
+      id: "w1",
+      site_id: "s1",
+      name: "Digest",
+      project: %{name: "Content"},
+      draft: @draft
+    }
 
     assert %{
+             site_id: "s1",
              workflow_id: "w1",
              name: "Digest",
              description: "Sends the weekly digest.",
              who: "project",
              asks: ["connection", "approver"]
-           } = SaveWindow.defaults(workflow, nil)
+           } = SaveWindow.defaults(workflow)
 
     refute SaveWindow.Builder.may_save_template?(%{session: %{meta: %{}}})
     assert SaveWindow.Builder.may_save_template?(%{session: %{meta: %{may_save_template?: true}}})

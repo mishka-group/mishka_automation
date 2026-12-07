@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
     * `usual_cost`: the short text its developer wrote about what a run usually costs, or nil (a
       saved template has none);
     * `origin`: `{:module, module}`, `{:saved, row}` or `{:step_type, module}`;
+    * `featured_at`: when it was featured on the site it was read for
+      (`MishkaAutomation.TemplateFeature`), or nil;
     * `manage?`: whether the person it was read for may rename, update and remove it (a saved
       template only); `source_workflow`: `:ready` when the workflow it was saved from is there and
       the person may read it, `:gone` when it was removed, `:hidden` when they may not read it.
@@ -48,12 +50,12 @@ defmodule MishkaAutomation.Template.Page.Entry do
     :shape,
     :usual_cost,
     :origin,
+    :featured_at,
     needs: [],
     sample_input: %{},
     steps: [],
     mix: [],
     saved?: false,
-    every_site?: false,
     manage?: false,
     source_workflow: :gone
   ]
@@ -117,7 +119,6 @@ defmodule MishkaAutomation.Template.Page.Entry do
       asks: questions && asks,
       sample_input: row.sample_input || %{},
       saved?: true,
-      every_site?: is_nil(row.site_id),
       manage?: Keyword.get(opts, :manage?, false),
       source_workflow: Keyword.get(opts, :source_workflow, :gone),
       origin: {:saved, row}

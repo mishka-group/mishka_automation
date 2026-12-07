@@ -57,7 +57,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     {:ok, saved} =
       MishkaAutomation.save_template(
         %{workflow_id: workflow.id, name: "Home call", description: "Calls home.", who: :site},
-        actor: maker
+        actor: maker,
+        tenant: site.id
       )
 
     %{
@@ -79,6 +80,16 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
   end
 
   defp card(key), do: ~s([data-testid="template-card-#{key}"])
+
+  # The words of the Use window's foot, so a stray rendered boolean shows.
+  defp foot_words(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(~s|[data-testid=template-use-window] [data-role="gervaz-panel-footer"]|)
+    |> LazyHTML.text()
+    |> String.split()
+  end
 
   test "the menu is on the card of the person who may change it and on no one else's", ctx do
     for user <- [ctx.maker, ctx.admin] do
@@ -125,8 +136,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     refute has_element?(view, "[data-testid=template-rename-window]")
 
     assert {:ok, [%{name: "Home call"}]} =
-             MishkaAutomation.usable_templates(%{site_id: ctx.workflow.site_id, id: ctx.saved.id},
-               actor: ctx.admin
+             MishkaAutomation.usable_templates(%{id: ctx.saved.id},
+               actor: ctx.admin,
+               tenant: ctx.workflow.site_id
              )
   end
 
@@ -211,6 +223,47 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     assert :error = Template.fetch(ctx.key, %{actor: ctx.admin, site_id: ctx.workflow.site_id})
   end
 
+  describe "the Use window's head" do
+    test "its foot holds its two buttons and nothing else, a saved template's and a built-in one's",
+         ctx do
+      for view <- [
+            open(ctx.maker, "?template=#{ctx.key}&use=1"),
+            open(ctx.admin, "?template=watch_site&use=1")
+          ] do
+        words = foot_words(view)
+
+        assert Enum.join(words, " ") ==
+                 "Set up step by step Create and open in the builder"
+
+        refute "false" in words
+        refute "true" in words
+      end
+    end
+
+    test "Edit beside the close button opens Rename and describe for who may change it", ctx do
+      view = open(ctx.maker, "?template=#{ctx.key}&use=1")
+      refute has_element?(view, "[data-testid=template-use-window]", "Built in")
+      view |> element("[data-testid=template-use-edit]") |> render_click()
+      assert has_element?(view, "[data-testid=template-rename-window]", "Home call")
+      render_async(view)
+
+      view
+      |> element("#template-rename-#{ctx.saved.id}-0-form")
+      |> render_submit(%{"form" => %{"name" => "Home call, edited"}})
+
+      assert has_element?(view, "[data-testid=template-use-window]", "Home call, edited")
+
+      mate = open(ctx.mate, "?template=#{ctx.key}&use=1")
+      refute has_element?(mate, "[data-testid=template-use-edit]")
+    end
+
+    test "a template of code says Built in and has no Edit", ctx do
+      view = open(ctx.admin, "?template=watch_site&use=1")
+      assert has_element?(view, "[data-testid=template-use-window]", "Built in")
+      refute has_element?(view, "[data-testid=template-use-edit]")
+    end
+  end
+
   describe "another tab" do
     test "a template removed elsewhere leaves the gallery at once, and Use on it is refused",
          ctx do
@@ -218,7 +271,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
       assert has_element?(view, card(ctx.key))
 
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
@@ -232,7 +286,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     end
 
     test "an address naming a template that is gone opens no other template's window", ctx do
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
+
       conn = log_in(build_conn_for_host(), ctx.maker)
 
       assert {:error, {:live_redirect, %{to: @root, flash: flash}}} =
@@ -246,7 +302,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
       assert has_element?(view, card(ctx.key), "In setup →")
 
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       assert_patch(view, @root)
@@ -261,33 +318,41 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
 
       {:ok, _row} =
-        MishkaAutomation.rename_saved_template(ctx.saved, %{name: "Home check"}, actor: ctx.maker)
+        MishkaAutomation.rename_saved_template(ctx.saved, %{name: "Home check"},
+          actor: ctx.maker,
+          tenant: ctx.site.id
+        )
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
       assert has_element?(view, card(ctx.key), "Home check")
     end
 
-    test "a template a master saves for every site reaches an open gallery of a site", ctx do
+    test "a template a master saves on the site reaches an open gallery of that site", ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       view = open(ctx.maker)
       ref = watch_telemetry([LivePage.settled_event()])
 
-      {:ok, everywhere} =
-        MishkaAutomation.save_template(
-          %{workflow_id: ctx.workflow.id, name: "Everywhere", who: :every_site},
+      {:ok, masters} =
+        MishkaAutomation.master_save_template(
+          %{
+            site_id: ctx.workflow.site_id,
+            workflow_id: ctx.workflow.id,
+            name: "A master's",
+            who: :site
+          },
           actor: master
         )
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
-      assert has_element?(view, card("saved." <> everywhere.id), "Everywhere")
+      assert has_element?(view, card("saved." <> masters.id), "A master's")
     end
 
     test "a template saved on another site is not announced to this site's gallery", ctx do
       other = create_site!()
       own = MishkaAutomation.Topics.templates(ctx.workflow.site_id)
-      [theirs | _every_site] = MishkaAutomation.Topics.templates(other.id)
+      [theirs] = MishkaAutomation.Topics.templates(other.id)
       Enum.each([theirs | own], &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
 
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
@@ -296,8 +361,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       workflow = create_workflow!(%{project_id: project.id, draft: @draft}, opts)
 
       {:ok, _saved} =
-        MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Theirs", who: :site},
-          actor: admin
+        MishkaAutomation.save_template(
+          %{workflow_id: workflow.id, name: "Theirs", who: :site},
+          opts
         )
 
       assert_receive %Phoenix.Socket.Broadcast{topic: ^theirs}

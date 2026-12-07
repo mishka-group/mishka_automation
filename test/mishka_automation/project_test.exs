@@ -254,7 +254,8 @@ defmodule MishkaAutomation.ProjectTest do
       |> Ash.Changeset.for_create(
         :add,
         %{project_id: ctx.support.id, user_ids: user_ids, role: role},
-        actor: ctx.manager
+        actor: ctx.manager,
+        tenant: ctx.site.id
       )
       |> Ash.create()
     end

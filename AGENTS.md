@@ -90,7 +90,7 @@ The words are in `GLOSSARY.md` (Site, Master user, Site user, Global record), th
   admin can do everything.
 - A **site user** reads and writes only its own site: passing another site's tenant or naming another
   site reads nothing.
-- A **global record** (no `site_id`, such as a template or a step preset) is seen by every site next
+- A **global record** (no `site_id`, such as a step preset; a saved template always belongs to one site) is seen by every site next
   to its own rows and written only by a master user.
 - A step, a tool or an MCP call always acts with the acting user's site and permissions, never more.
 

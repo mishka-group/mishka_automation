@@ -182,6 +182,40 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert role(ctx, ctx.project, bob) == nil
   end
 
+  test "a master on All sites gives, changes and takes roles through the master's actions", ctx do
+    ann = create_user!(site_id: ctx.site.id, email: "ann@site.test")
+    view = row_action(open(ctx.conn), "project_people", ctx.project)
+    assert has_element?(view, "[data-testid=project-member]", to_string(ctx.admin.email))
+    assert has_element?(view, "[id^=project-people-form] [phx-value-filter=site_id]")
+
+    view
+    |> pick_people([ann])
+    |> form("[id^=project-people-form] form")
+    |> render_submit(%{"form" => %{"role" => "editor"}})
+
+    member = role(ctx, ctx.project, ann)
+    assert member.role == :editor
+
+    view
+    |> element("[data-member='#{member.id}'] [data-testid=project-member-change]")
+    |> render_click()
+
+    render_async(view)
+
+    view
+    |> form("[id^=project-role-form] form")
+    |> render_submit(%{"form" => %{"role" => "viewer"}})
+
+    assert role(ctx, ctx.project, ann).role == :viewer
+
+    view
+    |> element("[data-testid=project-member-remove][phx-value-member='#{member.id}']")
+    |> render_click()
+
+    render_click(view, "question_confirm", %{})
+    assert role(ctx, ctx.project, ann) == nil
+  end
+
   test "New project on All sites picks its site in a combobox and is made there", ctx do
     shop = create_site!(name: "shop", host: "shop.localhost", active: true)
     view = open(ctx.conn)

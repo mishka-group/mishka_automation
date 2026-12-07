@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   def render(assigns) do
     ~H"""
     <div id={@id} data-testid="step-logs">
-      <p class="m-0 mb-2 text-[11.5px] font-medium text-[#6f6d68]">
+      <p class="m-0 mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
         {gettext("What this step did in its latest runs. Open one to read its full log.")}
       </p>
       <div class="mb-2.5 grid grid-cols-3 gap-1.5 text-center">
@@ -104,19 +104,22 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
         <.number label={gettext("Cost a run")} value={nil} />
       </div>
       <div id={"#{@id}-rows"} phx-update="stream" class="space-y-1.5">
-        <div class="hidden only:block text-[12px] font-medium text-[#6f6d68]" id={"#{@id}-none"}>
+        <div
+          class="hidden only:block text-[12px] font-medium text-(--pb-text-hint)"
+          id={"#{@id}-none"}
+        >
           {gettext("This step has not run yet.")}
         </div>
         <div
           :for={{dom_id, row} <- @streams.rows}
           id={dom_id}
           data-testid="step-log-row"
-          class="flex items-start gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-2.5 py-2"
+          class="flex items-start gap-2 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-2"
         >
           <span class={["mt-1 size-2 flex-none rounded-full", dot(row)]} />
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-[12px] font-bold text-[#17161a]">{what(row)}</span>
-            <span class="block text-[11px] font-medium text-[#6f6d68]">
+            <span class="block truncate text-[12px] font-bold text-(--pb-ink)">{what(row)}</span>
+            <span class="block text-[11px] font-medium text-(--pb-text-hint)">
               {gettext("run %{id} · %{time} · attempt %{n}",
                 id: String.slice(row.run_id, 0, 8),
                 time: Calendar.strftime(row.inserted_at, "%d %b %H:%M"),
@@ -129,7 +132,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
               MishkaAutomationWeb.Run.Page.path(row.run_id, %{"step" => row.step_id, "tab" => "log"})
             }
             data-testid="step-log-open"
-            class="text-[11px] font-bold text-[#4f4bcc]"
+            class="text-[11px] font-bold text-(--pb-focus)"
           >
             {gettext("Open the log")}
           </a>
@@ -140,7 +143,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
         type="button"
         phx-click="more"
         phx-target={@myself}
-        class="mt-2 h-8 w-full rounded-[9px] border border-[#ecebe6] text-[11.5px] font-bold"
+        class="mt-2 h-8 w-full rounded-[9px] border border-(--pb-border) text-[11.5px] font-bold"
       >
         {gettext("Show more")}
       </button>
@@ -153,17 +156,17 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
 
   defp number(assigns) do
     ~H"""
-    <span class="rounded-[10px] border border-[#ecebe6] bg-white px-1.5 py-2">
-      <span class="block text-[13px] font-bold text-[#17161a]">{@value || "—"}</span>
-      <span class="block text-[10px] font-semibold text-[#6f6d68]">{@label}</span>
+    <span class="rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-1.5 py-2">
+      <span class="block text-[13px] font-bold text-(--pb-ink)">{@value || "—"}</span>
+      <span class="block text-[10px] font-semibold text-(--pb-text-hint)">{@label}</span>
     </span>
     """
   end
 
-  defp dot(%{state: :succeeded, attempt: 1}), do: "bg-[#1f9d6b]"
-  defp dot(%{state: :succeeded}), do: "bg-[#e0a23a]"
-  defp dot(%{state: state}) when state in [:running, :waiting], do: "bg-[#6d69e6]"
-  defp dot(_row), do: "bg-[#c8546d]"
+  defp dot(%{state: :succeeded, attempt: 1}), do: "bg-(--pb-success-solid)"
+  defp dot(%{state: :succeeded}), do: "bg-(--pb-warning-solid-3)"
+  defp dot(%{state: state}) when state in [:running, :waiting], do: "bg-(--pb-focus-from)"
+  defp dot(_row), do: "bg-(--pb-danger-solid-2)"
 
   defp what(%{state: :succeeded, outcome: outcome}),
     do: gettext("Finished: %{outcome}", outcome: outcome || "ok")

@@ -142,8 +142,9 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
   defmodule Answers do
     @moduledoc """
-    Builds the answers with the form's template (`MishkaAutomation.Template.answers/2`): each
-    refused answer is one error on `:answers`, named by its question when there are several.
+    Builds the answers with the form's template (`MishkaAutomation.Template.answers/2`), read on
+    the form's `site_id`, else its tenant: each refused answer is one error on `:answers`, named by
+    its question when there are several.
     """
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -154,7 +155,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     def validate(changeset, _opts, context) do
       key = Ash.Changeset.get_attribute(changeset, :template)
       answers = Ash.Changeset.get_attribute(changeset, :answers) || %{}
-      site_id = Ash.Changeset.get_attribute(changeset, :site_id)
+      site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
       with {:ok, entry} <- Template.fetch(key, %{actor: context.actor, site_id: site_id}),
            {:ok, _built} <- Template.answers(entry, answers) do

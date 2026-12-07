@@ -50,7 +50,8 @@ defmodule MishkaAutomation.WorkflowDraft do
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomationWeb.Builder.DraftsTab
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -206,6 +207,26 @@ defmodule MishkaAutomation.WorkflowDraft do
       description "Keeps the builder's draft under a name the workflow has not used."
       primary? true
       accept [:workflow_id, :name, :draft]
+      validate {TenantContext, require_master: false}
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      validate string_length(:name, max: 60),
+        message: dgettext_noop("errors", "The name can be at most 60 characters.")
+
+      change relate_actor(:made_by, allow_nil?: true)
+      change Changes.KeepTwentyDrafts
+    end
+
+    create :master_save_as do
+      description "Keeps the builder's draft under a name the workflow has not used, on the site named: a master."
+      accept [:site_id, :workflow_id, :name, :draft]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -223,6 +244,17 @@ defmodule MishkaAutomation.WorkflowDraft do
       description "Writes a newer draft over a named draft of the same name: \"Update it\"."
       require_atomic? false
       accept [:draft]
+      validate {TenantContext, require_master: false}
+      change relate_actor(:made_by, allow_nil?: true)
+    end
+
+    update :master_replace do
+      description "Writes a newer draft over a named draft of the same name, on any site: a master."
+      require_atomic? false
+      accept [:draft]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change relate_actor(:made_by, allow_nil?: true)
     end
 
@@ -230,6 +262,25 @@ defmodule MishkaAutomation.WorkflowDraft do
       description ~s("Save as a copy": one of the workflow's drafts under the next free "<name> copy".)
       accept [:workflow_id]
       argument :draft_id, :uuid, allow_nil?: false
+      validate {TenantContext, require_master: false}
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      change Changes.ForkDraft
+      change relate_actor(:made_by, allow_nil?: true)
+      change Changes.KeepTwentyDrafts
+    end
+
+    create :master_fork do
+      description ~s("Save as a copy" on the site named: a master.)
+      accept [:site_id, :workflow_id]
+      argument :draft_id, :uuid, allow_nil?: false
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -244,12 +295,15 @@ defmodule MishkaAutomation.WorkflowDraft do
     destroy :destroy do
       description "Deletes a named draft."
       primary? true
+      validate {TenantContext, require_master: false}
     end
 
     destroy :master_destroy do
       description "Deletes a named draft of any site: a master on All sites."
+      require_atomic? false
       multitenancy :bypass
-      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
     end
 
     destroy :pruned do

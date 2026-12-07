@@ -11,7 +11,7 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.{Plugins, SavedTemplate, Template}
+  alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template}
 
   @area "admin:dashboard:automation:workflow"
 
@@ -70,9 +70,8 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
   end
 
   defp save(ctx, actor, params) do
-    params
-    |> Map.merge(%{workflow_id: ctx.workflow.id})
-    |> MishkaAutomation.save_template(actor: actor)
+    params = Map.merge(params, %{workflow_id: ctx.workflow.id})
+    Scope.create(SavedTemplate, :save_from_workflow, params, actor, ctx.workflow.site_id)
   end
 
   defp saved(actor, site_id) do
@@ -107,7 +106,7 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
       assert :error = Template.fetch(key, %{actor: ctx.outsider, site_id: ctx.site.id})
 
       assert {:ok, []} =
-               MishkaAutomation.usable_templates(%{site_id: ctx.site.id}, actor: ctx.outsider)
+               MishkaAutomation.usable_templates(%{}, actor: ctx.outsider, tenant: ctx.site.id)
 
       assert {:error, _refused} = make(ctx, template, %{}, ctx.outsider)
     end
@@ -122,16 +121,16 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
       assert saved(ctx.stranger, ctx.other.id) == []
     end
 
-    test "every site of this install: saved only by a master, used on every site", ctx do
-      assert {:error, error} = save(ctx, ctx.admin, %{name: "Everywhere", who: :every_site})
-      assert Exception.message(error) =~ "Only a master"
+    test "every site of this install is no choice: a template is of one site, a master's too",
+         ctx do
+      assert {:error, %Ash.Error.Invalid{}} =
+               save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
 
-      {:ok, template} = save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
+      {:ok, template} = save(ctx, ctx.master, %{name: "A master's", who: :site})
 
-      assert is_nil(template.site_id)
-      assert is_nil(template.project_id)
-      assert saved(ctx.stranger, ctx.other.id) == ["Everywhere"]
-      assert saved(ctx.outsider, ctx.site.id) == ["Everywhere"]
+      assert template.site_id == ctx.site.id
+      assert saved(ctx.outsider, ctx.site.id) == ["A master's"]
+      assert saved(ctx.stranger, ctx.other.id) == []
     end
   end
 

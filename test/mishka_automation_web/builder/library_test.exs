@@ -49,8 +49,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
   test "every entry carries its tile colours, its icon's path and its hint" do
     for entry <- Library.steps(%{}) do
-      assert "#" <> _ = entry.tile
-      assert "#" <> _ = entry.ink
+      assert "var(--pb-" <> _ = entry.tile
+      assert "var(--pb-" <> _ = entry.ink
       assert entry.svg =~ ~r/^[ML]/
       assert String.length(entry.line) > 0
     end

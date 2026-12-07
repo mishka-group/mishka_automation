@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scope do
+  @moduledoc """
+  Which of an action's two twins a person runs, and with what, as Blog's and Document's pages pick
+  them (`MishkaBlog.Dashboard.Scope.read_for/2`).
+
+  Every write a person makes in Automation has a site action and a master action, as Blog's
+  `{:master_publish, :publish}`:
+
+    * a master (a user whose `site_id` is nil) runs `:master_<action>` with no tenant; the action
+      takes the site from the record (`MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite`),
+      or from the `site_id` it is given when it makes one;
+    * anyone else runs `<action>` with the record's site as the tenant, which
+      `MishkaCmsCore.Runtime.Resources.Validations.TenantContext` holds to their own site.
+
+  A record a master changes is written with no tenant whatever read it, so one read under a
+  site's tenant still goes to the master action.
+
+      Scope.update(workflow, :pause, %{reason: "Redesign"}, actor)
+      Scope.destroy(workflow, :destroy, actor)
+      Scope.create(MishkaAutomation.Workflow, :duplicate, %{workflow_id: id}, actor, site_id)
+  """
+
+  @doc "Whether `actor` is a master: a user of no site."
+  @spec master?(map() | nil) :: boolean()
+  def master?(%{site_id: nil}), do: true
+  def master?(_actor), do: false
+
+  @doc "The twin of `action` that `actor` runs: `:master_<action>` for a master, else `action`."
+  @spec action(map() | nil, atom()) :: atom()
+  def action(actor, action) do
+    if master?(actor), do: String.to_existing_atom("master_#{action}"), else: action
+  end
+
+  @doc "The options `actor` writes a record of `site_id` with: no tenant for a master."
+  @spec opts(map() | nil, String.t() | nil) :: keyword()
+  def opts(actor, site_id) do
+    if master?(actor), do: [actor: actor], else: [actor: actor, tenant: site_id]
+  end
+
+  @doc "Runs the twin of the update `action` on `record` as `actor`."
+  @spec update(Ash.Resource.record(), atom(), map(), map() | nil) ::
+          {:ok, Ash.Resource.record()} | {:error, term()}
+  def update(record, action, params \\ %{}, actor) do
+    record
+    |> data(actor)
+    |> Ash.Changeset.for_update(action(actor, action), params, opts(actor, record.site_id))
+    |> Ash.update()
+  end
+
+  @doc "Runs the twin of the destroy `action` on `record` as `actor`."
+  @spec destroy(Ash.Resource.record(), atom(), map() | nil, map()) :: :ok | {:error, term()}
+  def destroy(record, action, actor, params \\ %{}) do
+    record
+    |> data(actor)
+    |> Ash.Changeset.for_destroy(action(actor, action), params, opts(actor, record.site_id))
+    |> Ash.destroy()
+  end
+
+  @doc """
+  Runs the twin of the create `action` of `resource` as `actor` on the site `site_id`: a master's
+  names the site in its `site_id`.
+  """
+  @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
+          {:ok, Ash.Resource.record()} | {:error, term()}
+  def create(resource, action, params, actor, site_id) do
+    params = if master?(actor), do: Map.put(params, :site_id, site_id), else: params
+
+    resource
+    |> Ash.Changeset.for_create(action(actor, action), params, opts(actor, site_id))
+    |> Ash.create()
+  end
+
+  defp data(record, actor) do
+    if master?(actor), do: Ash.Resource.put_metadata(record, :tenant, nil), else: record
+  end
+end

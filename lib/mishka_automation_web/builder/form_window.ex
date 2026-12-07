@@ -169,21 +169,23 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       data-testid={"builder-form-#{@form}"}
       class={[
         @close &&
-          "fixed inset-0 z-[90] flex items-center justify-center bg-[#17161a]/[.42] px-6 py-8 max-[560px]:p-0"
+          "fixed inset-0 z-[90] flex items-center justify-center bg-(--pb-scrim)/[.42] px-6 py-8 max-[560px]:p-0"
       ]}
     >
       <div class={[
-        "group/window w-full bg-white",
+        "group/window w-full bg-(--pb-float)",
         @close &&
           "max-h-[calc(100vh-64px)] max-w-[620px] overflow-y-auto rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
         <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
-          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
+          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-focus-soft) text-(--pb-focus)">
             <Components.glyph name={@head.icon} size={19} />
           </span>
           <div class="min-w-0 flex-1">
-            <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]">{@head.title}</h2>
-            <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">{@head.sub}</p>
+            <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-(--pb-ink)">
+              {@head.title}
+            </h2>
+            <p class="m-0 text-[12.5px] font-medium text-(--pb-text-hint)">{@head.sub}</p>
           </div>
         </div>
         <div
@@ -194,7 +196,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           <p
             :if={@alone?}
             data-testid="builder-form-alone"
-            class="rounded-[11px] bg-[#f2f1fc] px-3 py-2.5 text-[12.5px] font-semibold text-[#4f4bcc]"
+            class="rounded-[11px] bg-(--pb-focus-soft) px-3 py-2.5 text-[12.5px] font-semibold text-(--pb-focus)"
           >
             {gettext("There is only one group. Add a group first.")}
           </p>
@@ -208,8 +210,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             defaults={@defaults}
           />
         </div>
-        <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
-          <p :if={@pipe?} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-[#6f6d68]">
+        <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
+          <p
+            :if={@pipe?}
+            class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)"
+          >
             {gettext("It goes into the draft. Nothing is live until you publish.")}
           </p>
           <span class="flex-auto"></span>
@@ -217,7 +222,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             type="button"
             data-testid="builder-form-cancel"
             phx-click={cancel(@close)}
-            class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+            class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
           >
             {gettext("Cancel")}
           </button>
@@ -227,7 +232,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             form={@form_id <> "-form"}
             data-testid="builder-form-save"
             class={[
-              "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+              "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-[18px] text-[13px] font-bold text-(--pb-on-signal) shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
               Frame.until_ready(),
               Tailwind.working_class()
             ]}
@@ -350,7 +355,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
     <div
       id={@id}
       data-testid="builder-remove-start"
-      class="fixed inset-0 z-[90] flex items-center justify-center bg-[#17161a]/[.42] px-6 py-8 max-[560px]:p-0"
+      class="fixed inset-0 z-[90] flex items-center justify-center bg-(--pb-scrim)/[.42] px-6 py-8 max-[560px]:p-0"
       phx-window-keydown={JS.push("close_form", target: @rail_id)}
       phx-key="Escape"
     >
@@ -358,20 +363,20 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
         role="dialog"
         aria-modal="true"
         aria-labelledby={@id <> "-title"}
-        class="w-full max-w-[520px] rounded-[20px] bg-white shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:rounded-none"
+        class="w-full max-w-[520px] rounded-[20px] bg-(--pb-float) shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:rounded-none"
       >
         <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
-          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#fbeef1] text-[#a23a52]">
+          <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-danger-soft-6) text-(--pb-danger)">
             <Components.glyph name="trash" size={19} />
           </span>
           <div class="min-w-0 flex-1">
             <h2
               id={@id <> "-title"}
-              class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]"
+              class="m-0 text-[19px] leading-[1.45] font-semibold text-(--pb-ink)"
             >
               {gettext(~s(Remove the start "%{start}"?), start: @start)}
             </h2>
-            <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
+            <p class="m-0 text-[12.5px] font-medium text-(--pb-text-hint)">
               {ngettext(
                 "This line meets into its line and loses its way in:",
                 "These lines meet into its line and lose their way in:",
@@ -384,22 +389,22 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
           <li
             :for={line <- @lines}
             data-testid="builder-remove-start-line"
-            class="rounded-[11px] border border-[#f0d5dc] bg-[#fbeef1] px-3 py-2 text-[12.5px] font-semibold text-[#7a3a48]"
+            class="rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2 text-[12.5px] font-semibold text-(--pb-danger-6)"
           >
             {line}
           </li>
         </ul>
-        <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-[#6f6d68]">
+        <p class="m-0 px-6 pb-4 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext(
             "The steps only this start reaches stay in the draft, unreached, and the Checks tab names them. Press ⌘Z to bring the start back."
           )}
         </p>
-        <div class="flex flex-wrap items-center justify-end gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
+        <div class="flex flex-wrap items-center justify-end gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
           <button
             type="button"
             data-testid="builder-remove-start-keep"
             phx-click={JS.push("close_form", target: @rail_id)}
-            class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+            class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
           >
             {gettext("Keep it")}
           </button>
@@ -407,7 +412,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
             type="button"
             data-testid="builder-remove-start-confirm"
             phx-click={JS.push("confirm_remove_start", target: @rail_id)}
-            class="h-10 rounded-[11px] bg-[#a23a52] px-[18px] text-[13px] font-bold text-white hover:opacity-95"
+            class="h-10 rounded-[11px] bg-(--pb-danger) px-[18px] text-[13px] font-bold text-(--pb-on-signal) hover:opacity-95"
           >
             {gettext("Remove the start")}
           </button>
@@ -445,14 +450,17 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   @doc "The window."
   def frame(assigns) do
     ~H"""
-    <div id={@id} class="group/window w-full bg-white" {@rest}>
+    <div id={@id} class="group/window w-full bg-(--pb-float)" {@rest}>
       <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
-        <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
+        <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-focus-soft) text-(--pb-focus)">
           <Components.glyph name={@icon} size={19} />
         </span>
         <div class="min-w-0 flex-1">
-          <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]">{@title}</h2>
-          <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]" data-testid="builder-window-sub">
+          <h2 class="m-0 text-[19px] leading-[1.45] font-semibold text-(--pb-ink)">{@title}</h2>
+          <p
+            class="m-0 text-[12.5px] font-medium text-(--pb-text-hint)"
+            data-testid="builder-window-sub"
+          >
             {@sub}
           </p>
         </div>
@@ -460,8 +468,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
       <div class="px-6 pb-2" phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}>
         {render_slot(@inner_block)}
       </div>
-      <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-[#faf9f6] px-6 py-3.5">
-        <p :if={@note} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-[#6f6d68]">
+      <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
+        <p :if={@note} class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)">
           {@note}
         </p>
         <span class="flex-auto"></span>
@@ -469,7 +477,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           type="button"
           data-testid="builder-window-cancel"
           phx-click="close_window"
-          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+          class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
         >
           {Gettext.gettext(MishkaCmsCore.Gettext, "Cancel")}
         </button>
@@ -478,7 +486,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           form={@form_id <> "-form"}
           data-testid="builder-window-save"
           class={[
-            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-[18px] text-[13px] font-bold text-(--pb-on-signal) shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
             until_ready(),
             Tailwind.working_class()
           ]}

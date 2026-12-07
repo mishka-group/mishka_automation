@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.SyncTriggers
-  alias MishkaAutomation.{Topics, Trigger}
+  alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.Triggers.TriggerForm
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp heard(socket, {:toast_undo, %{trigger_back: id}}) do
     with %Trigger{} = trigger <- removed(socket, id),
          {:ok, back} <-
-           MishkaAutomation.bring_back_trigger(trigger, actor: socket.assigns.context.actor) do
+           Scope.update(trigger, :bring_back, socket.assigns.context.actor) do
       Toast.send_toast(:ok, gettext("The trigger \"%{title}\" is back.", title: back.title))
     end
 
@@ -199,9 +199,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   def handle_event("switch", %{"id" => id}, socket) do
     with %Trigger{} = trigger <- find(socket, id),
          {:ok, switched} <-
-           MishkaAutomation.switch_trigger(trigger, !trigger.on,
-             actor: socket.assigns.context.actor
-           ) do
+           Scope.update(trigger, :switch, %{on: !trigger.on}, socket.assigns.context.actor) do
       switched_toast(switched)
     else
       _refused -> Toast.send_toast(:error, gettext("You may not switch this trigger."))
@@ -221,10 +219,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     case find(socket, id) do
       %Trigger{} = trigger ->
         trigger
-        |> MishkaAutomation.send_trigger_test(
-          actor: socket.assigns.context.actor,
-          tenant: trigger.site_id
-        )
+        |> Scope.update(:send_test, %{}, socket.assigns.context.actor)
         |> tested(workflow)
 
       nil ->
@@ -241,7 +236,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     do: {:noreply, assign(socket, :removing, nil)}
 
   def handle_event("remove", _params, %{assigns: %{removing: %Trigger{} = trigger}} = socket) do
-    case MishkaAutomation.remove_trigger(trigger, actor: socket.assigns.context.actor) do
+    case Scope.update(trigger, :remove, socket.assigns.context.actor) do
       {:ok, removed} ->
         Toast.send_toast(
           :info,

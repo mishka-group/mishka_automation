@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaCmsCoreWeb.Templates.SiteCell
 
   @look [:refused, :ends_soon, :ended]
 
@@ -23,10 +24,18 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @spec look() :: [atom()]
   def look, do: @look
 
-  @doc "The name cell: its key icon, its name and what it is for."
-  @spec name(map()) :: Phoenix.LiveView.Rendered.t()
-  def name(record) do
-    assigns = %{name: to_string(record.name), description: record.description, id: record.id}
+  @doc """
+  The name cell: its key icon, its name, what it is for and, for a master on All sites, its site's
+  chip.
+  """
+  @spec name(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def name(record, state) do
+    assigns = %{
+      name: to_string(record.name),
+      description: record.description,
+      id: record.id,
+      site: site(SiteCell.shown?(state), record)
+    }
 
     ~H"""
     <span class="flex min-w-0 items-center gap-2.5" data-testid={"connection-#{@id}"}>
@@ -34,7 +43,10 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
         <Components.glyph name="key" size={15} />
       </span>
       <span class="flex min-w-0 flex-col">
-        <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
+        <span class="flex min-w-0 items-center gap-1.5">
+          <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
+          <Components.site_label :if={@site} name={@site} testid="connection-site" />
+        </span>
         <span :if={@description} class="truncate text-[11.5px] font-medium text-[#6f6d68]">
           {@description}
         </span>
@@ -42,6 +54,15 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     </span>
     """
   end
+
+  defp site(true, record) do
+    case SiteCell.name(record) do
+      "" -> nil
+      name -> name
+    end
+  end
+
+  defp site(false, _record), do: nil
 
   @doc "The kind cell: the label of the connection's kind, or its key when no plugin knows it now."
   @spec kind(String.t()) :: Phoenix.LiveView.Rendered.t()

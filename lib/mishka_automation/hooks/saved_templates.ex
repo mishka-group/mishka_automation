@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
 
   The event state is `%{modules:, entries:, context: %{site_id:, actor:}}`; `context` may also
   hold `key`, the one template `MishkaAutomation.Template.fetch/2` looks for. With a person in
-  `context` it reads the saved templates that person may use on the site in one read (the
-  `:usable` action, so the site and the policies stay in Ash) and appends each as an entry
+  `context` it reads the saved templates that person may use on the site in one read (`:usable`
+  with the site as the tenant, or `:master_usable` for a master, which reads every site's when
+  no site is picked, so the site and the policies stay in Ash) and appends each as an entry
   (`MishkaAutomation.Template.Page.Entry.of_saved/3`): only `saved.<id>` when `key` names one,
   none when `key` names another kind of template. A state without a person, such as
   `MishkaAutomation.Plugins.all/1`'s, goes back as it came.
@@ -21,7 +22,9 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
   (`source_workflow`): one more read of the workflows, only when the person may change a template
   that has one.
 
-  A read that fails is logged and adds nothing, so the gallery still shows every other template.
+  A read refused (a site's person asking for another site, as Blog's dashboard reads) adds
+  nothing; one that fails is logged and adds nothing, so the gallery still shows every other
+  template.
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:templates", initial: %{priority: 50}
@@ -30,6 +33,7 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
 
   require Ash.Query
 
+  alias MishkaAutomation.Scope
   alias MishkaAutomation.Template.Page.Entry
 
   @saved_prefix "saved."
@@ -60,9 +64,9 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
   defp wanted(context), do: %{site_id: context[:site_id]}
 
   defp read(args, actor) do
-    case MishkaAutomation.usable_templates(args, actor: actor) do
+    case usable(args, actor) do
       {:ok, rows} ->
-        manageable = Enum.filter(rows, &MishkaAutomation.can_destroy_saved_template?(actor, &1))
+        manageable = Enum.filter(rows, &may_change?(actor, &1))
         readable = readable_workflows(manageable, actor)
 
         Enum.map(rows, fn row ->
@@ -70,10 +74,26 @@ defmodule MishkaAutomation.Hooks.SavedTemplates do
           Entry.of_saved(row, actor, manage?: manage?, source_workflow: source(row, readable))
         end)
 
+      {:error, %Ash.Error.Forbidden{}} ->
+        []
+
       {:error, error} ->
         Logger.warning("automation saved templates were not read: #{inspect(error)}")
         []
     end
+  end
+
+  defp usable(%{site_id: site_id} = args, actor) do
+    args = if Scope.master?(actor), do: args, else: Map.delete(args, :site_id)
+
+    MishkaAutomation.SavedTemplate
+    |> Ash.Query.for_read(Scope.action(actor, :usable), args, Scope.opts(actor, site_id))
+    |> Ash.read()
+  end
+
+  defp may_change?(actor, row) do
+    opts = actor |> Scope.opts(row.site_id) |> Keyword.delete(:actor)
+    Ash.can?({row, Scope.action(actor, :destroy)}, actor, opts)
   end
 
   defp source(%{from_workflow_id: nil}, _readable), do: :gone

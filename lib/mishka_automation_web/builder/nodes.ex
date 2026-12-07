@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       data-step={@face.id}
       class={[
         "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
-        @selected? && "bg-[#faf9ff]"
+        @selected? && "bg-(--pb-focus-soft-4)"
       ]}
     >
       <span
@@ -70,8 +70,11 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         <Components.glyph name={@face.icon || "bolt"} size={15} stroke="1.7" />
       </span>
       <span class="block min-w-0 flex-1">
-        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@face.label}</span>
-        <span :if={@face.line} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+        <span class="block truncate text-[12.5px] font-bold text-(--pb-ink)">{@face.label}</span>
+        <span
+          :if={@face.line}
+          class="block truncate text-[10.5px] font-semibold text-(--pb-text-hint)"
+        >
           {@face.line}
         </span>
         <.marks marks={@marks} />
@@ -114,11 +117,11 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   @doc false
   @spec dot_of(atom()) :: %{state: atom(), class: String.t()}
-  def dot_of(:done), do: %{state: :done, class: "bg-[#1f9d6b]"}
-  def dot_of(:running), do: %{state: :running, class: "bg-[#6d69e6] animate-pulse"}
-  def dot_of(:waiting), do: %{state: :waiting, class: "bg-[#e0a23a] animate-pulse"}
-  def dot_of(:failed), do: %{state: :failed, class: "bg-[#c8546d]"}
-  def dot_of(_state), do: %{state: :not_reached, class: "bg-[#cfcdc6]"}
+  def dot_of(:done), do: %{state: :done, class: "bg-(--pb-success-solid)"}
+  def dot_of(:running), do: %{state: :running, class: "bg-(--pb-focus-from) animate-pulse"}
+  def dot_of(:waiting), do: %{state: :waiting, class: "bg-(--pb-warning-solid-3) animate-pulse"}
+  def dot_of(:failed), do: %{state: :failed, class: "bg-(--pb-danger-solid-2)"}
+  def dot_of(_state), do: %{state: :not_reached, class: "bg-(--pb-handle)"}
 
   attr(:container, :map, required: true)
   attr(:inside, :string, default: nil, doc: "the name of the group it sits inside, if any")
@@ -146,11 +149,11 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         height="12"
         viewBox="0 0 24 24"
         aria-hidden="true"
-        class="flex-none fill-[#8a877f]"
+        class="flex-none fill-(--pb-text-muted-3)"
       >
         <path d="M8 5h2v2H8zM14 5h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 17h2v2H8zM14 17h2v2h-2z" />
       </svg>
-      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-[#17161a]">
+      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-(--pb-ink)">
         {@container.label}
       </span>
       <.marks marks={@marks} class="flex-none" />
@@ -158,7 +161,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         data-testid="group-mode"
         title={@hint}
         aria-label={@named}
-        class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]"
+        class="flex-none whitespace-nowrap rounded-md border border-(--pb-border) bg-(--pb-float) px-[7px] py-0.5 text-[10px] font-bold text-(--pb-text-3)"
       >
         {@badge}
       </span>
@@ -192,7 +195,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       <span
         :for={mark <- @marks}
         data-testid="node-mark"
-        class="truncate rounded-md bg-[#efeefc] px-1.5 py-px text-[10px] font-bold text-[#4f4bcc]"
+        class="truncate rounded-md bg-(--pb-focus-soft-5) px-1.5 py-px text-[10px] font-bold text-(--pb-focus)"
       >
         {mark}
       </span>

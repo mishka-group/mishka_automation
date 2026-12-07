@@ -18,6 +18,8 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   alias MishkaAutomation.Template
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias Phoenix.LiveView.JS
 
   @tints %{
@@ -50,6 +52,38 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   def usual_cost(assigns), do: ~H""
 
+  @doc """
+  "On {site}", the site a master sets the template up on, from the site cache (no query); nothing
+  for a site admin, who works only in their own, or before a site is picked.
+  """
+  attr(:context, :map, required: true)
+  attr(:class, :string, default: nil)
+
+  def site_line(%{context: %{actor: actor, site_id: site_id}} = assigns)
+      when is_binary(site_id) do
+    assigns =
+      assign(assigns,
+        master: AdminSite.master?(actor),
+        name:
+          case SiteState.get(site_id) do
+            {:ok, %{name: name}} -> name
+            {:error, :not_found} -> nil
+          end
+      )
+
+    ~H"""
+    <p
+      :if={@master and @name}
+      class={["m-0 text-xs font-semibold text-[#6f6d68]", @class]}
+      data-testid="template-site"
+    >
+      {gettext("On %{site}", site: @name)}
+    </p>
+    """
+  end
+
+  def site_line(assigns), do: ~H""
+
   @doc "The words of the four steps of the setup, in order."
   @spec mark_names() :: [String.t()]
   def mark_names, do: [gettext("Pick"), gettext("Connect"), gettext("Fill in"), gettext("Try it")]
@@ -81,16 +115,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   A template's card; the chosen one has an indigo border and reads "In setup →". A saved template
   the person may change has a "⋯" menu at its corner (`card_menu/1`), drawn beside the card's own
-  button so no button holds another.
+  button so no button holds another. Its face is `card_face/1`.
   """
   attr(:entry, :map, required: true)
   attr(:on, :boolean, required: true)
   attr(:needs, :string, required: true, doc: "what it needs, in words")
 
   def card(assigns) do
-    {tile, ink} = Map.get(@tints, assigns.entry.tint, @tints.lavender)
-    assigns = assign(assigns, tile: tile, ink: ink)
-
     ~H"""
     <div class="relative flex flex-col">
       <button
@@ -105,42 +136,69 @@ defmodule MishkaAutomationWeb.Template.Parts do
           !@on && "border-[#ecebe6]"
         ]}
       >
-        <span class="flex items-start justify-between gap-2">
-          <span class={[
-            "flex h-11 w-11 flex-none items-center justify-center rounded-xl",
-            @tile,
-            @ink
-          ]}>
-            <Components.glyph name={@entry.icon} size={20} />
-          </span>
-          <Components.chip testid={"template-source-#{@entry.key}"} class={@entry.manage? && "mr-8"}>
-            {@entry.source}
-          </Components.chip>
-        </span>
-        <span class={[
-          "mt-3.5 block text-base font-semibold text-[#17161a]",
-          Components.space_font()
-        ]}>
-          {@entry.name}
-        </span>
-        <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
-          {@entry.description}
-        </span>
-        <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
-          <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
-        </span>
-        <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
-          {@entry.shape}
-        </span>
-        <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
-          <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
-          <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
-            {if @on, do: gettext("In setup →"), else: gettext("Use")}
-          </span>
-        </span>
+        <.card_face entry={@entry} on={@on} needs={@needs} />
       </button>
       <.card_menu :if={@entry.manage?} entry={@entry} />
     </div>
+    """
+  end
+
+  @doc """
+  What a template's card shows, inside whatever holds it (the gallery's button, a radio of the
+  "New workflow" form): the tint tile and the source chip, "Featured" when the site features it,
+  the name and the description, the bars of its steps and their shape line, what it needs, and
+  "Use" ("In setup →" when `on`).
+  """
+  attr(:entry, :map, required: true)
+  attr(:on, :boolean, default: false)
+  attr(:needs, :string, required: true, doc: "what it needs, in words")
+
+  def card_face(assigns) do
+    {tile, ink} = Map.get(@tints, assigns.entry.tint, @tints.lavender)
+    assigns = assign(assigns, tile: tile, ink: ink)
+
+    ~H"""
+    <span class="flex items-start justify-between gap-2">
+      <span class={[
+        "flex h-11 w-11 flex-none items-center justify-center rounded-xl",
+        @tile,
+        @ink
+      ]}>
+        <Components.glyph name={@entry.icon} size={20} />
+      </span>
+      <Components.chip testid={"template-source-#{@entry.key}"} class={@entry.manage? && "mr-8"}>
+        {@entry.source}
+      </Components.chip>
+    </span>
+    <span
+      :if={@entry.featured_at}
+      class="mt-3 inline-flex w-fit items-center gap-1 text-[11px] font-bold text-[#8a5a00]"
+      data-testid={"template-featured-#{@entry.key}"}
+    >
+      <Components.glyph name="star" size={12} /> {gettext("Featured")}
+    </span>
+    <span class={[
+      "mt-3.5 block text-base font-semibold text-[#17161a]",
+      @entry.featured_at && "mt-1",
+      Components.space_font()
+    ]}>
+      {@entry.name}
+    </span>
+    <span class="mt-[5px] line-clamp-3 block min-h-[54px] text-[12.5px] font-medium text-[#5c5a54]">
+      {@entry.description}
+    </span>
+    <span class="mt-2.5 flex items-center gap-[3px]" aria-hidden="true">
+      <span :for={bar <- @entry.mix} class={["h-1.5 flex-1 rounded-[3px]", bar(bar)]}></span>
+    </span>
+    <span class={["mt-[5px] block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+      {@entry.shape}
+    </span>
+    <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
+      <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
+      <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
+        {if @on, do: gettext("In setup →"), else: gettext("Use")}
+      </span>
+    </span>
     """
   end
 

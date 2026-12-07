@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Wait do
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
   closes, as the listener of `:run_cancelled`
   (`MishkaAutomation.Engine.Signals`). Only the engine opens one. A person answers a decision when it names them
-  (`MishkaAutomation.Resources.Validations.MayAnswer`). The engine queues a wait's `:expire` job for its own time as it opens it
+  (`MishkaAutomation.Resources.Validations.MayAnswer`); a master answers, gives and takes back a
+  card through `:master_answer`, `:master_give` and `:master_take_back`, with no tenant, on the
+  card's site (`MishkaAutomation.Scope`). The engine queues a wait's `:expire` job for its own time as it opens it
   (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
   job that runs again opens no second wait (identity `:one_per_key`); every minute the `:expire` trigger's scheduler also ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
@@ -36,6 +38,9 @@ defmodule MishkaAutomation.Wait do
       # Track A
       MishkaAutomation.Resources.Fragments.WaitCards
     ]
+
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   postgres do
     table "mishka_automation_waits"
@@ -116,6 +121,26 @@ defmodule MishkaAutomation.Wait do
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :answer, :map, allow_nil?: false
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :decision)
+      validate MishkaAutomation.Resources.Validations.MayAnswer
+      change set_attribute(:state, :answered)
+      change set_attribute(:answer, arg(:answer))
+      change set_attribute(:answered_at, &DateTime.utc_now/0)
+      change relate_actor(:answered_by, allow_nil?: true)
+      emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+
+    update :master_answer do
+      description "A person answers a decision; its run goes on, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :answer, :map, allow_nil?: false
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
@@ -150,7 +175,17 @@ defmodule MishkaAutomation.Wait do
   policies do
     # Track D: the Decisions page's deck and answers take the decision area or the workflow area;
     # the deck reads only what the actor may answer, and MayAnswer checks every answer.
-    bypass action([:deck_waiting, :deck_answered, :deck_expired, :answer, :give, :take_back]) do
+    bypass action([
+             :deck_waiting,
+             :deck_answered,
+             :deck_expired,
+             :answer,
+             :master_answer,
+             :give,
+             :master_give,
+             :take_back,
+             :master_take_back
+           ]) do
       authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
                     permissions: [
                       "admin:dashboard:automation:decision",
@@ -182,7 +217,7 @@ defmodule MishkaAutomation.Wait do
       forbid_if always()
     end
 
-    policy action(:answer) do
+    policy action([:answer, :master_answer]) do
       authorize_if always()
     end
   end

@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
-  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.{Scope, Workflow}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -51,7 +51,10 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     end
   end
 
-  @doc "The options of an action on `workflow` for the page's person: its actor and the workflow's site."
+  @doc """
+  The options of a read of `workflow`'s site for the page's person: its actor and the workflow's
+  site. A write goes through `MishkaAutomation.Scope`, which picks the master twin for a master.
+  """
   @spec opts(Phoenix.LiveView.Socket.t(), Workflow.t()) :: keyword()
   def opts(socket, workflow), do: [actor: socket.assigns.current_user, tenant: workflow.site_id]
 
@@ -81,11 +84,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def pause(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.pause_workflow(
-             workflow,
-             %{reason: blank(reason)},
-             opts(socket, workflow)
-           ) do
+      case Scope.update(workflow, :pause, %{reason: blank(reason)}, actor(socket)) do
         {:ok, paused} ->
           toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
             undo: {:resume, [paused.id]}
@@ -101,7 +100,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @spec resume(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def resume(socket, id) do
     with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.resume_workflow(workflow, opts(socket, workflow)) do
+      case Scope.update(workflow, :resume, actor(socket)) do
         {:ok, on} -> toast(socket, :ok, gettext("\"%{name}\" is on again.", name: on.name))
         {:error, error} -> refused(socket, error)
       end
@@ -135,7 +134,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def archive(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.archive_workflow(workflow, %{reason: reason}, opts(socket, workflow)) do
+      case Scope.update(workflow, :archive, %{reason: reason}, actor(socket)) do
         {:ok, archived} ->
           toast(socket, :ok, gettext("\"%{name}\" was archived.", name: archived.name),
             undo: {:unarchive, [archived.id]}
@@ -147,19 +146,25 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     end)
   end
 
-  @doc "Brings the archived workflow `id` back, paused."
+  @doc """
+  Brings the archived workflow `id` back (`MishkaAutomation.Resources.Changes.Unarchive`): paused
+  when it was published, a draft when it never was, and the toast says which.
+  """
   @spec restore(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def restore(socket, id) do
     with_workflow(socket, id, fn workflow ->
-      case MishkaAutomation.unarchive_workflow(workflow, opts(socket, workflow)) do
-        {:ok, back} ->
-          toast(socket, :ok, gettext("\"%{name}\" is back in the list, paused.", name: back.name))
-
-        {:error, error} ->
-          refused(socket, error)
+      case Scope.update(workflow, :unarchive, actor(socket)) do
+        {:ok, back} -> toast(socket, :ok, restored_words(back))
+        {:error, error} -> refused(socket, error)
       end
     end)
   end
+
+  defp restored_words(%Workflow{state: :draft, name: name}),
+    do: gettext("\"%{name}\" is back in the list, as a draft.", name: name)
+
+  defp restored_words(%Workflow{name: name}),
+    do: gettext("\"%{name}\" is back in the list, paused.", name: name)
 
   @doc """
   Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
@@ -174,24 +179,18 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       |> Ash.Query.filter(id in ^ids)
       |> Ash.read!()
 
-    fun =
-      case action do
-        :resume -> &MishkaAutomation.resume_workflow(&1, &2)
-        :pause -> &MishkaAutomation.pause_workflow(&1, &2)
-        :unarchive -> &MishkaAutomation.unarchive_workflow(&1, &2)
-      end
-
-    each(socket, workflows, fun)
+    each(socket, workflows, action)
     socket
   end
 
-  @doc "Runs `fun` on each of `workflows` with the page's options; answers the ids it changed."
-  @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], (Workflow.t(), keyword() ->
-                                                             {:ok, term()} | {:error, term()})) ::
-          [String.t()]
-  def each(socket, workflows, fun) do
+  @doc """
+  Runs the update `action` with `params` on each of `workflows` as the page's person, the master
+  twin for a master (`MishkaAutomation.Scope`); answers the ids it changed.
+  """
+  @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], atom(), map()) :: [String.t()]
+  def each(socket, workflows, action, params \\ %{}) do
     for workflow <- workflows,
-        match?({:ok, _done}, fun.(workflow, opts(socket, workflow))),
+        match?({:ok, _done}, Scope.update(workflow, action, params, actor(socket))),
         do: workflow.id
   end
 
@@ -213,6 +212,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
     %{
       workflow_id: workflow.id,
+      site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
       input_rows: rows
     }
@@ -255,6 +255,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   end
 
   defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
+
+  defp actor(socket), do: socket.assigns.current_user
 
   defp blank(""), do: nil
   defp blank(text), do: text

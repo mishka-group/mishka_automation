@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Version, Workflow}
+  alias MishkaAutomation.{Scope, Version, Workflow}
   alias MishkaAutomation.Workflow.{Draft, ToDo}
 
   @impl true
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Builder.Publishing do
 
     with {:ok, workflow} <-
            Ash.get(Workflow, args.workflow_id, action: :read_any, actor: actor),
-         {:ok, done} <- run(opts[:action], workflow, args, actor: actor, tenant: workflow.site_id),
+         {:ok, done} <- run(opts[:action], workflow, args, actor),
          {:ok, done} <- Ash.load(done, [:live_version], actor: actor, tenant: workflow.site_id) do
       number = done.live_version && done.live_version.number
 
@@ -62,8 +62,9 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
-  defp run(:restore, workflow, args, opts),
-    do: MishkaAutomation.restore_workflow(workflow, args.version_id, %{note: args[:reason]}, opts)
+  defp run(:restore, workflow, args, actor),
+    do:
+      Scope.update(workflow, :restore, %{version_id: args.version_id, note: args[:reason]}, actor)
 
   defp said(:publish, number), do: gettext("v%{n} is live. New runs use it.", n: number)
 
@@ -80,12 +81,8 @@ defmodule MishkaAutomation.Builder.Publishing do
 
     with {:ok, workflow} <- workflow(id, actor, [:to_do]),
          :ok <- done(workflow.to_do),
-         {:ok, done} <-
-           MishkaAutomation.go_live(workflow, %{note: note},
-             actor: actor,
-             tenant: workflow.site_id,
-             load: [:live_version]
-           ) do
+         {:ok, done} <- Scope.update(workflow, :go_live, %{note: note}, actor),
+         {:ok, done} <- Ash.load(done, [:live_version], actor: actor, tenant: workflow.site_id) do
       number = done.live_version.number
 
       :telemetry.execute(

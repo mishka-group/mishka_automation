@@ -40,7 +40,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   alias MishkaAutomation.Project.PeopleForm
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -99,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   def handle_event("do_delete", %{"id" => id}, socket) do
     new_socket =
       with {:ok, project} <- project(socket, id),
-           :ok <- MishkaAutomation.destroy_project(project, opts(socket, project)) do
+           :ok <- destroy(socket.assigns.current_user, project) do
         Toast.push(socket, :ok, gettext(~s("%{name}" was deleted.), name: project.name))
       else
         _refused -> Toast.push(socket, :error, gettext("The project could not be deleted."))
@@ -115,11 +114,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     new_socket =
       case project(socket, id) do
         {:ok, project} ->
-          context = Map.merge(socket.assigns.context, %{actor: acting(socket, project)})
+          panels = PageParts.all(@page, :panel, socket.assigns.context)
 
           socket
-          |> assign(opened: project, panels: PageParts.all(@page, :panel, context))
-          |> assign(:context, context)
+          |> assign(opened: project, panels: panels)
           |> Windows.open(@drawer, :drawer)
 
         {:error, _error} ->
@@ -235,14 +233,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     end
   end
 
-  defp acting(socket, project), do: as_admin(socket.assigns.current_user, project.site_id)
+  defp destroy(%{site_id: nil} = user, project),
+    do: MishkaAutomation.master_destroy_project(project, actor: user)
 
-  defp opts(socket, project), do: [actor: acting(socket, project), tenant: project.site_id]
-
-  defp as_admin(%{site_id: nil} = user, site_id) when is_binary(site_id),
-    do: AdminSite.acting(user, site_id)
-
-  defp as_admin(user, _site_id), do: user
+  defp destroy(user, project),
+    do: MishkaAutomation.destroy_project(project, actor: user, tenant: user.site_id)
 
   @doc false
   def panel_id(key), do: "project-panel-" <> key

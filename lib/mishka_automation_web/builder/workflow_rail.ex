@@ -70,9 +70,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   def render(assigns) do
     ~H"""
     <div id={@id} data-testid="workflow-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3">
+      <div class="border-b border-(--pb-divider) px-4 py-3">
         <p
-          class="m-0 text-[11.5px] font-semibold text-[#6f6d68]"
+          class="m-0 text-[11.5px] font-semibold text-(--pb-text-hint)"
           data-testid="workflow-rail-counts"
         >
           {ngettext("1 group", "%{count} groups", @counts.groups)} · {ngettext(
@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       <div class="flex flex-col gap-4 px-4 py-4">
         <Origin.line origin={@origin} testid="workflow-rail-made-from" />
         <section>
-          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
+          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-(--pb-text-muted-3)">
             {gettext("Starts")}
           </h4>
           <ul class="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="workflow-rail-starts">
@@ -97,9 +97,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                 phx-click="select"
                 phx-value-type="node"
                 phx-value-id={start.id}
-                class="flex w-full items-center gap-[9px] rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2.5 text-left hover:bg-[#faf9f6] focus-visible:outline-2 focus-visible:outline-[#6d69e6]"
+                class="flex w-full items-center gap-[9px] rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5 text-left hover:bg-(--pb-subtle) focus-visible:outline-2 focus-visible:outline-(--pb-focus-from)"
               >
-                <span class="grid size-7 flex-none place-items-center rounded-lg bg-[#efeefb] text-[#4a46b8]">
+                <span class="grid size-7 flex-none place-items-center rounded-lg bg-(--pb-focus-soft-6) text-(--pb-focus-ink-2)">
                   <Components.glyph
                     name={TriggerPart.icon(start.trigger["type"])}
                     size={15}
@@ -108,21 +108,21 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                 </span>
                 <span class="block min-w-0 flex-1">
                   <span
-                    class="block truncate text-[10.5px] font-bold text-[#8a877f]"
+                    class="block truncate text-[10.5px] font-bold text-(--pb-text-muted-3)"
                     data-testid="workflow-rail-start-name"
                   >
                     {(start.main? && gettext("%{start} · main", start: start.name)) || start.name}
                   </span>
-                  <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+                  <span class="block truncate text-[12.5px] font-bold text-(--pb-ink)">
                     {TriggerPart.label(start.trigger["type"])}
                   </span>
-                  <span class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
+                  <span class="block truncate text-[10.5px] font-semibold text-(--pb-text-hint)">
                     {TriggerPart.line(start.trigger)}
                   </span>
                 </span>
                 <span
                   data-testid="workflow-rail-trigger-action"
-                  class="flex-none text-[11px] font-bold text-[#4a46b8]"
+                  class="flex-none text-[11px] font-bold text-(--pb-focus-ink-2)"
                 >
                   {(TriggerPart.set_up?(start.trigger) && gettext("Edit")) || gettext("Set it up")}
                 </span>
@@ -132,13 +132,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
         </section>
 
         <section>
-          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-[#8a877f]">
+          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-(--pb-text-muted-3)">
             {gettext("One run may take")}
           </h4>
-          <p class="m-0 text-[12.5px] font-semibold text-[#17161a]" data-testid="workflow-rail-limit">
+          <p class="m-0 text-[12.5px] font-semibold text-(--pb-ink)" data-testid="workflow-rail-limit">
             {@limit.words}
           </p>
-          <p class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
+          <p class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-hint)">
             {if @limit.own?,
               do: gettext("This workflow's own limit. Change it where the main trigger is set up."),
               else:
@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           </p>
         </section>
 
-        <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-[#5c5a54]">
+        <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)">
           <li data-testid="workflow-rail-hint">
             {gettext("Drag a group by its title. Drop steps from the library into a group.")}
           </li>

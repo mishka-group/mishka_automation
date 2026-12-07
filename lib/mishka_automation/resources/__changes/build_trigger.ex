@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers.{Defaults, Secret}
 
-  @people [:add, :edit]
+  @people [:add, :master_add, :edit, :master_edit]
 
   @impl true
   def change(changeset, _opts, _context) do

@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{CardClass, Run, RunEvent, Topics}
+  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics}
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
@@ -390,7 +390,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       end
 
     new_socket =
-      case MishkaAutomation.cancel_run(run, args, opts(socket)) do
+      case Scope.update(run, :cancel, args, socket.assigns.current_user) do
         {:ok, stopped} ->
           socket
           |> Toast.push(:ok, gettext("Run %{number} was stopped.", number: Words.number(stopped)))
@@ -425,7 +425,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     name = (step && step.name) || run.current_step_id
 
     new_socket =
-      case MishkaAutomation.start_run_from(run.id, opts(socket)) do
+      case Scope.create(
+             Run,
+             :start_from,
+             %{run_id: run.id},
+             socket.assigns.current_user,
+             run.site_id
+           ) do
         {:ok, again} ->
           socket
           |> Toast.push(:ok, gettext("A new run started from \"%{step}\".", step: name))
@@ -507,7 +513,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   # moves on, or stops, by itself.
   defp answer(%{assigns: %{run: run}} = socket, answer, words) do
     with %{} = card <- Page.card(run),
-         {:ok, _answered} <- MishkaAutomation.answer_wait(card, answer, opts(socket)) do
+         {:ok, _answered} <-
+           Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
       socket
       |> Toast.push(:ok, words)
       |> refresh()
@@ -645,9 +652,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
-
-  @doc false
-  def acting(user, site_id), do: Workflows.acting(user, site_id)
 
   @doc false
   def run_defaults(run), do: Workflows.run_defaults(run.workflow)

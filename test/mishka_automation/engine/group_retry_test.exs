@@ -140,6 +140,33 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
              Draft.compile(draft(each(%{"then" => "nobody.knows"}), [work("get", "each")]))
   end
 
+  defp alone(then),
+    do: %{
+      "meta" => %{"name" => "Alone"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{"key" => "outer", "name" => "Outer stage", "rules" => %{"retry" => %{"then" => then}}}
+      ],
+      "steps" => [work("one", "outer")]
+    }
+
+  for then <- ["carry_on", "ask"] do
+    test "#{then} on a group with no pipe out makes a draft with no problems" do
+      draft = alone(unquote(then))
+
+      assert {:ok, _definition} = Draft.definition(draft)
+      assert MishkaAutomation.Resources.Changes.Draft.problems(draft) == []
+    end
+  end
+
+  @tag :capture_log
+  test "carry on past the last group ends the run with the failure handed on", ctx do
+    run = run!(ctx, alone("carry_on"), %{"fail_steps" => ["one"]})
+
+    assert run.state == :succeeded
+    assert run.data["steps"]["outer__done"]["output"]["group"] == "Outer stage"
+  end
+
   @tag :capture_log
   test "an in-order group that carries on hands a failed step on and goes to its next one", ctx do
     group = %{"key" => "main", "name" => "Main", "rules" => %{"on_failure" => "continue"}}

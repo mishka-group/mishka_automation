@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Template.Page.Try do
   makes, then the workflow.
 
   A sandbox run needs its workflow, so `start/4` makes the draft first as a try
-  (`:create_from_template` with `try: true`), or saves the new answers into the try it made
+  (`:create_from_template` with `try: true`, or `:master_create_from_template` on the site of
+  `opts`' tenant for a master on All sites), or saves the new answers into the try it made
   before, and starts one sandbox run of it with the template's sample input
   (`MishkaAutomation.Engine.Sandbox`: reads are real, outside actions are only written down, a
   person's step is answered by the sandbox). `create/2` keeps the try ("Create the workflow"),
@@ -31,7 +32,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, StepRun, Workflow}
+  alias MishkaAutomation.{Run, Scope, StepRun, Workflow}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Entry
 
@@ -58,9 +59,12 @@ defmodule MishkaAutomation.Template.Page.Try do
   end
 
   defp run(entry, workflow, opts) do
-    case MishkaAutomation.start_run(
+    case Scope.create(
+           Run,
+           :start,
            %{workflow_id: workflow.id, sandbox: true, input: entry.sample_input},
-           opts
+           opts[:actor],
+           workflow.site_id
          ) do
       {:ok, run} ->
         :telemetry.execute(@tried, %{}, %{
@@ -76,20 +80,36 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
-  defp tried(entry, answers, nil, opts),
-    do: MishkaAutomation.create_from_template(entry.key, %{answers: answers, try: true}, opts)
+  defp tried(entry, answers, nil, opts) do
+    input = %{answers: answers, try: true}
+
+    case Keyword.fetch!(opts, :actor) do
+      %{site_id: nil} = actor ->
+        site_input = Map.put(input, :site_id, Keyword.fetch!(opts, :tenant))
+        MishkaAutomation.master_create_from_template(entry.key, site_input, actor: actor)
+
+      _site_person ->
+        MishkaAutomation.create_from_template(entry.key, input, opts)
+    end
+  end
 
   defp tried(entry, answers, %Workflow{} = workflow, opts) do
     with {:ok, built} <- Template.answers(entry, answers) do
       draft = entry |> Template.draft(built) |> Map.put("meta", workflow.draft["meta"])
-      MishkaAutomation.save_draft(workflow, Map.merge(workflow.draft, draft), opts)
+
+      Scope.update(
+        workflow,
+        :save_draft,
+        %{draft: Map.merge(workflow.draft, draft)},
+        opts[:actor]
+      )
     end
   end
 
   @doc "Keeps the try `workflow`: the workflow is created."
   @spec create(Workflow.t(), keyword()) :: {:ok, Workflow.t()} | {:error, term()}
   def create(workflow, opts) do
-    with {:ok, kept} <- MishkaAutomation.keep_template(workflow, opts) do
+    with {:ok, kept} <- Scope.update(workflow, :keep_template, opts[:actor]) do
       :telemetry.execute(@created, %{}, %{template: kept.template_key, workflow_id: kept.id})
       {:ok, kept}
     end
@@ -98,7 +118,7 @@ defmodule MishkaAutomation.Template.Page.Try do
   @doc "Drops the try `workflow` and its runs; one already kept, or none, stays."
   @spec drop(Workflow.t() | nil, keyword()) :: :ok
   def drop(%Workflow{template_try: true} = workflow, opts) do
-    _dropped = MishkaAutomation.drop_template_try(workflow, opts)
+    _dropped = Scope.destroy(workflow, :drop_template_try, opts[:actor])
     :ok
   end
 

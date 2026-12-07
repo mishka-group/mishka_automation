@@ -37,12 +37,14 @@ defmodule MishkaAutomation do
       define :list_projects, action: :read
       define :update_project, action: :update
       define :destroy_project, action: :destroy
+      define :master_destroy_project, action: :master_destroy
     end
 
     resource MishkaAutomation.ProjectMember do
       define :add_member, action: :add
       define :change_member_role, action: :change_role, args: [:role]
       define :remove_member, action: :remove
+      define :master_remove_member, action: :master_remove
     end
 
     resource MishkaAutomation.Workflow do
@@ -64,6 +66,7 @@ defmodule MishkaAutomation do
       define :go_live, action: :go_live
 
       define :create_from_template, action: :create_from_template, args: [:template]
+      define :master_create_from_template, action: :master_create_from_template, args: [:template]
       define :keep_template, action: :keep_template
       define :drop_template_try, action: :drop_template_try
     end
@@ -182,14 +185,28 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable
+      define :master_usable_templates, action: :master_usable
       define :save_template, action: :save_from_workflow
+      define :master_save_template, action: :master_save_from_workflow
       define :rename_saved_template, action: :rename
+      define :master_rename_saved_template, action: :master_rename
       define :refresh_saved_template, action: :refresh
+      define :master_refresh_saved_template, action: :master_refresh
       define :destroy_saved_template, action: :destroy
+      define :master_destroy_saved_template, action: :master_destroy
+    end
+
+    resource MishkaAutomation.TemplateFeature do
+      define :feature_template, action: :feature, args: [:key]
+      define :unfeature_template, action: :unfeature, args: [:key]
+      define :master_feature_template, action: :master_feature, args: [:key, :site_id]
+      define :master_unfeature_template, action: :master_unfeature, args: [:key, :site_id]
+      define :featured_templates, action: :featured
     end
 
     resource MishkaAutomation.Template.Page.AnswersForm
     resource MishkaAutomation.Template.Page.UseForm
+    resource MishkaAutomation.Template.Page.SiteForm
   end
 
   @doc """

@@ -385,7 +385,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
               {gettext("Switch it off for this site and the other sites are not touched.")}
             </p>
             <p :if={!@context.site_id} class="mt-2 mb-0 text-xs font-medium text-[#6f6d68]">
-              {gettext("Choose one site to switch its Automation off.")}
+              {gettext("Pick a site in the top bar to switch its Automation off.")}
             </p>
           </Components.card>
 

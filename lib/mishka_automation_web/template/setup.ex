@@ -27,6 +27,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
   The Pick step shows the template's usual cost as "Usual cost: ..." when its developer declared
   one (`MishkaAutomation.Template`, `usual_cost`), and nothing when not.
 
+  A master on All sites picks the site last in the Pick step (`MishkaAutomation.Template.Page.SiteForm`), as the
+  Connect step after it lists that site's connections; the page hears the pick and gives the panel
+  the `context` of that site. Until a site is picked the panel stays on Pick, and the later steps
+  say "On {site}". When the site changes, the panel reads the needs again and drops a try made on
+  the site before. The try is made through `:master_create_from_template` on that site
+  (`MishkaAutomation.Template.Page.Try`). A site admin, or a master with one site picked in the
+  top bar, has no Site field and works on that site through the site's own actions.
+
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`
   """
@@ -35,7 +43,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Connection, Template}
-  alias MishkaAutomation.Template.Page.{AnswersForm, Try}
+  alias MishkaAutomation.Template.Page.{AnswersForm, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -74,12 +82,38 @@ defmodule MishkaAutomationWeb.Template.Setup do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :context, :setup_parts]))
+      |> assign(Map.take(assigns, [:id, :setup_parts]))
+      |> placed(assigns.context)
       |> chosen(assigns.entry)
       |> stepped(assigns.step)
 
     {:ok, new_socket}
   end
+
+  # Another site drops the try made on the site before and reads the needs for the new one.
+  defp placed(
+         %{assigns: %{context: %{site_id: site_id}}} = socket,
+         %{site_id: site_id} = context
+       ),
+       do: assign(socket, :context, context)
+
+  defp placed(%{assigns: %{entry: %{} = entry}} = socket, context) do
+    Try.drop(socket.assigns.workflow, opts(socket))
+
+    new_socket =
+      assign(socket,
+        context: context,
+        workflow: nil,
+        run: nil,
+        created: false,
+        try_error: nil,
+        try_steps: Try.steps(entry, nil, [])
+      )
+
+    assign(new_socket, :needs, needs(new_socket, new_socket.assigns.answers))
+  end
+
+  defp placed(socket, context), do: assign(socket, :context, context)
 
   # Another card starts the panel over; the try that was not kept is dropped.
   defp chosen(%{assigns: %{entry: %{key: key}}} = socket, %{key: key}), do: socket
@@ -102,7 +136,12 @@ defmodule MishkaAutomationWeb.Template.Setup do
     |> assign(:try_steps, Try.steps(entry, nil, []))
   end
 
-  # A step opened from the address counts the steps before it as done.
+  # A step opened from the address counts the steps before it as done; with no site yet, the
+  # panel goes back to Pick, where a master picks one.
+  defp stepped(%{assigns: %{context: %{site_id: nil}}} = socket, step)
+       when step in 2..4,
+       do: go(socket, 1)
+
   defp stepped(socket, step) when step in 1..4 do
     done = Enum.uniq(socket.assigns.done ++ Enum.to_list(1..(step - 1)//1))
     assign(socket, step: step, done: done)
@@ -199,6 +238,11 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   def handle_event("create", _params, socket), do: {:noreply, create(socket)}
 
+  defp next(%{assigns: %{context: %{site_id: nil}}} = socket) do
+    Toast.send_toast(:info, gettext("Pick the site to set it up on first."))
+    socket
+  end
+
   defp next(%{assigns: %{step: 1, entry: %{needs: []}}} = socket),
     do: socket |> assign(:done, Enum.uniq([1, 2 | socket.assigns.done])) |> go(3)
 
@@ -286,7 +330,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       assign(assigns,
         outcome: outcome(assigns),
         missing: Enum.count(assigns.needs, &(not &1.connected?)),
-        no_site: is_nil(assigns.context[:site_id]),
+        master: is_nil(assigns.context.actor.site_id),
         parts:
           Enum.filter(assigns.setup_parts || [], &((&1.area || "pick") == area(assigns.step)))
       )
@@ -306,6 +350,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       ]}>
         {@entry.name}
       </h2>
+      <Parts.site_line :if={@step > 1} context={@context} class="mt-1" />
 
       <Parts.marks step={@step} done={@done} created={@created} target={@myself} />
 
@@ -326,6 +371,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("Level 1, asks every time")}
           </div>
         </Components.soft>
+        <div :if={@master} class="mt-3.5" data-testid="template-site-picker">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id="template-site-form"
+            resource={SiteForm}
+            current_user={@context.actor}
+            submit={:external}
+            defaults={%{site_id: @context.site_id}}
+          />
+        </div>
       </div>
 
       <div :if={@step == 2} class="mk-in" data-testid="template-step-connect">
@@ -336,7 +391,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           <Parts.need_row
             :for={need <- @needs}
             need={need}
-            may_connect={may_connect?(assigns) and not @no_site}
+            may_connect={may_connect?(assigns) and @context.site_id != nil}
             target={@myself}
           />
           <Components.soft :if={@needs == []} class="px-3 py-2.5 text-xs font-medium text-[#3a382f]">
@@ -444,15 +499,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         context={@context}
       />
 
-      <p
-        :if={@no_site}
-        class="mt-3 mb-0 text-xs font-semibold text-[#6f6d68]"
-        data-testid="template-pick-site"
-      >
-        {gettext("Pick a site in the top bar to set this template up there.")}
-      </p>
-
-      <div :if={not @no_site} class="mt-4 flex gap-2.5">
+      <div class="mt-4 flex gap-2.5">
         <Components.action_button
           :if={@step > 1 and not @created}
           phx-click="back"

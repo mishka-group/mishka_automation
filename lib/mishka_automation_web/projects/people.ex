@@ -14,7 +14,10 @@ defmodule MishkaAutomationWeb.Projects.People do
   A role is given for one project; a person can have a different role in each (#32). What each
   role allows is said beside it. Every change goes through `MishkaAutomation.ProjectMember`'s own
   actions as the person on the page, so its policies decide: managing members takes the project
-  area and the publisher role in the project (or all of Automation).
+  area and the publisher role in the project (or all of Automation). A master on All sites
+  reads, changes and removes them through the master's actions (`:master_read`,
+  `:master_change_role`, `:master_remove`) and adds them through `PeopleForm`'s `:master_add`; a
+  site's people through the site's own.
 
   The page hands the part the project as `record` and `%{actor:, site_id:}` as `context`, and
   `reload: true` after a form saved. Removing asks through the page:
@@ -69,7 +72,7 @@ defmodule MishkaAutomationWeb.Projects.People do
       |> Ash.Query.filter(project_id == ^project.id)
       |> Ash.Query.load([:user_text, user: [:email]])
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.read!(actor: actor, tenant: project.site_id)
+      |> Ash.read!(read_opts(actor, project))
 
     assign(socket, :members, members)
   end
@@ -90,7 +93,7 @@ defmodule MishkaAutomationWeb.Projects.People do
   defp ask_remove(socket, member) do
     project = socket.assigns.project
     person = name(member)
-    opts = opts(socket)
+    remove_it = remover(socket.assigns.actor)
     target = {__MODULE__, socket.assigns.id}
 
     confirm = [
@@ -104,7 +107,7 @@ defmodule MishkaAutomationWeb.Projects.People do
     ]
 
     remove = fn page ->
-      case MishkaAutomation.remove_member(member, opts) do
+      case remove_it.(member) do
         :ok -> Toast.send_toast(:ok, gettext("%{person} has no role in it now.", person: person))
         {:error, _error} -> Toast.send_toast(:error, gettext("They could not be taken out."))
       end
@@ -118,8 +121,14 @@ defmodule MishkaAutomationWeb.Projects.People do
     socket
   end
 
-  defp opts(socket),
-    do: [actor: socket.assigns.actor, tenant: socket.assigns.project.site_id]
+  defp read_opts(%{site_id: nil} = actor, _project), do: [action: :master_read, actor: actor]
+  defp read_opts(actor, project), do: [actor: actor, tenant: project.site_id]
+
+  defp remover(%{site_id: nil} = actor),
+    do: &MishkaAutomation.master_remove_member(&1, actor: actor)
+
+  defp remover(actor),
+    do: &MishkaAutomation.remove_member(&1, actor: actor, tenant: actor.site_id)
 
   @doc "The member's name as the reader may see it."
   @spec name(ProjectMember.t()) :: String.t()

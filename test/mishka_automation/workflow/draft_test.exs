@@ -522,11 +522,40 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert error.message =~ "group's last step"
     end
 
-    test "a group nothing leads to is shown on the group" do
-      groups = [group("write"), group("share", "together")]
-      result = Draft.definition(draft(groups, [http("a", "write"), http("b", "share")]))
-      assert {:error, [%{group: "share"} = error]} = result
-      refute Map.has_key?(error, :step)
+    test "a group nothing leads to is said on the group by its name, in any mode" do
+      for mode <- ["together", "in_order"] do
+        groups = [group("write"), group("share", mode)]
+        steps = [http("a", "write"), http("b", "share"), http("c", "share")]
+        result = Draft.definition(draft(groups, steps))
+
+        assert {:error, [%{group: "share", rule: "unreached"} = error]} = result
+        refute Map.has_key?(error, :step)
+
+        assert error.message ==
+                 "Nothing leads to the group Share. Draw a pipe into it from the start group or another group."
+
+        refute error.message =~ "__"
+      end
+    end
+
+    test "a group inside a group nothing leads to says the pipe goes into the group on the canvas" do
+      groups = [
+        group("write"),
+        group("wrap"),
+        Map.put(group("middle"), "parent", "wrap"),
+        Map.put(group("inner"), "parent", "middle")
+      ]
+
+      steps = [http("a", "write"), http("b", "inner")]
+
+      assert {:error, [%{group: "inner", rule: "unreached"} = error]} =
+               Draft.definition(draft(groups, steps))
+
+      assert error.message ==
+               "Nothing leads to the group Inner. It runs inside Wrap, so draw a pipe into Wrap from the start group or another group."
+
+      assert {:ok, _definition} =
+               Draft.definition(draft(groups, steps, [%{"from" => "write", "to" => "wrap"}]))
     end
 
     test "the workflow's problems carry the same places" do

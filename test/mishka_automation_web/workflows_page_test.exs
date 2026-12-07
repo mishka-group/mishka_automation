@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.{Template, Workflow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
 
   @path "/admin/dashboard/automation/workflows"
@@ -667,7 +667,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
             name: "Saved #{String.pad_leading("#{number}", 2, "0")}",
             who: :site
           },
-          actor: ctx.admin
+          actor: ctx.admin,
+          tenant: ctx.site.id
         )
       end
 
@@ -683,7 +684,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
          ctx do
       MishkaAutomation.save_template!(
         %{workflow_id: workflow(ctx, "Source", false).id, name: "Saved just now", who: :site},
-        actor: ctx.admin
+        actor: ctx.admin,
+        tenant: ctx.site.id
       )
 
       view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
@@ -692,6 +694,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(cards) |> Enum.count() ==
                3
 
+      assert has_element?(view, "[data-testid=new-workflow-start-templates]", "The newest")
       assert has_element?(view, "[data-value^='saved.']", "Saved just now")
 
       assert has_element?(
@@ -708,6 +711,33 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       })
 
       assert_redirect(view, @templates <> "?template=watch_site&use=1")
+    end
+
+    test "the site's featured templates sit under the search instead, the newest featured first, live",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      {:ok, _row} = MishkaAutomation.feature_template("check_addresses", opts)
+      {:ok, _row} = MishkaAutomation.feature_template("call_after_approval", opts)
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      featured = "[data-testid=new-workflow-start-templates][data-kind=featured]"
+      assert has_element?(view, featured, "Featured")
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#{featured} input[name='form[recent_template]']")
+             |> Enum.map(&LazyHTML.attribute(&1, "value"))
+             |> List.flatten() == ["call_after_approval", "check_addresses"]
+
+      assert has_element?(view, "#{featured} [data-testid=template-featured-check_addresses]")
+
+      ref = watch_telemetry([Template.event(:featured)])
+      {:ok, _row} = MishkaAutomation.unfeature_template("call_after_approval", opts)
+      {:ok, _row} = MishkaAutomation.unfeature_template("check_addresses", opts)
+      assert_received {[:mishka_cms, :automation_templates, :featured], ^ref, _count, _meta}
+
+      assert has_element?(view, "[data-testid=new-workflow-start-templates][data-kind=newest]")
     end
 
     test "Create with From a template chosen and nothing picked makes no workflow", ctx do
@@ -1121,6 +1151,19 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-testid=workflow-restore]") |> render_click()
     assert MishkaAutomation.get_workflow!(archived.id, opts(ctx)).state == :paused
     assert render(view) =~ "is back in the list, paused."
+  end
+
+  test "Restore brings a draft that was never published back as a draft, and says so", ctx do
+    idea = workflow(ctx, "Idea", false)
+    MishkaAutomation.archive_workflow!(idea, %{reason: "Not now"}, opts(ctx))
+
+    view = open(ctx.conn, @path <> "?scope=archived")
+    view |> element("[data-testid=workflow-restore]") |> render_click()
+
+    assert MishkaAutomation.get_workflow!(idea.id, opts(ctx)).state == :draft
+    html = render(view)
+    assert html =~ "is back in the list, as a draft."
+    refute html =~ "paused."
   end
 
   defp names_on_board(view) do

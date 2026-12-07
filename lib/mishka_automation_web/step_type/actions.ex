@@ -21,7 +21,6 @@ defmodule MishkaAutomationWeb.StepType.Actions do
 
   import Phoenix.Component, only: [update: 3]
 
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -107,13 +106,13 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     Phoenix.LiveView.push_navigate(socket, to: "/admin/dashboard/automation/templates?" <> query)
   end
 
-  @doc "The actor and tenant of a write on the record's site."
+  @doc """
+  The actor and tenant of a write on the record's site: the site the person works in, their own
+  or the one a master picked in the top bar (on All sites the page offers no switch).
+  """
   @spec opts(Phoenix.LiveView.Socket.t()) :: keyword()
   def opts(%{assigns: %{record: record, current_user: user}}),
-    do: [actor: acting(user, record.site_id), tenant: record.site_id]
-
-  defp acting(%{site_id: nil} = user, site_id), do: AdminSite.acting(user, site_id)
-  defp acting(user, _site_id), do: user
+    do: [actor: user, tenant: record.site_id]
 
   defp refused(socket, error),
     do:

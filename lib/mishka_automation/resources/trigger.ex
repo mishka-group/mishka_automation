@@ -46,7 +46,10 @@ defmodule MishkaAutomation.Trigger do
   workflow (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all
   of Automation hold every role. `:send_test` needs `runner`, as starting a run by hand does; the
   run it starts holds the person's own rights. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`,
-  `:fire` and `:signal` are the engine's: only AshOban's private context passes them.
+  `:fire` and `:signal` are the engine's: only AshOban's private context passes them. Each of a
+  person's actions has a master twin (`:master_add`, `:master_edit`, `:master_switch`,
+  `:master_remove`, `:master_bring_back`, `:master_send_test`) run with no tenant on the
+  workflow's site, as Blog's are (`MishkaAutomation.Scope`).
 
   A webhook's secret is kept sealed (`MishkaAutomation.Triggers.Secret`) in `secret`, which no page
   reads; its first eight characters are `secret_hint`. `:add` hands the whole secret back once, in
@@ -68,7 +71,8 @@ defmodule MishkaAutomation.Trigger do
   alias MishkaAutomation.Resources.{Actions, Changes}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -166,6 +170,23 @@ defmodule MishkaAutomation.Trigger do
       description "Adds a trigger to a workflow, on at once."
       primary? true
       accept [:workflow_id, :type, :settings, :dedupe]
+      validate {TenantContext, require_master: false}
+
+      validate {TenantIsolation,
+                field: :workflow_id,
+                resource: MishkaAutomation.Workflow,
+                message: dgettext_noop("errors", "Workflow not found or not of your site.")}
+
+      change relate_actor(:created_by, allow_nil?: true)
+      change Changes.BuildTrigger
+    end
+
+    create :master_add do
+      description "Adds a trigger to a workflow of the site named, on at once: a master."
+      accept [:site_id, :workflow_id, :type, :settings, :dedupe]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       validate {TenantIsolation,
                 field: :workflow_id,
@@ -181,6 +202,18 @@ defmodule MishkaAutomation.Trigger do
       primary? true
       require_atomic? false
       accept [:type, :settings, :dedupe]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:from_draft, false)
+      change Changes.BuildTrigger
+    end
+
+    update :master_edit do
+      description "Changes what a trigger starts on; the builder's own trigger changes only in the builder, on any site: a master."
+      require_atomic? false
+      accept [:type, :settings, :dedupe]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:from_draft, false)
       change Changes.BuildTrigger
     end
@@ -188,6 +221,18 @@ defmodule MishkaAutomation.Trigger do
     update :switch do
       description "Switches a trigger on or off, at once."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :on, :boolean, allow_nil?: false
+      change set_attribute(:on, arg(:on))
+      change Changes.BuildTrigger
+    end
+
+    update :master_switch do
+      description "Switches a trigger on or off, at once, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :on, :boolean, allow_nil?: false
       change set_attribute(:on, arg(:on))
       change Changes.BuildTrigger
@@ -195,6 +240,17 @@ defmodule MishkaAutomation.Trigger do
 
     update :remove do
       description "Removes a trigger; it can be brought back. The builder's own trigger is removed only in the builder."
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:from_draft, false)
+      change set_attribute(:removed_at, &DateTime.utc_now/0)
+    end
+
+    update :master_remove do
+      description "Removes a trigger; it can be brought back. The builder's own trigger is removed only in the builder, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:from_draft, false)
       change set_attribute(:removed_at, &DateTime.utc_now/0)
     end
@@ -202,6 +258,17 @@ defmodule MishkaAutomation.Trigger do
     update :bring_back do
       description "Brings back a removed trigger."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      change set_attribute(:removed_at, nil)
+      change Changes.BuildTrigger
+    end
+
+    update :master_bring_back do
+      description "Brings back a removed trigger, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change set_attribute(:removed_at, nil)
       change Changes.BuildTrigger
     end
@@ -254,6 +321,28 @@ defmodule MishkaAutomation.Trigger do
     update :send_test do
       description "Sends a test of the trigger as the actor: a sandbox run of its workflow, stored as a test signal (metadata `:signal`); the row itself is not written."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      transaction? false
+      accept []
+
+      metadata :signal, :struct do
+        allow_nil? false
+        constraints instance_of: MishkaAutomation.Signal
+      end
+
+      change after_action(fn _changeset, trigger, context ->
+               with {:ok, signal} <- Actions.Fire.send_test(trigger, context.actor) do
+                 {:ok, Ash.Resource.put_metadata(trigger, :signal, signal)}
+               end
+             end)
+    end
+
+    update :master_send_test do
+      description "Sends a test of the trigger as the actor: a sandbox run of its workflow, stored as a test signal (metadata `:signal`); the row itself is not written, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       transaction? false
       accept []
 
@@ -320,13 +409,24 @@ defmodule MishkaAutomation.Trigger do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
-    policy action(:send_test) do
+    policy action([:send_test, :master_send_test]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
     end
 
-    policy action([:add, :edit, :switch, :remove, :bring_back]) do
+    policy action([
+             :add,
+             :master_add,
+             :edit,
+             :master_edit,
+             :switch,
+             :master_switch,
+             :remove,
+             :master_remove,
+             :bring_back,
+             :master_bring_back
+           ]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
@@ -338,7 +438,7 @@ defmodule MishkaAutomation.Trigger do
     prefix "automation:trigger"
 
     publish_all :create, [:workflow_id]
-    publish_all :update, [:workflow_id], except: [:send_test]
+    publish_all :update, [:workflow_id], except: [:send_test, :master_send_test]
   end
 
   multitenancy do

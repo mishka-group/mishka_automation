@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
   @moduledoc """
   The Connections part of the Settings page: the site's connections in a table, a new one saved
   through the window's form and shown at once, a row opened in the same window where its secret is
-  never drawn, a removal that asks first, and on All sites a sentence that asks for one site.
+  never drawn, a removal that asks first, and on All sites every site's connections with a Site
+  field in the form.
   """
   # serve_localhost!/1 caches the master site for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -146,10 +147,67 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     refute settle(view) =~ "Support desk"
   end
 
-  test "on All sites a master is asked to choose one site", ctx do
-    {:ok, view, _html} = live(ctx.conn, @path)
+  describe "a master on All sites" do
+    setup %{site: site} do
+      shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+      cache_site(shop)
+      keeper = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
 
-    assert has_element?(view, "[data-testid=settings-connections]", "Choose one site")
-    refute has_element?(view, "[data-testid=settings-connections-new]")
+      MishkaAutomation.create_connection!(Map.put(fields("Home API"), :secret, @secret),
+        actor: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id),
+        tenant: site.id
+      )
+
+      MishkaAutomation.create_connection!(Map.put(fields("Shop API"), :secret, @secret),
+        actor: keeper,
+        tenant: shop.id
+      )
+
+      %{shop: shop, shop_opts: [actor: keeper, tenant: shop.id]}
+    end
+
+    defp fields(name),
+      do: %{
+        name: name,
+        kind: "api_key",
+        options: %{"header" => "X-Api-Key"},
+        base_url: "https://a.example"
+      }
+
+    test "sees every site's connections, each with its site", ctx do
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=settings-connections]", "Home API")
+      assert has_element?(view, "[data-testid=settings-connections]", "Shop API")
+      assert has_element?(view, "[data-testid=connection-site]", "shop")
+    end
+
+    test "makes a connection on the site picked in the form's Site field", ctx do
+      {:ok, view, _html} = live(ctx.conn, @path)
+      view |> element("[data-testid=settings-connections-new]") |> render_click()
+      assert has_element?(view, "#connection-window [role=combobox][phx-value-filter=site_id]")
+
+      view
+      |> element("#connection-window [id^=search-select-connection-form][id$=-site_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => ctx.shop.id,
+        "label" => ctx.shop.name
+      })
+
+      view |> form("#connection-window form") |> render_submit(typed("Courier API"))
+      assert settled(view) =~ "&quot;Courier API&quot; was saved."
+
+      names =
+        ctx.shop_opts |> MishkaAutomation.list_connections!() |> Enum.map(&to_string(&1.name))
+
+      assert "Courier API" in names
+
+      refute "Courier API" in Enum.map(
+               MishkaAutomation.list_connections!(ctx.opts),
+               &to_string(&1.name)
+             )
+    end
   end
 end

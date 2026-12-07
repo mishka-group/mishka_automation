@@ -51,6 +51,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -58,6 +60,41 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     update :update_settings do
       description "Keeps its name, its sentence, its owner and how it runs (#56, Settings)."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+
+      accept [
+        :name,
+        :max_run_seconds,
+        :remind_after_minutes,
+        :card_wait_hours,
+        :tell_owner,
+        :max_parallel_runs,
+        :step_retries,
+        :keep_days
+      ]
+
+      argument :description, :string, constraints: [max_length: 200]
+
+      argument :owner_id, :uuid do
+        description "Who owns it from now on; they must hold a role in its project."
+      end
+
+      validate attribute_does_not_equal(:state, :archived)
+      validate one_of(:remind_after_minutes, [15, 30, 120, 0])
+      validate one_of(:card_wait_hours, [1, 4, 24, 72])
+      validate one_of(:max_parallel_runs, [1, 5, 20, 100])
+      validate one_of(:step_retries, [0, 2, 5])
+      validate one_of(:keep_days, [30, 90, 365])
+      change Changes.PutSettings
+      change Changes.PutOwner
+    end
+
+    update :master_update_settings do
+      description "Keeps its name, its sentence, its owner and how it runs (#56, Settings), on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       accept [
         :name,
@@ -89,6 +126,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     update :go_live do
       description "Publishes it as a person does from its page: only once its to-do list is done."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ToDoDone
+      change {Changes.Publish, source: :draft}
+    end
+
+    update :master_go_live do
+      description "Publishes it as a person does from its page: only once its to-do list is done, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       validate MishkaAutomation.Resources.Validations.ToDoDone
@@ -98,6 +148,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     create :duplicate do
       description "Makes a copy of a workflow as a draft at level 1: its steps, trigger and settings."
       argument :workflow_id, :uuid, allow_nil?: false
+      validate {TenantContext, require_master: false}
+      change Changes.Duplicate
+      change relate_actor(:created_by, allow_nil?: true)
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [by_id: actor(:id)]
+    end
+
+    create :master_duplicate do
+      description "Makes a copy of a workflow of the site named as a draft at level 1: a master."
+      accept [:site_id]
+      argument :workflow_id, :uuid, allow_nil?: false
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change Changes.Duplicate
       change relate_actor(:created_by, allow_nil?: true)
 
@@ -108,13 +174,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   end
 
   policies do
-    policy action(:duplicate) do
+    policy action([:duplicate, :master_duplicate]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor}
     end
 
-    policy action([:update_settings, :go_live]) do
+    policy action([:update_settings, :master_update_settings, :go_live, :master_go_live]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}

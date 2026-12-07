@@ -6,9 +6,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @moduledoc """
   The Group tab of the workflow builder's rail (#33, G10), opened when a group is chosen.
 
-  The Inspector's head names the group; the tab says how many steps it has, with Rename and Remove the group (asked first; a group
-  with steps is not removed). Then how its steps run and its rules for the whole group
-  (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
+  The Inspector's head names the group; the tab says how many steps it holds at any depth, and how
+  many groups inside it, with Rename and Remove the group (asked first; for a group holding a step or
+  another group, or a start's trigger, the button is disabled with the reason under it,
+  `MishkaAutomationWeb.Builder.Document.removable/2`). Then how its
+  steps run and its rules for the whole group (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
   plugins), what an empty rule takes from the workflow and the app
   (`MishkaAutomation.Workflow.GroupRules.resolve/3`), and the pipes that leave it: each one's
   condition, the group it goes to, and a loop's cap, which is changed here within the app's
@@ -30,7 +32,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
-  alias MishkaAutomationWeb.Builder.{FormWindow, PipeRail, Snapshot}
+  alias MishkaAutomationWeb.Builder.{Document, FormWindow, PipeRail, Snapshot}
   alias MishkaCmsBuilder.Graph
 
   @impl true
@@ -119,6 +121,21 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
     assign(socket, :kept, defaults)
   end
 
+  defp held_words(%{steps: steps, groups: 0}),
+    do:
+      ngettext(
+        "1 step · a group is one stage of the pipeline",
+        "%{count} steps · a group is one stage of the pipeline",
+        steps
+      )
+
+  defp held_words(%{steps: steps, groups: groups}),
+    do:
+      gettext("%{groups} · %{steps} · a group is one stage of the pipeline",
+        groups: ngettext("1 group", "%{count} groups", groups),
+        steps: ngettext("1 step", "%{count} steps", steps)
+      )
+
   defp group_form_id(id, 0), do: "group-setup-#{id}"
   defp group_form_id(id, round), do: "group-setup-#{id}-r#{round}"
 
@@ -167,7 +184,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @impl true
   def render(%{group: nil} = assigns) do
     ~H"""
-    <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="group-rail-empty">
+    <div
+      id={@id}
+      class="p-4 text-[12.5px] font-medium text-(--pb-text-hint)"
+      data-testid="group-rail-empty"
+    >
       {gettext("Choose a group on the canvas by its title.")}
     </div>
     """
@@ -175,52 +196,56 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   def render(assigns) do
     graph = assigns.session.document
-    steps = Graph.nodes_of(graph, assigns.group.id)
 
     assigns =
       assign(assigns,
-        steps: steps,
+        held: Document.held(graph, assigns.group.id),
+        removable: Document.removable(graph, assigns.group.id),
         pipes: pipes(graph, assigns.group.id),
         inherited: inherited(assigns.session)
       )
 
     ~H"""
     <div id={@id} data-testid="group-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3">
-        <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
-          {ngettext(
-            "1 step · a group is one stage of the pipeline",
-            "%{count} steps · a group is one stage of the pipeline",
-            length(@steps)
-          )}
+      <div class="border-b border-(--pb-divider) px-4 py-3">
+        <p class="m-0 text-[11.5px] font-semibold text-(--pb-text-hint)">
+          {held_words(@held)}
         </p>
         <div class="mt-2 flex flex-wrap gap-1.5">
           <Parts.small id="group-rename" click={Parts.rename()}>
             {gettext("Rename")}
           </Parts.small>
-          <Parts.small id="group-remove" click="ask_remove" target={@myself} danger>
+          <Parts.small
+            id="group-remove"
+            click="ask_remove"
+            target={@myself}
+            danger
+            disabled={@removable != :ok}
+            aria-describedby={@removable != :ok && "group-remove-refused"}
+          >
             {gettext("Remove the group")}
           </Parts.small>
         </div>
+        <p
+          :if={@removable != :ok}
+          id="group-remove-refused"
+          data-testid="group-remove-refused"
+          class="mt-1.5 mb-0 text-[11px] font-semibold text-(--pb-warning-6)"
+        >
+          {elem(@removable, 1)}
+        </p>
       </div>
 
       <div
-        :if={@removing?}
+        :if={@removing? and @removable == :ok}
         data-testid="group-remove-ask"
-        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-[#f0d5dc] bg-[#fbeef1]"
+        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-(--pb-danger-line) bg-(--pb-danger-soft-6)"
       >
-        <p :if={@steps != []} class="text-[12px] font-semibold text-[#8a5a00]">
-          {ngettext(
-            "Move its step to another group first. A group with steps cannot be removed.",
-            "Move its %{count} steps to another group first. A group with steps cannot be removed.",
-            length(@steps)
-          )}
-        </p>
-        <div :if={@steps == []}>
-          <p class="text-[12.5px] font-bold text-[#a23a52]">
+        <div>
+          <p class="text-[12.5px] font-bold text-(--pb-danger)">
             {gettext(~s(Remove the group "%{name}"?), name: @group.label)}
           </p>
-          <p class="mt-1 text-[11.5px] font-medium text-[#7a3a48]">
+          <p class="mt-1 text-[11.5px] font-medium text-(--pb-danger-6)">
             {gettext("The group and its pipes leave the draft.")}
           </p>
         </div>
@@ -229,7 +254,6 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
             {gettext("Keep it")}
           </Parts.small>
           <Parts.small
-            :if={@steps == []}
             id="group-remove-confirm"
             click="remove"
             target={@myself}
@@ -249,18 +273,18 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           submit={:external}
           defaults={@kept}
         />
-        <p class="mt-1 text-[11px] font-medium text-[#6f6d68]" data-testid="group-inherited">
+        <p class="mt-1 text-[11px] font-medium text-(--pb-text-hint)" data-testid="group-inherited">
           {gettext("Left empty, a rule takes the workflow's or the app's: %{rules}.",
             rules: @inherited
           )}
         </p>
       </div>
 
-      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="group-pipes">
-        <h4 class="m-0 mb-2 text-[12px] font-bold text-[#17161a]">
+      <div class="border-t border-(--pb-divider) px-4 py-3" data-testid="group-pipes">
+        <h4 class="m-0 mb-2 text-[12px] font-bold text-(--pb-ink)">
           {gettext("When this group finishes, send the result to")}
         </h4>
-        <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
+        <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext("Nothing yet: the run ends after this group.")}
         </p>
         <PipeRail.card :for={pipe <- @pipes} pipe={pipe} target={@myself} />

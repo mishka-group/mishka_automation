@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The form
 
-  "New workflow" makes a draft through `:create` in five tabs: Start, Basics, Trigger, Trust and
+  "New workflow" makes a draft through `:create`, or `:master_create` for a master on All sites,
+  who picks its site in the Site field whatever number of sites there is, in five tabs: Start, Basics, Trigger, Trust and
   People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         actions do
           read {:master_read, :lanes}
           get {:master_read, :lanes}
-          destroy {:destroy, :destroy}
+          destroy {:master_destroy, :destroy}
         end
       end
 
@@ -401,8 +402,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       source do
         actions do
-          create :create
-          update :save_draft
+          create {:master_create, :create}
+          update {:master_save_draft, :save_draft}
           read :read
         end
       end
@@ -578,17 +579,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :recent_template, :choice_cards do
+        field :recent_template, MishkaAutomationWeb.FieldTypes.TemplateCards do
           virtual true
-          options &Pickers.recent_templates/1
-
-          visible fn state ->
-            FormState.value(state, :start_with, "empty") == "template" and
-              Pickers.recent_templates(state) != []
-          end
+          visible fn state -> FormState.value(state, :start_with, "empty") == "template" end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "The newest") end
+            label fn -> dgettext("mishka_gervaz", "Templates") end
           end
         end
 
@@ -623,27 +619,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         field :site_id, :relation do
-          virtual true
-          resource MishkaCmsCore.Runtime.Site
-          required true
-          restricted true
-          show_on :create
           display_field :name
           search_field :name
           mode :search
-          load &Pickers.sites/2
+          required true
+          restricted true
+          show_on :create
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Site") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A workflow lives on one site. Only a master sees this field."
-              )
-            end
           end
         end
 

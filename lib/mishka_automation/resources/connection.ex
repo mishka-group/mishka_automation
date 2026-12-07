@@ -24,8 +24,10 @@ defmodule MishkaAutomation.Connection do
     * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
       side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
 
-  Only a person holding the Automation settings area of the site makes, changes or removes one;
-  a person who may build workflows reads the names, to pick one. The engine writes the last use
+  Only a person holding the Automation settings area of the site makes, changes or removes one,
+  on their own site (`:create`, `:update`, `:destroy`); a master on any site (`:master_create`
+  with the site in `site_id`, `:master_update`, `:master_destroy`, and `:master_read`,
+  `:master_get` across sites). A person who may build workflows reads the names, to pick one. The engine writes the last use
   through `:used`, which no person may call.
 
   ## Real time
@@ -49,6 +51,8 @@ defmodule MishkaAutomation.Connection do
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
@@ -69,8 +73,22 @@ defmodule MishkaAutomation.Connection do
       pagination keyset?: true, required?: false, countable: true
     end
 
+    read :master_read do
+      description "The connections of every site, newest first: a master on All sites."
+      multitenancy :bypass
+      pagination keyset?: true, required?: false, countable: true
+      validate {TenantContext, require_master: true}
+    end
+
+    read :master_get do
+      description "One connection of any site by id: a master's Open."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
+
     create :create do
-      description "Saves a new connection, its secret sealed."
+      description "Saves a new connection of the person's own site, its secret sealed."
       primary? true
       accept [:name, :description, :kind, :options, :base_url]
 
@@ -85,11 +103,33 @@ defmodule MishkaAutomation.Connection do
         description ~s(When it ends: "never", or "30", "90", "365" days from now.)
       end
 
+      validate {TenantContext, require_master: false}
+      change Changes.ConnectionSetup
+    end
+
+    create :master_create do
+      description "Saves a new connection of the site a master picks, its secret sealed."
+      accept [:name, :description, :kind, :options, :base_url, :site_id]
+
+      argument :secret, :string do
+        sensitive? true
+
+        description "The key, token, client secret, signing secret or password, before it is sealed."
+      end
+
+      argument :ends_in, :string do
+        default "never"
+        description ~s(When it ends: "never", or "30", "90", "365" days from now.)
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change Changes.ConnectionSetup
     end
 
     update :update do
-      description "Changes a connection; a new secret replaces the saved one, none keeps it."
+      description "Changes a connection of the person's own site; a new secret replaces the saved one, none keeps it."
       primary? true
       require_atomic? false
       accept [:name, :description, :kind, :options, :base_url]
@@ -108,12 +148,47 @@ defmodule MishkaAutomation.Connection do
         description "Switched off: no step can use it until it is switched on again."
       end
 
+      validate {TenantContext, require_master: false}
+      change Changes.ConnectionSetup
+    end
+
+    update :master_update do
+      description "Changes a connection of any site: a master. A new secret replaces the saved one, none keeps it."
+      require_atomic? false
+      accept [:name, :description, :kind, :options, :base_url]
+      multitenancy :bypass
+
+      argument :secret, :string do
+        sensitive? true
+        description "A new secret, or nothing to keep the saved one."
+      end
+
+      argument :ends_in, :string do
+        default "keep"
+        description ~s(When it ends: "keep", "never", or "30", "90", "365" days from now.)
+      end
+
+      argument :paused, :boolean do
+        description "Switched off: no step can use it until it is switched on again."
+      end
+
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change Changes.ConnectionSetup
     end
 
     destroy :destroy do
-      description "Removes a connection. A step that names it fails with a plain sentence."
+      description "Removes a connection of the person's own site. A step that names it fails with a plain sentence."
       primary? true
+      validate {TenantContext, require_master: false}
+    end
+
+    destroy :master_destroy do
+      description "Removes a connection of any site: a master. A step that names it fails with a plain sentence."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
     end
 
     read :sendable do

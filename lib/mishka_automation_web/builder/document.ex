@@ -855,7 +855,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, saved} <-
-           MishkaAutomation.save_draft(workflow, draft, actor: actor, tenant: workflow.site_id) do
+           MishkaAutomation.Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
       {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
     else
       {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
@@ -1049,6 +1049,76 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def remove_emptied?(container, document, _ctx),
     do: not MapSet.member?(Audit.start_groups(document), field(container, :id))
 
+  @doc """
+  What the group `id` of `document` holds at any depth: its steps, a start's trigger not counted,
+  and the groups inside it. Takes the builder's graph or its plain maps.
+  """
+  @spec held(map(), String.t()) :: %{steps: non_neg_integer(), groups: non_neg_integer()}
+  def held(document, id) do
+    inner = inner_groups(document, id)
+    within = MapSet.new([id | inner])
+
+    steps =
+      Enum.count(document.nodes, fn node ->
+        MapSet.member?(within, field(node, :container)) and not TriggerPart.trigger?(plain(node))
+      end)
+
+    %{steps: steps, groups: length(inner)}
+  end
+
+  @doc """
+  The groups inside the group `id` of `document` at any depth, the deepest last: each group's own
+  inner groups come after it.
+  """
+  @spec inner_groups(map(), String.t()) :: [String.t()]
+  def inner_groups(document, id) do
+    kids =
+      for container <- document.containers,
+          field(container, :parent) == id,
+          do: field(container, :id)
+
+    kids ++ Enum.flat_map(kids, &inner_groups(document, &1))
+  end
+
+  @doc """
+  Whether the group `id` may be removed from `document`, or the sentence that says why not: a
+  group holding a step at any depth, or a group inside it, or the trigger a start begins with
+  stays. The Group tab asks it before it offers to remove the group, and `check/3` refuses the
+  same.
+  """
+  @spec removable(map(), String.t()) :: :ok | {:error, String.t()}
+  def removable(document, id) do
+    start? =
+      Enum.any?(
+        document.nodes,
+        &(field(&1, :container) == id and TriggerPart.trigger?(plain(&1)))
+      )
+
+    case {held(document, id), start?} do
+      {%{steps: n}, _start?} when n > 0 ->
+        {:error,
+         ngettext(
+           "Move its step to another group first. A group with steps cannot be removed.",
+           "Move its %{count} steps to another group first. A group with steps cannot be removed.",
+           n
+         )}
+
+      {%{groups: n}, _start?} when n > 0 ->
+        {:error,
+         ngettext(
+           "Take its inner group out first. A group holding groups cannot be removed.",
+           "Take its %{count} inner groups out first. A group holding groups cannot be removed.",
+           n
+         )}
+
+      {_held, true} ->
+        {:error, gettext("The group a start begins in stays. Its trigger is there.")}
+
+      {_held, false} ->
+        :ok
+    end
+  end
+
   @impl true
   def check(%{kind: :remove_node, id: id} = op, document, ctx) do
     case trigger_node(document, id) do
@@ -1104,26 +1174,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp rule(%{kind: :remove_container, id: id}, document) do
-    {triggers, steps} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
-
-    case {Enum.count(steps, &(field(&1, :container) == id)),
-          Enum.any?(triggers, &(field(&1, :container) == id))} do
-      {0, true} ->
-        {:error, gettext("The group a start begins in stays. Its trigger is there.")}
-
-      {0, false} ->
-        :ok
-
-      {n, _start?} ->
-        {:error,
-         ngettext(
-           "Move its step to another group first. A group with steps cannot be removed.",
-           "Move its %{count} steps to another group first. A group with steps cannot be removed.",
-           n
-         )}
-    end
-  end
+  defp rule(%{kind: :remove_container, id: id}, document), do: removable(document, id)
 
   defp rule(%{kind: :nest, id: id, container: parent}, document) when parent not in [nil, ""],
     do: nest_rule(id, parent, document)

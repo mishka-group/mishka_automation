@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Topics do
   | `signals` | `signals/1` | `automation:signal:<site>:created` (written by the triggers' signals) |
   | `projects` | `projects/1` | `automation:project:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
-  | `templates` | `templates/1` | `automation:template:<site>:changed`, `automation:template:changed` (the templates of every site) |
+  | `templates` | `templates/1` | `automation:template:<site>:changed` |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
   function once per site), so no topic here spans every site but `runs(nil)` and `workflows(nil)`,
@@ -72,13 +72,9 @@ defmodule MishkaAutomation.Topics do
   @spec triggers(String.t()) :: [String.t()]
   def triggers(workflow_id), do: ["automation:trigger:#{workflow_id}"]
 
-  @doc """
-  The saved templates a site's gallery shows: the site's own made, changed or removed, and those of
-  every site of this install (`site_id` empty), which are announced on their own topic only.
-  """
+  @doc "The saved and featured templates a site's gallery shows: made, changed or removed."
   @spec templates(String.t()) :: [String.t()]
-  def templates(site_id),
-    do: ["automation:template:#{site_id}:changed", "automation:template:changed"]
+  def templates(site_id), do: ["automation:template:#{site_id}:changed"]
 
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")

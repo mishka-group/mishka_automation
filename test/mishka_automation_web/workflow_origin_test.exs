@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.WorkflowOriginTest do
     source = create_workflow!(%{name: "Source", project_id: project.id, draft: @draft}, opts)
 
     {:ok, template} =
-      MishkaAutomation.save_template(%{workflow_id: source.id, name: "Home call"}, actor: admin)
+      MishkaAutomation.save_template(%{workflow_id: source.id, name: "Home call"}, opts)
 
     {:ok, made} =
       MishkaAutomation.create_from_template("saved." <> template.id, %{name: "Made one"}, opts)
@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.WorkflowOriginTest do
   end
 
   defp remove(ctx),
-    do: :ok = MishkaAutomation.destroy_saved_template(ctx.template, actor: ctx.admin)
+    do: :ok = MishkaAutomation.destroy_saved_template(ctx.template, ctx.opts)
 
   test "the workflow's page links to the template it was made from", ctx do
     view = open(ctx, ctx.made)
