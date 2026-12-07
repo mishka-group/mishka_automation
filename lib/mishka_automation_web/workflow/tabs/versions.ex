@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     new_socket =
       socket
       |> assign(workflow: assigns.record, context: assigns.context)
+      |> assign(:lane, MishkaAutomationWeb.Workflow.Page.lane(assigns.record))
       |> assign_new(:shown, fn -> @page end)
       |> read_once()
 
@@ -84,8 +85,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
         <div class="flex flex-col gap-3">
           <.draft_card :if={found.total == 0} workflow={@workflow} />
           <.card
-            :for={version <- found.versions}
+            :for={{version, index} <- Enum.with_index(found.versions)}
             version={version}
+            evals={MishkaAutomationWeb.Workflow.Sample.version_evals(@workflow, @lane, index)}
             workflow={@workflow}
             publisher?={MishkaAutomation.Hooks.WorkflowPage.publisher?(@context)}
           />
@@ -148,6 +150,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   attr(:version, :map, required: true)
   attr(:workflow, :map, required: true)
+  attr(:evals, :string, default: nil)
   attr(:publisher?, :boolean, default: false)
 
   defp card(assigns) do
@@ -177,7 +180,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             )}
           </div>
         </div>
-        <.chips changes={@version.changes} total={@version.step_count} />
+        <div class="flex flex-wrap gap-1.5">
+          <.chips changes={@version.changes} total={@version.step_count} />
+          <span
+            :if={@evals}
+            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#cfe9dc] bg-[#edf7f1] px-2 py-[3px] text-[11px] font-semibold text-[#177a53]"
+            data-testid="version-evals"
+          >
+            {gettext("evals: %{result}", result: @evals)}
+          </span>
+        </div>
         <div class="flex gap-1.5">
           <Components.action_button
             phx-click="open_version"
@@ -245,4 +257,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   def change_words(%{kind: :trigger_changed}), do: gettext("the trigger changed")
   def change_words(%{kind: :pipes_changed}), do: gettext("its pipes changed")
+  def change_words(%{kind: :settings_changed}), do: gettext("its settings changed")
+  def change_words(%{kind: :about_changed}), do: gettext("its description changed")
 end

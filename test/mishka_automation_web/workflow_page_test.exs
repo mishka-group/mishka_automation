@@ -498,6 +498,25 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   end
 
   describe "the Versions tab" do
+    test "a change of its description or settings is a chip of its own" do
+      alias MishkaAutomation.Resources.Calculations.VersionChanges
+
+      before = %{"meta" => %{"description" => "Old"}, "limits" => %{}, "steps" => []}
+
+      now = %{
+        "meta" => %{"description" => "New"},
+        "limits" => %{"max_run_seconds" => 60},
+        "steps" => []
+      }
+
+      assert VersionChanges.diff(before, now) == [
+               %{kind: :settings_changed, count: 1},
+               %{kind: :about_changed, count: 1}
+             ]
+
+      assert VersionChanges.diff(before, before) == []
+    end
+
     test "a draft that was never published is one Draft card with its steps added", ctx do
       view = open(ctx.conn, draft!(ctx), "?tab=versions")
       render_async(view)
@@ -527,6 +546,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=record-tabs-versions-count]", "7")
       assert has_element?(view, "[data-testid=version-7] [data-testid=version-tag]", "Live")
       assert has_element?(view, "[data-testid=version-2]", "1 step changed")
+      assert has_element?(view, "[data-testid=version-2] [data-testid=version-evals]", "evals:")
 
       assert has_element?(
                view,

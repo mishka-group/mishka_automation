@@ -56,11 +56,18 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
       trigger_changed:
         if(before && field(before, "triggers") != field(now, "triggers"), do: 1, else: 0),
       pipes_changed:
-        if(before && length(list(before, "pipes")) != length(list(now, "pipes")), do: 1, else: 0)
+        if(before && length(list(before, "pipes")) != length(list(now, "pipes")), do: 1, else: 0),
+      settings_changed: changed(before, now, ~w(limits metadata)),
+      about_changed: changed(before, now, ~w(meta))
     ]
     |> Enum.reject(fn {_kind, count} -> count == 0 end)
     |> Enum.map(fn {kind, count} -> %{kind: kind, count: count} end)
   end
+
+  defp changed(nil, _now, _keys), do: 0
+
+  defp changed(before, now, keys),
+    do: if(Enum.any?(keys, &(field(before, &1) != field(now, &1))), do: 1, else: 0)
 
   defp steps(nil), do: %{}
 

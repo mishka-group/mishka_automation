@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Resources.Fragments.VersionChanges do
               MishkaAutomation.Resources.Calculations.VersionChanges do
       public? true
 
-      description "What changed against the version before: `%{kind: :steps_added | :steps_removed | :steps_changed | :trigger_changed | :pipes_changed, count: n}`."
+      description "What changed against the version before: `%{kind: :steps_added | :steps_removed | :steps_changed | :trigger_changed | :pipes_changed | :settings_changed | :about_changed, count: n}`."
     end
 
     calculate :published_by_text,
