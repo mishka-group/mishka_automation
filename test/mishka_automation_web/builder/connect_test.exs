@@ -102,6 +102,23 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert length(session().past) == before + 1
   end
 
+  test "an empty group between two pipes, deleted, leaves the first pipe running on; undo puts it back",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    line(view, "decide", "publish")
+    render_hook(view, "ctx", %{"action" => "remove", "type" => "node", "id" => "wait"})
+    [%{id: pipe}] = Enum.filter(session().document.edges, &(&1.from == "collect"))
+    before = session().document.edges
+
+    render_hook(view, "ctx", %{"action" => "remove", "type" => "container", "id" => "decide"})
+
+    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
+    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session().document.edges
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert session().document.edges == before
+  end
+
   test "a line back to a group the run passed opens the loop form on the two groups", %{
     conn: conn,
     workflow: workflow
