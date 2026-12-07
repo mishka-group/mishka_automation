@@ -40,12 +40,12 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   # The design's library tones: the tile's background and its ink.
   @colours %{
-    trigger: {"#e9f6ef", "#177a53"},
-    action: {"#f2f1ec", "#5c5a54"},
-    ai: {"#eeedfb", "#4f4bcc"},
-    checks: {"#eef1fb", "#3d55b8"},
-    human: {"#fdf3dc", "#8a5a00"},
-    cms: {"#fbf0e3", "#8a5a00"}
+    trigger: {"var(--pb-success-soft-4)", "var(--pb-success)"},
+    action: {"var(--pb-fill)", "var(--pb-text-3)"},
+    ai: {"var(--pb-focus-soft-2)", "var(--pb-focus)"},
+    checks: {"var(--pb-focus-cool-soft)", "var(--pb-focus-cool)"},
+    human: {"var(--pb-warning-soft-5)", "var(--pb-warning-6)"},
+    cms: {"var(--pb-warning-soft-6)", "var(--pb-warning-6)"}
   }
 
   @doc """

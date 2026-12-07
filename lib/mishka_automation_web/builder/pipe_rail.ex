@@ -178,7 +178,11 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   @impl true
   def render(%{pipe: nil} = assigns) do
     ~H"""
-    <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="pipe-rail-empty">
+    <div
+      id={@id}
+      class="p-4 text-[12.5px] font-medium text-(--pb-text-hint)"
+      data-testid="pipe-rail-empty"
+    >
       {gettext("Choose a pipe on the canvas by its line or its label.")}
     </div>
     """
@@ -187,8 +191,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   def render(assigns) do
     ~H"""
     <div id={@id} data-testid="pipe-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3">
-        <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
+      <div class="border-b border-(--pb-divider) px-4 py-3">
+        <p class="m-0 text-[11.5px] font-semibold text-(--pb-text-hint)">
           {gettext("A pipe carries the result to the next group.")}
         </p>
         <div class="mt-2 flex flex-wrap gap-1.5">
@@ -199,7 +203,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
             phx-click="select"
             phx-value-type="container"
             phx-value-id={id}
-            class="h-7 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+            class="h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
           >
             {gettext(~s(Open "%{group}"), group: @names[id] || id)}
           </button>
@@ -219,7 +223,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
       <div
         :if={@setup.kind in ["always", "condition"]}
-        class="border-t border-[#f0efea] px-4 py-3"
+        class="border-t border-(--pb-divider) px-4 py-3"
         data-testid="pipe-rule"
       >
         <.live_component
@@ -232,14 +236,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         />
       </div>
 
-      <div class="border-t border-[#f0efea] px-4 py-3">
+      <div class="border-t border-(--pb-divider) px-4 py-3">
         <button
           type="button"
           data-testid="pipe-rail-remove"
           phx-click="remove_pipe"
           phx-value-id={@pipe.id}
           phx-target={@myself}
-          class="h-8 rounded-[9px] border border-[#f0d5dc] bg-[#fdf4f6] px-3 text-[12px] font-semibold text-[#a23a52] hover:bg-[#fbeef1]"
+          class="h-8 rounded-[9px] border border-(--pb-danger-line) bg-(--pb-danger-soft) px-3 text-[12px] font-semibold text-(--pb-danger) hover:bg-(--pb-danger-soft-6)"
         >
           {gettext("Remove the pipe")}
         </button>
@@ -297,13 +301,13 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     <div
       id={"group-pipe-#{@pipe.id}"}
       data-testid="group-pipe"
-      class="mb-2 rounded-[11px] border border-[#ecebe6] bg-white px-3 py-2"
+      class="mb-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 py-2"
     >
       <div class="flex items-center gap-2">
         <span class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(@pipe.tone)]}>
           {@pipe.pill}
         </span>
-        <span class="min-w-0 flex-1 truncate text-[12px] font-bold text-[#17161a]">
+        <span class="min-w-0 flex-1 truncate text-[12px] font-bold text-(--pb-ink)">
           → {@pipe.to_name}
         </span>
         <button
@@ -312,17 +316,17 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           phx-value-id={@pipe.id}
           phx-target={@target}
           aria-label={gettext("Remove this pipe")}
-          class="text-[11px] font-bold text-[#a23a52]"
+          class="text-[11px] font-bold text-(--pb-danger)"
         >
           {gettext("Remove")}
         </button>
       </div>
-      <p class="m-0 mt-1 font-['JetBrains_Mono',monospace] text-[10.5px] text-[#5c5a54]">
+      <p class="m-0 mt-1 font-['JetBrains_Mono',monospace] text-[10.5px] text-(--pb-text-3)">
         {@pipe.rule}
       </p>
       <div
         :if={@pipe.cap}
-        class="mt-1.5 flex items-center gap-2 text-[11px] font-semibold text-[#5c5a54]"
+        class="mt-1.5 flex items-center gap-2 text-[11px] font-semibold text-(--pb-text-3)"
       >
         {gettext("At most")}
         <button
@@ -332,7 +336,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           phx-value-by="-1"
           phx-target={@target}
           aria-label={gettext("Fewer rounds")}
-          class="size-6 rounded-md border border-[#ecebe6]"
+          class="size-6 rounded-md border border-(--pb-border)"
         >−</button>
         <span data-testid="group-pipe-cap">{@pipe.cap}</span>
         <button
@@ -342,7 +346,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           phx-value-by="1"
           phx-target={@target}
           aria-label={gettext("More rounds")}
-          class="size-6 rounded-md border border-[#ecebe6]"
+          class="size-6 rounded-md border border-(--pb-border)"
         >+</button>
         {gettext("rounds")}
       </div>
@@ -350,8 +354,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     """
   end
 
-  defp pill(:ok), do: "bg-[#edf7f1] text-[#177a53]"
-  defp pill(:no), do: "bg-[#fbeef1] text-[#a23a52]"
-  defp pill(:loop), do: "bg-[#fdf3dc] text-[#8a5a00]"
-  defp pill(_plain), do: "bg-[#f2f1ec] text-[#5c5a54]"
+  defp pill(:ok), do: "bg-(--pb-success-soft-3) text-(--pb-success)"
+  defp pill(:no), do: "bg-(--pb-danger-soft-6) text-(--pb-danger)"
+  defp pill(:loop), do: "bg-(--pb-warning-soft-5) text-(--pb-warning-6)"
+  defp pill(_plain), do: "bg-(--pb-fill) text-(--pb-text-3)"
 end

@@ -167,7 +167,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @impl true
   def render(%{group: nil} = assigns) do
     ~H"""
-    <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="group-rail-empty">
+    <div
+      id={@id}
+      class="p-4 text-[12.5px] font-medium text-(--pb-text-hint)"
+      data-testid="group-rail-empty"
+    >
       {gettext("Choose a group on the canvas by its title.")}
     </div>
     """
@@ -186,8 +190,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
     ~H"""
     <div id={@id} data-testid="group-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3">
-        <p class="m-0 text-[11.5px] font-semibold text-[#6f6d68]">
+      <div class="border-b border-(--pb-divider) px-4 py-3">
+        <p class="m-0 text-[11.5px] font-semibold text-(--pb-text-hint)">
           {ngettext(
             "1 step · a group is one stage of the pipeline",
             "%{count} steps · a group is one stage of the pipeline",
@@ -207,9 +211,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       <div
         :if={@removing?}
         data-testid="group-remove-ask"
-        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-[#f0d5dc] bg-[#fbeef1]"
+        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-(--pb-danger-line) bg-(--pb-danger-soft-6)"
       >
-        <p :if={@steps != []} class="text-[12px] font-semibold text-[#8a5a00]">
+        <p :if={@steps != []} class="text-[12px] font-semibold text-(--pb-warning-6)">
           {ngettext(
             "Move its step to another group first. A group with steps cannot be removed.",
             "Move its %{count} steps to another group first. A group with steps cannot be removed.",
@@ -217,10 +221,10 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           )}
         </p>
         <div :if={@steps == []}>
-          <p class="text-[12.5px] font-bold text-[#a23a52]">
+          <p class="text-[12.5px] font-bold text-(--pb-danger)">
             {gettext(~s(Remove the group "%{name}"?), name: @group.label)}
           </p>
-          <p class="mt-1 text-[11.5px] font-medium text-[#7a3a48]">
+          <p class="mt-1 text-[11.5px] font-medium text-(--pb-danger-6)">
             {gettext("The group and its pipes leave the draft.")}
           </p>
         </div>
@@ -249,18 +253,18 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           submit={:external}
           defaults={@kept}
         />
-        <p class="mt-1 text-[11px] font-medium text-[#6f6d68]" data-testid="group-inherited">
+        <p class="mt-1 text-[11px] font-medium text-(--pb-text-hint)" data-testid="group-inherited">
           {gettext("Left empty, a rule takes the workflow's or the app's: %{rules}.",
             rules: @inherited
           )}
         </p>
       </div>
 
-      <div class="border-t border-[#f0efea] px-4 py-3" data-testid="group-pipes">
-        <h4 class="m-0 mb-2 text-[12px] font-bold text-[#17161a]">
+      <div class="border-t border-(--pb-divider) px-4 py-3" data-testid="group-pipes">
+        <h4 class="m-0 mb-2 text-[12px] font-bold text-(--pb-ink)">
           {gettext("When this group finishes, send the result to")}
         </h4>
-        <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
+        <p :if={@pipes == []} class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext("Nothing yet: the run ends after this group.")}
         </p>
         <PipeRail.card :for={pipe <- @pipes} pipe={pipe} target={@myself} />

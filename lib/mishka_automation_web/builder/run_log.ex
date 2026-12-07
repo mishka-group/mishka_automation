@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   @doc "The run log along the foot of the builder's canvas: the line, or the run panel."
   def foot(assigns) do
     ~H"""
-    <div :if={is_nil(@overlay[:run])} class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
+    <div :if={is_nil(@overlay[:run])} class="bg-(--pb-work) px-3.5 pb-3 pt-2">
       <.bar overlay={@overlay} />
     </div>
     <.live_component
@@ -73,13 +73,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       id={@id}
       data-testid="run-log-bar"
       data-state={@state}
-      class="flex items-center gap-3 rounded-[12px] bg-[#17161a] px-4 py-2.5 font-['JetBrains_Mono',monospace] text-[12px] text-[#e8e6f0]"
+      class="flex items-center gap-3 rounded-[12px] bg-(--pb-code) px-4 py-2.5 font-['JetBrains_Mono',monospace] text-[12px] text-(--pb-code-text-bright)"
     >
       <span class={[
         "size-2 flex-none rounded-full",
-        @state == :running && "animate-pulse bg-[#8b86ff]",
-        @state == :ended && "bg-[#1f9d6b]",
-        @state == :none && "bg-[#6f6d68]"
+        @state == :running && "animate-pulse bg-(--pb-code-focus)",
+        @state == :ended && "bg-(--pb-success-solid)",
+        @state == :none && "bg-(--pb-code-idle)"
       ]} />
       <span class="min-w-0 flex-1 truncate" title={@text} data-testid="run-log-line">
         {@text}
@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
         :if={@run}
         data-testid="run-log-open"
         href={Routes.run_path(@run.id)}
-        class="flex-none font-sans text-[12px] font-bold text-[#bdb9ff]"
+        class="flex-none font-sans text-[12px] font-bold text-(--pb-code-violet)"
       >
         {gettext("Open the run")}
       </a>
@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
         type="button"
         data-testid="run-log-try"
         phx-click="preview_toggle"
-        class="flex-none font-sans text-[12px] font-bold text-[#bdb9ff]"
+        class="flex-none font-sans text-[12px] font-bold text-(--pb-code-violet)"
       >
         {gettext("Try it in the sandbox")}
       </button>
@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
         title={gettext("Open the run panel")}
         aria-label={gettext("Open the run panel")}
         aria-expanded="false"
-        class="grid size-6 flex-none place-items-center rounded-[7px] text-[#bdb9ff] hover:bg-[#2a2830] focus-visible:outline-2 focus-visible:outline-[#8b86ff]"
+        class="grid size-6 flex-none place-items-center rounded-[7px] text-(--pb-code-violet) hover:bg-(--pb-code-hover-2) focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)"
       >
         <MishkaCmsBuilderWeb.Live.Panels.icon name={:chevron_up} size={15} />
       </button>
@@ -424,7 +424,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   @impl true
   def render(%{open?: false} = assigns) do
     ~H"""
-    <div id={@id} class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
+    <div id={@id} class="bg-(--pb-work) px-3.5 pb-3 pt-2">
       <RunLog.bar overlay={@overlay} open="toggle" target={@myself} />
     </div>
     """
@@ -459,7 +459,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
           <div class="flex min-h-0 flex-1">
             <nav
               aria-label={gettext("The run's steps")}
-              class="w-[264px] flex-none overflow-y-auto border-r border-[#262429] py-1.5"
+              class="w-[264px] flex-none overflow-y-auto border-r border-(--pb-code-line) py-1.5"
               data-testid="run-panel-steps"
             >
               <.row
@@ -487,7 +487,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
               />
               <p
                 :if={is_nil(@node)}
-                class="px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+                class="px-4 py-6 text-center text-[12px] font-medium text-(--pb-code-text-muted)"
               >
                 {gettext("Choose a step.")}
               </p>
@@ -496,7 +496,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
           <p
             :if={@overlay[:held]}
             data-testid="run-panel-held"
-            class="m-0 flex-none border-t border-[#262429] bg-[#1b1a1f] px-4 py-1.5 text-[11px] font-medium leading-[1.5] text-[#a3a1ad]"
+            class="m-0 flex-none border-t border-(--pb-code-line) bg-(--pb-code-2) px-4 py-1.5 text-[11px] font-medium leading-[1.5] text-(--pb-code-text-muted)"
           >
             {held(@overlay.held)}
           </p>
@@ -512,7 +512,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp head(assigns) do
     ~H"""
     <span
-      class="font-['Space_Grotesk'] text-[12.5px] font-bold text-white"
+      class="font-['Space_Grotesk'] text-[12.5px] font-bold text-(--pb-code-white)"
       data-testid="run-panel-name"
     >
       {Live.run_name(@run)}
@@ -531,20 +531,26 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     <.async_result :let={facts} assign={@facts}>
       <:loading>
         <span
-          class="h-[14px] w-[180px] animate-pulse rounded-[5px] bg-[#262429]"
+          class="h-[14px] w-[180px] animate-pulse rounded-[5px] bg-(--pb-code-line)"
           aria-busy="true"
           aria-label={gettext("Loading")}
         />
       </:loading>
       <:failed :let={_reason}>
-        <span class="text-[11px] font-medium text-[#a3a1ad]">
+        <span class="text-[11px] font-medium text-(--pb-code-text-muted)">
           {started_at(@run)}
         </span>
       </:failed>
-      <span class="text-[11px] font-medium text-[#a3a1ad]" data-testid="run-panel-version">
+      <span
+        class="text-[11px] font-medium text-(--pb-code-text-muted)"
+        data-testid="run-panel-version"
+      >
         {version(@run, facts)}
       </span>
-      <span class="min-w-0 truncate text-[11px] font-medium text-[#a3a1ad]" data-testid="run-panel-by">
+      <span
+        class="min-w-0 truncate text-[11px] font-medium text-(--pb-code-text-muted)"
+        data-testid="run-panel-by"
+      >
         {gettext("started by %{who} · %{when}", who: facts.by, when: started_at(@run))}
       </span>
     </.async_result>
@@ -552,7 +558,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     <a
       data-testid="run-panel-open"
       href={Routes.run_path(@run.id)}
-      class="flex-none text-[11.5px] font-bold text-[#bdb9ff] hover:text-white"
+      class="flex-none text-[11.5px] font-bold text-(--pb-code-violet) hover:text-(--pb-code-white)"
     >
       {gettext("Open the run")}
     </a>
@@ -587,11 +593,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp run_dot(:cancelled), do: :not_reached
   defp run_dot(_running), do: :running
 
-  defp chip_class(:succeeded), do: "bg-[#1f3a2d] text-[#8ee0b8]"
-  defp chip_class(:failed), do: "bg-[#3a2228] text-[#f0a3b4]"
-  defp chip_class(:waiting), do: "bg-[#3a3020] text-[#f0cb84]"
-  defp chip_class(:cancelled), do: "bg-[#2a2830] text-[#c9c7d1]"
-  defp chip_class(_running), do: "bg-[#27264a] text-[#bdb9ff]"
+  defp chip_class(:succeeded), do: "bg-(--pb-code-success-chip) text-(--pb-code-success)"
+  defp chip_class(:failed), do: "bg-(--pb-code-danger-chip) text-(--pb-code-danger-text)"
+  defp chip_class(:waiting), do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"
+  defp chip_class(:cancelled), do: "bg-(--pb-code-hover-2) text-(--pb-code-text)"
+  defp chip_class(_running), do: "bg-(--pb-code-focus-chip) text-(--pb-code-violet)"
 
   defp held(%{effects: effects, people: people}) do
     [
@@ -659,7 +665,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
     ~H"""
     <p
-      class="m-0 truncate px-3 pb-0.5 pt-2 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-[#7e7c86]"
+      class="m-0 truncate px-3 pb-0.5 pt-2 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-(--pb-code-text-faint)"
       style={"padding-left:#{12 + @depth * 12}px"}
       data-testid="run-panel-group"
       data-group={@container.id}
@@ -695,15 +701,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
       aria-current={@chosen? && "true"}
       style={"padding-left:#{12 + @depth * 12}px"}
       class={[
-        "flex w-full items-center gap-2 py-1.5 pr-3 text-left text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-[#8b86ff]",
-        (@chosen? && "bg-[#262430] text-white") || "text-[#c9c7d1] hover:bg-[#1f1d24]"
+        "flex w-full items-center gap-2 py-1.5 pr-3 text-left text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-(--pb-code-focus)",
+        (@chosen? && "bg-(--pb-code-chosen) text-(--pb-code-white)") ||
+          "text-(--pb-code-text) hover:bg-(--pb-code-hover-3)"
       ]}
     >
       <span class={["size-2 flex-none rounded-full", @dot.class]} />
       <span class="min-w-0 flex-1 truncate">{@node.label}</span>
       <span
         :if={@time}
-        class="flex-none font-['JetBrains_Mono',monospace] text-[10.5px] text-[#8b8995]"
+        class="flex-none font-['JetBrains_Mono',monospace] text-[10.5px] text-(--pb-code-text-dim)"
       >
         {@time}
       </span>
@@ -717,11 +724,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   defp step_head(assigns) do
     ~H"""
-    <div class="flex flex-none items-center gap-3 border-b border-[#262429] px-4 py-2">
-      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11px] font-bold text-[#8ee0b8]">
+    <div class="flex flex-none items-center gap-3 border-b border-(--pb-code-line) px-4 py-2">
+      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11px] font-bold text-(--pb-code-success)">
         {(@node && @node.label) || gettext("Nothing chosen")}
       </span>
-      <div :if={@node} class="flex rounded-[9px] bg-[#221f27] p-[3px]" role="tablist">
+      <div :if={@node} class="flex rounded-[9px] bg-(--pb-code-tabs) p-[3px]" role="tablist">
         <button
           :for={{key, label} <- tabs()}
           type="button"
@@ -733,7 +740,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
           phx-target={@myself}
           class={[
             "h-[24px] rounded-[7px] px-[11px] font-['Space_Grotesk'] text-[11px] font-bold",
-            (@tab == key && "bg-[#312d3d] text-white") || "text-[#8b8995] hover:text-white"
+            (@tab == key && "bg-(--pb-code-tab-on) text-(--pb-code-white)") ||
+              "text-(--pb-code-text-dim) hover:text-(--pb-code-white)"
           ]}
         >
           {label}
@@ -772,7 +780,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     >
       <p
         :if={not @writable?}
-        class="m-0 flex-none border-b border-[#262429] px-4 py-1.5 text-[10.5px] font-medium text-[#a3a1ad]"
+        class="m-0 flex-none border-b border-(--pb-code-line) px-4 py-1.5 text-[10.5px] font-medium text-(--pb-code-text-muted)"
       >
         {gettext("Read only on this page.")}
       </p>
@@ -795,7 +803,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp tab_body(%{ran: nil} = assigns) do
     ~H"""
     <p
-      class="m-0 px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+      class="m-0 px-4 py-6 text-center text-[12px] font-medium text-(--pb-code-text-muted)"
       data-testid="run-panel-not-reached"
     >
       {gettext("This run did not reach this step.")}
@@ -816,12 +824,15 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
           >
             <span
               :for={width <- ~w(w-[62%] w-[48%] w-[74%] w-[40%] w-[56%])}
-              class={["h-[12px] animate-pulse rounded-[4px] bg-[#262429]", width]}
+              class={["h-[12px] animate-pulse rounded-[4px] bg-(--pb-code-line)", width]}
             />
           </div>
         </:loading>
         <:failed :let={_reason}>
-          <p role="alert" class="m-0 px-4 py-6 text-center text-[12px] font-semibold text-[#f0a3b4]">
+          <p
+            role="alert"
+            class="m-0 px-4 py-6 text-center text-[12px] font-semibold text-(--pb-code-danger-text)"
+          >
             {gettext("This part could not be read.")}
           </p>
         </:failed>
@@ -838,15 +849,18 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp detail(%{tab: "log"} = assigns) do
     ~H"""
     <ol class="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-3 py-2">
-      <li :if={@details.log == []} class="px-1 py-2 text-[12px] font-medium text-[#a3a1ad]">
+      <li
+        :if={@details.log == []}
+        class="px-1 py-2 text-[12px] font-medium text-(--pb-code-text-muted)"
+      >
         {gettext("No lines yet.")}
       </li>
       <li
         :for={line <- @details.log}
-        class="flex items-start gap-2.5 rounded-[7px] px-1 py-1 text-[11.5px] text-[#e9e7f5]"
+        class="flex items-start gap-2.5 rounded-[7px] px-1 py-1 text-[11.5px] text-(--pb-code-text-log)"
         data-testid="run-panel-log-line"
       >
-        <span class="font-['JetBrains_Mono',monospace] text-[10.5px] text-[#8b8995]">
+        <span class="font-['JetBrains_Mono',monospace] text-[10.5px] text-(--pb-code-text-dim)">
           {Calendar.strftime(line.at, "%H:%M:%S")}
         </span>
         <span class={["mt-1.5 size-1.5 flex-none rounded-full", RunParts.dot(line.kind)]} />
@@ -861,7 +875,10 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     assigns = assign(assigns, :text, text)
 
     ~H"""
-    <p :if={is_nil(@text)} class="m-0 px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]">
+    <p
+      :if={is_nil(@text)}
+      class="m-0 px-4 py-6 text-center text-[12px] font-medium text-(--pb-code-text-muted)"
+    >
       {(@tab == "input" && gettext("It has not received anything yet.")) || gettext("Nothing yet.")}
     </p>
     <KindCode.box
@@ -989,29 +1006,29 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     ~H"""
     <div id={@id} data-testid="builder-level" data-level={@level} class="flex flex-col gap-4 p-5">
       <div class="flex items-center justify-between gap-3">
-        <h2 class={["m-0 text-[16px] font-semibold text-[#17161a]", Components.space_font()]}>
+        <h2 class={["m-0 text-[16px] font-semibold text-(--pb-ink)", Components.space_font()]}>
           {Live.level_title(assigns)}
         </h2>
         <button
           type="button"
           phx-click="close_window"
-          class="h-8 rounded-[9px] border border-[#ecebe6] px-3 text-[11.5px] font-bold"
+          class="h-8 rounded-[9px] border border-(--pb-border) px-3 text-[11.5px] font-bold"
         >
           {gettext("Close")}
         </button>
       </div>
-      <p class="m-0 -mt-2 text-[12.5px] font-medium text-[#6f6d68]">
+      <p class="m-0 -mt-2 text-[12.5px] font-medium text-(--pb-text-hint)">
         {gettext("The level says what a run may do alone. A step can be stricter, never looser.")}
       </p>
 
       <section data-testid="builder-level-may">
-        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-(--pb-ink)">
           {gettext("At level %{n} this workflow", n: @level)}
         </h3>
         <div class="flex flex-col gap-2">
           <div
             :for={{way, actions} <- @column}
-            class="rounded-[12px] border border-[#ecebe6] px-3 py-2.5"
+            class="rounded-[12px] border border-(--pb-border) px-3 py-2.5"
             data-testid="builder-level-way"
             data-way={way}
           >
@@ -1022,7 +1039,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
             <ul class="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
               <li
                 :for={action <- actions}
-                class="rounded-[8px] bg-[#f7f6f3] px-2 py-0.5 text-[11.5px] font-semibold text-[#3a382f]"
+                class="rounded-[8px] bg-(--pb-hover) px-2 py-0.5 text-[11.5px] font-semibold text-(--pb-text-2)"
               >
                 {action}
               </li>
@@ -1032,16 +1049,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       </section>
 
       <section data-testid="builder-level-asking">
-        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-(--pb-ink)">
           {gettext("Steps here that will ask")}
         </h3>
-        <p :if={@asking == []} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+        <p :if={@asking == []} class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
           {gettext("None. At this level every step of the draft runs alone.")}
         </p>
         <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
           <li
             :for={{node, way, reason} <- @asking}
-            class="flex items-start gap-2 rounded-[10px] border border-[#ecebe6] px-3 py-2"
+            class="flex items-start gap-2 rounded-[10px] border border-(--pb-border) px-3 py-2"
             data-testid="builder-level-asking-step"
             data-step={node.id}
             data-way={way}
@@ -1049,38 +1066,38 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
             <Components.glyph
               name={(way == :person && "user") || "shield"}
               size={14}
-              class="mt-0.5 flex-none text-[#8a5a00]"
+              class="mt-0.5 flex-none text-(--pb-warning-6)"
             />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{node.label}</span>
-              <span class="block text-[11.5px] font-medium text-[#6f6d68]">{reason}</span>
+              <span class="block truncate text-[12.5px] font-bold text-(--pb-ink)">{node.label}</span>
+              <span class="block text-[11.5px] font-medium text-(--pb-text-hint)">{reason}</span>
             </span>
           </li>
         </ul>
       </section>
 
       <section data-testid="builder-level-history">
-        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">{gettext("Level history")}</h3>
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-(--pb-ink)">{gettext("Level history")}</h3>
         <Panel.panel :let={history} async={@history} key={:history} rows={2}>
-          <p :if={history == []} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+          <p :if={history == []} class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
             {gettext("No change yet.")}
           </p>
           <ol class="m-0 flex list-none flex-col gap-1.5 p-0">
             <li
               :for={entry <- history}
-              class="flex items-start gap-2.5 rounded-[10px] border border-[#ecebe6] px-3 py-2"
+              class="flex items-start gap-2.5 rounded-[10px] border border-(--pb-border) px-3 py-2"
               data-testid="builder-level-history-entry"
             >
               <span class={["mt-[5px] size-2 flex-none rounded-full", Trust.entry_dot(entry)]} />
               <span class="min-w-0 flex-auto">
-                <span class="block text-[12px] font-bold text-[#17161a]">
+                <span class="block text-[12px] font-bold text-(--pb-ink)">
                   {Trust.entry_title(entry)}
                 </span>
-                <span class="block text-[11px] font-medium text-[#6f6d68]">
+                <span class="block text-[11px] font-medium text-(--pb-text-hint)">
                   {Trust.entry_note(entry)}
                 </span>
               </span>
-              <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+              <span class={["text-[10.5px] text-(--pb-text-3)", Components.mono_font()]}>
                 {Calendar.strftime(entry.inserted_at, "%-d %b")}
               </span>
             </li>
@@ -1089,7 +1106,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       </section>
 
       <section :if={@may_lower?} data-testid="builder-level-lower">
-        <p :if={@level == 1} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+        <p :if={@level == 1} class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
           {gettext("It is already at level 1, the lowest.")}
         </p>
         <Components.action_button
@@ -1102,10 +1119,10 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
         </Components.action_button>
         <div
           :if={@level > 1 and @lowering?}
-          class="rounded-[12px] border border-[#ecebe6] p-3"
+          class="rounded-[12px] border border-(--pb-border) p-3"
           data-testid="builder-level-lower-form"
         >
-          <p class="m-0 mb-2 text-[12px] font-medium text-[#6f6d68]">
+          <p class="m-0 mb-2 text-[12px] font-medium text-(--pb-text-hint)">
             {gettext("It takes effect at once. Going up again needs evidence.")}
           </p>
           <.live_component
@@ -1128,7 +1145,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
               phx-click="lower_cancel"
               phx-target={@myself}
               data-testid="builder-level-lower-cancel"
-              class="h-9 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+              class="h-9 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
             >
               {gettext("Cancel")}
             </button>
@@ -1137,7 +1154,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
               form={@form_id <> "-form"}
               data-testid="builder-level-lower-save"
               class={[
-                "inline-flex h-9 items-center gap-2 rounded-[10px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-4 text-[12.5px] font-bold text-white hover:opacity-95",
+                "inline-flex h-9 items-center gap-2 rounded-[10px] bg-[linear-gradient(140deg,var(--pb-focus-from-2),var(--pb-focus))] px-4 text-[12.5px] font-bold text-(--pb-on-signal) hover:opacity-95",
                 Tailwind.working_class()
               ]}
             >
@@ -1152,7 +1169,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       <a
         data-testid="builder-level-trust"
         href={Routes.workflow_path(@session.resource_id, "trust")}
-        class="text-[12.5px] font-bold text-[#4f4bcc]"
+        class="text-[12.5px] font-bold text-(--pb-focus)"
       >
         {gettext("Open the Trust tab")}
       </a>
@@ -1197,8 +1214,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   defp way_icon(:unsure), do: "info"
   defp way_icon(:never), do: "x"
 
-  defp way_tone(:alone), do: "text-[#177a53]"
-  defp way_tone(:asks), do: "text-[#8a5a00]"
-  defp way_tone(:unsure), do: "text-[#4f4bcc]"
-  defp way_tone(:never), do: "text-[#a23a52]"
+  defp way_tone(:alone), do: "text-(--pb-success)"
+  defp way_tone(:asks), do: "text-(--pb-warning-6)"
+  defp way_tone(:unsure), do: "text-(--pb-focus)"
+  defp way_tone(:never), do: "text-(--pb-danger)"
 end

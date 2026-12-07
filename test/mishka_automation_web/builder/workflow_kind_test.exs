@@ -60,7 +60,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
 
     tones = Info.edge_tones(WorkflowKind)
     assert Map.keys(tones) |> Enum.sort() == [:loop, :no, :ok, :plain]
-    assert tones.no == %{line: "#c8546d", fill: "#fdf4f6", border: "#f0d5dc", ink: "#a23a52"}
+
+    assert tones.no == %{
+             line: "var(--pb-danger-solid-2)",
+             fill: "var(--pb-danger-soft)",
+             border: "var(--pb-danger-line)",
+             ink: "var(--pb-danger)"
+           }
+
     assert Enum.all?(tones, fn {_tone, colours} -> colours.fill != "#ffffff" end)
 
     assert Info.chrome_left_width!(WorkflowKind) == 320

@@ -290,7 +290,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @impl true
   def render(%{step: nil} = assigns) do
     ~H"""
-    <div id={@id} class="p-4 text-[12.5px] font-medium text-[#6f6d68]" data-testid="step-rail-empty">
+    <div
+      id={@id}
+      class="p-4 text-[12.5px] font-medium text-(--pb-text-hint)"
+      data-testid="step-rail-empty"
+    >
       {gettext("Choose a step on the canvas to set it up.")}
     </div>
     """
@@ -305,8 +309,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
-      <div class="border-b border-[#f0efea] px-4 py-3">
-        <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
+      <div class="border-b border-(--pb-divider) px-4 py-3">
+        <p class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)">
           {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
         </p>
         <div :if={not @main?} class="mt-2 flex flex-wrap gap-1.5">
@@ -317,14 +321,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div class="px-4 py-3" data-testid="trigger-setup">
-        <p class="mb-2 text-[11.5px] font-medium text-[#6f6d68]">
+        <p class="mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext(
             "How a run of this workflow starts. To start it another way, press one of the Triggers in the library."
           )}
         </p>
         <p
           :if={is_nil(@kept.setup.settings_module)}
-          class="text-[12px] font-medium text-[#6f6d68]"
+          class="text-[12px] font-medium text-(--pb-text-hint)"
         >
           {gettext("A person starts it by hand, or another workflow does. It has nothing to set up.")}
         </p>
@@ -339,7 +343,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         />
       </div>
 
-      <div :if={@main?} class="border-t border-[#f0efea] px-4 py-3" data-testid="trigger-run-limit">
+      <div
+        :if={@main?}
+        class="border-t border-(--pb-divider) px-4 py-3"
+        data-testid="trigger-run-limit"
+      >
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={again("trigger-run-limit", @kept.round)}
@@ -375,9 +383,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     ~H"""
     <div id={@id} data-testid="step-rail" class="flex flex-col">
-      <div class="flex items-start gap-2.5 border-b border-[#f0efea] px-4 py-3">
+      <div class="flex items-start gap-2.5 border-b border-(--pb-divider) px-4 py-3">
         <div class="min-w-0 flex-1">
-          <p class="m-0 truncate text-[11.5px] font-semibold text-[#6f6d68]">
+          <p class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)">
             <MishkaAutomationWeb.StepType.Parts.type_link
               :if={@step.type != "trigger"}
               key={@step.type}
@@ -406,12 +414,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       <div
         :if={@removing?}
         data-testid="step-remove-ask"
-        class="m-3 rounded-[12px] border border-[#f0d5dc] bg-[#fbeef1] p-3"
+        class="m-3 rounded-[12px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) p-3"
       >
-        <p class="m-0 text-[12.5px] font-bold text-[#a23a52]">
+        <p class="m-0 text-[12.5px] font-bold text-(--pb-danger)">
           {gettext(~s(Remove the step "%{step}"?), step: @step.label)}
         </p>
-        <p class="mt-1 mb-2.5 text-[11.5px] font-medium text-[#7a3a48]">
+        <p class="mt-1 mb-2.5 text-[11.5px] font-medium text-(--pb-danger-6)">
           {gettext(
             "It leaves the draft. Steps after it that read its result will show a missing value until you fix them. The live version is not touched."
           )}
@@ -438,8 +446,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           phx-target={@myself}
           class={[
             "h-7 rounded-[8px] border px-2.5 text-[11.5px] font-bold",
-            (chip == @chip && "border-[#dcdbf5] bg-[#f2f1fc] text-[#4f4bcc]") ||
-              "border-[#ecebe6] bg-white text-[#5c5a54]"
+            (chip == @chip && "border-(--pb-focus-line) bg-(--pb-focus-soft) text-(--pb-focus)") ||
+              "border-(--pb-border) bg-(--pb-float) text-(--pb-text-3)"
           ]}
         >
           {label}
@@ -447,10 +455,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div :if={@chip == "setup"} class="px-4 py-3" data-testid="step-setup">
-        <p :if={@info} class="mb-2 text-[11.5px] font-medium text-[#6f6d68]">{@info.summary}</p>
+        <p :if={@info} class="mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
+          {@info.summary}
+        </p>
         <p
           :if={is_nil(@kept.setup.settings_module)}
-          class="text-[12px] font-medium text-[#6f6d68]"
+          class="text-[12px] font-medium text-(--pb-text-hint)"
         >
           {gettext("This step has nothing to set up.")}
         </p>

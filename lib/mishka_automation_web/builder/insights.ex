@@ -104,18 +104,19 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     ~H"""
     <section
       id={@id}
-      class="rounded-[12px] border border-[#ecebe6] bg-[#fbfaf7] px-3 py-2.5 text-[12px]"
+      class="rounded-[12px] border border-(--pb-border) bg-(--pb-subtle-2) px-3 py-2.5 text-[12px]"
       data-testid="automation-insights"
     >
-      <h3 class="m-0 text-[11px] font-bold uppercase tracking-[0.04em] text-[#7a776f]">
+      <h3 class="m-0 text-[11px] font-bold uppercase tracking-[0.04em] text-(--pb-text-muted-2)">
         {gettext("From its runs")}
       </h3>
       <.async_result :let={runs} assign={@runs}>
         <:loading>
-          <div class="mt-2 h-[38px] animate-pulse rounded-[10px] bg-[#f2f1ec]" aria-busy="true"></div>
+          <div class="mt-2 h-[38px] animate-pulse rounded-[10px] bg-(--pb-fill)" aria-busy="true">
+          </div>
         </:loading>
         <:failed :let={_reason}>
-          <p class="m-0 mt-1.5 font-medium text-[#a23a52]" data-testid="automation-insights-error">
+          <p class="m-0 mt-1.5 font-medium text-(--pb-danger)" data-testid="automation-insights-error">
             {gettext("The runs of this workflow could not be read.")}
           </p>
         </:failed>
@@ -123,7 +124,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
         <.untaken :if={runs} names={untaken(@document, runs)} />
       </.async_result>
       <ul :if={@risks != []} class="m-0 mt-2 list-none p-0" data-testid="automation-insights-risks">
-        <li :for={risk <- @risks} class="mt-1 font-medium text-[#7a5200]">{risk}</li>
+        <li :for={risk <- @risks} class="mt-1 font-medium text-(--pb-warning)">{risk}</li>
       </ul>
     </section>
     """
@@ -134,7 +135,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   defp numbers(%{recent: %{"finished" => finished}} = assigns)
        when is_integer(finished) and finished > 0 do
     ~H"""
-    <p class="m-0 mt-1.5 font-medium text-[#3a382f]" data-testid="automation-insights-runs">
+    <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-runs">
       {gettext(
         "Of its last %{n} finished runs, %{share} went well; usually %{usual}, the slowest %{slowest}.",
         n: @recent["finished"],
@@ -148,7 +149,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
 
   defp numbers(assigns) do
     ~H"""
-    <p class="m-0 mt-1.5 font-medium text-[#6f6d68]" data-testid="automation-insights-runs">
+    <p class="m-0 mt-1.5 font-medium text-(--pb-text-hint)" data-testid="automation-insights-runs">
       {gettext("It has not finished a run yet.")}
     </p>
     """
@@ -160,7 +161,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
 
   defp untaken(assigns) do
     ~H"""
-    <p class="m-0 mt-1.5 font-medium text-[#3a382f]" data-testid="automation-insights-untaken">
+    <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-untaken">
       {gettext("Not reached by its last runs: %{steps}.", steps: Enum.join(@names, ", "))}
     </p>
     """

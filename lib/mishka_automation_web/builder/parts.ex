@@ -68,8 +68,9 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       phx-target={@target}
       class={[
         "h-7 rounded-[8px] border px-2.5 text-[11px] font-bold",
-        (@danger && "border-[#f0d5dc] bg-white text-[#a23a52] hover:bg-[#fbeef1]") ||
-          "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#faf9f6]"
+        (@danger &&
+           "border-(--pb-danger-line) bg-(--pb-float) text-(--pb-danger) hover:bg-(--pb-danger-soft-6)") ||
+          "border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) hover:bg-(--pb-subtle)"
       ]}
     >
       {render_slot(@inner_block)}

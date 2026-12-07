@@ -105,13 +105,13 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     <div id={"#{@id}-body"} data-role="automation-versions-tab" data-testid="builder-versions-tab">
       <div
         :if={@rolling}
-        class="mb-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] p-3"
+        class="mb-3 rounded-[12px] border border-(--pb-border) bg-(--pb-subtle) p-3"
         data-testid="builder-roll-back-ask"
       >
-        <p class="m-0 text-[12.5px] font-bold text-[#17161a]">
+        <p class="m-0 text-[12.5px] font-bold text-(--pb-ink)">
           {gettext("Roll back to this version?")}
         </p>
-        <p class="m-0 mb-1 text-[11.5px] font-medium text-[#6f6d68]">
+        <p class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext("It is published again as a new version, and becomes the draft.")}
         </p>
         <.live_component
@@ -127,7 +127,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
             type="button"
             phx-click="not_now"
             phx-target={@myself}
-            class="h-8 rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[11.5px] font-bold"
+            class="h-8 rounded-[9px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold"
           >
             {gettext("Cancel")}
           </button>
@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
             type="submit"
             form={"#{@id}-roll-#{@rolling}-form"}
             data-testid="builder-roll-back-submit"
-            class="h-8 rounded-[9px] bg-[#4f4bcc] px-3 text-[11.5px] font-bold text-white"
+            class="h-8 rounded-[9px] bg-(--pb-focus) px-3 text-[11.5px] font-bold text-(--pb-on-signal)"
           >
             {gettext("Roll back")}
           </button>
@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         current_user={@current_user}
         url_state={@url_state}
       />
-      <p class="mt-3 mb-0 text-[11px] font-medium text-[#6f6d68]">
+      <p class="mt-3 mb-0 text-[11px] font-medium text-(--pb-text-hint)">
         {gettext(
           "A version is never edited after it is published. Rolling back publishes the old one again as a new version."
         )}
@@ -164,21 +164,21 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     ~H"""
     <span class="flex min-w-0 flex-col" data-testid="builder-version-row">
       <span class="flex items-center gap-1.5">
-        <span class="text-[12.5px] font-bold text-[#17161a]">
+        <span class="text-[12.5px] font-bold text-(--pb-ink)">
           {gettext("v%{n}", n: @record.number)}
         </span>
         <span
           :if={@record.live?}
           data-testid="builder-version-live"
-          class="flex-none rounded-full bg-[#edf7f1] px-2 py-0.5 text-[10.5px] font-bold text-[#177a53]"
+          class="flex-none rounded-full bg-(--pb-success-soft-3) px-2 py-0.5 text-[10.5px] font-bold text-(--pb-success)"
         >
           {gettext("Live")}
         </span>
       </span>
-      <span :if={@record.note} class="text-[11.5px] font-medium break-words text-[#3a382f]">
+      <span :if={@record.note} class="text-[11.5px] font-medium break-words text-(--pb-text-2)">
         {@record.note}
       </span>
-      <span class="text-[11px] font-medium text-[#6f6d68]">
+      <span class="text-[11px] font-medium text-(--pb-text-hint)">
         {WorkflowParts.email(@record.published_by)} · {WorkflowParts.ago(@record.published_at)}
       </span>
     </span>
@@ -242,5 +242,5 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
   defp button,
     do:
-      "h-7 rounded-[8px] border border-[#ecebe6] bg-white px-2.5 text-[11px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
+      "h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-hover)"
 end
