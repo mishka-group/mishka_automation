@@ -113,7 +113,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view = open(ctx.conn)
 
-    view |> element("#workflows-search") |> render_submit(%{"q" => "post"})
+    view |> filter_form() |> render_change(%{"q" => "post"})
     assert_patch(view, @path <> "?q=post")
     render_async(view)
     assert names(view) == ["Publish a post"]
@@ -129,6 +129,41 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view = open(ctx.conn, @path <> "?state=draft")
     assert names(view) == ["A draft"]
+  end
+
+  # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.
+  defp filter_form(view), do: form(view, "#workflows-filters-form")
+
+  test "Level and Starts from are the table's selects and live in the address", ctx do
+    workflow(ctx, "Publish a post")
+    view = open(ctx.conn)
+
+    assert has_element?(view, "[data-testid=workflows-filter-level] select[name=level]")
+    assert has_element?(view, "[data-testid=workflows-filter-trigger] select[name=trigger]")
+
+    view |> filter_form() |> render_change(%{"level" => "4"})
+    assert_patch(view, @path <> "?level=4")
+    render_async(view)
+    assert names(view) == []
+
+    view |> filter_form() |> render_change(%{"level" => "2", "trigger" => "schedule"})
+    assert_patch(view, @path <> "?level=2&trigger=schedule")
+    render_async(view)
+    assert names(view) == []
+
+    view |> filter_form() |> render_change(%{"level" => "2", "trigger" => "manual"})
+    assert_patch(view, @path <> "?level=2&trigger=manual")
+    render_async(view)
+    assert names(view) == ["Publish a post"]
+
+    view |> filter_form() |> render_change(%{"level" => "", "trigger" => ""})
+    assert_patch(view, @path)
+    render_async(view)
+    assert names(view) == ["Publish a post"]
+
+    view = open(ctx.conn, @path <> "?level=4")
+    assert names(view) == []
+    assert has_element?(view, "[data-testid=workflows-filter-level] option[selected][value='4']")
   end
 
   # The table's Project or Owner combobox: opened, its options are read as the browser asks.

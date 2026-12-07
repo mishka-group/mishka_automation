@@ -23,9 +23,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
   realtime (`MishkaGervaz.Table.Realtime`).
 
-  The filter row's Project and Owner are the table's comboboxes, which search the projects and
-  people the reader sees and hand a pick to the page for its address
-  (`MishkaAutomationWeb.PageFilters`); Level and Starts from are the page's own lists. The
+  The filter row is the table's own filters (`MishkaAutomationWeb.PageFilters`): Search, Level and
+  Starts from change the table, which tells the page the new values for its address; Project and
+  Owner are comboboxes that search the projects and people the reader sees and hand a pick to the
+  page the same way. The
   projects with their counts, for the first step, are read once, after the page connects. The count of sites a master on All sites
   reads in the line under the title is every active site's, from the site cache
   (`MishkaCmsCore.Runtime.States.SiteState`), so it is right before the page connects and counts a
@@ -69,6 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @bulk_window "bulk-window"
   @params ~w(q project owner level trigger state view scope page per)
   @filters ~w(q project owner level trigger state)
+  @form_filters ~w(q level trigger)
   @names [
     prefix: "wf",
     filters: [:q, :project, :owner, :level, :trigger, :state, :scope],
@@ -92,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
-      |> Windows.attach(start_over: :form_round, outside: ["workflows-search"])
+      |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
       |> load_choices()
@@ -130,13 +132,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @impl true
   def handle_event("new_workflow", _params, socket), do: {:noreply, fresh_defaults(socket)}
 
-  def handle_event("search", %{"q" => q}, socket), do: {:noreply, search(socket, q)}
-  def handle_event("search", %{"value" => q}, socket), do: {:noreply, search(socket, q)}
-
-  def handle_event("filter", %{"_target" => [name]} = params, socket) when name in @filters,
-    do: {:noreply, patch(socket, %{name => params[name]})}
-
-  def handle_event("filter", _params, socket), do: {:noreply, socket}
+  def handle_event("filter", params, socket),
+    do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
 
   def handle_event("view", %{"view" => view}, socket) when view in ["lanes", "board"],
     do: {:noreply, patch(socket, %{"view" => view, "scope" => nil})}
@@ -290,15 +287,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   ## The address, written
-
-  defp search(socket, q) do
-    q = String.trim(q)
-
-    case q == (socket.assigns.params["q"] || "") do
-      true -> socket
-      false -> patch(socket, %{"q" => q})
-    end
-  end
 
   defp patch(socket, changes, first_page? \\ true) do
     changes = if first_page?, do: Map.put(changes, "page", nil), else: changes
@@ -648,29 +636,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     do: "#{project.name} · #{project.site && project.site.name}"
 
   defp project_label(project, _user), do: project.name
-
-  attr(:name, :string, required: true)
-  attr(:label, :string, required: true)
-  attr(:value, :string, default: nil)
-  attr(:options, :list, required: true)
-
-  defp filter_select(assigns) do
-    ~H"""
-    <label class="block">
-      <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{@label}</span>
-      <select
-        name={@name}
-        aria-label={@label}
-        data-testid={"workflows-filter-#{@name}"}
-        class="mk-field box-border h-[42px] w-full cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-2.5 text-[12.5px] font-semibold text-[#3a382f] outline-none"
-      >
-        <option :for={{value, label} <- @options} value={value} selected={value == (@value || "")}>
-          {label}
-        </option>
-      </select>
-    </label>
-    """
-  end
 
   defp bulk_title(%{kind: "lower_level", workflows: workflows}),
     do: gettext("Lower the level of %{count} workflows", count: length(workflows))

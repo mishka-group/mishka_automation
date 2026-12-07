@@ -102,6 +102,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           apply fn query, value, _assigns ->
             Lanes.search(query, value, &Design.trigger_kinds_named/1)
           end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Search by name, project, owner or trigger…")
+            end
+          end
         end
 
         filter :project, :relation do
@@ -142,17 +150,33 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        filter :level, :text do
+        filter :level, :select do
+          options fn -> Enum.map(1..4, &{Design.level_option(&1), to_string(&1)}) end
+
           apply fn query, value, _assigns ->
             case Integer.parse(value) do
               {level, ""} when level in 1..4 -> Ash.Query.filter(query, level == ^level)
               _other -> query
             end
           end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Level") end
+            prompt dgettext_noop("mishka_gervaz", "Any level")
+          end
         end
 
-        filter :trigger, :text do
+        filter :trigger, :select do
+          options fn ->
+            Enum.map(Design.trigger_kinds(), &{Design.trigger_option(&1), to_string(&1)})
+          end
+
           apply fn query, value, _assigns -> Ash.Query.filter(query, trigger_kind == ^value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Starts from") end
+            prompt dgettext_noop("mishka_gervaz", "Any trigger")
+          end
         end
 
         filter :state, :tabs do

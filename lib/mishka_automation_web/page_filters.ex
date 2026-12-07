@@ -4,16 +4,26 @@
 
 defmodule MishkaAutomationWeb.PageFilters do
   @moduledoc """
-  A mishka_gervaz table's `:relation` filters on a page that owns its address
-  (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): a combobox that searches as it is typed and reads one
-  page of options at a time, drawn in the page's own filter row.
+  A mishka_gervaz table's filters on a page that owns its address
+  (`MishkaCmsCoreWeb.Live.Admin.UrlNames`), drawn in the page's own filter row: a `:relation`
+  filter is a combobox that searches as it is typed and reads one page of options at a time, a
+  `:text` filter is a search box and a `:select` filter is a list of choices.
 
   The table's template hands its slot `filter_actions` the table (`state`, `static`, `myself`),
   and the page draws a filter of it with `filter/1`:
 
       <:filter_actions :let={table}>
-        <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+        <PageFilters.form id="workflows-filters-form">
+          <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
+          <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+        </PageFilters.form>
       </:filter_actions>
+
+  The page owns its address, so a `:text` or `:select` filter is not the table's `"filter"` event:
+  that event reads every filter of the table from its form and drops the value of one the form does
+  not draw, such as the page's state tabs, and a filter hidden from it (`visible false`) is no
+  longer counted. The `form/1` sends the page its own `"filter"` event instead, with the values
+  of the filters it holds, and the page writes them into its address.
 
   The table names this module its relation filter handler (`events do relation_filter … end`).
   It handles the combobox as gervaz does, then tells the page what was picked:
@@ -41,6 +51,33 @@ defmodule MishkaAutomationWeb.PageFilters do
   end
 
   def handle(action, params, state, socket), do: super(action, params, state, socket)
+
+  @doc """
+  The changes to the page's address that `form/1` sent: the values of the filters in `names` (the
+  field names as strings), a search text without the spaces around it.
+  """
+  @spec changes(map(), [String.t()]) :: %{String.t() => String.t()}
+  def changes(params, names) do
+    for {name, value} <- Map.take(params, names), is_binary(value), into: %{} do
+      {name, String.trim(value)}
+    end
+  end
+
+  @doc """
+  The form that holds the `:text` and `:select` filters the page draws: a change or an Enter sends
+  the page its `"filter"` event with their values (the filter's name as the field's name). It
+  takes no space of its own (`display: contents`).
+  """
+  attr(:id, :string, required: true)
+  slot(:inner_block, required: true)
+
+  def form(assigns) do
+    ~H"""
+    <form id={@id} phx-change="filter" phx-submit="filter" class="contents" role="search">
+      {render_slot(@inner_block)}
+    </form>
+    """
+  end
 
   @doc """
   The table's filter `name`, drawn as gervaz draws it (`Shared.render_filter/1`): its label and
