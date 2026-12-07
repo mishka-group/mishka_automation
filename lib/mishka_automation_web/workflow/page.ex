@@ -434,7 +434,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       title:
         gettext("Failing: stopped at \"%{step}\" · %{when}",
           step: step || run.current_step_name || gettext("a step"),
-          when: WorkflowParts.ago(run.finished_at || run.updated_at)
+          when: Words.clock(run.finished_at || run.updated_at)
         ),
       text:
         gettext("The latest run failed. Open it to see what the step read and what went wrong."),

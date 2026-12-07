@@ -57,6 +57,15 @@ defmodule MishkaAutomationWeb.Run.Words do
   defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
   defp at(_running, step), do: gettext("at \"%{step}\"", step: step)
 
+  @doc ~s(A moment as a head says it: its time when it is today, "09:41", else `day_at/2`.)
+  @spec clock(DateTime.t(), DateTime.t()) :: String.t()
+  def clock(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
+      0 -> Calendar.strftime(at, "%H:%M")
+      _older -> day_at(at, now)
+    end
+  end
+
   @doc ~s(A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".)
   @spec day_at(DateTime.t(), DateTime.t()) :: String.t()
   def day_at(%DateTime{} = at, now \\ DateTime.utc_now()) do

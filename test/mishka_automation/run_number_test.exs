@@ -142,6 +142,8 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.day_at(~U[2026-12-07 09:41:00Z], now) == "today at 09:41"
     assert Words.day_at(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
     assert Words.day_at(~U[2026-10-02 07:15:00Z], now) == "2 Oct at 07:15"
+    assert Words.clock(~U[2026-12-07 09:41:00Z], now) == "09:41"
+    assert Words.clock(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
   end
 
   test "the run's words: its number, state, progress and duration" do
