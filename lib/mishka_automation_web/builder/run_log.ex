@@ -132,7 +132,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   The run panel (#33): the run log line opened into a drawer at the foot of the canvas, the
   builder's kind drawer (`MishkaCmsBuilderWeb.Live.KindDrawer`), as the page editor's Code
   Editor opens from its strip. It opens closed, as the line with a chevron, on every page load:
-  the builder keeps no place for one reader's choice on one workflow.
+  the builder keeps no place for one reader's choice on one workflow. Closed by its chevron, the
+  drawer folds down to the line's height and the line then fades in where it was, so the canvas
+  above grows once and never jumps; on a page load the line is simply there.
 
   Open, its head says the run's facts: a sandbox or a real run and its number, its state with how
   long it took, the version it is pinned to or "draft, not a version", and who started it and
@@ -182,14 +184,19 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   alias MishkaCmsBuilderWeb.Live.{KindCode, KindDrawer}
   alias MishkaGervaz.Messages
   alias Phoenix.LiveView.AsyncResult
+  alias Phoenix.LiveView.JS
 
   @tabs ~w(settings input output log)
+
+  @line_height 64
+  @arrive {"transition-opacity ease-out duration-150", "opacity-0", "opacity-100"}
 
   @impl true
   def mount(socket) do
     new_socket =
       assign(socket,
         open?: false,
+        closed_now?: false,
         picked: nil,
         tab: "settings",
         facts: AsyncResult.loading(),
@@ -236,6 +243,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   defp first_step(%Graph{nodes: [node | _rest]}), do: node.id
   defp first_step(_graph), do: nil
+
+  defp closed_now(%{assigns: %{open?: open?}} = socket),
+    do: assign(socket, :closed_now?, not open?)
 
   defp read(%{assigns: %{open?: false}} = socket), do: socket
 
@@ -328,6 +338,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     new_socket =
       socket
       |> update(:open?, &(not &1))
+      |> closed_now()
       |> read()
 
     {:noreply, new_socket}
@@ -423,9 +434,19 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   @impl true
   def render(%{open?: false} = assigns) do
+    assigns =
+      assign(assigns, arrive: JS.transition(@arrive, time: 150), line_height: @line_height)
+
     ~H"""
-    <div id={@id} class="bg-(--pb-work) px-3.5 pb-3 pt-2">
-      <RunLog.bar overlay={@overlay} open="toggle" target={@myself} />
+    <div id={@id} class="flex flex-col">
+      <div
+        id={"#{@id}-line"}
+        style={"height:#{@line_height}px"}
+        class="box-border overflow-hidden bg-(--pb-work) px-3.5 pb-3 pt-2"
+        phx-mounted={@closed_now? && @arrive}
+      >
+        <RunLog.bar overlay={@overlay} open="toggle" target={@myself} />
+      </div>
     </div>
     """
   end
@@ -439,7 +460,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         run: assigns.overlay.run,
         rows: rows(graph),
         node: node,
-        writable?: may_edit?(assigns)
+        writable?: may_edit?(assigns),
+        line_height: @line_height
       )
 
     ~H"""
@@ -451,6 +473,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         close_label={gettext("Close the run panel")}
         label={gettext("The latest run")}
         height={340}
+        rest_height={@line_height}
       >
         <:head>
           <.head run={@run} facts={@facts} />
