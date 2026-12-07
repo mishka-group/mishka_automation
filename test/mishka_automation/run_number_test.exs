@@ -149,6 +149,13 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.day(~U[2026-10-21 07:15:00Z], now) == "21 Oct"
   end
 
+  test "a waiting row says how long it has waited in minutes" do
+    since = DateTime.add(DateTime.utc_now(), -6 * 60 - 20, :second)
+
+    assert MishkaAutomationWeb.Templates.RunRows.time(%{shown_state: :wait, updated_at: since}) ==
+             "waits 6 min"
+  end
+
   test "a card says how long is left and what a yes leads to" do
     alias MishkaAutomationWeb.Decisions.Parts
 

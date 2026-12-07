@@ -441,10 +441,13 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span><Components.run_pill state={@shown} /></span>
       <span class="min-w-0">
         <Components.step_bar steps={@segments} />
-        <span class={[
-          "mt-1 block truncate text-[11px] font-semibold",
-          line_class(@shown)
-        ]}>
+        <span
+          class={[
+            "mt-1 block text-[11px] leading-[1.35] font-semibold break-words",
+            line_class(@shown)
+          ]}
+          data-testid="run-progress-line"
+        >
           {@line}
         </span>
       </span>
@@ -605,7 +608,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   def time(%{shown_state: :run}), do: gettext("running")
 
   def time(%{shown_state: state, updated_at: %DateTime{} = since}) when state in [:wait, :timer],
-    do: gettext("waits %{time}", time: Words.duration(%{inserted_at: since}))
+    do:
+      gettext("waits %{time}",
+        time: MishkaAutomationWeb.Decisions.Parts.waited(DateTime.diff(DateTime.utc_now(), since))
+      )
 
   def time(run), do: Words.duration(run)
 end
