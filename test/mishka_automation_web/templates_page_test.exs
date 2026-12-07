@@ -412,6 +412,20 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
            )
   end
 
+  test "a template featured on the site is marked on its card, live", ctx do
+    {view, _html} = open(ctx)
+    ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+    refute has_element?(view, "[data-testid=template-featured-watch_site]")
+
+    {:ok, _row} =
+      MishkaAutomation.feature_template("watch_site", actor: ctx.admin, tenant: ctx.site.id)
+
+    assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, _page}
+    render_async(view)
+    assert has_element?(view, "[data-testid=template-featured-watch_site]", "Featured")
+    refute has_element?(view, "[data-testid=template-featured-check_addresses]")
+  end
+
   describe "a master" do
     setup %{conn: conn} do
       boss =

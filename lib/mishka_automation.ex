@@ -188,6 +188,12 @@ defmodule MishkaAutomation do
       define :destroy_saved_template, action: :destroy
     end
 
+    resource MishkaAutomation.TemplateFeature do
+      define :feature_template, action: :feature, args: [:key]
+      define :unfeature_template, action: :unfeature, args: [:key]
+      define :featured_templates, action: :featured
+    end
+
     resource MishkaAutomation.Template.Page.AnswersForm
     resource MishkaAutomation.Template.Page.UseForm
     resource MishkaAutomation.Template.Page.SiteForm

@@ -50,9 +50,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   The page follows the saved templates of the site it shows (`MishkaAutomation.Topics.templates/1`
   through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
-  a template saved, renamed, updated or removed in another tab reads the cards again once for a
-  burst (`LivePage.soon/2`), and the chosen one is read again only when it is the one that changed.
-  The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
+  a template saved, renamed, updated, removed or featured (`MishkaAutomation.TemplateFeature`) in
+  another tab reads the cards again once for a burst (`LivePage.soon/2`), and the chosen one is
+  read again only when it is the one that changed. The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
   asks (`{:templates_follow, run_id}`), and the page hands each of those messages to the panel, as
   it hands the panel's forms' messages.
 
@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Plugins, SavedTemplate, Template, Topics}
+  alias MishkaAutomation.{Plugins, SavedTemplate, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
@@ -483,6 +483,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: TemplateFeature}
+        },
+        socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &read_gallery/1)}
 
   def handle_info({:templates_follow, run_id}, socket) do
     case MapSet.member?(socket.assigns.followed, run_id) do

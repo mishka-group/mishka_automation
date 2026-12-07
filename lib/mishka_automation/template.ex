@@ -73,6 +73,10 @@ defmodule MishkaAutomation.Template do
     * one step type (`step.<key>`), never in the gallery: One step type's "Use it in a new
       workflow" opens it, so the new draft holds one step of that type.
 
+  A template featured on the site (`MishkaAutomation.TemplateFeature`) carries when it was
+  featured in its entry's `featured_at`: `list/1` reads the site's featured ones in one query
+  (`featured/2`); on All sites nothing is featured.
+
   The page lists with `list/1`, filters with `filter/3`, counts its group chips with `groups/1`,
   and builds a template's answers (`answers/2`) and draft (`draft/2`). Nothing is cached: an
   extension turned off takes its templates away at once.
@@ -85,6 +89,8 @@ defmodule MishkaAutomation.Template do
       workflow) and `:removed` when a person saves, changes or removes a saved template, with the
       measurement `:count` and the metadata `:id`, `:site_id` and `:action`
       (`MishkaAutomation.Resources.Changes.TemplateEvent`).
+    * `[:mishka_cms, :automation_templates, :featured]` when a template is featured on a site or
+      no longer (`MishkaAutomation.TemplateFeature`), with the same measurement and metadata.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -168,6 +174,7 @@ defmodule MishkaAutomation.Template do
   def extension_need(name, need), do: {:error, name, need}
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
@@ -178,7 +185,8 @@ defmodule MishkaAutomation.Template do
   @events %{
     saved: [:mishka_cms, :automation_templates, :saved],
     updated: [:mishka_cms, :automation_templates, :updated],
-    removed: [:mishka_cms, :automation_templates, :removed]
+    removed: [:mishka_cms, :automation_templates, :removed],
+    featured: [:mishka_cms, :automation_templates, :featured]
   }
   @step_prefix "step."
   @all "all"
@@ -218,7 +226,12 @@ defmodule MishkaAutomation.Template do
   @spec list(map()) :: [Entry.t()]
   def list(context) do
     {modules, added} = gallery(context)
-    entries = Enum.uniq_by(Enum.map(modules, &Entry.of_module/1) ++ added, & &1.key)
+    featured = featured(context[:site_id], context[:actor])
+
+    entries =
+      (Enum.map(modules, &Entry.of_module/1) ++ added)
+      |> Enum.uniq_by(& &1.key)
+      |> Enum.map(&%{&1 | featured_at: Map.get(featured, &1.key)})
 
     :telemetry.execute(
       @listed,
@@ -271,6 +284,25 @@ defmodule MishkaAutomation.Template do
     do: Enum.filter(entries, &is_struct(&1, Entry))
 
   defp added(_reply), do: []
+
+  @doc """
+  The templates featured on the site `site_id`, as `%{key => featured_at}`, read for `actor` in
+  one query (`MishkaAutomation.TemplateFeature`); `%{}` with no site. A read that fails is logged
+  and features nothing, so the gallery still shows every template.
+  """
+  @spec featured(String.t() | nil, map() | nil) :: %{String.t() => DateTime.t()}
+  def featured(site_id, actor) when is_binary(site_id) do
+    case MishkaAutomation.featured_templates(actor: actor, tenant: site_id) do
+      {:ok, rows} ->
+        Map.new(rows, &{&1.key, &1.featured_at})
+
+      {:error, error} ->
+        Logger.warning("automation featured templates were not read: #{inspect(error)}")
+        %{}
+    end
+  end
+
+  def featured(_site_id, _actor), do: %{}
 
   @doc "The key of the template that makes a draft with one step of the step type `key`."
   @spec step_key(String.t()) :: String.t()
