@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Calculations.StartedByText do
   @moduledoc """
   Who or what started a `MishkaAutomation.Run`, as #29's Started by column says it: "you, by hand"
-  for the reader's own run, "<email>, by hand" for another person's, "<email> in <chat>" for a chat
+  for the reader's own run, "<name>, by hand" for another person's, "<name> in <chat>" for a chat
   message, "the schedule", "a CMS event", and the name of a source, a webhook, a bot or a signal
   (`started_by_label`) or its kind's own words when it has none. It loads the person who started
   it, one query for the page's rows, and a master who started one is named as
@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
   defp what(%{started_by_kind: :signal}), do: gettext("a signal")
   defp what(_run), do: gettext("a trigger")
 
-  defp who(%{started_by: %{email: email}}) when not is_nil(email), do: to_string(email)
+  defp who(%{started_by: %{email: email}}) when not is_nil(email),
+    do: MishkaAutomation.People.display(email)
+
   defp who(_run), do: gettext("someone")
 end

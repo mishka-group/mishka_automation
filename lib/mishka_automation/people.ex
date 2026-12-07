@@ -13,12 +13,16 @@ defmodule MishkaAutomation.People do
   no tenant, and says each the way the core's own field policy on an account's address would let
   the reader see it:
 
-    * the reader's own account: its address;
+    * the reader's own account: its name;
     * for a master holding the user area (`admin:dashboard:user` or `admin:api:user`), whether on
       All sites or looking at one site (`MishkaCmsCore.Accounts.AdminSite.master?/1`): the
-      master's address;
+      master's name;
     * for anybody else, a site's admin included: "a master", so a site never reads a master's
       address but still knows the person was not one of its own.
+
+  A person is shown by name (`display/1`): the core's account has no name of its own yet, so the
+  name is read from the part of the address before the `@`, `lena.fischer@site.test` is "Lena
+  Fischer".
 
   The core's field policy asks `site_id == nil` of the reader, which a master looking at one site
   (`AdminSite.acting/2`) no longer is; that is why this module asks `AdminSite.master?/1` itself
@@ -38,7 +42,7 @@ defmodule MishkaAutomation.People do
 
   @doc """
   The name of the person each of `records` points at through `relationship` (loaded with its
-  `email`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their address,
+  `email`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their name,
   "a master" (see the moduledoc) or "someone" when nobody can be named; nil for a record that points
   at nobody. At most one query, only when a record points at an account the load did not find.
   """
@@ -60,16 +64,47 @@ defmodule MishkaAutomation.People do
   @spec name(map() | nil, String.t() | nil, map() | nil, %{String.t() => String.t()}) ::
           String.t() | nil
   def name(_person, nil, _actor, _masters), do: nil
-  def name(%{email: email}, _id, _actor, _masters) when is_binary(email), do: email
-  def name(%{email: %Ash.CiString{} = email}, _id, _actor, _masters), do: to_string(email)
+  def name(%{email: email}, _id, _actor, _masters) when is_binary(email), do: display(email)
+  def name(%{email: %Ash.CiString{} = email}, _id, _actor, _masters), do: display(email)
 
   def name(_person, id, %{id: id, email: email}, _masters) when not is_nil(email),
-    do: to_string(email)
+    do: display(email)
 
   def name(_person, id, actor, masters) do
     case Map.fetch(masters, id) do
-      {:ok, email} -> if may_read_masters?(actor), do: email, else: gettext("a master")
+      {:ok, email} -> if may_read_masters?(actor), do: display(email), else: gettext("a master")
       :error -> gettext("someone")
+    end
+  end
+
+  @doc """
+  A person's name from their address, as every page shows a person: each word of the part before
+  the `@` (split at `.`, `_`, `-` and `+`) with a capital, `lena.fischer@site.test` is "Lena
+  Fischer", `jonas@site.test` "Jonas". Anything that is not an address is given back as it is.
+  """
+  # TODO: read the person's own name once the core's accounts carry one
+  @spec display(String.t() | Ash.CiString.t()) :: String.t()
+  def display(%Ash.CiString{} = email), do: email |> to_string() |> display()
+
+  def display(email) when is_binary(email) do
+    case String.split(email, "@", parts: 2) do
+      [local, _host] when local != "" ->
+        local
+        |> String.split([".", "_", "-", "+"], trim: true)
+        |> Enum.map_join(" ", &String.capitalize/1)
+
+      _not_an_address ->
+        email
+    end
+  end
+
+  @doc ~s(The initials of a name for an avatar: "LF" for "Lena Fischer", "J" for "Jonas".)
+  @spec initials(String.t()) :: String.t()
+  def initials(name) when is_binary(name) do
+    case String.split(name, ~r/\s+/u, trim: true) do
+      [] -> "?"
+      [one] -> one |> String.first() |> String.upcase()
+      [first | rest] -> String.upcase(String.first(first) <> String.first(List.last(rest)))
     end
   end
 

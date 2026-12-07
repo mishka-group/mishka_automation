@@ -251,15 +251,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   @doc """
   The owner's whole name as the row can read it: its `owner_text` when loaded (a master's
-  included, `MishkaAutomation.People`), else their address, or "someone".
+  included, `MishkaAutomation.People`), else the name of their address, or "someone".
   """
   @spec owner_name(map()) :: String.t()
   def owner_name(%{owner_text: text}) when is_binary(text), do: text
-  def owner_name(workflow), do: email(Map.get(workflow, :owner))
+  def owner_name(workflow), do: person_name(Map.get(workflow, :owner))
 
-  @doc "The owner's short name, the part of the address before the `@`."
+  @doc ~s(The owner's first name, "Omid" for "Omid Rahimi".)
   @spec owner_short(map()) :: String.t()
-  def owner_short(workflow), do: workflow |> owner_name() |> String.split("@") |> hd()
+  def owner_short(workflow), do: workflow |> owner_name() |> String.split(" ") |> hd()
 
   @doc "The avatar colours of a name: the design's six pairs, picked by the name."
   @spec avatar_class(String.t()) :: String.t()
@@ -279,13 +279,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   defp person(nil, _viewer, _person), do: gettext("someone")
   defp person(id, %{id: id}, _person), do: gettext("you")
-  defp person(_id, _viewer, person), do: email(person)
+  defp person(_id, _viewer, person), do: person_name(person)
 
-  @doc ~s(A person's address as the row can read it, or "someone" when it may not.)
-  @spec email(map() | nil) :: String.t()
-  def email(%{email: %Ash.CiString{} = email}), do: to_string(email)
-  def email(%{email: email}) when is_binary(email), do: email
-  def email(_person), do: gettext("someone")
+  @doc ~s[A person's name as the row can read it (`MishkaAutomation.People.display/1`), or "someone" when it may not.]
+  @spec person_name(map() | nil) :: String.t()
+  def person_name(%{email: email}) when not is_nil(email),
+    do: MishkaAutomation.People.display(email)
+
+  def person_name(_person), do: gettext("someone")
 
   ## Time
 

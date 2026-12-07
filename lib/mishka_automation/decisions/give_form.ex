@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Decisions.GiveForm do
         field :to_id, :relation do
           required true
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search
           load_action :read
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Decisions.GiveForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "To") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
 
             empty_text fn ->
               dgettext("mishka_gervaz", "Nobody else who may answer it matches")

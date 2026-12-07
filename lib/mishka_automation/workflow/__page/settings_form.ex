@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
         field :owner_id, :relation do
           resource MishkaCmsCore.Accounts.User
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search
           load_action :picker_read
@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Owner") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of its project matches") end
             description fn -> dgettext("mishka_gervaz", "Hears about failures.") end
           end

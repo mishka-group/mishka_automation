@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Projects.People do
   @doc "The member's name as the reader may see it."
   @spec name(ProjectMember.t()) :: String.t()
   def name(%{user_text: text}) when is_binary(text), do: text
-  def name(member), do: WorkflowParts.email(member.user)
+  def name(member), do: WorkflowParts.person_name(member.user)
 
   @doc "What `role` allows, in one line."
   @spec allows(atom() | String.t()) :: String.t()

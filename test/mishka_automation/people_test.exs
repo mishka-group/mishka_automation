@@ -5,14 +5,15 @@
 defmodule MishkaAutomation.PeopleTest do
   @moduledoc """
   A master's name on a site's records (#56's Owner, #29's and #57's Started by): a master holding
-  the user area reads the master's address, on All sites and looking at the site; a site's admin
-  reads "a master" and never the address; a site's own people keep their address.
+  the user area reads the master's name, on All sites and looking at the site; a site's admin
+  reads "a master" and never the name or the address; a site's own people keep their name. A name
+  is read from the address (`MishkaAutomation.People.display/1`).
   """
   use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
-  alias MishkaAutomation.{ProjectMember, Run, Workflow}
+  alias MishkaAutomation.{People, ProjectMember, Run, Workflow}
   alias MishkaCmsCore.Accounts.AdminSite
 
   @draft %{
@@ -69,6 +70,9 @@ defmodule MishkaAutomation.PeopleTest do
     assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "a master, by hand"
     assert member_text(ctx, ctx.admin) == ["a master"]
     refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~ email
+
+    refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~
+             People.display(email)
   end
 
   test "the level history names the master who published it, as the reader may see them", ctx do
@@ -79,28 +83,28 @@ defmodule MishkaAutomation.PeopleTest do
     end
 
     assert texts.(ctx.admin) == ["a master"]
-    assert texts.(ctx.master) == [to_string(ctx.master.email)]
+    assert texts.(ctx.master) == [People.display(ctx.master.email)]
   end
 
-  test "another master looking at the site reads the master's address", ctx do
+  test "another master looking at the site reads the master's name", ctx do
     other = ctx.site.id |> then(&AdminSite.acting(create_user_with_permissions!(["*"]), &1))
-    email = to_string(ctx.master.email)
+    name = People.display(ctx.master.email)
 
-    assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == email
-    assert read(Run, ctx.run.id, :started_by_text, other, ctx.site) == "#{email}, by hand"
-    assert member_text(ctx, other) == [email]
+    assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == name
+    assert read(Run, ctx.run.id, :started_by_text, other, ctx.site) == "#{name}, by hand"
+    assert member_text(ctx, other) == [name]
   end
 
-  test "the master reads their own address and \"you\"", ctx do
+  test "the master reads their own name and \"you\"", ctx do
     me = AdminSite.acting(ctx.master, ctx.site.id)
 
     assert read(Workflow, ctx.workflow.id, :owner_text, me, ctx.site) ==
-             to_string(ctx.master.email)
+             People.display(ctx.master.email)
 
     assert read(Run, ctx.run.id, :started_by_text, me, ctx.site) == "you, by hand"
   end
 
-  test "a site's own owner keeps their address", ctx do
+  test "a site's own owner keeps their name", ctx do
     workflow =
       create_workflow!(%{project_id: ctx.project.id, draft: @draft},
         actor: ctx.admin,
@@ -110,7 +114,7 @@ defmodule MishkaAutomation.PeopleTest do
     viewer = create_user_with_permissions!(["*"], site_id: ctx.site.id)
 
     assert read(Workflow, workflow.id, :owner_text, viewer, ctx.site) ==
-             to_string(ctx.admin.email)
+             People.display(ctx.admin.email)
   end
 
   test "the rows of the Runs page in one site name the master", ctx do
@@ -128,5 +132,12 @@ defmodule MishkaAutomation.PeopleTest do
       |> Ash.read!()
 
     assert Enum.all?(rows, &(&1.started_by_text == "a master, by hand"))
+  end
+
+  test "a person's name and initials are read from their address" do
+    assert People.display("lena.fischer@site.test") == "Lena Fischer"
+    assert People.display("omid_rahimi@site.test") == "Omid Rahimi"
+    assert People.initials("Lena Fischer") == "LF"
+    assert People.initials("Tara") == "T"
   end
 end

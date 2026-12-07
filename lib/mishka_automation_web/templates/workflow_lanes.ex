@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
             Parts.avatar_class(@owner)
           ]}
         >
-          {initials(@owner)}
+          {MishkaAutomation.People.initials(@owner)}
         </span>
         <span class="min-w-0">
           <.link
@@ -380,7 +380,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     who =
       case record.archived_by do
         %{id: id} when id == assigns.state.current_user.id -> gettext("you")
-        person -> Parts.email(person)
+        person -> Parts.person_name(person)
       end
 
     assigns =
@@ -458,13 +458,5 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       <.skeleton_row :for={{a, b} <- @skeleton} grid={@grid} a={a} b={b} />
     </section>
     """
-  end
-
-  defp initials(name) do
-    name
-    |> String.split(["@", ".", " ", "_", "-"], trim: true)
-    |> Enum.take(2)
-    |> Enum.map_join(&String.first/1)
-    |> String.upcase()
   end
 end

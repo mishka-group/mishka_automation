@@ -199,7 +199,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     <span class="flex min-w-0 flex-col" data-testid="builder-draft-row">
       <span class="truncate text-[12.5px] font-bold text-(--pb-ink)">{@record.name}</span>
       <span class="text-[11px] font-medium text-(--pb-text-hint)">
-        {WorkflowParts.email(@record.made_by)} · {WorkflowParts.ago(@record.updated_at)}
+        {WorkflowParts.person_name(@record.made_by)} · {WorkflowParts.ago(@record.updated_at)}
       </span>
     </span>
     """

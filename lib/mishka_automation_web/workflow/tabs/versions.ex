@@ -172,7 +172,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             {@version.note || gettext("No note was written.")}
           </div>
           <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-            {WorkflowParts.email(@version.published_by)} · {WorkflowParts.ago(@version.published_at)}
+            {WorkflowParts.person_name(@version.published_by)} · {WorkflowParts.ago(
+              @version.published_at
+            )}
           </div>
         </div>
         <.chips changes={@version.changes} total={@version.step_count} />

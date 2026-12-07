@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
         field :answered_by, :relation do
           resource MishkaCmsCore.Accounts.User
           readonly &AskSetup.looking?/1
-          display_field &WorkflowParts.email/1
+          display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search_multi
           load_action :read
@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Who answers its cards") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search people by email") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
 
             description fn ->

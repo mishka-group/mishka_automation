@@ -458,14 +458,7 @@ defmodule MishkaAutomationWeb.Components do
   attr(:class, :any, default: "bg-[#f2f1fc] text-[#4f4bcc]")
 
   def avatar(assigns) do
-    initials =
-      assigns.name
-      |> String.split(~r/\s+/, trim: true)
-      |> Enum.take(2)
-      |> Enum.map_join(&String.first/1)
-      |> String.upcase()
-
-    assigns = assign(assigns, :initials, initials)
+    assigns = assign(assigns, :initials, MishkaAutomation.People.initials(assigns.name))
 
     ~H"""
     <span
