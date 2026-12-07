@@ -283,6 +283,11 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     ]
   end
 
+  @doc "Where the budget of a workflow is changed: for now its Settings tab."
+  # TODO: open the budget's own form once budgets are stored
+  @spec budget_path(map()) :: String.t()
+  def budget_path(workflow), do: Routes.workflow_path(workflow.id, "settings")
+
   @doc ~s(An amount in dollars as the pages write it, "$38.20".)
   @spec money(number()) :: String.t()
   def money(amount), do: "$" <> :erlang.float_to_binary(amount / 1, decimals: 2)

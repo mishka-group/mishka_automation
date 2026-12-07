@@ -780,6 +780,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
       assert has_element?(view, "[data-testid=trust-may]", "Publish on the site")
       assert has_element?(view, "[data-testid=trust-may]", "Call a model")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=trust-budget-change][href="#{@root}/#{workflow.id}?tab=settings"])
+             )
+
       assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
 
       assert has_element?(

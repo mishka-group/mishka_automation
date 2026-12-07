@@ -192,9 +192,18 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
           data-testid="trust-budget"
         >
-          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("Budget")}
-          </h2>
+          <div class="flex items-center justify-between gap-3">
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Budget")}
+            </h2>
+            <Components.action_button
+              :if={@may?}
+              navigate={Sample.budget_path(@workflow)}
+              data-testid="trust-budget-change"
+            >
+              {gettext("Change")}
+            </Components.action_button>
+          </div>
           <div class="mt-3 flex items-baseline gap-2">
             <span class={[
               "text-[26px] font-semibold tracking-[-0.02em] text-[#17161a]",
