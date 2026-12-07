@@ -81,6 +81,16 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
 
   defp card(key), do: ~s([data-testid="template-card-#{key}"])
 
+  # The words of the Use window's foot, so a stray rendered boolean shows.
+  defp foot_words(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(~s|[data-testid=template-use-window] [data-role="gervaz-panel-footer"]|)
+    |> LazyHTML.text()
+    |> String.split()
+  end
+
   test "the menu is on the card of the person who may change it and on no one else's", ctx do
     for user <- [ctx.maker, ctx.admin] do
       view = open(user)
@@ -214,6 +224,22 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
   end
 
   describe "the Use window's head" do
+    test "its foot holds its two buttons and nothing else, a saved template's and a built-in one's",
+         ctx do
+      for view <- [
+            open(ctx.maker, "?template=#{ctx.key}&use=1"),
+            open(ctx.admin, "?template=watch_site&use=1")
+          ] do
+        words = foot_words(view)
+
+        assert Enum.join(words, " ") ==
+                 "Set up step by step Create and open in the builder"
+
+        refute "false" in words
+        refute "true" in words
+      end
+    end
+
     test "Edit beside the close button opens Rename and describe for who may change it", ctx do
       view = open(ctx.maker, "?template=#{ctx.key}&use=1")
       refute has_element?(view, "[data-testid=template-use-window]", "Built in")
