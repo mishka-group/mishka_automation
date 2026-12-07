@@ -23,6 +23,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   (`{:settings_window, :open | :close, id}`, `MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one
   whose form holds changes asks first.
 
+  A part's gervaz table follows its own topics (its `realtime`), and the page hands their broadcasts
+  to it (`MishkaGervaz.Table.Realtime.attach/1`), so the part never forwards a row itself.
+
   It follows the site's settings live (the core's `setting:<site>:updated`, `setting:updated` on
   All sites): a switch turned elsewhere shows at once, and a saved limit reaches the part, which
   says so instead of overwriting what is being typed.
@@ -71,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> Ask.attach()
       |> Windows.attach(outside: ["site-limits"])
       |> Toast.attach()
+      |> MishkaGervaz.Table.Realtime.attach()
 
     {:ok, new_socket}
   end

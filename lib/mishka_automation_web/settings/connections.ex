@@ -15,9 +15,11 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   replacing the saved one.
 
   The page hands the part what it hears (`MishkaAutomationWeb.Settings.Parts`): the table's
-  `{:row_action, "open_connection", …}`, the form's `{:form_saved, …}` and `{:form_cancelled, …}`,
-  and the connections' broadcasts, which go on to the table. The part opens and closes its window
-  through the page (`{:settings_window, :open | :close, id}`).
+  `{:row_action, "open_connection", …}`, the form's `{:form_saved, …}` and `{:form_cancelled, …}`.
+  The connections' broadcasts reach the table through the page's gervaz forwarder
+  (`MishkaGervaz.Table.Realtime.attach/1`), so a connection saved or removed in another tab shows
+  at once. The part opens and closes its window through the page
+  (`{:settings_window, :open | :close, id}`).
   """
 
   use Phoenix.LiveComponent
@@ -60,17 +62,6 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   end
 
   defp heard(socket, {:form_cancelled, Connection}), do: closed(socket)
-
-  defp heard(
-         socket,
-         %Phoenix.Socket.Broadcast{
-           topic: "automation:connection" <> _rest,
-           payload: %Ash.Notifier.Notification{} = notification
-         }
-       ) do
-    send_update(MishkaGervaz.Table.Web.Live, id: @table, pubsub_notification: notification)
-    socket
-  end
 
   defp heard(socket, :removed), do: closed(socket)
   defp heard(socket, _message), do: socket
