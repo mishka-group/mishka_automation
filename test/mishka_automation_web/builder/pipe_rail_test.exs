@@ -228,7 +228,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
     assert_reply(view, %{items: items})
-    assert "Make it the failure path" in Enum.map(items, & &1.label)
+    assert "Make it the failure path" in for(%{label: label} <- items, do: label)
 
     view
     |> element("#pb-graph")
