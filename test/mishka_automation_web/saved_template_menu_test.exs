@@ -57,7 +57,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     {:ok, saved} =
       MishkaAutomation.save_template(
         %{workflow_id: workflow.id, name: "Home call", description: "Calls home.", who: :site},
-        actor: maker
+        actor: maker,
+        tenant: site.id
       )
 
     %{
@@ -125,8 +126,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     refute has_element?(view, "[data-testid=template-rename-window]")
 
     assert {:ok, [%{name: "Home call"}]} =
-             MishkaAutomation.usable_templates(%{site_id: ctx.workflow.site_id, id: ctx.saved.id},
-               actor: ctx.admin
+             MishkaAutomation.usable_templates(%{id: ctx.saved.id},
+               actor: ctx.admin,
+               tenant: ctx.workflow.site_id
              )
   end
 
@@ -243,7 +245,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
       assert has_element?(view, card(ctx.key))
 
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
@@ -257,7 +260,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     end
 
     test "an address naming a template that is gone opens no other template's window", ctx do
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
+
       conn = log_in(build_conn_for_host(), ctx.maker)
 
       assert {:error, {:live_redirect, %{to: @root, flash: flash}}} =
@@ -271,7 +276,8 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
       assert has_element?(view, card(ctx.key), "In setup →")
 
-      :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+      :ok =
+        MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker, tenant: ctx.site.id)
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       assert_patch(view, @root)
@@ -286,33 +292,41 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       ref = watch_telemetry([LivePage.settled_event()])
 
       {:ok, _row} =
-        MishkaAutomation.rename_saved_template(ctx.saved, %{name: "Home check"}, actor: ctx.maker)
+        MishkaAutomation.rename_saved_template(ctx.saved, %{name: "Home check"},
+          actor: ctx.maker,
+          tenant: ctx.site.id
+        )
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
       assert has_element?(view, card(ctx.key), "Home check")
     end
 
-    test "a template a master saves for every site reaches an open gallery of a site", ctx do
+    test "a template a master saves on the site reaches an open gallery of that site", ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       view = open(ctx.maker)
       ref = watch_telemetry([LivePage.settled_event()])
 
-      {:ok, everywhere} =
-        MishkaAutomation.save_template(
-          %{workflow_id: ctx.workflow.id, name: "Everywhere", who: :every_site},
+      {:ok, masters} =
+        MishkaAutomation.master_save_template(
+          %{
+            site_id: ctx.workflow.site_id,
+            workflow_id: ctx.workflow.id,
+            name: "A master's",
+            who: :site
+          },
           actor: master
         )
 
       assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, %{page: Index}}
       render_async(view)
-      assert has_element?(view, card("saved." <> everywhere.id), "Everywhere")
+      assert has_element?(view, card("saved." <> masters.id), "A master's")
     end
 
     test "a template saved on another site is not announced to this site's gallery", ctx do
       other = create_site!()
       own = MishkaAutomation.Topics.templates(ctx.workflow.site_id)
-      [theirs | _every_site] = MishkaAutomation.Topics.templates(other.id)
+      [theirs] = MishkaAutomation.Topics.templates(other.id)
       Enum.each([theirs | own], &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
 
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
@@ -321,8 +335,9 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
       workflow = create_workflow!(%{project_id: project.id, draft: @draft}, opts)
 
       {:ok, _saved} =
-        MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Theirs", who: :site},
-          actor: admin
+        MishkaAutomation.save_template(
+          %{workflow_id: workflow.id, name: "Theirs", who: :site},
+          opts
         )
 
       assert_receive %Phoenix.Socket.Broadcast{topic: ^theirs}

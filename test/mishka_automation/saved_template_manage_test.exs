@@ -12,7 +12,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Template
+  alias MishkaAutomation.{Scope, Template}
 
   @area "admin:dashboard:automation:workflow"
 
@@ -51,7 +51,8 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
 
     {:ok, saved} =
       MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Home", who: :site},
-        actor: maker
+        actor: maker,
+        tenant: site.id
       )
 
     %{
@@ -87,11 +88,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
           {ctx.master, "By master"}
         ] do
       assert {:ok, %{name: ^name, description: "Asks first"}} =
-               MishkaAutomation.rename_saved_template(
-                 ctx.saved,
-                 %{name: name, description: "Asks first"},
-                 actor: actor
-               )
+               Scope.update(ctx.saved, :rename, %{name: name, description: "Asks first"}, actor)
     end
 
     saved_id = ctx.saved.id
@@ -101,7 +98,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
 
     for actor <- [ctx.mate, ctx.stranger] do
       assert {:error, %Ash.Error.Forbidden{}} =
-               MishkaAutomation.rename_saved_template(ctx.saved, %{name: "Mine"}, actor: actor)
+               Scope.update(ctx.saved, :rename, %{name: "Mine"}, actor)
     end
 
     assert %{name: "By master"} = entry(ctx, ctx.maker)
@@ -109,12 +106,10 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
 
   test "a blank or a too long name is refused and the template keeps what it had", ctx do
     assert {:error, %Ash.Error.Invalid{}} =
-             MishkaAutomation.rename_saved_template(ctx.saved, %{name: ""}, actor: ctx.maker)
+             Scope.update(ctx.saved, :rename, %{name: ""}, ctx.maker)
 
     assert {:error, %Ash.Error.Invalid{}} =
-             MishkaAutomation.rename_saved_template(ctx.saved, %{name: String.duplicate("a", 81)},
-               actor: ctx.maker
-             )
+             Scope.update(ctx.saved, :rename, %{name: String.duplicate("a", 81)}, ctx.maker)
 
     assert %{name: "Home"} = entry(ctx, ctx.maker)
   end
@@ -129,7 +124,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
     {:ok, _workflow} = MishkaAutomation.save_draft(ctx.workflow, changed, ctx.opts)
     ref = watch_telemetry([Template.event(:updated)])
 
-    assert {:ok, refreshed} = MishkaAutomation.refresh_saved_template(ctx.saved, actor: ctx.maker)
+    assert {:ok, refreshed} = Scope.update(ctx.saved, :refresh, ctx.maker)
 
     assert [%{"settings" => settings}] = refreshed.draft["steps"]
     assert settings["url"] == "/pong"
@@ -143,7 +138,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
 
     for actor <- [ctx.mate, ctx.stranger] do
       assert {:error, %Ash.Error.Forbidden{}} =
-               MishkaAutomation.refresh_saved_template(ctx.saved, actor: actor)
+               Scope.update(ctx.saved, :refresh, actor)
     end
   end
 
@@ -151,12 +146,13 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
     MishkaAutomation.destroy_workflow!(ctx.workflow, ctx.opts)
 
     {:ok, [row]} =
-      MishkaAutomation.usable_templates(%{site_id: ctx.site.id, id: ctx.saved.id},
-        actor: ctx.maker
+      MishkaAutomation.usable_templates(%{id: ctx.saved.id},
+        actor: ctx.maker,
+        tenant: ctx.site.id
       )
 
     assert {:error, %Ash.Error.Invalid{} = error} =
-             MishkaAutomation.refresh_saved_template(row, actor: ctx.maker)
+             Scope.update(row, :refresh, ctx.maker)
 
     assert Exception.message(error) =~ "gone"
     assert %{source_workflow: :gone, manage?: true} = entry(ctx, ctx.maker)
@@ -167,10 +163,10 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
 
     for actor <- [ctx.mate, ctx.stranger] do
       assert {:error, %Ash.Error.Forbidden{}} =
-               MishkaAutomation.destroy_saved_template(ctx.saved, actor: actor)
+               Scope.destroy(ctx.saved, :destroy, actor)
     end
 
-    assert :ok = MishkaAutomation.destroy_saved_template(ctx.saved, actor: ctx.maker)
+    assert :ok = Scope.destroy(ctx.saved, :destroy, ctx.maker)
     saved_id = ctx.saved.id
 
     assert_received {[:mishka_cms, :automation_templates, :removed], ^ref, %{count: 1},
@@ -183,9 +179,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
     ref = watch_telemetry([Template.event(:saved)])
 
     {:ok, second} =
-      MishkaAutomation.save_template(%{workflow_id: ctx.workflow.id, name: "Second"},
-        actor: ctx.admin
-      )
+      MishkaAutomation.save_template(%{workflow_id: ctx.workflow.id, name: "Second"}, ctx.opts)
 
     id = second.id
     assert_received {[:mishka_cms, :automation_templates, :saved], ^ref, %{count: 1}, %{id: ^id}}
@@ -208,7 +202,7 @@ defmodule MishkaAutomation.SavedTemplateManageTest do
     assert %{manage?: true, source_workflow: :hidden} = entry(ctx, ctx.maker)
 
     assert {:error, %Ash.Error.Invalid{} = error} =
-             MishkaAutomation.refresh_saved_template(ctx.saved, actor: ctx.maker)
+             Scope.update(ctx.saved, :refresh, ctx.maker)
 
     assert Exception.message(error) =~ "may read"
   end

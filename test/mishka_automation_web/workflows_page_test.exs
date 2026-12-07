@@ -667,7 +667,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
             name: "Saved #{String.pad_leading("#{number}", 2, "0")}",
             who: :site
           },
-          actor: ctx.admin
+          actor: ctx.admin,
+          tenant: ctx.site.id
         )
       end
 
@@ -683,7 +684,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
          ctx do
       MishkaAutomation.save_template!(
         %{workflow_id: workflow(ctx, "Source", false).id, name: "Saved just now", who: :site},
-        actor: ctx.admin
+        actor: ctx.admin,
+        tenant: ctx.site.id
       )
 
       view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()

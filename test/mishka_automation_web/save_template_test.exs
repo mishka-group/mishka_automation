@@ -82,7 +82,6 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
 
     assert entry.name == "Digest, ready made"
     assert entry.group == "Saved here"
-    refute entry.every_site?
     assert [%{name: "Ask", kind: :human}] = entry.steps
 
     {:ok, view, _html} = live(ctx.site_conn, "/admin/dashboard/automation/templates")
@@ -91,30 +90,32 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
     assert has_element?(view, "[data-testid='template-source-#{entry.key}']", "Saved by you")
   end
 
-  test "a master is offered every site of this install, and the template is the whole install's",
-       ctx do
+  test "a master saves it on the workflow's site, named in the form's Site field", ctx do
     {:ok, view, _html} =
       live(ctx.conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}")
 
     view |> element("[data-testid=workflow-menu-save_template]") |> render_click()
-    assert render(view) =~ "Every site of this install"
+    refute render(view) =~ "Every site of this install"
+    assert has_element?(view, "#workflow-save-template-0-form", "Site")
 
     view
     |> element("#workflow-save-template-0-form")
     |> render_submit(%{
       "form" => %{
         "workflow_id" => ctx.workflow.id,
-        "name" => "Digest everywhere",
-        "who" => "every_site"
+        "name" => "Digest by a master",
+        "who" => "site"
       }
     })
 
     assert render(view) =~ "is saved."
 
-    assert [%{name: "Digest everywhere", every_site?: true}] =
+    assert [%{name: "Digest by a master", origin: {:saved, %{site_id: site_id}}}] =
              %{actor: ctx.admin, site_id: ctx.site.id}
              |> Template.list()
              |> Enum.filter(& &1.saved?)
+
+    assert site_id == ctx.site.id
   end
 
   test "the card takes the icon, tint and group chosen, and the toast names the group", ctx do

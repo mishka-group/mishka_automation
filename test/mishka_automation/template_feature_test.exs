@@ -103,8 +103,8 @@ defmodule MishkaAutomation.TemplateFeatureTest do
 
   test "a change is broadcast on the site's template topic only", ctx do
     endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
-    [site_topic | _every_site] = Topics.templates(ctx.site.id)
-    [other_topic | _every_site] = Topics.templates(ctx.other.id)
+    [site_topic] = Topics.templates(ctx.site.id)
+    [other_topic] = Topics.templates(ctx.other.id)
     endpoint.subscribe(site_topic)
     endpoint.subscribe(other_topic)
 

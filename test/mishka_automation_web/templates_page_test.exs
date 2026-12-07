@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
             who: :site,
             asks: ["connection", "approver"]
           },
-          actor: ctx.admin
+          opts
         )
 
       MishkaAutomation.create_connection!(

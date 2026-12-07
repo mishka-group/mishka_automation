@@ -185,10 +185,15 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.SavedTemplate do
       define :usable_templates, action: :usable
+      define :master_usable_templates, action: :master_usable
       define :save_template, action: :save_from_workflow
+      define :master_save_template, action: :master_save_from_workflow
       define :rename_saved_template, action: :rename
+      define :master_rename_saved_template, action: :master_rename
       define :refresh_saved_template, action: :refresh
+      define :master_refresh_saved_template, action: :master_refresh
       define :destroy_saved_template, action: :destroy
+      define :master_destroy_saved_template, action: :master_destroy
     end
 
     resource MishkaAutomation.TemplateFeature do

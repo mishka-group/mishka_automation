@@ -6,8 +6,8 @@ defmodule MishkaAutomation.TemplatesTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.{Events, Plugins, SavedTemplate, Scope}
   alias MishkaAutomation.Hooks.SavedTemplates
-  alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Core
   alias MishkaAutomation.Template.Page.Entry
@@ -62,9 +62,8 @@ defmodule MishkaAutomation.TemplatesTest do
   end
 
   defp save(ctx, actor, params) do
-    params
-    |> Map.merge(%{workflow_id: ctx.workflow.id})
-    |> MishkaAutomation.save_template(actor: actor)
+    params = Map.merge(params, %{workflow_id: ctx.workflow.id})
+    Scope.create(SavedTemplate, :save_from_workflow, params, actor, ctx.workflow.site_id)
   end
 
   test "a need is a connection with its kind or an extension with its app, checked as it compiles" do
@@ -178,19 +177,27 @@ defmodule MishkaAutomation.TemplatesTest do
              Template.fetch("saved." <> saved.id, %{actor: ctx.stranger, site_id: ctx.other.id})
   end
 
-  test "a template for every site is seen by every site and saved only by a master", ctx do
-    assert {:error, error} = save(ctx, ctx.admin, %{name: "Everywhere", who: :every_site})
-    assert Exception.message(error) =~ "Only a master"
+  test "a master saves one on the workflow's site, seen there and by a master on All sites only",
+       ctx do
+    assert {:ok, saved} = save(ctx, ctx.master, %{name: "By a master"})
+    assert saved.site_id == ctx.site.id
 
-    assert {:ok, saved} = save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
-    assert is_nil(saved.site_id)
+    assert [] ==
+             %{actor: ctx.stranger, site_id: ctx.other.id}
+             |> Template.list()
+             |> Enum.filter(& &1.saved?)
 
-    seen =
-      %{actor: ctx.stranger, site_id: ctx.other.id}
-      |> Template.list()
-      |> Enum.filter(& &1.saved?)
+    for site_id <- [ctx.site.id, nil] do
+      assert [%{name: "By a master"}] =
+               %{actor: ctx.master, site_id: site_id}
+               |> Template.list()
+               |> Enum.filter(& &1.saved?)
+    end
 
-    assert [%{name: "Everywhere", every_site?: true}] = seen
+    assert [] ==
+             %{actor: ctx.master, site_id: ctx.other.id}
+             |> Template.list()
+             |> Enum.filter(& &1.saved?)
   end
 
   test "a workflow the person may not read is not saved", ctx do
@@ -216,22 +223,17 @@ defmodule MishkaAutomation.TemplatesTest do
     assert site_id == ctx.site.id
   end
 
-  test "another site's admin, or a site's admin for a template of every site, may not remove it",
-       ctx do
+  test "another site's admin may not remove it; its site's admin and a master may", ctx do
     {:ok, mine} = save(ctx, ctx.admin, %{name: "This site's"})
-    {:ok, everywhere} = save(ctx, ctx.master, %{name: "Everywhere", who: :every_site})
+    {:ok, masters} = save(ctx, ctx.master, %{name: "A master's"})
 
     other_admin =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.other.id)
 
-    assert {:error, %Ash.Error.Forbidden{}} =
-             MishkaAutomation.destroy_saved_template(mine, actor: other_admin)
+    assert {:error, %Ash.Error.Forbidden{}} = Scope.destroy(mine, :destroy, other_admin)
 
-    assert {:error, %Ash.Error.Forbidden{}} =
-             MishkaAutomation.destroy_saved_template(everywhere, actor: ctx.admin)
-
-    assert :ok = MishkaAutomation.destroy_saved_template(mine, actor: ctx.admin)
-    assert :ok = MishkaAutomation.destroy_saved_template(everywhere, actor: ctx.master)
+    assert :ok = Scope.destroy(mine, :destroy, ctx.admin)
+    assert :ok = Scope.destroy(masters, :destroy, ctx.master)
   end
 
   test "the chips count each group, and a search keeps what holds every word", ctx do

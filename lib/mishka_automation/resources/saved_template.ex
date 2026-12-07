@@ -14,12 +14,16 @@ defmodule MishkaAutomation.SavedTemplate do
 
     * `:project`, the default: the people with a role in the workflow's project (`project_id`),
       checked by the read policy, so a list, a search and the use of it all see it alike;
-    * `:site`: everyone on the workflow's site (`project_id` empty);
-    * `:every_site`: every site of this install (`site_id` empty too); only a master saves such a
-      one.
+    * `:site`: everyone on the workflow's site (`project_id` empty).
 
-  That is why the resource does not use Ash's multitenancy: a site's read is its own rows and the
-  global ones, filtered by the policy, and a site user removes only their own site's rows.
+  ## One site each
+
+  A saved template is of one site, the site of the workflow it was saved from (`site_id`, Ash's
+  attribute multitenancy), as a Blog post is. Each write has a site action, run with the person's
+  own site as the tenant, and a master action run with no tenant on the site the record is on, or
+  the site named when one is saved (`:master_save_from_workflow`, `:master_rename`,
+  `:master_refresh`, `:master_destroy`; `MishkaAutomation.Scope` picks one). A site reads its own
+  with `:usable`; a master reads one site's, or every site's on All sites, with `:master_usable`.
 
   `asks` names the questions its setup asks when a workflow is made from it
   (`MishkaAutomation.Template.Questions.Saved`): `approver`, who answers its cards, put on every
@@ -40,10 +44,9 @@ defmodule MishkaAutomation.SavedTemplate do
   (`:destroy`); every one is announced on telemetry (`MishkaAutomation.Template.event/1`). The
   Templates page offers them in the card's menu to exactly those people.
 
-  Every save, change and removal is broadcast on the endpoint (`Ash.Notifier.PubSub`): a site's
-  template on `automation:template:<site>:changed`, a template of every site on
-  `automation:template:changed` (`MishkaAutomation.Topics.templates/1`), so an open gallery shows it
-  without a reload and no site hears another site's templates.
+  Every save, change and removal is broadcast on the endpoint (`Ash.Notifier.PubSub`) on its site's
+  `automation:template:<site>:changed` (`MishkaAutomation.Topics.templates/1`), so an open gallery
+  shows it without a reload and no site hears another site's templates.
 
   The draft never holds a secret: a value under a name that reads like one (a header named
   `Authorization`, a `token`) is dropped when it is saved (`MishkaAutomation.Engine.Lines.received/1`
@@ -64,6 +67,8 @@ defmodule MishkaAutomation.SavedTemplate do
   alias MishkaAutomation.Resources.Changes.{RefreshTemplate, TemplateEvent}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @areas [
     "admin:dashboard:automation:template",
@@ -99,13 +104,26 @@ defmodule MishkaAutomation.SavedTemplate do
 
       source do
         actions do
-          create :save_from_workflow
-          update :rename
-          read :read
+          create {:master_save_from_workflow, :save_from_workflow}
+          update {:master_rename, :rename}
+          read {:master_get, :read}
         end
       end
 
       fields do
+        field :site_id, :relation do
+          restricted true
+          show_on :create
+          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
         field :workflow_id, :hidden do
           virtual true
           show_on :create
@@ -211,35 +229,72 @@ defmodule MishkaAutomation.SavedTemplate do
     defaults [:read]
 
     read :usable do
-      description "The saved templates a site may use: its own and every site's, newest first."
+      description "The saved templates of one site, newest first: the site's gallery."
+      argument :id, :uuid, description: "Only this one."
+      validate {TenantContext, require_master: false}
+      filter expr(is_nil(^arg(:id)) or id == ^arg(:id))
+      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email]])
+    end
+
+    read :master_usable do
+      description "The saved templates of the site named, or of every site, newest first: a master."
+      multitenancy :bypass
 
       argument :site_id, :uuid do
-        description "The site; empty reads only the templates of every site."
+        description "The site; empty reads every site's, a master on All sites."
       end
 
       argument :id, :uuid, description: "Only this one."
+      validate {TenantContext, require_master: true}
 
       filter expr(
-               (is_nil(site_id) or site_id == ^arg(:site_id)) and
+               (is_nil(^arg(:site_id)) or site_id == ^arg(:site_id)) and
                  (is_nil(^arg(:id)) or id == ^arg(:id))
              )
 
       prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email]])
     end
 
+    read :master_get do
+      description "Reads one saved template of any site by id: a master's Rename."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
+
     create :save_from_workflow do
-      description "Saves a workflow's draft as a template of its site, or of every site."
+      description "Saves a workflow's draft as a template of the person's own site."
       accept [:name, :description, :asks, :icon, :tint, :group]
 
       argument :workflow_id, :uuid, allow_nil?: false
 
       argument :who, :atom do
         default :project
-        constraints one_of: [:project, :site, :every_site]
-
-        description "Who may use it: the workflow's project, its site, or every site (a master only)."
+        constraints one_of: [:project, :site]
+        description "Who may use it: the workflow's project, or its whole site."
       end
 
+      validate {TenantContext, require_master: false}
+      change MishkaAutomation.Resources.Changes.SaveTemplate
+      change relate_actor(:saved_by, allow_nil?: true)
+      change {TemplateEvent, event: :saved}
+    end
+
+    create :master_save_from_workflow do
+      description "Saves a workflow's draft as a template of the site named, the workflow's: a master."
+      accept [:site_id, :name, :description, :asks, :icon, :tint, :group]
+
+      argument :workflow_id, :uuid, allow_nil?: false
+
+      argument :who, :atom do
+        default :project
+        constraints one_of: [:project, :site]
+        description "Who may use it: the workflow's project, or its whole site."
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change MishkaAutomation.Resources.Changes.SaveTemplate
       change relate_actor(:saved_by, allow_nil?: true)
       change {TemplateEvent, event: :saved}
@@ -248,12 +303,34 @@ defmodule MishkaAutomation.SavedTemplate do
     update :rename do
       description "Changes a saved template's name and what it is for."
       accept [:name, :description]
+      validate {TenantContext, require_master: false}
+      change {TemplateEvent, event: :updated}
+    end
+
+    update :master_rename do
+      description "Changes a saved template's name and what it is for, on any site: a master."
+      require_atomic? false
+      accept [:name, :description]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change {TemplateEvent, event: :updated}
     end
 
     update :refresh do
       description "Copies the draft of the workflow it was saved from again, with no secret."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      change RefreshTemplate
+      change {TemplateEvent, event: :updated}
+    end
+
+    update :master_refresh do
+      description "Copies the draft of the workflow it was saved from again, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change RefreshTemplate
       change {TemplateEvent, event: :updated}
     end
@@ -261,6 +338,16 @@ defmodule MishkaAutomation.SavedTemplate do
     destroy :destroy do
       description "Removes a saved template; workflows made from it stay."
       primary? true
+      validate {TenantContext, require_master: false}
+      change {TemplateEvent, event: :removed}
+    end
+
+    destroy :master_destroy do
+      description "Removes a saved template of any site; workflows made from it stay: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change {TemplateEvent, event: :removed}
     end
   end
@@ -270,9 +357,9 @@ defmodule MishkaAutomation.SavedTemplate do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action_type(:read) do
+    policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(is_nil(site_id) or site_id == ^actor(:site_id))
+      authorize_if expr(site_id == ^actor(:site_id))
     end
 
     policy action_type(:read) do
@@ -282,18 +369,13 @@ defmodule MishkaAutomation.SavedTemplate do
       authorize_if {ProjectRole, role: :viewer}
     end
 
-    policy action(:save_from_workflow) do
+    policy action([:save_from_workflow, :master_save_from_workflow]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor, through: [:from_workflow]}
     end
 
-    policy action([:rename, :refresh, :destroy]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(site_id == ^actor(:site_id))
-    end
-
-    policy action([:rename, :refresh, :destroy]) do
+    policy action([:rename, :master_rename, :refresh, :master_refresh, :destroy, :master_destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(saved_by_id == ^actor(:id))
@@ -307,9 +389,12 @@ defmodule MishkaAutomation.SavedTemplate do
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
     publish_all :destroy, [:site_id, "changed"]
-    publish_all :create, ["changed"], filter: &__MODULE__.every_site?/1
-    publish_all :update, ["changed"], filter: &__MODULE__.every_site?/1
-    publish_all :destroy, ["changed"], filter: &__MODULE__.every_site?/1
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
   end
 
   attributes do
@@ -379,8 +464,10 @@ defmodule MishkaAutomation.SavedTemplate do
   relationships do
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
       public? true
-      description "The site it belongs to; empty for every site of this install."
+      description "The site it belongs to, the site of the workflow it was saved from."
     end
 
     belongs_to :saved_by, MishkaCmsCore.Accounts.User do
@@ -401,13 +488,6 @@ defmodule MishkaAutomation.SavedTemplate do
       description "The project whose people may use it; empty when the site or every site may."
     end
   end
-
-  @doc """
-  Whether a notification is of a template of every site (`site_id` empty): those are announced on
-  `automation:template:changed`, the others only on their site's topic (`MishkaAutomation.Topics.templates/1`).
-  """
-  @spec every_site?(Ash.Notifier.Notification.t()) :: boolean()
-  def every_site?(%{data: %{site_id: site_id}}), do: is_nil(site_id)
 
   @doc "The icons a saved template's card may take, as `{label, value}`."
   @spec icon_choices() :: [{String.t(), String.t()}]

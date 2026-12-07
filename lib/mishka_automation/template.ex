@@ -68,7 +68,8 @@ defmodule MishkaAutomation.Template do
     * a data template in `entries`, an `Entry` a plugin adds for the site and the person in
       `context` (an import, a marketplace). Automation's own plugin
       `MishkaAutomation.Hooks.SavedTemplates` adds the templates people saved from a workflow
-      (`MishkaAutomation.SavedTemplate`), of the site or of every site, read in one query, keyed
+      (`MishkaAutomation.SavedTemplate`), of the site (every site's for a master on All sites),
+      read in one query, keyed
       `saved.<id>`, in the group "Saved here"; stopping it in the installer hides them;
     * one step type (`step.<key>`), never in the gallery: One step type's "Use it in a new
       workflow" opens it, so the new draft holds one step of that type.
@@ -220,7 +221,7 @@ defmodule MishkaAutomation.Template do
   Every template of the gallery for `context` (`%{actor:, site_id:}`): the modules first, in their
   order, then the entries the plugins added (the saved ones, newest first,
   `MishkaAutomation.Hooks.SavedTemplates`). A master on All sites (`site_id` nil) sees the saved
-  templates of every site of this install, not one site's. When a module and an entry have one
+  templates of every site, each of its own site. When a module and an entry have one
   key, the module wins.
   """
   @spec list(map()) :: [Entry.t()]

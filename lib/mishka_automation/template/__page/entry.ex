@@ -56,7 +56,6 @@ defmodule MishkaAutomation.Template.Page.Entry do
     steps: [],
     mix: [],
     saved?: false,
-    every_site?: false,
     manage?: false,
     source_workflow: :gone
   ]
@@ -120,7 +119,6 @@ defmodule MishkaAutomation.Template.Page.Entry do
       asks: questions && asks,
       sample_input: row.sample_input || %{},
       saved?: true,
-      every_site?: is_nil(row.site_id),
       manage?: Keyword.get(opts, :manage?, false),
       source_workflow: Keyword.get(opts, :source_workflow, :gone),
       origin: {:saved, row}

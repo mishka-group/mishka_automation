@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Plugins, SavedTemplate, Template, TemplateFeature, Topics}
+  alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
@@ -359,9 +359,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("template_refresh", %{"template" => key}, socket) do
     with {:ok, entry} <- changeable(socket, key),
          {:ok, _row} <-
-           MishkaAutomation.refresh_saved_template(Template.saved_row(entry),
-             actor: socket.assigns.context.actor
-           ) do
+           Scope.update(Template.saved_row(entry), :refresh, socket.assigns.context.actor) do
       new_socket =
         socket
         |> Toast.push(
@@ -400,9 +398,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("template_remove_now", %{"template" => key}, socket) do
     with {:ok, entry} <- changeable(socket, key),
          :ok <-
-           MishkaAutomation.destroy_saved_template(Template.saved_row(entry),
-             actor: socket.assigns.context.actor
-           ) do
+           Scope.destroy(Template.saved_row(entry), :destroy, socket.assigns.context.actor) do
       new_socket =
         socket
         |> Toast.push(:info, gettext(~s("%{name}" was removed.), name: entry.name))
