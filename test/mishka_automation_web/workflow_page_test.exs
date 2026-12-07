@@ -713,8 +713,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-may]", "Publish on the site")
       refute has_element?(view, "[data-testid=trust-may]", "Call a model")
       assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
-      refute render(view) =~ "Ask to go up"
-      refute render(view) =~ "Budget"
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-evidence][data-tone=mute]",
+               "So far: 0 of 30 runs."
+             )
+
+      assert has_element?(view, "[data-testid=trust-budget]", "It calls no model.")
+
+      view |> element("[data-testid=trust-raise]") |> render_click()
+      assert render(view) =~ "To ask for the next level it needs 30 runs at this level"
 
       view |> element("[data-testid=trust-lower]") |> render_click()
 

@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -296,6 +296,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       |> Windows.open(Parts.lower_window_id())
 
     {:noreply, new_socket}
+  end
+
+  def handle_event("raise", _params, %{assigns: %{workflow: workflow}} = socket)
+      when workflow != nil do
+    evidence = Sample.evidence(workflow, Page.lane(workflow))
+
+    # TODO: open the request to raise the level, sent with its evidence to a person who may raise it, once level requests exist
+    {:noreply, Toast.push(socket, toast_tone(evidence.tone), evidence.text)}
   end
 
   def handle_event("archive", _params, socket),
@@ -676,6 +684,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     </div>
     """
   end
+
+  defp toast_tone(:ok), do: :info
+  defp toast_tone(_not_ready), do: :warn
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

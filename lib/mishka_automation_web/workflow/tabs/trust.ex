@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   @moduledoc """
-  The Trust tab of One workflow (#56), its level part (the owner's Question 1): the level with its
-  rule and "Lower it", the four levels with the current one marked, "What it may do alone" at each
-  level, and its level history (`MishkaAutomation.LevelChange`). The budget, "Ask to go up" and
-  the evidence for it come with the AI stage and are not drawn.
+  The "Trust and budget" tab of One workflow (#56), its level part (the owner's Question 1): the
+  level with its rule, "Lower it" and "Ask to go up", the four levels with the current one marked,
+  the evidence for the next level, "What it may do alone" at each level, its budget and its level
+  history (`MishkaAutomation.LevelChange`).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
-  says so.
+  says so. "Ask to go up" is the page's too (`raise`): it says the evidence in a toast. The
+  evidence and the budget come from `MishkaAutomationWeb.Workflow.Sample`.
 
   What it may do alone (`rows/0`, `cell_word/1`) and the words of a level history entry
   (`entry_title/1`, `entry_note/1`, `entry_dot/1`) are shared with the builder's Level drawer
@@ -22,6 +23,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.Workflow.{Page, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
@@ -55,7 +57,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     assigns =
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
-        rows: rows()
+        rows: rows(),
+        lane: Page.lane(assigns.workflow)
+      )
+
+    assigns =
+      assign(assigns,
+        evidence: Sample.evidence(assigns.workflow, assigns.lane),
+        budget: Sample.budget(assigns.lane),
+        budget_rows: Sample.budget_rows(assigns.lane)
       )
 
     ~H"""
@@ -82,9 +92,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 )}
               </div>
             </div>
-            <Components.action_button :if={@may?} phx-click="lower" data-testid="trust-lower">
-              {gettext("Lower it")}
-            </Components.action_button>
+            <div class="flex flex-wrap gap-2">
+              <Components.action_button :if={@may?} phx-click="lower" data-testid="trust-lower">
+                {gettext("Lower it")}
+              </Components.action_button>
+              <Components.action_button
+                variant={:primary}
+                phx-click="raise"
+                class={@evidence.tone != :ok && "opacity-50"}
+                data-testid="trust-raise"
+              >
+                {gettext("Ask to go up")}
+              </Components.action_button>
+            </div>
           </div>
           <div class="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div
@@ -112,11 +132,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             </div>
           </div>
           <p
-            :if={@workflow.state == :draft}
-            class="mt-3.5 mb-0 rounded-xl border border-[#ecebe6] bg-[#f7f6f3] px-3 py-2.5 text-xs font-semibold text-[#5c5a54]"
-            data-testid="trust-draft"
+            class={[
+              "mt-3.5 mb-0 rounded-xl border px-3 py-2.5 text-[12.5px] font-semibold leading-[1.55]",
+              evidence_class(@evidence.tone)
+            ]}
+            data-testid="trust-evidence"
+            data-tone={@evidence.tone}
           >
-            {gettext("A draft has no evidence yet. It starts at level 1 when it is published.")}
+            {@evidence.text}
           </p>
         </section>
 
@@ -165,32 +188,82 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
         </section>
       </div>
 
-      <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
-        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Level history")}
-        </h2>
-        <Panel.panel :let={history} async={@history} key={:history} class="mt-3">
-          <ol class="m-0 flex list-none flex-col gap-2 p-0" data-testid="trust-history">
-            <li
-              :for={entry <- history}
-              class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] px-3 py-2.5"
-              data-testid="trust-history-entry"
+      <div class="flex min-w-0 flex-col gap-4">
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="trust-budget"
+        >
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Budget")}
+          </h2>
+          <div class="mt-3 flex items-baseline gap-2">
+            <span class={[
+              "text-[26px] font-semibold tracking-[-0.02em] text-[#17161a]",
+              Components.space_font()
+            ]}>
+              {Sample.money((@budget && @budget.used) || 0)}
+            </span>
+            <span class="text-[13px] font-semibold text-[#5c5a54]">
+              {budget_of(@budget)}
+            </span>
+          </div>
+          <div class="mt-2.5 h-2.5 overflow-hidden rounded-md bg-[#eceae4]">
+            <div
+              class={[
+                "h-full rounded-md",
+                (@budget && @budget.percent >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"
+              ]}
+              style={"width: #{(@budget && @budget.percent) || 0}%"}
             >
-              <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
-              <span class="min-w-0 flex-auto">
-                <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry)}</span>
-              </span>
-              <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
-                {Calendar.strftime(entry.inserted_at, "%-d %b")}
-              </span>
-            </li>
-          </ol>
-        </Panel.panel>
-      </section>
+            </div>
+          </div>
+          <dl class="m-0 mt-3 flex flex-col">
+            <div
+              :for={{label, value} <- @budget_rows}
+              class="flex items-baseline justify-between gap-3 border-t border-[#f0efea] py-2"
+            >
+              <dt class="text-xs font-medium text-[#6f6d68]">{label}</dt>
+              <dd class="m-0 text-right text-[12.5px] font-bold text-[#17161a]">{value}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Level history")}
+          </h2>
+          <Panel.panel :let={history} async={@history} key={:history} class="mt-3">
+            <ol class="m-0 flex list-none flex-col gap-2 p-0" data-testid="trust-history">
+              <li
+                :for={entry <- history}
+                class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] px-3 py-2.5"
+                data-testid="trust-history-entry"
+              >
+                <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
+                <span class="min-w-0 flex-auto">
+                  <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
+                  <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry)}</span>
+                </span>
+                <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+                  {Calendar.strftime(entry.inserted_at, "%-d %b")}
+                </span>
+              </li>
+            </ol>
+          </Panel.panel>
+        </section>
+      </div>
     </div>
     """
   end
+
+  defp evidence_class(:bad), do: "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]"
+  defp evidence_class(:ok), do: "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"
+  defp evidence_class(_mute), do: "border-[#ecebe6] bg-[#f7f6f3] text-[#5c5a54]"
+
+  defp budget_of(nil), do: gettext("It calls no model.")
+
+  defp budget_of(%{cap: cap}),
+    do: gettext("of %{cap} this month", cap: Sample.money(cap))
 
   @doc """
   What a run may do alone: each action with what it does at each level, from 1 to 4: `:alone`,
