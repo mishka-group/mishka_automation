@@ -644,6 +644,37 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert length(offered(view)) == 19
     end
 
+    test "the three newest templates sit under the search, a saved one first, and one press opens it",
+         ctx do
+      MishkaAutomation.save_template!(
+        %{workflow_id: workflow(ctx, "Source", false).id, name: "Saved just now", who: :site},
+        actor: ctx.admin
+      )
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      cards = "input[name='form[recent_template]']"
+
+      assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(cards) |> Enum.count() ==
+               3
+
+      assert has_element?(view, "[data-value^='saved.']", "Saved just now")
+
+      assert has_element?(
+               view,
+               "[data-testid=new-workflow-every-template] a[href='#{@templates}']",
+               "See every template"
+             )
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{
+        "_target" => ["form", "recent_template"],
+        "form" => %{"start_with" => "template", "recent_template" => "watch_site"}
+      })
+
+      assert_redirect(view, @templates <> "?template=watch_site&use=1")
+    end
+
     test "Create with From a template chosen and nothing picked makes no workflow", ctx do
       view = ctx.conn |> new_window() |> pick_site(ctx.site) |> pick_project(ctx.project)
 

@@ -17,6 +17,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Phoenix.Component, only: [sigil_H: 2, link: 1]
+
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomationWeb.{Design, Pickers}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -24,6 +26,27 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   alias MishkaCmsCoreWeb.Live.Admin.Picked
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  ## The "New workflow" form
+
+  @doc """
+  The line under the "New workflow" form's template search and its newest cards: a link to the
+  Templates page, where every template is, a page at a time, with its groups and its preview.
+  """
+  @spec every_template(map()) :: Phoenix.LiveView.Rendered.t()
+  def every_template(assigns) do
+    ~H"""
+    <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]" data-testid="new-workflow-every-template">
+      {gettext("Not here?")}
+      <.link
+        navigate={MishkaAutomationWeb.Routes.templates_path()}
+        class="font-semibold text-[#5b57d6] hover:underline"
+      >
+        {gettext("See every template")}
+      </.link>
+    </p>
+    """
+  end
 
   ## Who may do what
 

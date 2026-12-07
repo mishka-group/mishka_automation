@@ -441,6 +441,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           show_when fn state -> FormState.value(state, :start_with, "empty") == "empty" end
         end
 
+        notice :every_template do
+          position {:after_group, :start}
+          type :neutral
+          render &WorkflowParts.every_template/1
+          show_when fn state -> FormState.value(state, :start_with, "empty") == "template" end
+        end
+
         notice :no_project do
           position {:after_group, :basics}
           type :warning
@@ -469,7 +476,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       groups do
         group :start do
-          fields [:start_with, :template]
+          fields [:start_with, :template, :recent_template]
         end
 
         group :basics do
@@ -544,6 +551,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
                 "Picking one opens its window on the Templates page, where you name the workflow and it is made."
               )
             end
+          end
+        end
+
+        field :recent_template, :choice_cards do
+          virtual true
+          options &Pickers.recent_templates/1
+
+          visible fn state ->
+            FormState.value(state, :start_with, "empty") == "template" and
+              Pickers.recent_templates(state) != []
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The newest") end
           end
         end
 

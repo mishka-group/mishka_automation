@@ -229,23 +229,40 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
+  The newest templates the person may use on the form's site, as the cards under the "New
+  workflow" form's template search (a `:choice_cards` field): the saved ones newest first, then the
+  modules in their order, `count` of them. Each card is the template's name and its one line.
+  """
+  @spec recent_templates(map(), pos_integer()) :: [keyword()]
+  def recent_templates(state, count \\ 3) do
+    {saved, modules} =
+      %{actor: Map.get(state, :current_user), site_id: site_id(state)}
+      |> MishkaAutomation.Template.list()
+      |> Enum.split_with(& &1.saved?)
+
+    for entry <- Enum.take(saved ++ modules, count),
+        do: [label: entry.name, value: entry.key, description: entry.description]
+  end
+
+  @doc """
   A form's `on_validate` hook for the "New workflow" form: `site_picked/2` and `template_picked/2`.
   """
   @spec picked(map(), map()) :: map()
   def picked(params, state), do: params |> site_picked(state) |> template_picked(state)
 
   @doc """
-  The template picked in the "New workflow" form's "From a template" is sent to the page as
-  `{:template_picked, key}`, which opens that template's one-click window on the Templates page.
+  The template picked in the "New workflow" form's "From a template", in its search or on one of
+  the newest cards under it (`recent_templates/2`), is sent to the page as `{:template_picked, key}`, which opens that template's one-click window on the Templates page.
   The params stay as they are.
   """
   @spec template_picked(map(), map()) :: map()
-  def template_picked(
-        %{"_target" => ["form", "template"], "form" => %{"template" => key}} = params,
-        _state
-      )
-      when is_binary(key) and key != "" do
-    send(self(), {:template_picked, key})
+  def template_picked(%{"_target" => ["form", field], "form" => form} = params, _state)
+      when field in ["template", "recent_template"] do
+    case form[field] do
+      key when is_binary(key) and key != "" -> send(self(), {:template_picked, key})
+      _none -> :ok
+    end
+
     params
   end
 
