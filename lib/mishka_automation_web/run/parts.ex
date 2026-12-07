@@ -452,8 +452,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
             {Calendar.strftime(line.at, "%H:%M:%S")}
           </span>
           <span class={["mt-1.5 size-2 flex-none rounded-full", dot(line.kind)]} />
-          <span class="min-w-0 flex-1 font-medium text-[#17161a]">{line.message}</span>
-          <span class="text-[11px] font-semibold text-[#9a978e]">{line_meta(line)}</span>
+          <span class={["min-w-0 flex-1 font-medium", line_fg(line.kind, "text-[#17161a]")]}>
+            {line.message}
+          </span>
+          <span class={[
+            "flex-none text-right text-[11px] font-semibold",
+            line_fg(line.kind, "text-[#9a978e]")
+          ]}>
+            {line_meta(line)}
+          </span>
         </li>
       </ol>
       <div
@@ -467,6 +474,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
     </div>
     """
   end
+
+  # The words of a failed line read rose and of a waiting line amber, as the dot does; any other
+  # line keeps `plain`.
+  defp line_fg(kind, _plain) when kind in ["step_failed", "run_failed"], do: "text-[#a23a52]"
+  defp line_fg(kind, _plain) when kind in ["wait_opened", "step_waiting"], do: "text-[#8a5a00]"
+  defp line_fg(_kind, plain), do: plain
 
   @doc "The colour of a line of a log or the journal, by its kind."
   @spec dot(String.t()) :: String.t()
@@ -544,7 +557,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
     ~H"""
     <div data-testid={@testid}>
-      <div class="mb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
+      <div class="mb-1.5 text-[10.5px] font-bold text-[#6f6d68]">
         {@title}
       </div>
       <pre class={[
