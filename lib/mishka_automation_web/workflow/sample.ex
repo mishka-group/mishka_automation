@@ -508,4 +508,80 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         passed: passed,
         total: total
       )
+
+  ## One run
+
+  @run_cap 0.5
+  @ran [:done, :fail, :wait, :run, :stopped]
+
+  @doc """
+  What one step of a run's lane (`MishkaAutomationWeb.Run.Page.lane/1`) cost: its kind's
+  `step_cost/1` once it ran, nothing for a step kept from the run before or not reached.
+  """
+  # TODO: read what the step run cost once step runs record their model and tool spend
+  @spec spent(map()) :: float()
+  def spent(%{state: state, kind: kind}) when state in @ran, do: step_cost(kind)
+  def spent(_step), do: 0.0
+
+  @doc ~s(An amount in dollars to the tenth of a cent, as a run's step writes it, "$0.040".)
+  @spec cents(number()) :: String.t()
+  def cents(amount), do: "$" <> :erlang.float_to_binary(amount / 1, decimals: 3)
+
+  @doc """
+  The budget of one run, as its Facts draw it: `%{spent:, cap:, pct:}`, what its steps cost so far
+  against the cap one run may spend.
+  """
+  # TODO: read the cap from the workflow's budget for one run and the spend from the run once both are stored
+  @spec run_budget([map()]) :: %{spent: String.t(), cap: String.t(), pct: non_neg_integer()}
+  def run_budget(lane) do
+    spent = lane |> Enum.map(&spent/1) |> Enum.sum()
+
+    %{
+      spent: cents(spent),
+      cap: money(@run_cap),
+      pct: min(100, round(spent / @run_cap * 100))
+    }
+  end
+
+  @doc """
+  The Cost tab of one step of a run: four tiles, its model calls, its tool calls, its attempts
+  and what it cost, each `%{key:, label:, value:, note:}`.
+  """
+  # TODO: read the model calls, tokens, tool calls and spend of the step run once step runs record them
+  @spec step_costs(map()) :: [map()]
+  def step_costs(%{kind: kind, attempts: attempts} = step) do
+    calls = if kind in @ai, do: length(attempts), else: 0
+    tools = if kind == :tool, do: length(attempts), else: 0
+    tries = length(attempts)
+
+    [
+      %{
+        key: "model",
+        label: gettext("Model calls"),
+        value: to_string(calls),
+        note: ngettext("%{count} token", "%{count} tokens", calls * tokens(kind))
+      },
+      %{
+        key: "tools",
+        label: gettext("Tool calls"),
+        value: to_string(tools),
+        note: gettext("through the hub")
+      },
+      %{
+        key: "tries",
+        label: gettext("Attempts"),
+        value: to_string(tries),
+        note: ngettext("1 try", "%{count} tries", tries)
+      },
+      %{
+        key: "cost",
+        label: gettext("Cost"),
+        value: cents(spent(step)),
+        note: gettext("of %{cap} for the run", cap: money(@run_cap))
+      }
+    ]
+  end
+
+  defp tokens(:agent), do: 18_400
+  defp tokens(_kind), do: 640
 end

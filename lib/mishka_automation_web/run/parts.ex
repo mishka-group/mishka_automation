@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Run.Page
+  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.Stepper
 
   @cut 1200
@@ -154,14 +155,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
             error: String.trim_trailing(@run.error || gettext("It stopped"), ".")
           )}
         </p>
-        <pre
-          :if={@at && @at.step_run && @at.step_run.error}
-          class={[
-            "m-0 mt-3 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-xl bg-[#1d1c22] p-3 text-[11.5px] text-[#f2c9d2]",
-            Components.mono_font()
-          ]}
-          data-testid="run-error-detail"
-        >{@at.step_run.error}</pre>
+        <:below :if={@at && @at.step_run && @at.step_run.error}>
+          <pre
+            class={[
+              "m-0 mt-3 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[#17161a] px-[13px] py-[11px] text-[11.5px] leading-[1.6] text-[#e8e6f0]",
+              Components.mono_font()
+            ]}
+            data-testid="run-error-detail"
+          >{@at.step_run.error}</pre>
+        </:below>
         <:actions>
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
@@ -191,7 +193,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :finished} tone={:ok} icon="check">
         <:title>{finished_title(@run)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-finished-text">
-          {finished_text(@run)}
+          {finished_text(@run, @lane)}
         </p>
         <.made_list made={@made} />
       </.panel_box>
@@ -248,6 +250,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   slot(:title, required: true)
   slot(:inner_block)
   slot(:actions)
+  slot(:below, doc: "drawn full width under the head, its words and its buttons")
 
   defp panel_box(assigns) do
     assigns = assign(assigns, :t, Design.tone(assigns.tone))
@@ -270,8 +273,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
           </div>
           {render_slot(@inner_block)}
         </div>
-        <div :if={@actions != []} class="flex flex-wrap gap-2">{render_slot(@actions)}</div>
+        <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
+          {render_slot(@actions)}
+        </div>
       </div>
+      {render_slot(@below)}
     </div>
     """
   end
@@ -303,14 +309,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp finished_title(%{finished_at: at}),
     do: gettext("Finished well %{ago}", ago: Page.ago(at))
 
-  defp finished_text(run) do
+  defp finished_text(run, lane) do
     asked =
       case Page.asked?(run) do
         true -> gettext("A person approved one step.")
         false -> gettext("Nobody had to be asked.")
       end
 
-    gettext("It took %{took}. %{asked}", took: Page.took_all(run), asked: asked)
+    gettext("It took %{took} and cost %{cost}. %{asked}",
+      took: Page.took_all(run),
+      cost: Sample.run_budget(lane).spent,
+      asked: asked
+    )
   end
 
   @doc "Why a stopped run stopped, as the panel says it."
@@ -657,6 +667,35 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp plain(value) when is_number(value) or is_boolean(value), do: to_string(value)
   defp plain(value), do: Jason.encode!(value)
 
+  @doc """
+  The Cost tab: what the step spent, as four tiles, its model calls, its tool calls, its attempts
+  and its cost against what one run may spend (`MishkaAutomationWeb.Workflow.Sample.step_costs/1`
+  until step runs record their spend).
+  """
+  attr(:part, :any, default: nil)
+  attr(:record, :map, required: true)
+  attr(:context, :map, default: %{})
+
+  def cost(assigns) do
+    assigns = assign(assigns, :tiles, Sample.step_costs(assigns.record.step))
+
+    ~H"""
+    <div class="grid grid-cols-2 gap-2.5 md:grid-cols-4" data-testid="run-cost">
+      <div
+        :for={tile <- @tiles}
+        class="rounded-xl border border-[#f0efea] bg-[#faf9f6] p-3"
+        data-testid={"run-cost-" <> tile.key}
+      >
+        <div class="text-[11px] font-bold text-[#6f6d68]">{tile.label}</div>
+        <div class={["mt-0.5 text-[18px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {tile.value}
+        </div>
+        <div class="text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
+      </div>
+    </div>
+    """
+  end
+
   ## What each step did
 
   @doc """
@@ -696,7 +735,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <Components.list_head cols={cols()}>
             <span>{gettext("Step")}</span>
             <span>{gettext("Kind")}</span>
-            <span>{gettext("Time")}</span>
+            <span class="text-right">{gettext("Time")}</span>
+            <span class="text-right">{gettext("Cost")}</span>
             <span>{gettext("Result")}</span>
           </Components.list_head>
           <p
@@ -713,7 +753,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             phx-click="pick_step"
             phx-value-step={row.step_id}
             data-testid="run-step-row"
-            class={row.step_id == @selected && "bg-[#f6f5fd]"}
+            class={row_bg(row, @selected)}
           >
             <span class="flex min-w-0 items-center gap-2">
               <span class={["size-2 flex-none rounded-full", row_dot(row.state)]} />
@@ -730,7 +770,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
             <span class="text-[12px] font-medium text-[#3a382f]">
               {Design.step_kind(kind(@names, row)).label}
             </span>
-            <span class="text-[12px] font-medium text-[#3a382f]">{Page.took(row) || "—"}</span>
+            <span class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
+              {Page.took(row) || "—"}
+            </span>
+            <span
+              class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}
+              data-testid="run-step-cost"
+            >
+              {row_cost(@names, row)}
+            </span>
             <span class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row.state)]}>
               {result(row, MapSet.member?(@newest, row.id))}
             </span>
@@ -741,7 +789,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp cols, do: "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_80px_minmax(0,2fr)]"
+  defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_70px_minmax(0,1.5fr)]"
+
+  defp row_bg(%{step_id: id}, id), do: "bg-[#f6f5fd]"
+  defp row_bg(%{state: :failed}, _selected), do: "bg-[#fdf4f6]"
+  defp row_bg(_row, _selected), do: nil
+
+  defp row_cost(names, %{state: state} = row) when state in [:succeeded, :failed],
+    do: names |> kind(row) |> Sample.step_cost() |> Sample.money()
+
+  defp row_cost(_names, _row), do: ""
 
   defp kind(names, row) do
     case names[row.step_id] do
@@ -792,8 +849,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   ## The right column
 
-  @doc "The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's."
+  @doc """
+  The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's, the run's
+  budget (`%{spent:, cap:, pct:}`) as a bar, and the links to where its rules live.
+  """
   attr(:facts, :list, required: true)
+  attr(:budget, :map, default: nil)
+  attr(:links, :list, default: [])
   slot(:inner_block)
 
   def facts(assigns) do
@@ -815,6 +877,33 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </div>
       </dl>
       {render_slot(@inner_block)}
+      <div :if={@budget} class="mt-3" data-testid="run-budget">
+        <div class="text-[11px] font-bold text-[#6f6d68]">{gettext("Budget for this run")}</div>
+        <div class="mt-1.5 h-2 overflow-hidden rounded bg-[#f0efea]">
+          <div class="h-2 rounded bg-[#5b57d6]" style={"width: #{@budget.pct}%"} />
+        </div>
+        <div class={[
+          "mt-1.5 flex justify-between text-[11px] text-[#6f6d68]",
+          Components.mono_font()
+        ]}>
+          <span data-testid="run-budget-spent">{gettext("%{spent} spent", spent: @budget.spent)}</span>
+          <span>{gettext("stops at %{cap}", cap: @budget.cap)}</span>
+        </div>
+      </div>
+      <div
+        :if={@links != []}
+        class="mt-3 flex flex-wrap gap-3.5 border-t border-[#f0efea] pt-3"
+        data-testid="run-fact-links"
+      >
+        <.link
+          :for={link <- @links}
+          navigate={link.navigate}
+          class="text-[12px] font-bold text-[#4f4bcc] no-underline"
+          data-testid={"run-fact-link-" <> link.key}
+        >
+          {link.label}
+        </.link>
+      </div>
     </Components.card>
     """
   end

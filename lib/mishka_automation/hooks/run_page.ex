@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Hooks.RunPage do
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.run` like any other
   extension's, so the page draws ours and theirs the same way.
 
-  `:tab`, the tabs of the step record: `log` (10), `io` (20, "Input and output") and `config`
-  (30). "Cost" is AI and not registered (`MishkaAutomation.Settings.Features`). A plugin's tab is a
+  `:tab`, the tabs of the step record: `log` (10), `io` (20, "Input and output"), `config` (30)
+  and `cost` (40). A plugin's tab is a
   function component or a LiveComponent given `record`: `%{run:, step:, definition:, log:,
   config_note:, all:}`, the step the record shows (`step.step_run` its newest attempt, nil before
   it ran) and that step in the run's definition.
@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Hooks.RunPage do
     [
       %{key: "log", label: gettext_noop("Log"), order: 10, render: {Parts, :log}},
       %{key: "io", label: gettext_noop("Input and output"), order: 20, render: {Parts, :io}},
-      %{key: "config", label: gettext_noop("Config"), order: 30, render: {Parts, :config}}
+      %{key: "config", label: gettext_noop("Config"), order: 30, render: {Parts, :config}},
+      %{key: "cost", label: gettext_noop("Cost"), order: 40, render: {Parts, :cost}}
     ]
   end
 end

@@ -39,7 +39,7 @@
       <LivePage.live_toggle held={@live_held} />
       <Components.action_button
         :if={@may.stop and @run.state in [:held, :queued, :running, :waiting]}
-        variant={:danger}
+        variant={:danger_outline}
         icon="pause"
         phx-click="stop"
         data-testid="run-stop"
@@ -78,100 +78,97 @@
         {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
       </Components.action_button>
       <Components.action_button
+        variant={:primary}
         icon="arrow"
         navigate={MishkaAutomationWeb.Routes.workflow_path(@run.workflow_id)}
         data-testid="run-open-workflow"
       >
         {gettext("Open the workflow")}
       </Components.action_button>
-      <Components.action_button
-        :if={@may.edit and MishkaAutomation.Application.builder?()}
-        icon="edit"
-        href={MishkaAutomationWeb.Routes.builder_path(@run.workflow_id)}
-        data-testid="run-open-builder"
-      >
-        {gettext("Open the builder")}
-      </Components.action_button>
     </:actions>
 
     <LivePage.live_band held={@live_held} />
 
-    <div class="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div class="flex min-w-0 flex-col gap-4">
-        <Components.card testid="run-lane-card">
-          <MishkaCmsCoreWeb.Live.Admin.Stepper.lane
-            steps={@lane}
-            selected={@step && @step.id}
-            event="pick_step"
-            testid="run-lane"
-          />
-          <div class="mt-5">
-            <Parts.panel run={@run} lane={@lane} user={@current_user} may={@may} answer={@answer} />
-          </div>
-        </Components.card>
+    <div class="mt-4 flex min-w-0 flex-col gap-4">
+      <Components.card testid="run-lane-card">
+        <MishkaCmsCoreWeb.Live.Admin.Stepper.lane
+          steps={@lane}
+          selected={@step && @step.id}
+          event="pick_step"
+          testid="run-lane"
+        />
+        <div class="mt-5">
+          <Parts.panel run={@run} lane={@lane} user={@current_user} may={@may} answer={@answer} />
+        </div>
+      </Components.card>
 
-        <Components.card :if={@step} testid="run-record">
-          <Parts.record_head
-            step={@step}
-            total={length(@lane)}
-            picked={@picked}
-            builder={@may.edit && builder(@run, @step)}
+      <Components.card :if={@step} testid="run-record">
+        <Parts.record_head
+          step={@step}
+          total={length(@lane)}
+          picked={@picked}
+          builder={@may.edit && builder(@run, @step)}
+        />
+        <div class="mt-4">
+          <RecordPage.tabs
+            tabs={
+              RecordPage.tab_links(
+                @tabs,
+                @run,
+                MishkaAutomationWeb.Routes.run_path(@run.id),
+                @params
+              )
+            }
+            tab={@tab && @tab.key}
+            testid="run-tabs"
           />
-          <div class="mt-4">
-            <RecordPage.tabs
-              tabs={
-                RecordPage.tab_links(
-                  @tabs,
-                  @run,
-                  MishkaAutomationWeb.Routes.run_path(@run.id),
-                  @params
-                )
-              }
-              tab={@tab && @tab.key}
-              testid="run-tabs"
-            />
-          </div>
-          <div :if={@tab} class="pt-4">
-            <PageParts.part
-              part={@tab}
-              id={"run-tab-" <> @tab.key}
-              record={record(assigns)}
-              context={@context}
-            />
-          </div>
-        </Components.card>
+        </div>
+        <div :if={@tab} class="pt-4">
+          <PageParts.part
+            part={@tab}
+            id={"run-tab-" <> @tab.key}
+            record={record(assigns)}
+            context={@context}
+          />
+        </div>
+      </Components.card>
 
+      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <Parts.steps_table lane={@lane} selected={@step && @step.id} />
-      </div>
 
-      <div class="flex min-w-0 flex-col gap-4">
-        <Parts.facts facts={facts_of(@run, @current_user)}>
-          <div :for={part <- @facts} data-testid={"run-fact-part-" <> part.key}>
+        <div class="flex min-w-0 flex-col gap-4">
+          <Parts.facts
+            facts={facts_of(@run, @current_user)}
+            budget={MishkaAutomationWeb.Workflow.Sample.run_budget(@lane)}
+            links={fact_links(@run)}
+          >
+            <div :for={part <- @facts} data-testid={"run-fact-part-" <> part.key}>
+              <PageParts.part
+                part={part}
+                id={"run-fact-" <> part.key}
+                record={@run}
+                context={@context}
+              />
+            </div>
+          </Parts.facts>
+
+          <div :for={part <- @panels} data-testid={"run-panel-part-" <> part.key}>
             <PageParts.part
               part={part}
-              id={"run-fact-" <> part.key}
+              id={"run-panel-" <> part.key}
               record={@run}
               context={@context}
             />
           </div>
-        </Parts.facts>
 
-        <div :for={part <- @panels} data-testid={"run-panel-part-" <> part.key}>
-          <PageParts.part
-            part={part}
-            id={"run-panel-" <> part.key}
-            record={@run}
-            context={@context}
-          />
+          <Panel.panel :let={lines} async={@journal} key={:journal} rows={4}>
+            <Parts.journal
+              lines={lines}
+              moving={@run.state in [:queued, :running]}
+              copy={LivePage.copy(Parts.journal_text(lines))}
+            />
+          </Panel.panel>
         </div>
-
-        <Panel.panel :let={lines} async={@journal} key={:journal} rows={4}>
-          <Parts.journal
-            lines={lines}
-            moving={@run.state in [:queued, :running]}
-            copy={LivePage.copy(Parts.journal_text(lines))}
-          />
-        </Panel.panel>
       </div>
     </div>
   </RecordPage.frame>

@@ -478,12 +478,17 @@ defmodule MishkaAutomationWeb.Components do
   @doc """
   A button or a link that looks like one. `:primary` is the indigo gradient (one per place),
   `:secondary` the white one, `:icon` the small square with only an icon (it needs `label` for the
-  screen reader), `:danger` the rose one for an action that removes.
+  screen reader), `:danger` the rose one for an action that removes, `:danger_outline` the white
+  one with rose words for an action that stops something.
 
   With `navigate`, `patch` or `href` it is a link (`href` loads the page, as a link into the builder
   must); otherwise a `<button>`, and `rest` carries `phx-click`.
   """
-  attr(:variant, :atom, default: :secondary, values: [:primary, :secondary, :icon, :danger])
+  attr(:variant, :atom,
+    default: :secondary,
+    values: [:primary, :secondary, :icon, :danger, :danger_outline]
+  )
+
   attr(:icon, :string, default: nil)
   attr(:label, :string, default: nil)
   attr(:navigate, :string, default: nil)
@@ -540,6 +545,10 @@ defmodule MishkaAutomationWeb.Components do
   defp button_classes(:icon),
     do:
       "mk-b2 flex h-[30px] w-[30px] flex-none cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
+
+  defp button_classes(:danger_outline),
+    do:
+      "mk-b2 inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border border-[#f0d5dc] bg-white px-[15px] text-[13px] font-bold text-[#a23a52] no-underline"
 
   defp button_classes(:danger),
     do:

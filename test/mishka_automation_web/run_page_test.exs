@@ -126,10 +126,20 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     assert has_element?(
              view,
-             ~s([data-testid=run-open-builder][href="#{MishkaAutomationWeb.Routes.builder_path(run.workflow_id)}"]),
-             "Open the builder"
+             ~s([data-testid=run-open-workflow][href="#{MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)}"]),
+             "Open the workflow"
            )
 
+    refute has_element?(view, "[data-testid=run-open-builder]")
+    assert has_element?(view, "[data-testid=run-fact-level]", "Level ")
+    assert has_element?(view, "[data-testid=run-budget-spent]", "spent")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=run-fact-link-checks][href="#{MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "checks")}"])
+           )
+
+    assert has_element?(view, "[data-testid=run-step-cost]")
     refute has_element?(view, "[data-testid=run-stop]")
     assert render_async(view) =~ "Run finished well"
     assert has_element?(view, "[data-testid=run-step-row]")
@@ -166,6 +176,16 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-config] dt", ~r/^\s*seconds\s*$/)
     refute has_element?(view, "[data-testid=run-config] form")
     refute has_element?(view, "[data-testid=run-config] input")
+  end
+
+  test "the Cost tab shows a step's model calls, tool calls, attempts and cost", ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=cost")
+
+    for key <- ~w(model tools tries cost),
+        do: assert(has_element?(view, "[data-testid=run-cost-#{key}]"))
+
+    assert has_element?(view, "[data-testid=run-cost-tries]", "1 try")
   end
 
   test "a step is pinned by its node and by its row, the tab stays, and Follow unpins", ctx do

@@ -562,7 +562,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
       },
       %{key: "version", label: gettext("Version"), value: version(run)},
-      %{key: "level", label: gettext("Level at the start"), value: "L#{run.level_at_start}"},
+      %{
+        key: "level",
+        label: gettext("Level at the start"),
+        value: gettext("Level %{n}", n: run.level_at_start)
+      },
       %{key: "started_by", label: gettext("Started by"), value: Words.started_by(run)},
       %{key: "trigger", label: gettext("Trigger"), value: trigger(run)},
       site(run, user),
@@ -577,10 +581,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> Enum.reject(&is_nil/1)
   end
 
-  defp site(%{site: %{name: name}}, %{site_id: nil}),
+  defp site(%{site: %{name: name}}, _user),
     do: %{key: "site", label: gettext("Site"), value: name}
 
   defp site(_run, _user), do: nil
+
+  @doc false
+  def fact_links(run),
+    do: [
+      %{
+        key: "trust",
+        label: gettext("Level and budget"),
+        navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "trust")
+      },
+      %{
+        key: "checks",
+        label: gettext("Its checks"),
+        navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "checks")
+      },
+      read_link()
+    ]
+
+  # TODO: open the knowledge this run read once knowledge exists (the Projects page until then)
+  defp read_link,
+    do: %{
+      key: "read",
+      label: gettext("What it read"),
+      navigate: MishkaAutomationWeb.Routes.projects_path()
+    }
 
   defp version(%{version: %{number: number}}), do: gettext("v%{n}", n: number)
   defp version(_run), do: gettext("the draft, in the sandbox")
