@@ -56,7 +56,8 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
   step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
-  guarded_struct's keys, so the Builder shows it on that trigger, step or edge.
+  guarded_struct's keys, so the Builder shows it on that trigger, step or edge. Its sentence
+  names a step by its name, or by its id when it has none.
 
   Every part is built by the main validator: guarded_struct hands it only the plain keys given,
   and builds a `sub_field` default only when the key was sent (`docs/agents/guarded-struct.md`).
@@ -563,12 +564,12 @@ defmodule MishkaAutomation.Workflow.Definition do
     case {edge.on in outcomes,
           from.type != "fan_out" and MapSet.member?(seen, {edge.from, edge.on})} do
       {false, _seen?} ->
-        edge_error(n, unknown_outcome(edge, outcomes))
+        edge_error(n, unknown_outcome(edge, from, outcomes))
 
       {true, true} ->
         edge_error(
           n,
-          gettext("Step %{id} already has a path for %{on}.", id: edge.from, on: edge.on)
+          gettext("%{step} already has a path for %{on}.", step: named(from), on: edge.on)
         )
 
       {true, false} ->
@@ -576,22 +577,26 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
-  defp unknown_outcome(%{pipe: pipe} = edge, outcomes) when is_integer(pipe) do
+  defp unknown_outcome(%{pipe: pipe} = edge, from, outcomes) when is_integer(pipe) do
     gettext(
-      "A pipe follows the outcome of its group's last step, %{id}, which never ends with %{on}. Set its on to one of: %{outcomes}.",
-      id: edge.from,
+      "A pipe follows the outcome of its group's last step, %{step}, which never ends with %{on}. Set its on to one of: %{outcomes}.",
+      step: named(from),
       on: edge.on,
       outcomes: Enum.join(outcomes, ", ")
     )
   end
 
-  defp unknown_outcome(edge, outcomes) do
-    gettext("Step %{id} never ends with %{on}; it can end with %{outcomes}.",
-      id: edge.from,
+  defp unknown_outcome(edge, from, outcomes) do
+    gettext("%{step} never ends with %{on}; it can end with %{outcomes}.",
+      step: named(from),
       on: edge.on,
       outcomes: Enum.join(outcomes, ", ")
     )
   end
+
+  # A step as a person reads it: its name, or its id when it has none.
+  defp named(%{name: name}) when is_binary(name) and name != "", do: name
+  defp named(%{id: id}), do: id
 
   defp edge_error(n, message), do: error(:edges, message, edge: n)
 
@@ -614,7 +619,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp unreached(steps) do
     errors =
       Enum.flat_map(steps, fn step ->
-        message = gettext("Nothing leads to step %{id}.", id: step.id)
+        message = gettext("Nothing leads to %{step}.", step: named(step))
         found(error(:steps, message, step: step.id, rule: "unreached"))
       end)
 
@@ -690,8 +695,8 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp line_read(step, read, start) do
     message =
       gettext("%{step} reads %{read}, but runs from %{start} never pass %{read}.",
-        step: step.name || step.id,
-        read: read.name || read.id,
+        step: named(step),
+        read: named(read),
         start: start
       )
 

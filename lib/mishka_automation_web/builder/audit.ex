@@ -123,7 +123,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   (one stored on the workflow) gets the one its place says.
 
   A step's or a group's problem is led by its name ("Fetch the page: URL is required."), since
-  `save/2`'s list is read away from the canvas. The Audit's own findings (`findings/2`) leave the
+  `save/2`'s list is read away from the canvas, unless the sentence names its group already
+  ("Nothing leads to the group Review. …"). The Audit's own findings (`findings/2`) leave the
   lead out: its row already names the part.
   """
   @spec pinned([map()], map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
@@ -217,9 +218,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     do: Map.put(found, :edge, pipes[n])
 
   defp pin(found, %{"group" => group}, %{names: names} = at) when is_binary(group) do
-    found
-    |> Map.put(:container, group)
-    |> led(Map.get(names, group, group), at)
+    name = Map.get(names, group, group)
+    found = Map.put(found, :container, group)
+
+    case String.contains?(found.message, name) do
+      true -> found
+      false -> led(found, name, at)
+    end
   end
 
   defp pin(found, _problem, _at), do: found

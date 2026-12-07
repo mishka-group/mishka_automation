@@ -572,12 +572,45 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{container: "decide", fixes: [%{fix: "connect"}]} = found] =
              ruled(Audit.findings(doc, ctx(ctx)), "unreached")
 
-    target = if found[:node], do: {:node, found.node}, else: {:container, "decide"}
+    refute Map.has_key?(found, :node)
+    assert found.message =~ "Nothing leads to the group Decide."
 
     assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
-             Audit.fix("unreached", "connect", [target], doc, ctx(ctx))
+             Audit.fix("unreached", "connect", [{:container, "decide"}], doc, ctx(ctx))
 
     assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "unreached") == []
+  end
+
+  test "a together group nothing leads into is named by the group, never by a step the draft made",
+       ctx do
+    groups = [
+      hd(@draft["groups"]),
+      %{
+        "key" => "c_t8xf2hai",
+        "name" => "Outer stage",
+        "mode" => "together",
+        "x" => 400,
+        "y" => 40
+      }
+    ]
+
+    approve = %{Enum.at(@draft["steps"], 1) | "group" => "c_t8xf2hai"}
+    doc = [hd(@draft["steps"]), approve] |> with_steps(groups, []) |> document()
+
+    assert [%{container: "c_t8xf2hai", message: message, fixes: [%{fix: "connect"}]} = found] =
+             ruled(Audit.findings(doc, ctx(ctx)), "unreached")
+
+    refute Map.has_key?(found, :node)
+    assert message =~ "Nothing leads to the group Outer stage."
+    refute message =~ "__"
+
+    assert [%{message: saved}] =
+             doc
+             |> Document.to_draft()
+             |> MishkaAutomation.Resources.Changes.Draft.problems()
+             |> Audit.pinned(doc)
+
+    assert saved == message
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",

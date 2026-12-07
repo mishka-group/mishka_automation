@@ -522,11 +522,20 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert error.message =~ "group's last step"
     end
 
-    test "a group nothing leads to is shown on the group" do
-      groups = [group("write"), group("share", "together")]
-      result = Draft.definition(draft(groups, [http("a", "write"), http("b", "share")]))
-      assert {:error, [%{group: "share"} = error]} = result
-      refute Map.has_key?(error, :step)
+    test "a group nothing leads to is said on the group by its name, in any mode" do
+      for mode <- ["together", "in_order"] do
+        groups = [group("write"), group("share", mode)]
+        steps = [http("a", "write"), http("b", "share"), http("c", "share")]
+        result = Draft.definition(draft(groups, steps))
+
+        assert {:error, [%{group: "share", rule: "unreached"} = error]} = result
+        refute Map.has_key?(error, :step)
+
+        assert error.message ==
+                 "Nothing leads to the group Share. Draw a pipe into it from the start group or another group."
+
+        refute error.message =~ "__"
+      end
     end
 
     test "the workflow's problems carry the same places" do

@@ -81,7 +81,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   Every error carries where the Builder shows it: `:group` (its key, or its place from 1),
   `:step` (its id, or its place) or `:pipe` (its place from 1). An error the Definition finds on
   a step or an edge `compile/1` made is moved to the group or pipe that step or edge came from
-  (`definition/1`).
+  (`definition/1`), and its sentence never names a made step's id. A step nothing leads to is
+  said on its group, by name, as "Nothing leads to the group Review. Draw a pipe into it from the
+  start group or another group.", whichever step of the group it was.
   """
 
   use GuardedStruct
@@ -387,13 +389,13 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp nesting_message(:missing, group, _max),
     do:
-      gettext("Group %{key} sits in %{parent}, which is not a group.",
-        key: group.key,
+      gettext("Group %{name} sits in %{parent}, which is not a group.",
+        name: group.name,
         parent: group.parent
       )
 
   defp nesting_message(:cycle, group, _max),
-    do: gettext("Group %{key} sits inside itself.", key: group.key)
+    do: gettext("Group %{name} sits inside itself.", name: group.name)
 
   defp nesting_message(depth, _group, max) when depth > max,
     do: gettext("Groups may sit at most %{max} deep.", max: max)
@@ -493,11 +495,14 @@ defmodule MishkaAutomation.Workflow.Draft do
         error(:steps, gettext("A step id may not hold two underscores in a row."), step: id)
 
       is_nil(step.group) ->
-        error(:steps, gettext("Put step %{id} in a group.", id: id), step: id)
+        error(:steps, gettext("Put step %{name} in a group.", name: step.name), step: id)
 
       not Map.has_key?(by_key, step.group) ->
         message =
-          gettext("Step %{id} is in %{group}, which is not a group.", id: id, group: step.group)
+          gettext("Step %{name} is in %{group}, which is not a group.",
+            name: step.name,
+            group: step.group
+          )
 
         error(:steps, message, step: id)
 
@@ -521,7 +526,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp check_starts(starts, triggers, by_key, pipes) do
     errors =
       Definition.key_errors(triggers) ++
-        Enum.flat_map(starts, &found(start_error(&1, by_key))) ++ shared_starts(starts)
+        Enum.flat_map(starts, &found(start_error(&1, by_key))) ++ shared_starts(starts, by_key)
 
     case errors do
       [] ->
@@ -547,21 +552,26 @@ defmodule MishkaAutomation.Workflow.Draft do
         message =
           gettext("Trigger %{n} starts in %{group}, which is not a top-level group.",
             n: n,
-            group: group
+            group: group_name(by_key[group], group)
           )
 
         error(:triggers, message, trigger: n)
     end
   end
 
-  defp shared_starts(starts) do
+  defp group_name(%{name: name}, _key), do: name
+  defp group_name(nil, key), do: key
+
+  defp shared_starts(starts, by_key) do
     groups = for %{group: group} <- starts, is_binary(group), do: group
 
     groups
     |> Kernel.--(Enum.uniq(groups))
     |> Enum.uniq()
     |> Enum.flat_map(fn group ->
-      message = gettext("Two triggers start in group %{key}.", key: group)
+      message =
+        gettext("Two triggers start in group %{name}.", name: group_name(by_key[group], group))
+
       found(error(:triggers, message, group: group))
     end)
   end
@@ -1025,7 +1035,25 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp raw_triggers(_draft), do: []
 
   defp built({:ok, definition}, _attrs), do: {:ok, definition}
-  defp built({:error, errors}, attrs), do: {:error, Enum.map(errors, &locate(&1, attrs))}
+
+  defp built({:error, errors}, attrs) do
+    names = Map.new(attrs["groups"] || [], &{&1["key"], &1["name"]})
+    {:error, Enum.map(errors, &(&1 |> locate(attrs) |> worded(names)))}
+  end
+
+  # A run comes into a group, never into one of its steps, so a step nothing leads to is said on
+  # its group, by the group's name, whether a person made the step or `compile/1` did.
+  defp worded(%{rule: "unreached", group: group} = found, names) when is_map_key(names, group) do
+    message =
+      gettext(
+        "Nothing leads to the group %{group}. Draw a pipe into it from the start group or another group.",
+        group: names[group]
+      )
+
+    found |> Map.delete(:step) |> Map.put(:message, message)
+  end
+
+  defp worded(found, _names), do: found
 
   # A draft that does not build still says every step that is not set up, so a bad pipe never
   # hides them: each step it holds is built as the Definition would (its type and settings). A
