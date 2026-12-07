@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   `bar/1` is the design's dark line at the foot of the canvas, in three states (no run, running,
   ended), read from the builder's overlay (`MishkaAutomationWeb.Builder.Live`), so it follows the
   run as it moves. `foot/1` draws it there: the workflow kind's `chrome footer`
-  (`MishkaAutomationWeb.Builder.WorkflowKind`).
+  (`MishkaAutomationWeb.Builder.WorkflowKind`). Once the workflow has a run, the line has a
+  chevron that opens it into the run panel (`MishkaAutomationWeb.Builder.RunLog.Panel`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -24,13 +25,23 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   attr(:overlay, :map, default: %{}, doc: "the builder's overlay of the latest run")
   attr(:kind, :atom, default: nil)
   attr(:current_user, :any, default: nil)
+  attr(:editable?, :boolean, default: false, doc: "whether this page may change the draft now")
 
-  @doc "The run log line along the foot of the builder's canvas."
+  @doc "The run log along the foot of the builder's canvas: the line, or the run panel."
   def foot(assigns) do
     ~H"""
-    <div class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
+    <div :if={is_nil(@overlay[:run])} class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
       <.bar overlay={@overlay} />
     </div>
+    <.live_component
+      :if={@overlay[:run]}
+      module={__MODULE__.Panel}
+      id="automation-run-panel"
+      session={@session}
+      overlay={@overlay}
+      current_user={@current_user}
+      editable?={@editable?}
+    />
     """
   end
 
@@ -44,6 +55,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   attr(:id, :string, default: "automation-run-log-bar")
   attr(:overlay, :map, default: %{}, doc: "the builder's overlay of the latest run")
+
+  attr(:open, :any,
+    default: nil,
+    doc: "what the chevron sends to open the run panel; none without"
+  )
+
+  attr(:target, :any, default: nil, doc: "the component `open` is sent to")
 
   @doc "The run log line: no run yet, a run going, or how the latest one ended, with its link."
   def bar(assigns) do
@@ -83,6 +101,20 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       >
         {gettext("Try it in the sandbox")}
       </button>
+      <button
+        :if={@run && @open}
+        type="button"
+        id={"#{@id}-expand"}
+        data-testid="run-log-expand"
+        phx-click={@open}
+        phx-target={@target}
+        title={gettext("Open the run panel")}
+        aria-label={gettext("Open the run panel")}
+        aria-expanded="false"
+        class="grid size-6 flex-none place-items-center rounded-[7px] text-[#bdb9ff] hover:bg-[#2a2830] focus-visible:outline-2 focus-visible:outline-[#8b86ff]"
+      >
+        <MishkaCmsBuilderWeb.Live.Panels.icon name={:chevron_up} size={15} />
+      </button>
     </div>
     """
   end
@@ -93,6 +125,756 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   def text(run),
     do: gettext("run %{id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
+end
+
+defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
+  @moduledoc """
+  The run panel (#33): the run log line opened into a drawer at the foot of the canvas, the
+  builder's kind drawer (`MishkaCmsBuilderWeb.Live.KindDrawer`), as the page editor's Code
+  Editor opens from its strip. It opens closed, as the line with a chevron, on every page load:
+  the builder keeps no place for one reader's choice on one workflow.
+
+  Open, its head says the run's facts: a sandbox or a real run and its number, its state with how
+  long it took, the version it is pinned to or "draft, not a version", and who started it and
+  when, with "Open the run" and the chevron that closes it. Its left column lists the steps of the
+  canvas in the canvas's order, nested as its groups nest, each with its dot in the overlay's
+  colours (`MishkaAutomationWeb.Builder.Nodes.dot_of/1`) and its time. The step the canvas has
+  chosen is the panel's too; pressing one chooses it on the canvas
+  (`MishkaCmsBuilder.DocumentSession.select/3`). With none chosen it shows the step the run is at.
+
+  For the chosen step, four tabs:
+
+    * **Settings**, its settings as JSON in the builder's code box
+      (`MishkaCmsBuilderWeb.Live.KindCode.box/1`). A page that may change the draft applies them
+      (`settings_apply`): `MishkaAutomationWeb.Builder.Code.from_settings_code/2` checks them with
+      the step type's settings and answers the Setup form's op, made through the editor's session
+      (`MishkaCmsBuilder.DocumentSession.apply_ops/4`, the kind's checks and the undo history);
+      what stops it is drawn in the box with its line. A page that watches reads them only;
+    * **Input**, **Output** and **Log**, what the step's newest step run received and handed on,
+      and its lines (`MishkaAutomation.RunEvent`'s `:of_step`), read only.
+
+  A sandbox run ends with a line that says what the sandbox held back
+  (`MishkaAutomation.Engine.Sandbox`): steps that change something were written down and not
+  done, and a step that asks a person was answered by the sandbox; the rest ran as in a real run.
+
+  ## Reads
+
+  The panel follows the builder's overlay, which is read again as the run moves, so its dots,
+  times and state move without a read of its own. It reads only while open: the run's facts once
+  per run (one read, with who started it and the version's number), and the chosen step's step
+  run with its log once per step run and state (two reads), each async, a same-size skeleton
+  meanwhile.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_builder, :settings_code]` when settings were applied or refused,
+      with the measurement `:ops` and the metadata `:workflow_id` and `:outcome` (`:made`,
+      `:unchanged` or `:refused`).
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Run, RunEvent, StepRun}
+  alias MishkaAutomationWeb.Builder.{Code, Live, Nodes, RunLog, Snapshot}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Parts, as: RunParts
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilderWeb.Live.{KindCode, KindDrawer}
+  alias MishkaGervaz.Messages
+  alias Phoenix.LiveView.AsyncResult
+
+  @tabs ~w(settings input output log)
+
+  @impl true
+  def mount(socket) do
+    new_socket =
+      assign(socket,
+        open?: false,
+        picked: nil,
+        tab: "settings",
+        facts: AsyncResult.loading(),
+        facts_of: nil,
+        details: nil,
+        details_of: nil,
+        findings: [],
+        said: nil,
+        round: 0
+      )
+
+    {:ok, new_socket}
+  end
+
+  @impl true
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> chosen()
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  # The step the panel shows: the canvas's chosen step, else the one pressed here, else the step
+  # the run is at, else the first. A step chosen anew starts with no findings.
+  defp chosen(%{assigns: %{session: session, overlay: overlay, picked: picked}} = socket) do
+    graph = session.document
+
+    id =
+      [selected(session), picked, overlay[:run][:step]]
+      |> Enum.find(&match?(%Graph.Node{}, Graph.get(graph, &1)))
+      |> then(&(&1 || first_step(graph)))
+
+    case socket.assigns[:chosen] do
+      ^id -> socket
+      _other -> assign(socket, chosen: id, findings: [], said: nil)
+    end
+  end
+
+  defp selected(%{selection: {:node, id}}), do: id
+  defp selected(_session), do: nil
+
+  defp first_step(%Graph{nodes: [node | _rest]}), do: node.id
+  defp first_step(_graph), do: nil
+
+  defp read(%{assigns: %{open?: false}} = socket), do: socket
+
+  defp read(socket), do: socket |> read_facts() |> read_details()
+
+  defp read_facts(%{assigns: %{facts_of: id, overlay: %{run: %{id: id}}}} = socket), do: socket
+
+  defp read_facts(%{assigns: %{overlay: %{run: %{id: id}}}} = socket) do
+    actor = socket.assigns.current_user
+    site = site(socket.assigns.session)
+
+    socket
+    |> assign(facts_of: id, facts: AsyncResult.loading())
+    |> Messages.start_read(:facts, fn -> run_facts(id, actor, site) end)
+  end
+
+  defp read_facts(socket), do: socket
+
+  defp read_details(%{assigns: %{chosen: chosen, overlay: overlay}} = socket) do
+    case Map.get(overlay[:ran] || %{}, chosen) do
+      %{id: id, state: state} -> details(socket, {id, state})
+      nil -> assign(socket, details: nil, details_of: nil)
+    end
+  end
+
+  defp details(%{assigns: %{details_of: same}} = socket, same), do: socket
+
+  defp details(socket, {id, _state} = of) do
+    actor = socket.assigns.current_user
+    site = site(socket.assigns.session)
+    reset? = not match?({^id, _state}, socket.assigns.details_of)
+
+    loading =
+      case {reset?, socket.assigns.details} do
+        {false, %AsyncResult{} = shown} -> AsyncResult.loading(shown)
+        _new_step -> AsyncResult.loading()
+      end
+
+    socket
+    |> assign(details_of: of, details: loading)
+    |> Messages.start_read(:details, fn -> step_details(id, actor, site) end)
+  end
+
+  defp run_facts(id, actor, site) do
+    with {:ok, run} <-
+           Ash.get(Run, id,
+             actor: actor,
+             tenant: site,
+             load: [:started_by_text, version: [:number]]
+           ) do
+      {:ok, %{by: run.started_by_text, version: run.version && run.version.number}}
+    end
+  end
+
+  defp step_details(id, actor, site) do
+    opts = [actor: actor, tenant: site]
+
+    with {:ok, step_run} <- Ash.get(StepRun, id, opts),
+         {:ok, lines} <-
+           RunEvent
+           |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts)
+           |> Ash.read() do
+      {:ok, %{input: input(step_run), output: output(step_run), log: lines}}
+    end
+  end
+
+  defp input(step_run), do: RunParts.json(step_run.input)
+
+  defp output(%{state: :failed, error: error}) when is_binary(error),
+    do: gettext("Nothing. It failed: %{error}", error: error)
+
+  defp output(step_run), do: RunParts.json(step_run.output)
+
+  defp site(session), do: (session.meta || %{})[:site_id] || session.site_id
+
+  @impl true
+  def handle_async(name, answer, socket) do
+    case Messages.read_answered(socket, name) do
+      {:stale, new_socket} -> {:noreply, new_socket}
+      {:fresh, new_socket} -> {:noreply, update(new_socket, name, &answered(&1, answer))}
+    end
+  end
+
+  defp answered(shown, {:ok, {:ok, value}}), do: AsyncResult.ok(shown, value)
+  defp answered(shown, {:ok, {:error, reason}}), do: AsyncResult.failed(shown, {:error, reason})
+  defp answered(shown, {:exit, reason}), do: AsyncResult.failed(shown, {:exit, reason})
+
+  @impl true
+  def handle_event("toggle", _params, socket) do
+    new_socket =
+      socket
+      |> update(:open?, &(not &1))
+      |> read()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("choose", %{"id" => id}, %{assigns: %{session: session}} = socket) do
+    case Graph.get(session.document, id) do
+      %Graph.Node{} ->
+        DocumentSession.select(session.token, {:node, id}, :canvas)
+
+        new_socket =
+          socket
+          |> assign(:picked, id)
+          |> chosen()
+          |> read()
+
+        {:noreply, new_socket}
+
+      _gone ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("tab", %{"tab" => tab}, socket) when tab in @tabs,
+    do: {:noreply, assign(socket, :tab, tab)}
+
+  def handle_event("settings_apply", %{"step" => id, "text" => text}, socket) do
+    case {may_edit?(socket.assigns), Graph.get(socket.assigns.session.document, id)} do
+      {true, %Graph.Node{} = node} -> {:noreply, applied(socket, node, text)}
+      _refused -> {:noreply, socket}
+    end
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp applied(%{assigns: %{session: session, current_user: user}} = socket, node, text) do
+    {outcome, ops} =
+      case Code.from_settings_code(node, text) do
+        {:ok, []} ->
+          {:unchanged, []}
+
+        {:ok, ops} ->
+          made =
+            DocumentSession.apply_ops(session.token, ops, gettext("Changed the settings in code"),
+              actor: user,
+              params: %{"id" => session.resource_id}
+            )
+
+          {made, ops}
+
+        {:error, findings} ->
+          {{:error, findings}, []}
+      end
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_builder, :settings_code],
+      %{ops: length(ops)},
+      %{workflow_id: session.resource_id, outcome: outcome_word(outcome)}
+    )
+
+    said(socket, outcome)
+  end
+
+  defp outcome_word(:unchanged), do: :unchanged
+  defp outcome_word({:ok, _session}), do: :made
+  defp outcome_word(_refused), do: :refused
+
+  defp said(socket, :unchanged),
+    do: assign(socket, findings: [], said: gettext("Nothing changed."))
+
+  defp said(socket, {:ok, _session}) do
+    socket
+    |> assign(findings: [], said: gettext("The settings are applied."))
+    |> update(:round, &(&1 + 1))
+  end
+
+  defp said(socket, {:error, findings}) when is_list(findings),
+    do: assign(socket, findings: KindCode.findings(findings), said: nil)
+
+  defp said(socket, {:error, reason}) when is_binary(reason),
+    do: assign(socket, findings: [%{message: reason, line: nil, target: nil}], said: nil)
+
+  defp said(socket, {:error, _reason}),
+    do:
+      assign(socket,
+        findings: [%{message: gettext("The settings could not be applied."), line: nil}],
+        said: nil
+      )
+
+  # A page may write the settings while it holds the draft and draws it, not a snapshot of it.
+  defp may_edit?(%{editable?: true, session: session}), do: is_nil(Snapshot.looked(session))
+  defp may_edit?(_assigns), do: false
+
+  @impl true
+  def render(%{open?: false} = assigns) do
+    ~H"""
+    <div id={@id} class="bg-[#f6f5f2] px-3.5 pb-3 pt-2">
+      <RunLog.bar overlay={@overlay} open="toggle" target={@myself} />
+    </div>
+    """
+  end
+
+  def render(assigns) do
+    graph = assigns.session.document
+    node = Graph.get(graph, assigns.chosen)
+
+    assigns =
+      assign(assigns,
+        run: assigns.overlay.run,
+        rows: rows(graph),
+        node: node,
+        writable?: may_edit?(assigns)
+      )
+
+    ~H"""
+    <div id={@id} data-testid="run-panel" class="flex flex-col">
+      <KindDrawer.drawer
+        id={"#{@id}-drawer"}
+        close="toggle"
+        target={@myself}
+        close_label={gettext("Close the run panel")}
+        label={gettext("The latest run")}
+        height={340}
+      >
+        <:head>
+          <.head run={@run} facts={@facts} />
+        </:head>
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div class="flex min-h-0 flex-1">
+            <nav
+              aria-label={gettext("The run's steps")}
+              class="w-[264px] flex-none overflow-y-auto border-r border-[#262429] py-1.5"
+              data-testid="run-panel-steps"
+            >
+              <.row
+                :for={row <- @rows}
+                row={row}
+                overlay={@overlay}
+                chosen={@chosen}
+                myself={@myself}
+              />
+            </nav>
+            <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+              <.step_head node={@node} tab={@tab} myself={@myself} />
+              <.tab_body
+                :if={@node}
+                id={@id}
+                tab={@tab}
+                node={@node}
+                details={@details}
+                ran={Map.get(@overlay[:ran] || %{}, @chosen)}
+                writable?={@writable?}
+                findings={@findings}
+                said={@said}
+                round={@round}
+                myself={@myself}
+              />
+              <p
+                :if={is_nil(@node)}
+                class="px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+              >
+                {gettext("Choose a step.")}
+              </p>
+            </div>
+          </div>
+          <p
+            :if={@overlay[:held]}
+            data-testid="run-panel-held"
+            class="m-0 flex-none border-t border-[#262429] bg-[#1b1a1f] px-4 py-1.5 text-[11px] font-medium leading-[1.5] text-[#a3a1ad]"
+          >
+            {held(@overlay.held)}
+          </p>
+        </div>
+      </KindDrawer.drawer>
+    </div>
+    """
+  end
+
+  attr(:run, :map, required: true)
+  attr(:facts, :any, required: true)
+
+  defp head(assigns) do
+    ~H"""
+    <span
+      class="font-['Space_Grotesk'] text-[12.5px] font-bold text-white"
+      data-testid="run-panel-name"
+    >
+      {Live.run_name(@run)}
+    </span>
+    <span
+      data-testid="run-panel-state"
+      data-state={@run.state}
+      class={[
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold",
+        chip_class(@run.state)
+      ]}
+    >
+      <span class={["size-1.5 rounded-full", Nodes.dot_of(run_dot(@run.state)).class]} />
+      {chip(@run)}
+    </span>
+    <.async_result :let={facts} assign={@facts}>
+      <:loading>
+        <span
+          class="h-[14px] w-[180px] animate-pulse rounded-[5px] bg-[#262429]"
+          aria-busy="true"
+          aria-label={gettext("Loading")}
+        />
+      </:loading>
+      <:failed :let={_reason}>
+        <span class="text-[11px] font-medium text-[#a3a1ad]">
+          {started_at(@run)}
+        </span>
+      </:failed>
+      <span class="text-[11px] font-medium text-[#a3a1ad]" data-testid="run-panel-version">
+        {version(@run, facts)}
+      </span>
+      <span class="min-w-0 truncate text-[11px] font-medium text-[#a3a1ad]" data-testid="run-panel-by">
+        {gettext("started by %{who} · %{when}", who: facts.by, when: started_at(@run))}
+      </span>
+    </.async_result>
+    <span class="flex-1" />
+    <a
+      data-testid="run-panel-open"
+      href={Routes.run_path(@run.id)}
+      class="flex-none text-[11.5px] font-bold text-[#bdb9ff] hover:text-white"
+    >
+      {gettext("Open the run")}
+    </a>
+    """
+  end
+
+  defp version(%{sandbox: true}, %{version: nil}), do: gettext("draft, not a version")
+  defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v%{n}", n: n)
+  defp version(_run, _facts), do: gettext("draft, not a version")
+
+  defp started_at(%{started_at: %DateTime{} = at}), do: Calendar.strftime(at, "%-d %b %H:%M")
+  defp started_at(_run), do: ""
+
+  defp chip(%{state: :succeeded, seconds: s}) when is_integer(s),
+    do: gettext("Finished well · %{n} s", n: s)
+
+  defp chip(%{state: :succeeded}), do: gettext("Finished well")
+
+  defp chip(%{state: :failed, seconds: s}) when is_integer(s),
+    do: gettext("Failed · %{n} s", n: s)
+
+  defp chip(%{state: :failed}), do: gettext("Failed")
+  defp chip(%{state: :cancelled}), do: gettext("Stopped")
+  defp chip(%{state: :waiting, waits_for: :person}), do: gettext("Waits for a person")
+  defp chip(%{state: :waiting}), do: gettext("Waits for its time")
+  defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
+  defp chip(_run), do: gettext("Running")
+
+  defp run_dot(:succeeded), do: :done
+  defp run_dot(:failed), do: :failed
+  defp run_dot(:waiting), do: :waiting
+  defp run_dot(:cancelled), do: :not_reached
+  defp run_dot(_running), do: :running
+
+  defp chip_class(:succeeded), do: "bg-[#1f3a2d] text-[#8ee0b8]"
+  defp chip_class(:failed), do: "bg-[#3a2228] text-[#f0a3b4]"
+  defp chip_class(:waiting), do: "bg-[#3a3020] text-[#f0cb84]"
+  defp chip_class(:cancelled), do: "bg-[#2a2830] text-[#c9c7d1]"
+  defp chip_class(_running), do: "bg-[#27264a] text-[#bdb9ff]"
+
+  defp held(%{effects: effects, people: people}) do
+    [
+      gettext("In the sandbox"),
+      ngettext(
+        "1 step that changes something was written down, not done",
+        "%{count} steps that change something were written down, not done",
+        effects
+      ),
+      ngettext(
+        "1 step that asks a person was answered by the sandbox, no card sent",
+        "%{count} steps that ask a person were answered by the sandbox, no card sent",
+        people
+      ),
+      gettext("reads, conditions and waits ran as in a real run.")
+    ]
+    |> Enum.join(" · ")
+  end
+
+  ## The steps, in the canvas's order
+
+  # Each top group with its steps and the groups inside it, at its place among its parent's steps,
+  # then the steps that sit in no group.
+  defp rows(%Graph{} = graph) do
+    boxed = graph |> Graph.top() |> Enum.flat_map(&group_rows(graph, &1, 0))
+    loose = for node <- graph.nodes, is_nil(node.container), do: {:step, node, 0}
+    boxed ++ loose
+  end
+
+  defp rows(_graph), do: []
+
+  defp group_rows(graph, container, depth) do
+    steps = graph |> Graph.nodes_of(container.id) |> Enum.map(&{:node, &1})
+
+    {entries, _shift} =
+      graph
+      |> Graph.children(container.id)
+      |> Enum.sort_by(&(Map.get(&1, :place) || :infinity))
+      |> Enum.reduce({steps, 0}, fn child, {entries, shift} ->
+        at =
+          case Map.get(child, :place) do
+            place when is_integer(place) -> min(place + shift, length(entries))
+            _none -> length(entries)
+          end
+
+        {List.insert_at(entries, at, {:group, child}), shift + 1}
+      end)
+
+    inner =
+      Enum.flat_map(entries, fn
+        {:node, node} -> [{:step, node, depth + 1}]
+        {:group, child} -> group_rows(graph, child, depth + 1)
+      end)
+
+    [{:group, container, depth} | inner]
+  end
+
+  attr(:row, :any, required: true)
+  attr(:overlay, :map, required: true)
+  attr(:chosen, :string, default: nil)
+  attr(:myself, :any, required: true)
+
+  defp row(%{row: {:group, container, depth}} = assigns) do
+    assigns = assign(assigns, container: container, depth: depth)
+
+    ~H"""
+    <p
+      class="m-0 truncate px-3 pb-0.5 pt-2 font-['Space_Grotesk'] text-[10px] font-bold uppercase tracking-[0.08em] text-[#7e7c86]"
+      style={"padding-left:#{12 + @depth * 12}px"}
+      data-testid="run-panel-group"
+      data-group={@container.id}
+    >
+      {@container.label}
+    </p>
+    """
+  end
+
+  defp row(%{row: {:step, node, depth}} = assigns) do
+    state = Map.get(assigns.overlay[:steps] || %{}, node.id, :not_reached)
+    ran = Map.get(assigns.overlay[:ran] || %{}, node.id)
+
+    assigns =
+      assign(assigns,
+        node: node,
+        depth: depth,
+        dot: Nodes.dot_of(state),
+        time: ran && ran.time,
+        chosen?: node.id == assigns.chosen
+      )
+
+    ~H"""
+    <button
+      type="button"
+      id={"automation-run-panel-step-#{@node.id}"}
+      phx-click="choose"
+      phx-value-id={@node.id}
+      phx-target={@myself}
+      data-testid="run-panel-step"
+      data-step={@node.id}
+      data-state={@dot.state}
+      aria-current={@chosen? && "true"}
+      style={"padding-left:#{12 + @depth * 12}px"}
+      class={[
+        "flex w-full items-center gap-2 py-1.5 pr-3 text-left text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-[#8b86ff]",
+        (@chosen? && "bg-[#262430] text-white") || "text-[#c9c7d1] hover:bg-[#1f1d24]"
+      ]}
+    >
+      <span class={["size-2 flex-none rounded-full", @dot.class]} />
+      <span class="min-w-0 flex-1 truncate">{@node.label}</span>
+      <span
+        :if={@time}
+        class="flex-none font-['JetBrains_Mono',monospace] text-[10.5px] text-[#8b8995]"
+      >
+        {@time}
+      </span>
+    </button>
+    """
+  end
+
+  attr(:node, :any, default: nil)
+  attr(:tab, :string, required: true)
+  attr(:myself, :any, required: true)
+
+  defp step_head(assigns) do
+    ~H"""
+    <div class="flex flex-none items-center gap-3 border-b border-[#262429] px-4 py-2">
+      <span class="min-w-0 flex-1 truncate font-['Space_Grotesk'] text-[11px] font-bold text-[#8ee0b8]">
+        {(@node && @node.label) || gettext("Nothing chosen")}
+      </span>
+      <div :if={@node} class="flex rounded-[9px] bg-[#221f27] p-[3px]" role="tablist">
+        <button
+          :for={{key, label} <- tabs()}
+          type="button"
+          role="tab"
+          id={"automation-run-panel-tab-#{key}"}
+          aria-selected={to_string(@tab == key)}
+          phx-click="tab"
+          phx-value-tab={key}
+          phx-target={@myself}
+          class={[
+            "h-[24px] rounded-[7px] px-[11px] font-['Space_Grotesk'] text-[11px] font-bold",
+            (@tab == key && "bg-[#312d3d] text-white") || "text-[#8b8995] hover:text-white"
+          ]}
+        >
+          {label}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  defp tabs do
+    [
+      {"settings", gettext("Settings")},
+      {"input", gettext("Input")},
+      {"output", gettext("Output")},
+      {"log", gettext("Log")}
+    ]
+  end
+
+  attr(:id, :string, required: true)
+  attr(:tab, :string, required: true)
+  attr(:node, :any, required: true)
+  attr(:details, :any, default: nil)
+  attr(:ran, :map, default: nil)
+  attr(:writable?, :boolean, default: false)
+  attr(:findings, :list, default: [])
+  attr(:said, :string, default: nil)
+  attr(:round, :integer, default: 0)
+  attr(:myself, :any, required: true)
+
+  defp tab_body(%{tab: "settings"} = assigns) do
+    ~H"""
+    <div
+      class="flex min-h-0 flex-1 flex-col"
+      data-testid="run-panel-settings"
+      data-writable={to_string(@writable?)}
+    >
+      <p
+        :if={not @writable?}
+        class="m-0 flex-none border-b border-[#262429] px-4 py-1.5 text-[10.5px] font-medium text-[#a3a1ad]"
+      >
+        {gettext("Read only on this page.")}
+      </p>
+      <KindCode.box
+        id={"#{@id}-settings-#{@node.id}"}
+        text={Code.settings_code(@node)}
+        language="json"
+        submit={@writable? && "settings_apply"}
+        target={@myself}
+        fields={%{"step" => @node.id}}
+        findings={@findings}
+        said={@said}
+        round={@round}
+        label={gettext("The step's settings")}
+      />
+    </div>
+    """
+  end
+
+  defp tab_body(%{ran: nil} = assigns) do
+    ~H"""
+    <p
+      class="m-0 px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]"
+      data-testid="run-panel-not-reached"
+    >
+      {gettext("This run did not reach this step.")}
+    </p>
+    """
+  end
+
+  defp tab_body(assigns) do
+    ~H"""
+    <div class="flex min-h-0 flex-1 flex-col" data-testid={"run-panel-#{@tab}"}>
+      <.async_result :let={details} assign={@details}>
+        <:loading>
+          <div
+            class="flex flex-1 flex-col gap-2 px-4 py-3"
+            aria-busy="true"
+            aria-label={gettext("Loading")}
+            data-testid="run-panel-loading"
+          >
+            <span
+              :for={width <- ~w(w-[62%] w-[48%] w-[74%] w-[40%] w-[56%])}
+              class={["h-[12px] animate-pulse rounded-[4px] bg-[#262429]", width]}
+            />
+          </div>
+        </:loading>
+        <:failed :let={_reason}>
+          <p role="alert" class="m-0 px-4 py-6 text-center text-[12px] font-semibold text-[#f0a3b4]">
+            {gettext("This part could not be read.")}
+          </p>
+        </:failed>
+        <.detail id={@id} tab={@tab} details={details} />
+      </.async_result>
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:tab, :string, required: true)
+  attr(:details, :map, required: true)
+
+  defp detail(%{tab: "log"} = assigns) do
+    ~H"""
+    <ol class="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-3 py-2">
+      <li :if={@details.log == []} class="px-1 py-2 text-[12px] font-medium text-[#a3a1ad]">
+        {gettext("No lines yet.")}
+      </li>
+      <li
+        :for={line <- @details.log}
+        class="flex items-start gap-2.5 rounded-[7px] px-1 py-1 text-[11.5px] text-[#e9e7f5]"
+        data-testid="run-panel-log-line"
+      >
+        <span class="font-['JetBrains_Mono',monospace] text-[10.5px] text-[#8b8995]">
+          {Calendar.strftime(line.at, "%H:%M:%S")}
+        </span>
+        <span class={["mt-1.5 size-1.5 flex-none rounded-full", RunParts.dot(line.kind)]} />
+        <span class="min-w-0 flex-1 font-medium">{line.message}</span>
+      </li>
+    </ol>
+    """
+  end
+
+  defp detail(assigns) do
+    text = Map.fetch!(assigns.details, String.to_existing_atom(assigns.tab))
+    assigns = assign(assigns, :text, text)
+
+    ~H"""
+    <p :if={is_nil(@text)} class="m-0 px-4 py-6 text-center text-[12px] font-medium text-[#a3a1ad]">
+      {(@tab == "input" && gettext("It has not received anything yet.")) || gettext("Nothing yet.")}
+    </p>
+    <KindCode.box
+      :if={@text}
+      id={"#{@id}-#{@tab}"}
+      text={@text}
+      language="json"
+      label={
+        (@tab == "input" && gettext("What the step received")) || gettext("What the step handed on")
+      }
+    />
+    """
+  end
 end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do

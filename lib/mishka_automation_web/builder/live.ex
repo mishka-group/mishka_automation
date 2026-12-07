@@ -11,10 +11,13 @@ defmodule MishkaAutomationWeb.Builder.Live do
   The builder follows the topics `topics/1` names, the runs of the workflow's site as
   `MishkaAutomation.Run` broadcasts them, and hands each message to `overlay/3`
   (`MishkaCmsCore.Builder.Kind.Document`, through `MishkaAutomationWeb.Builder.Document`): a run of
-  this workflow that moved is read again with its step runs (two reads), and the overlay is
-  `%{run: %{id, state, step, step_name}, steps: %{step_id => state}}`, the run's own start's
-  trigger (its `start_key`) done once it started. A run of another workflow
-  is ignored. The first message, `:opened`, reads the newest run. A run that starts or ends
+  this workflow that moved is read again with its step runs (two reads; the step runs without
+  their input and output, which the run panel reads for its chosen step only), and the overlay is
+  `%{run: %{id, state, step, step_name, ...}, steps: %{step_id => state}, ran, held}`, the run's
+  own start's trigger (its `start_key`) done once it started. `ran` is each step's newest step
+  run (`%{id, state, time}`), `held` what a sandbox run kept from doing (`%{effects, people}`,
+  `nil` for a real run). A run of another workflow is ignored. The first message, `:opened`,
+  reads the newest run. A run that starts or ends
   answers `{:ok, overlay, :audit}`, so the Audit's "Never tried in the sandbox" and its runs card follow
   it without a reload.
 
@@ -59,6 +62,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
   @ended [:succeeded, :failed, :cancelled]
+  @step_run_fields [:id, :step_id, :type, :state, :recorded, :run_ms, :inserted_at, :finished_at]
 
   @doc "The run topics of the editor's site: every site's for a master."
   @spec topics(map()) :: [String.t()]
@@ -130,6 +134,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
       StepRun
       |> Ash.Query.filter(run_id == ^run.id)
       |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.Query.select(@step_run_fields)
       |> Ash.read!(actor: actor, tenant: run.site_id)
 
     steps =
@@ -147,16 +152,50 @@ defmodule MishkaAutomationWeb.Builder.Live do
       step_name: step_name(run, actor),
       waits_for: waits_for(run, step_runs),
       error: run.error,
-      seconds: seconds(run)
+      seconds: seconds(run),
+      version_id: run.version_id,
+      started_at: run.inserted_at
     }
 
     Map.merge(overlay, %{
       run: drawn_run,
       steps: steps,
+      ran: ran(step_runs),
+      held: held(run, step_runs),
       line: line(drawn_run),
       link: {gettext("Open the run"), MishkaAutomationWeb.Routes.run_path(run.id)},
       walked: walked(run, steps)
     })
+  end
+
+  # The newest step run of each step: the run panel's time beside the step and the step run whose
+  # details it reads when the step is chosen.
+  defp ran(step_runs) do
+    Map.new(step_runs, fn step_run ->
+      {step_run.step_id,
+       %{
+         id: step_run.id,
+         state: step_run.state,
+         time: MishkaAutomationWeb.Run.Page.took(step_run)
+       }}
+    end)
+  end
+
+  # What a sandbox run kept from doing (`MishkaAutomation.Engine.Sandbox`): the steps it only wrote
+  # down because they change something, and those that would ask a person, which it answered.
+  defp held(%{sandbox: true}, step_runs) do
+    recorded = Enum.filter(step_runs, & &1.recorded)
+    people = Enum.count(recorded, &(kind(&1.type) == :human))
+    %{effects: length(recorded) - people, people: people}
+  end
+
+  defp held(_run, _step_runs), do: nil
+
+  defp kind(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind
+      :error -> nil
+    end
   end
 
   defp seconds(%{finished_at: %DateTime{} = finished, inserted_at: %DateTime{} = started}),
@@ -235,8 +274,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def line(%{step_name: step} = run),
     do: gettext(~s(%{run} · running "%{step}"), run: run_name(run), step: step)
 
-  defp run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run #%{n}", n: n)
-  defp run_name(%{number: n}), do: gettext("Run #%{n}", n: n)
+  @doc ~s(A drawn run's name: "Sandbox run #12" or "Run #12".)
+  @spec run_name(map()) :: String.t()
+  def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run #%{n}", n: n)
+  def run_name(%{number: n}), do: gettext("Run #%{n}", n: n)
 
   # A waiting run waits for a person only when the step it waits at asks one (a step of the
   # `:human` kind); a delay, a retry's pause or a group's join waits for its time.

@@ -38,6 +38,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
   the canvas: a step, a group, a pipe or a trigger as JSON, read back into the smallest ops
   (`rename`, `set_data`, `set_edge`, `place`) that make it so. A trigger node is its own start's
   entry in the draft's `triggers` (its node id is the start's key), whose `key` and `group` stay.
+
+  `settings_code/1` and `from_settings_code/2` do it for one step's settings alone, for the run
+  panel's Settings tab (`MishkaAutomationWeb.Builder.RunLog.Panel`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -473,6 +476,90 @@ defmodule MishkaAutomationWeb.Builder.Code do
          {:ok, _built} <- part_shape(target, data, current, text) do
       ops(target, data, current)
     end
+  end
+
+  @doc """
+  The settings of the step `node` as JSON, for the run panel's Settings tab: a step's own
+  `settings`, a trigger's its start's.
+  """
+  @spec settings_code(Graph.Node.t()) :: String.t()
+  def settings_code(node), do: node |> settings_of() |> json()
+
+  @doc """
+  The ops that make the step `node`'s settings what `text` says, for the run panel's Settings
+  tab, or the findings that stop them. The text is one JSON object, built with the step type's
+  own settings (a trigger's with its start's), as the code drawer and the Setup form's step type
+  check them. The op is the Setup form's (`MishkaAutomation.Builder.Typed.ops/4`): `set_data` of
+  `["settings"]`, of `["trigger", "settings"]` for a trigger; none when nothing changed.
+  """
+  @spec from_settings_code(Graph.Node.t(), String.t()) ::
+          {:ok, [map()]} | {:error, [MishkaCmsCore.Builder.Kind.Document.finding()]}
+  def from_settings_code(node, text) when is_binary(text) do
+    with {:ok, data} <- decode(text),
+         :ok <- settings_shape(node, data, text) do
+      case ordered(data) == ordered(settings_of(node)) do
+        true -> {:ok, []}
+        false -> {:ok, [settings_op(node, data)]}
+      end
+    end
+  end
+
+  defp settings_of(node) do
+    case TriggerPart.trigger?(node) do
+      true -> TriggerPart.of_node(node)["settings"] || %{}
+      false -> (node.data || %{}) |> stringified_keys() |> Map.get("settings") || %{}
+    end
+  end
+
+  defp stringified_keys(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+
+  defp settings_op(node, data) do
+    path = if TriggerPart.trigger?(node), do: ["trigger", "settings"], else: ["settings"]
+    %{"kind" => "set_data", "id" => node.id, "path" => path, "value" => data}
+  end
+
+  defp settings_shape(node, data, text) do
+    case settings_module(node) do
+      {:ok, nil} when data == %{} ->
+        :ok
+
+      {:ok, nil} ->
+        {:error, [finding(gettext("This step takes no settings."), 1)]}
+
+      {:ok, module} ->
+        case module.builder(data) do
+          {:ok, _built} -> :ok
+          {:error, errors} -> {:error, settings_findings(errors, text)}
+        end
+
+      :error ->
+        message =
+          gettext(~s(The step type "%{type}" is not installed.), type: node.type)
+
+        {:error, [finding(message, 1)]}
+    end
+  end
+
+  defp settings_module(node) do
+    case TriggerPart.trigger?(node) do
+      true ->
+        {:ok, node |> TriggerPart.of_node() |> TriggerPart.settings_module()}
+
+      false ->
+        with {:ok, module} <- Plugins.fetch(:step_types, node.type),
+             do: {:ok, Plugins.values(module).settings}
+    end
+  end
+
+  defp settings_findings(errors, text) do
+    errors
+    |> List.wrap()
+    |> DraftChange.listed()
+    |> Enum.map(fn problem ->
+      key = problem["field"] |> to_string() |> String.split(".") |> List.first()
+      finding(problem["message"], line_of(text, key, nil) || 1)
+    end)
+    |> Enum.uniq()
   end
 
   defp present(nil),
