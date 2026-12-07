@@ -122,8 +122,11 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert length(session().past) == past + 1
     assert hd(session().past).label == "Removed the step and its empty group Decide"
 
-    assert render(view) =~
-             "Removed the step and its empty group Decide. Press ⌘Z to bring them back."
+    assert view |> element("#flash-info") |> render() =~
+             "Removed the step and its empty group Decide."
+
+    assert has_element?(view, "#flash-info-undo")
+    refute render(view) =~ "Press ⌘Z"
 
     render_hook(view, "shortcut", %{"key" => "undo"})
     assert shape(session()) == before
@@ -141,6 +144,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     refute MishkaCmsBuilder.Graph.get(session().document, "decide")
     assert session().document.edges == []
     assert render(view) =~ "Removed the step and its empty group Decide"
+    assert has_element?(view, "#flash-info-undo")
 
     render_hook(view, "shortcut", %{"key" => "undo"})
     assert shape(session()) == before

@@ -13,12 +13,13 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   @doc """
   Says `message` as a toast on the builder page (#33's confirmation sentences) and hands `socket`
   back. A rail tab, a window or a form hook runs in the page's process, but its own `put_flash/3`
-  does not reach the page's toasts; `MishkaCmsBuilderWeb.Live.KindHost.flash/2` does.
+  does not reach the page's toasts; `MishkaCmsBuilderWeb.Live.KindHost.flash/3` does. With
+  `undo: true` the toast carries an Undo button for the change it reports, made as one undo step.
   """
-  @spec say(Phoenix.LiveView.Socket.t(), :info | :error, String.t()) ::
+  @spec say(Phoenix.LiveView.Socket.t(), :info | :error, String.t(), keyword()) ::
           Phoenix.LiveView.Socket.t()
-  def say(socket, kind, message) do
-    KindHost.flash(kind, message)
+  def say(socket, kind, message, opts \\ []) do
+    KindHost.flash(kind, message, opts)
     socket
   end
 

@@ -243,7 +243,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
              actor: user,
              params: params
            ) do
-        {:ok, _session} -> Parts.say(socket, :info, removed_words(removal, step))
+        {:ok, _session} -> Parts.say(socket, :info, removed_words(removal, step), undo: true)
         {:error, reason} when is_binary(reason) -> Parts.say(socket, :error, reason)
         {:error, _reason} -> Parts.say(socket, :error, gettext("It stays."))
       end
@@ -252,13 +252,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp removed_words(%{emptied: nil}, step),
-    do:
-      gettext(~s("%{step}" was removed from the draft. Press ⌘Z to bring it back.),
-        step: step.label
-      )
+    do: gettext(~s("%{step}" was removed from the draft.), step: step.label)
 
-  defp removed_words(%{label: label}, _step),
-    do: gettext("%{change}. Press ⌘Z to bring them back.", change: label)
+  defp removed_words(%{label: label}, _step), do: gettext("%{change}.", change: label)
 
   @doc """
   Removes the start the Step tab shows, through the editor's session as one undo step
@@ -280,9 +276,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         Parts.say(
           socket,
           :info,
-          gettext(~s(The start "%{start}" was removed. Press ⌘Z to bring it back.),
+          gettext(~s(The start "%{start}" was removed.),
             start: TriggerPart.start_name(session.document, step)
-          )
+          ),
+          undo: true
         )
 
       {:error, reason} ->
