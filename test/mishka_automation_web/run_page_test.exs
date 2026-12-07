@@ -88,6 +88,29 @@ defmodule MishkaAutomationWeb.RunPageTest do
     MishkaAutomation.get_run!(run.id, ctx.opts)
   end
 
+  test "What each step did marks a loop's round apart from a retry's try", ctx do
+    run = run!(ctx)
+
+    for {visit, attempt} <- [{2, 1}, {2, 2}] do
+      Ash.Seed.seed!(MishkaAutomation.StepRun, %{
+        run_id: run.id,
+        site_id: ctx.site.id,
+        step_id: "b",
+        type: "test.work",
+        state: :succeeded,
+        visit: visit,
+        attempt: attempt,
+        key: "b:#{visit}:#{attempt}",
+        execution_id: "b:#{visit}:#{attempt}"
+      })
+    end
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    assert has_element?(view, "[data-testid=run-step-round]", "round 2")
+    assert has_element?(view, "[data-testid=run-step-try]", "try 2")
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

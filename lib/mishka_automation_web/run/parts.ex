@@ -461,7 +461,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(_kind), do: "bg-[#a8a5a0]"
 
   defp line_meta(%{meta: %{"attempt" => attempt}}) when is_integer(attempt) and attempt > 1,
-    do: gettext("round %{n}", n: attempt)
+    do: gettext("try %{n}", n: attempt)
+
+  defp line_meta(%{meta: %{"visit" => visit}}) when is_integer(visit) and visit > 1,
+    do: gettext("round %{n}", n: visit)
 
   defp line_meta(%{meta: %{"ms" => ms}}) when is_integer(ms), do: Page.ms(ms)
   defp line_meta(%{meta: %{"real" => false}}), do: gettext("recorded, not done")
@@ -712,8 +715,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
               <span class="truncate text-[12.5px] font-bold text-[#17161a]">
                 {name(@names, row.step_id)}
               </span>
-              <Components.chip :if={row.attempt > 1}>
-                {gettext("round %{n}", n: row.attempt)}
+              <Components.chip :if={row.visit > 1} testid="run-step-round">
+                {gettext("round %{n}", n: row.visit)}
+              </Components.chip>
+              <Components.chip :if={row.attempt > 1} testid="run-step-try">
+                {gettext("try %{n}", n: row.attempt)}
               </Components.chip>
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">

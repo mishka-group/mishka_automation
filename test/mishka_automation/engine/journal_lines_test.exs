@@ -129,10 +129,10 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     kinds = ctx |> journal(run) |> Enum.map(&{&1.kind, &1.message})
     assert {"step_retried", retried} = Enum.find(kinds, &(elem(&1, 0) == "step_retried"))
-    assert retried =~ "Round 2"
+    assert retried =~ "Try 2"
 
     assert Enum.any?(kinds, fn {kind, message} ->
-             kind == "step_started" and message =~ "round 2"
+             kind == "step_started" and message =~ "try 2"
            end)
 
     assert {"run_finished", _message} = List.last(kinds)

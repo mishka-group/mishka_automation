@@ -12,9 +12,9 @@ defmodule MishkaAutomation.Engine.Lines do
   | Kind | When | Sentence |
   |---|---|---|
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
-  | `step_started` | a piece is about to run | "{step}: started" ("round {n}" from the second attempt) |
+  | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
   | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", or "answered by the sandbox" for a person's step |
-  | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Round {n} starts in {s} seconds." |
+  | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
   | `wait_opened` | a step asks a person | "A card was sent. The run is parked." |
@@ -81,7 +81,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   def step_started(run, step, step_run) do
     message =
-      gettext("%{step}: round %{round} started", step: name(step), round: step_run.attempt)
+      gettext("%{step}: try %{try} started", step: name(step), try: step_run.attempt)
 
     write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
   end
@@ -114,10 +114,10 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
   def step_retried(run, step, step_run, error, seconds) do
     message =
-      gettext("%{step} failed: %{error}. Round %{round} starts in %{seconds} seconds.",
+      gettext("%{step} failed: %{error}. Try %{try} starts in %{seconds} seconds.",
         step: name(step),
         error: error,
-        round: step_run.attempt + 1,
+        try: step_run.attempt + 1,
         seconds: seconds
       )
 
