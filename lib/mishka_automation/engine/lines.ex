@@ -114,11 +114,13 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
   def step_retried(run, step, step_run, error, seconds) do
     message =
-      gettext("%{step} failed: %{error}. Try %{try} starts in %{seconds} seconds.",
+      ngettext(
+        "%{step} failed: %{error}. Try %{try} starts in %{count} second.",
+        "%{step} failed: %{error}. Try %{try} starts in %{count} seconds.",
+        seconds,
         step: name(step),
         error: error,
-        try: step_run.attempt + 1,
-        seconds: seconds
+        try: step_run.attempt + 1
       )
 
     write(run, "step_retried", message, step_run, at(step_run), once("step_retried", step_run))
