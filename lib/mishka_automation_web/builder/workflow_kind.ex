@@ -35,6 +35,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   down (`direction :down`): Tidy up lays it out in rows, a branch's targets side by side under it
   and a join centred under its branches, and a pipe to a group below leaves its group's foot and
   enters the other's head.
+
+  Its Audit is the builder's own gervaz table and template drawn with Automation's UI adapter
+  (`audit ui_adapter`): a piece of the Audit (`audit_row/1`, `audit_chip/1` …) that
+  `MishkaAutomationWeb.UIAdapter` defines is drawn by it, and the rest keep the builder's look.
   """
   use MishkaCmsCore.Builder.Kind
 
@@ -178,6 +182,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   preview do
     form({:window, MishkaAutomationWeb.Builder.Preview.Window})
     label "Try in the sandbox"
+  end
+
+  audit do
+    ui_adapter(MishkaAutomationWeb.UIAdapter)
   end
 
   @doc "The kind's key: the section of its sessions and the action of its route."
