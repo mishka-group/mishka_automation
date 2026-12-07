@@ -553,9 +553,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     asked =
       gettext("%{prompt} Asked by the step \"%{step}\".", prompt: sentence(prompt), step: step)
 
-    case MishkaAutomationWeb.Decisions.Parts.risk(decision) do
-      nil -> asked
-      risk -> asked <> " " <> risk
+    case MishkaAutomationWeb.Decisions.Parts.risk(decision) || decision["why"] do
+      context when is_binary(context) and context != "" -> asked <> " " <> context
+      _none -> asked
     end
   end
 
