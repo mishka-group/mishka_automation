@@ -587,6 +587,52 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(view, field)
     end
 
+    defp live_group(workflow, id) do
+      id_of = workflow.id
+
+      {:ok, %{document: document}} =
+        EditorSessionState.tokens()
+        |> Enum.map(&DocumentSession.fetch/1)
+        |> Enum.find(&match?({:ok, %{resource_id: ^id_of}}, &1))
+
+      MishkaCmsBuilder.Graph.get(document, id).data
+    end
+
+    test "Done when says what done means, and switching back to in order drops the together rules",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "together"}})
+      |> render_change()
+
+      assert render(view) =~ "When the group counts as done"
+
+      view
+      |> form("#group-setup-each-form", %{
+        "form" => %{
+          "mode" => "together",
+          "join" => "count",
+          "max_parallel" => "60",
+          "time_limit_seconds" => "30"
+        }
+      })
+      |> render_change()
+
+      assert %{"join" => "count", "max_parallel" => 60} = live_group(workflow, "each")["rules"]
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "in_order"}})
+      |> render_change()
+
+      group = live_group(workflow, "each")
+      rules = group["rules"] || %{}
+      assert group["mode"] == "in_order"
+
+      for key <- ~w(join count max_parallel time_limit_seconds),
+          do: refute(Map.has_key?(rules, key))
+    end
+
     test "is chosen on the Group tab, saved, and drawn inside its parent", %{
       conn: conn,
       workflow: workflow

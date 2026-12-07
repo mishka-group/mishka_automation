@@ -106,6 +106,13 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Done when") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When the group counts as done: once every branch has finished, or once a number of them succeeded (1 is any one)."
+              )
+            end
           end
         end
 

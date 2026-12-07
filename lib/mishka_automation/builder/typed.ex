@@ -11,6 +11,11 @@ defmodule MishkaAutomation.Builder.Typed do
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
   and the item in its `defaults`: `token`, `actor`, `workflow_id`, `subject`.
 
+  A group's rules its mode does not use leave the draft with the mode: an in-order group keeps no
+  list, join, count, parallel cap, item cap or time limit, and a together group no list or item
+  cap, so a value the form hides never holds a publish back (the app's ceilings are checked in
+  every mode).
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_builder, :typed]` when a change of such a form was made or
@@ -20,6 +25,11 @@ defmodule MishkaAutomation.Builder.Typed do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
+
+  @unused_rules %{
+    "in_order" => ~w(items join count max_parallel max_items time_limit_seconds),
+    "together" => ~w(items max_items)
+  }
 
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -190,14 +200,23 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def ops(MishkaAutomation.Builder.GroupSetup, id, values, defaults) do
     mode = blank(values["mode"])
+    unused = Map.get(@unused_rules, mode, [])
 
     rules =
-      for key <- ~w(items on_failure join), value = blank(values[key]), do: {[key], value}
+      for key <- ~w(items on_failure join),
+          key not in unused,
+          value = blank(values[key]),
+          do: {[key], value}
 
     numbers =
       for key <- ~w(count max_parallel max_items time_limit_seconds),
+          key not in unused,
           value = number(values[key]),
           do: {[key], value}
+
+    dropped =
+      for key <- unused,
+          do: %{"kind" => "set_data", "id" => id, "path" => ["rules", key], "value" => nil}
 
     retry =
       [
@@ -209,7 +228,7 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["mode"], mode) ++
       Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
-      end) ++ nest(id, values, defaults)
+      end) ++ dropped ++ nest(id, values, defaults)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
