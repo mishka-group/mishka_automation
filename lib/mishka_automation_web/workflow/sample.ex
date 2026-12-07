@@ -444,7 +444,8 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc """
   What a published version changed and how its eval suite did, as the Versions tab's chips: the
-  change chips of its note (`changes`, as `VersionChanges` reads them) and "12 of 12 passed".
+  change chips of its note (`changes`, as `VersionChanges` reads them) and "12 of 12 passed"; the
+  newest (`index` 0) says what the suite's last run says (`suite/2`).
   """
   # TODO: read the eval result each version was published with once eval suites exist
   @spec version_evals(map(), [map()], non_neg_integer()) :: String.t()
@@ -453,11 +454,15 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
       nil ->
         gettext("no AI part")
 
-      %{total: total} ->
-        passed = if index == 2, do: total - 1, else: total
+      %{passed: passed, total: total} ->
+        passed = version_passed(index, passed, total)
         gettext("%{passed} of %{total} passed", passed: passed, total: total)
     end
   end
+
+  defp version_passed(0, passed, _total), do: passed
+  defp version_passed(2, _passed, total), do: total - 1
+  defp version_passed(_index, _passed, total), do: total
 
   @doc """
   What a template's runs usually cost, as the Set up panel says it ("about $0.19 a run"), from

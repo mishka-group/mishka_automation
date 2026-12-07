@@ -49,4 +49,15 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     keys = workflow |> Sample.draft_items([%{kind: :ai}], own) |> Enum.map(& &1.key)
     assert keys == ["budget", "evals", "sandbox", "checks"]
   end
+
+  test "the newest version's evals say what the suite's last run says" do
+    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a", shown_state: :failing}
+    lane = [%{kind: :ai}]
+    %{passed: passed, total: total} = Sample.suite(workflow, lane)
+
+    assert passed < total
+    assert Sample.version_evals(workflow, lane, 0) == "#{passed} of #{total} passed"
+    assert Sample.version_evals(workflow, lane, 1) == "#{total} of #{total} passed"
+    assert Sample.version_evals(workflow, [%{kind: :auto}], 0) == "no AI part"
+  end
 end
