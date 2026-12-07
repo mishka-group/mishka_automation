@@ -7,8 +7,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   The Group tab of the workflow builder's rail (#33, G10), opened when a group is chosen.
 
   The Inspector's head names the group; the tab says how many steps it holds at any depth, and how
-  many groups inside it, with Rename and Remove the group (asked first; a group holding a step or
-  another group is not removed, `MishkaAutomationWeb.Builder.Document.removable/2`). Then how its
+  many groups inside it, with Rename and Remove the group (asked first; for a group holding a step or
+  another group, or a start's trigger, the button is disabled with the reason under it,
+  `MishkaAutomationWeb.Builder.Document.removable/2`). Then how its
   steps run and its rules for the whole group (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
   plugins), what an empty rule takes from the workflow and the app
   (`MishkaAutomation.Workflow.GroupRules.resolve/3`), and the pipes that leave it: each one's
@@ -214,25 +215,33 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           <Parts.small id="group-rename" click={Parts.rename()}>
             {gettext("Rename")}
           </Parts.small>
-          <Parts.small id="group-remove" click="ask_remove" target={@myself} danger>
+          <Parts.small
+            id="group-remove"
+            click="ask_remove"
+            target={@myself}
+            danger
+            disabled={@removable != :ok}
+            aria-describedby={@removable != :ok && "group-remove-refused"}
+          >
             {gettext("Remove the group")}
           </Parts.small>
         </div>
-      </div>
-
-      <div
-        :if={@removing?}
-        data-testid="group-remove-ask"
-        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-(--pb-danger-line) bg-(--pb-danger-soft-6)"
-      >
         <p
           :if={@removable != :ok}
+          id="group-remove-refused"
           data-testid="group-remove-refused"
-          class="text-[12px] font-semibold text-(--pb-warning-6)"
+          class="mt-1.5 mb-0 text-[11px] font-semibold text-(--pb-warning-6)"
         >
           {elem(@removable, 1)}
         </p>
-        <div :if={@removable == :ok}>
+      </div>
+
+      <div
+        :if={@removing? and @removable == :ok}
+        data-testid="group-remove-ask"
+        class="m-3 rounded-[12px] border p-3 [&_p]:m-0 border-(--pb-danger-line) bg-(--pb-danger-soft-6)"
+      >
+        <div>
           <p class="text-[12.5px] font-bold text-(--pb-danger)">
             {gettext(~s(Remove the group "%{name}"?), name: @group.label)}
           </p>
@@ -245,7 +254,6 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
             {gettext("Keep it")}
           </Parts.small>
           <Parts.small
-            :if={@removable == :ok}
             id="group-remove-confirm"
             click="remove"
             target={@myself}

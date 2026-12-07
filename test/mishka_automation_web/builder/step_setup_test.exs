@@ -727,10 +727,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
 
       assert held_line(view) =~ "1 group · 2 steps"
-
-      view |> element("#group-remove") |> render_click()
-
-      assert has_element?(view, "[data-testid=group-remove-refused]", "Move its 2 steps")
+      assert has_element?(view, "#group-remove[disabled][aria-describedby=group-remove-refused]")
+      assert has_element?(view, "#group-remove-refused", "Move its 2 steps")
       refute has_element?(view, "#group-remove-confirm")
     end
 
@@ -743,15 +741,15 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
 
       assert held_line(view) =~ "1 group · 0 steps"
-
-      view |> element("#group-remove") |> render_click()
-
-      assert has_element?(view, "[data-testid=group-remove-refused]", "Take its inner group out")
+      assert has_element?(view, "#group-remove[disabled]")
+      assert has_element?(view, "#group-remove-refused", "Take its inner group out")
       refute has_element?(view, "#group-remove-confirm")
 
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
       assert held_line(view) =~ "0 steps"
       refute held_line(view) =~ "group ·"
+      refute has_element?(view, "#group-remove[disabled]")
+      refute has_element?(view, "#group-remove-refused")
 
       view |> element("#group-remove") |> render_click()
       view |> element("#group-remove-confirm") |> render_click()

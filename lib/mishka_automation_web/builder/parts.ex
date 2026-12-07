@@ -55,9 +55,13 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   attr(:value, :string, default: nil, doc: "sent as `form`")
   attr(:target, :any, default: nil)
   attr(:danger, :boolean, default: false)
+  attr(:rest, :global, include: ~w(disabled))
   slot(:inner_block, required: true)
 
-  @doc "A small button of a rail head: Rename, Move, Remove."
+  @doc """
+  A small button of a rail head: Rename, Move, Remove. Given `disabled`, it is greyed and takes no
+  press; its reason goes under it, named by `aria-describedby`.
+  """
   def small(assigns) do
     ~H"""
     <button
@@ -67,11 +71,12 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       phx-value-form={@value}
       phx-target={@target}
       class={[
-        "h-7 rounded-[8px] border px-2.5 text-[11px] font-bold",
+        "h-7 rounded-[8px] border px-2.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-60",
         (@danger &&
-           "border-(--pb-danger-line) bg-(--pb-float) text-(--pb-danger) hover:bg-(--pb-danger-soft-6)") ||
-          "border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) hover:bg-(--pb-subtle)"
+           "border-(--pb-danger-line) bg-(--pb-float) text-(--pb-danger) enabled:hover:bg-(--pb-danger-soft-6)") ||
+          "border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) enabled:hover:bg-(--pb-subtle)"
       ]}
+      {@rest}
     >
       {render_slot(@inner_block)}
     </button>
