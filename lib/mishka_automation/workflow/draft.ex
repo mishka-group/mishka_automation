@@ -64,10 +64,13 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   ## An empty group
 
-  A group that holds no step is a problem on the pipes that join it, unless a run skips it
+  A group holds a step when one sits in it or in a group inside it, at any depth (`filled/2`). A
+  group that holds none is a problem on the pipes that join it, unless a run skips it
   (`skipped?/2`): one pipe in, at most one out, neither an "If it fails" path nor a loop. The pipe
   coming in then enters where the pipe going out leads (its condition, or the group after it),
   and a run that comes in with no pipe out ends there. A start group may hold no step, as above.
+  An empty group inside another has no pipes: its parent's run goes on past it, as if it were not
+  there.
 
   The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
   person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
@@ -504,7 +507,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp check_pipes(pipes, by_key, steps, start_groups) do
-    filled = steps |> Enum.map(& &1.group) |> MapSet.new()
+    filled = by_key |> Map.values() |> filled(steps)
 
     pipes
     |> Enum.with_index(1)
@@ -840,6 +843,37 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       true ->
         nil
+    end
+  end
+
+  @doc """
+  The keys of the groups that hold a step anywhere inside them: its own, or one of a group inside
+  it, at any depth. A group holding only inner groups that hold no step is empty, as is each of
+  those inner groups. Takes built or stored groups and steps.
+  """
+  @spec filled(list(), list()) :: MapSet.t(String.t())
+  def filled(groups, steps) when is_list(groups) and is_list(steps) do
+    parents =
+      for group <- groups,
+          is_map(group),
+          into: %{},
+          do: {field(group, :key), field(group, :parent)}
+
+    for step <- steps,
+        is_map(step),
+        key <- holders(field(step, :group), parents, MapSet.new()),
+        into: MapSet.new(),
+        do: key
+  end
+
+  def filled(_groups, _steps), do: MapSet.new()
+
+  defp holders(key, _parents, _seen) when key in [nil, ""], do: []
+
+  defp holders(key, parents, seen) do
+    case MapSet.member?(seen, key) do
+      true -> []
+      false -> [key | holders(parents[key], parents, MapSet.put(seen, key))]
     end
   end
 
@@ -1360,9 +1394,10 @@ defmodule MishkaAutomation.Workflow.Draft do
     steps = Enum.filter(draft.steps, &(&1.group == group.key))
 
     inner =
-      children
-      |> Map.get(group.key, [])
-      |> Enum.map(&{&1.place || length(steps), compiled_group(&1, draft, children, rules)})
+      for child <- Map.get(children, group.key, []),
+          part = compiled_group(child, draft, children, rules),
+          part.entry != nil,
+          do: {child.place || length(steps), part}
 
     members = place(steps, inner)
 

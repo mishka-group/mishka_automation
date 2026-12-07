@@ -298,6 +298,52 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:ok, %Definition{}} = Draft.definition(two)
     end
 
+    test "a group holding only an inner group with a step is filled: the pipe enters that step" do
+      groups = [group("write"), group("outer"), Map.put(group("inner"), "parent", "outer")]
+
+      inner =
+        draft(groups, [http("send", "write"), http("deep", "inner")], [
+          %{"from" => "write", "to" => "outer"}
+        ])
+
+      assert MapSet.new(["write", "outer", "inner"]) == Draft.filled(groups, inner["steps"])
+      assert {"send", "deep", "ok"} in paths(compiled(inner))
+      assert {:ok, %Definition{}} = Draft.definition(inner)
+    end
+
+    test "a group holding only an empty inner group is empty, and follows the empty-group rule" do
+      groups = [
+        group("write"),
+        group("outer"),
+        Map.put(group("hollow"), "parent", "outer"),
+        group("later"),
+        group("other")
+      ]
+
+      steps = [http("send", "write"), http("file", "later"), http("tell", "other")]
+
+      through = [
+        %{"from" => "write", "to" => "outer"},
+        %{"from" => "outer", "to" => "later"},
+        %{"from" => "later", "to" => "other"}
+      ]
+
+      refute MapSet.member?(Draft.filled(groups, steps), "outer")
+      attrs = compiled(draft(groups, steps, through))
+      refute Enum.any?(attrs["steps"], &(&1["group"] in ["outer", "hollow"]))
+      assert {"send", "file", "ok"} in paths(attrs)
+      assert {:ok, %Definition{}} = Draft.definition(draft(groups, steps, through))
+
+      split = [
+        %{"from" => "write", "to" => "outer"},
+        %{"from" => "outer", "to" => "later"},
+        %{"from" => "outer", "to" => "other"}
+      ]
+
+      assert {:error, errors} = Draft.definition(draft(groups, steps, split))
+      assert empty_error?(errors, "outer")
+    end
+
     test "where pipes split or join, or an If it fails pipe or a loop touches it, is an error" do
       shapes = [
         split: [

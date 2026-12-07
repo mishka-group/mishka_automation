@@ -24,8 +24,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps, nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group" (never a start's) |
-  | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`) | warning | Groups and pipes | "Remove the group" |
+  | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group" (never a start's) |
+  | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -70,7 +70,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(document, ctx) do
     draft = Document.to_draft(document)
-    empty = empty_groups(document, draft["pipes"])
+    filled = Draft.filled(draft["groups"], draft["steps"])
+    empty = empty_groups(document, draft["pipes"], filled)
     flagged = MapSet.new(empty, & &1.container)
 
     found =
@@ -85,7 +86,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     own =
       unasked(found, to_do) ++
         empty ++
-        to_do ++ outside_unasked(document) ++ ways_out(document, found) ++ sandbox(ctx)
+        to_do ++
+        outside_unasked(document) ++ ways_out(document, found, filled) ++ sandbox(ctx)
 
     checklist(own) ++ own
   end
@@ -405,16 +407,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp empty_groups(document, pipes) do
+  defp empty_groups(document, pipes, filled) do
     starts = start_groups(document)
 
     for container <- document.containers,
         id = field(container, :id),
-        empty?(document, id) do
+        empty?(document, id, filled) do
       start? = MapSet.member?(starts, id)
 
       start?
-      |> empty_group(Draft.skipped?(id, pipes))
+      |> empty_group(inner?(container) or Draft.skipped?(id, pipes))
       |> Map.merge(%{
         rule: "empty_group",
         group: groups_group(),
@@ -430,9 +432,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       level: :warning,
       message: gettext("Empty group: skipped when it runs"),
       detail:
-        gettext(
-          "It holds no step, so a run goes straight on along its pipe. Its rules do nothing."
-        )
+        gettext("It holds no step, so a run goes straight on past it. Its rules do nothing.")
     }
 
   defp empty_group(_start?, _skipped?),
@@ -445,10 +445,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp remove_group_fix(true), do: []
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
 
-  defp empty?(document, id) do
-    not Enum.any?(document.nodes, &(field(&1, :container) == id)) and
-      not Enum.any?(document.containers, &(field(&1, :parent) == id))
+  # No step anywhere inside it (`Draft.filled/2`), nor a trigger of its own.
+  defp empty?(document, id, filled) do
+    not MapSet.member?(filled, id) and
+      not Enum.any?(document.nodes, &(field(&1, :container) == id))
   end
+
+  defp inner?(container), do: field(container, :parent) not in [nil, ""]
 
   defp outside_unasked(document) do
     steps = Enum.reject(document.nodes, &trigger?/1)
@@ -478,7 +481,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # A top-level group no pipe leaves, in a workflow of more than one group: a run ends there. An
   # empty or otherwise flagged group is already a finding of its own.
-  defp ways_out(document, found) do
+  defp ways_out(document, found, filled) do
     tops = Enum.filter(document.containers, &(field(&1, :parent) in [nil, ""]))
     flagged = MapSet.new(found, & &1[:container])
     leaving = MapSet.new(document.edges, &field(&1, :from))
@@ -488,7 +491,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         id = field(container, :id),
         not MapSet.member?(leaving, id),
         not MapSet.member?(flagged, id),
-        not empty?(document, id) do
+        not empty?(document, id, filled) do
       %{
         rule: "no_way_out",
         level: :note,

@@ -171,6 +171,72 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{level: :note}] = ruled(found, "ready_groups")
   end
 
+  test "a group holding only an empty inner group is empty: both are skipped, or the outer is an error where pipes split",
+       ctx do
+    groups =
+      @draft["groups"] ++
+        [
+          %{"key" => "hollow", "name" => "Hollow", "parent" => "decide", "x" => 0, "y" => 0},
+          %{"key" => "later", "name" => "Later", "x" => 800, "y" => 40},
+          %{"key" => "other", "name" => "Other", "x" => 800, "y" => 400}
+        ]
+
+    set = %{"url" => "https://example.com"}
+
+    steps = [
+      hd(@draft["steps"]),
+      Map.put(unset("file", "later"), "settings", set),
+      Map.put(unset("tell", "other"), "settings", set)
+    ]
+
+    through = [
+      %{"from" => "collect", "to" => "decide"},
+      %{"from" => "decide", "to" => "later"},
+      %{"from" => "later", "to" => "other"}
+    ]
+
+    found = steps |> with_steps(groups, through) |> document() |> Audit.findings(ctx(ctx))
+
+    assert [
+             %{container: "decide", level: :warning},
+             %{container: "hollow", level: :warning}
+           ] = found |> ruled("empty_group") |> Enum.sort_by(& &1.container)
+
+    assert [%{level: :ok}] = ruled(found, "ready_groups")
+
+    split = [
+      %{"from" => "collect", "to" => "decide"},
+      %{"from" => "decide", "to" => "later"},
+      %{"from" => "decide", "to" => "other"}
+    ]
+
+    found = steps |> with_steps(groups, split) |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{level: :error}] =
+             Enum.filter(ruled(found, "empty_group"), &(&1.container == "decide"))
+
+    assert [%{level: :warning}] =
+             Enum.filter(ruled(found, "empty_group"), &(&1.container == "hollow"))
+  end
+
+  test "a group holding a step only through an inner group is not empty", ctx do
+    groups =
+      @draft["groups"] ++
+        [%{"key" => "deep", "name" => "Deep", "parent" => "decide", "x" => 0, "y" => 0}]
+
+    steps = [
+      hd(@draft["steps"]),
+      Map.put(asking("ask", "deep"), "settings", %{
+        "prompt" => "Go?",
+        "answered_by" => ["role:publisher"]
+      })
+    ]
+
+    found = steps |> with_steps(groups) |> document() |> Audit.findings(ctx(ctx))
+
+    assert ruled(found, "empty_group") == []
+  end
+
   test "a finding's sentence leaves the part's name to the row that shows it", ctx do
     groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
     fetch = Map.put(unset("one", "collect"), "name", "Fetch it")

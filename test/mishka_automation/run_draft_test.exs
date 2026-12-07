@@ -132,6 +132,40 @@ defmodule MishkaAutomation.RunDraftTest do
       assert %{state: :active, live_version_id: "" <> _version} = published
     end
 
+    test "a group holding only an inner group with a step runs that step, and publishes", ctx do
+      draft = %{
+        "meta" => %{"name" => "Nested"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{"key" => "before", "name" => "Before"},
+          %{"key" => "outer", "name" => "Outer"},
+          %{"key" => "inner", "name" => "Inner", "parent" => "outer"}
+        ],
+        "steps" => [
+          %{"id" => "one", "group" => "before", "type" => "test.work", "name" => "One"},
+          %{"id" => "deep", "group" => "inner", "type" => "test.work", "name" => "Deep"}
+        ],
+        "pipes" => [%{"from" => "before", "to" => "outer"}]
+      }
+
+      workflow =
+        create_workflow!(%{name: "Nested", project_id: ctx.project.id, draft: draft}, ctx.opts)
+
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, draft: true}, ctx.opts)
+      drain(scheduled: true)
+
+      ran =
+        MishkaAutomation.list_step_runs!(ctx.opts)
+        |> Enum.filter(&(&1.run_id == run.id))
+        |> Enum.map(& &1.step_id)
+
+      assert "deep" in ran and "one" in ran
+      assert %{state: :succeeded} = Ash.get!(Run, run.id, ctx.opts)
+
+      assert %{state: :active} =
+               MishkaAutomation.publish_workflow!(workflow, %{note: "v1"}, ctx.opts)
+    end
+
     test "where pipes split is refused when it publishes", ctx do
       workflow =
         gap_workflow(ctx, [
