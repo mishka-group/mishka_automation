@@ -441,7 +441,6 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "Content",
       :mina,
       %{
-        level: 1,
         versions: [],
         draft_parts:
           {[

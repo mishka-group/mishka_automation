@@ -165,17 +165,31 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp publish(workflow, %{versions: []}, _master), do: workflow
 
-  defp publish(workflow, %{versions: [first | changes]} = spec, master) do
-    {:ok, live} = Scope.update(workflow, :publish, %{note: first}, master)
+  # Each version but the live one carries its number in its description, so no two versions are
+  # the same draft; the live one is the sample's own draft.
+  defp publish(workflow, %{versions: notes} = spec, master) do
+    count = length(notes)
 
-    changes
-    |> Enum.with_index(2)
-    |> Enum.reduce(live, fn {note, number}, live ->
-      draft = put_in(spec.draft, ["meta", "description"], "#{spec.description} (v#{number})")
-      {:ok, saved} = Scope.update(live, :save_draft, %{draft: draft}, master)
+    notes
+    |> Enum.with_index(1)
+    |> Enum.reduce(workflow, fn {note, number}, workflow ->
+      saved = save(workflow, spec, number, count, master)
       {:ok, published} = Scope.update(saved, :publish, %{note: note}, master)
       published
     end)
+  end
+
+  defp save(workflow, _spec, 1, 1, _master), do: workflow
+
+  defp save(workflow, spec, count, count, master) do
+    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: spec.draft}, master)
+    saved
+  end
+
+  defp save(workflow, spec, number, _count, master) do
+    draft = put_in(spec.draft, ["meta", "description"], "#{spec.description} (v#{number})")
+    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: draft}, master)
+    saved
   end
 
   defp act({:run, input}, workflow, who), do: act({:run, input, []}, workflow, who)

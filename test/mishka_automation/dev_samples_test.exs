@@ -112,6 +112,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
     assert length(versions) == 5
+    live = Enum.max_by(versions, & &1.number)
+    refute live.definition["meta"]["description"] =~ "(v"
     assert Enum.all?(versions, &(DateTime.compare(&1.published_at, oldest.inserted_at) == :lt))
   end
 end
