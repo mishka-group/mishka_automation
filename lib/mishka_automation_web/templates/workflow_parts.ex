@@ -281,6 +281,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp person(id, %{id: id}, _person), do: gettext("you")
   defp person(_id, _viewer, person), do: person_name(person)
 
+  @doc """
+  Who published `version`: its `published_by_text` when loaded (a master's included,
+  `MishkaAutomation.People`), else the name of the loaded `published_by`, or "someone".
+  """
+  @spec published_by_name(map()) :: String.t()
+  def published_by_name(%{published_by_text: text}) when is_binary(text), do: text
+  def published_by_name(version), do: person_name(Map.get(version, :published_by))
+
   @doc ~s[A person's name as the row can read it (`MishkaAutomation.People.display/1`), or "someone" when it may not.]
   @spec person_name(map() | nil) :: String.t()
   def person_name(%{email: email}) when not is_nil(email),

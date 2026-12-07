@@ -86,6 +86,38 @@ defmodule MishkaAutomation.PeopleTest do
     assert texts.(ctx.master) == [People.display(ctx.master.email)]
   end
 
+  test "the version the master published names them as the reader may see them", ctx do
+    texts = fn actor ->
+      MishkaAutomation.Version
+      |> Ash.Query.for_read(:for_workflow, %{workflow_id: ctx.workflow.id},
+        actor: actor,
+        tenant: ctx.site.id
+      )
+      |> Ash.Query.load(:published_by_text)
+      |> Ash.read!()
+      |> Enum.map(& &1.published_by_text)
+    end
+
+    assert texts.(ctx.admin) == ["a master"]
+    assert texts.(AdminSite.acting(ctx.master, ctx.site.id)) == [People.display(ctx.master.email)]
+  end
+
+  test "people read by id name a master as the reader may see them", ctx do
+    names = fn actor ->
+      [ctx.master.id, ctx.admin.id, nil, ctx.master.id]
+      |> People.by_id(actor)
+      |> Map.new(fn {id, %{name: name}} -> {id, name} end)
+    end
+
+    assert names.(ctx.admin) == %{
+             ctx.master.id => "a master",
+             ctx.admin.id => People.display(ctx.admin.email)
+           }
+
+    assert names.(ctx.master)[ctx.master.id] == People.display(ctx.master.email)
+    assert People.by_id([nil], ctx.admin) == %{}
+  end
+
   test "another master looking at the site reads the master's name", ctx do
     other = ctx.site.id |> then(&AdminSite.acting(create_user_with_permissions!(["*"]), &1))
     name = People.display(ctx.master.email)

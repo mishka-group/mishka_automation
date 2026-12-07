@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
-    |> with_people()
+    |> with_people(opts[:actor])
   end
 
   defp count(action, opts) do
@@ -164,23 +164,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
-        |> with_people()
+        |> with_people(opts[:actor])
         |> List.first()
       end)
   end
 
-  # The people a card names on the page (who it was given to, who answered), read in one query
-  # with no actor: the card's reader may answer it, and only their email is shown.
-  defp with_people([]), do: []
+  # The people a card names on the page (who it was given to, who answered), by name, in one
+  # query (`MishkaAutomation.People.by_id/2`): the card's reader may answer it, and a master is
+  # named as the reader may see them.
+  defp with_people([], _actor), do: []
 
-  defp with_people(cards) do
-    ids = cards |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id]) |> Enum.reject(&is_nil/1)
-
+  defp with_people(cards, actor) do
     people =
-      MishkaCmsCore.Accounts.User
-      |> Ash.Query.filter(id in ^Enum.uniq(ids))
-      |> Ash.read!(authorize?: false, tenant: nil)
-      |> Map.new(&{&1.id, &1})
+      cards
+      |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id])
+      |> MishkaAutomation.People.by_id(actor)
 
     Enum.map(cards, fn card ->
       %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]}
@@ -415,7 +413,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   defp given(socket, id) do
-    case socket.assigns.current_user |> find_card(id) |> List.wrap() |> with_people() do
+    case socket.assigns.current_user
+         |> find_card(id)
+         |> List.wrap()
+         |> with_people(socket.assigns.current_user) do
       [given] ->
         socket
         |> Windows.close(@give)

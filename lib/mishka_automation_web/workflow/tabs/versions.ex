@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
          {:ok, versions} <-
            query
            |> Ash.Query.limit(limit)
-           |> Ash.Query.load([:changes, published_by: [:email]])
+           |> Ash.Query.load([:changes, :published_by_text])
            |> Ash.read(opts) do
       {:ok, %{versions: versions, total: total}}
     end
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             {@version.note || gettext("No note was written.")}
           </div>
           <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-            {WorkflowParts.person_name(@version.published_by)} · {MishkaAutomationWeb.Run.Words.day_at(
+            {WorkflowParts.published_by_name(@version)} · {MishkaAutomationWeb.Run.Words.day_at(
               @version.published_at
             )}
           </div>

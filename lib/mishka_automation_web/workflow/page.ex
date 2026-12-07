@@ -210,7 +210,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def version(workflow, id, actor) do
-    opts = [actor: actor, tenant: workflow.site_id, load: [:changes, published_by: [:email]]]
+    opts = [actor: actor, tenant: workflow.site_id, load: [:changes, :published_by_text]]
 
     case MishkaAutomation.get_version(id, opts) do
       {:ok, %{workflow_id: workflow_id} = version} when workflow_id == workflow.id ->

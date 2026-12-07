@@ -108,6 +108,38 @@ defmodule MishkaAutomation.People do
     end
   end
 
+  @doc """
+  The people `ids` name (nils and repeats left out), by id, each as `%{id:, name:}`: one query
+  with no tenant and no actor, for a page whose reader may not read the accounts themselves (a
+  card's answerer). Each is named as `names/3` names them for `actor`: a site's person by name, a
+  master by name for the reader themselves or a master holding the user area, else "a master".
+  """
+  @spec by_id([String.t() | nil], map() | nil) :: %{
+          String.t() => %{id: String.t(), name: String.t()}
+        }
+  def by_id(ids, actor) do
+    case ids |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [] ->
+        %{}
+
+      ids ->
+        User
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.Query.select([:id, :email, :site_id])
+        |> Ash.read!(authorize?: false, tenant: nil)
+        |> Map.new(&{&1.id, %{id: &1.id, name: shown(&1, actor)}})
+    end
+  end
+
+  defp shown(%{site_id: nil, id: id, email: email}, actor) do
+    case actor do
+      %{id: ^id} -> display(email)
+      _other -> if may_read_masters?(actor), do: display(email), else: gettext("a master")
+    end
+  end
+
+  defp shown(%{email: email}, _actor), do: display(email)
+
   @doc "The addresses of the masters among `ids`, by id: one query with no tenant, none for no ids."
   @spec masters([String.t()]) :: %{String.t() => String.t()}
   def masters([]), do: %{}

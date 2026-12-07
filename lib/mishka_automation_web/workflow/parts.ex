@@ -770,7 +770,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   defp version_sub(%{version: %{} = version}),
     do:
-      "#{MishkaAutomationWeb.Templates.WorkflowParts.person_name(version.published_by)} · #{MishkaAutomationWeb.Templates.WorkflowParts.ago(version.published_at)}"
+      "#{MishkaAutomationWeb.Templates.WorkflowParts.published_by_name(version)} · #{MishkaAutomationWeb.Templates.WorkflowParts.ago(version.published_at)}"
 
   defp version_sub(_open), do: nil
 

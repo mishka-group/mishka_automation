@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         {@record.note}
       </span>
       <span class="text-[11px] font-medium text-(--pb-text-hint)">
-        {WorkflowParts.person_name(@record.published_by)} · {WorkflowParts.ago(@record.published_at)}
+        {WorkflowParts.published_by_name(@record)} · {WorkflowParts.ago(@record.published_at)}
       </span>
     </span>
     """

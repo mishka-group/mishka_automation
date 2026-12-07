@@ -119,9 +119,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     |> Enum.join(" · ")
   end
 
-  @doc "The words of a user: their email."
+  @doc ~s(The words of a person: the name `MishkaAutomation.People.by_id/2` gave them, or "someone".)
   @spec person(map() | nil) :: String.t()
-  def person(%{email: email}) when not is_nil(email), do: to_string(email)
+  def person(%{name: name}) when is_binary(name), do: name
+  def person(%{email: email}) when not is_nil(email), do: MishkaAutomation.People.display(email)
   def person(_none), do: gettext("someone")
 
   @doc "A duration in words: 6 min, 2 h, 3 d."

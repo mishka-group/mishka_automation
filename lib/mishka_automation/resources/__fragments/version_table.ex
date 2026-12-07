@@ -65,14 +65,14 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
         end
 
         preload do
-          always [:live?, :published_by]
+          always [:live?, :published_by_text]
         end
       end
 
       columns do
         column :number do
           static true
-          requires [:id, :number, :note, :published_at, :published_by, :live?]
+          requires [:id, :number, :note, :published_at, :published_by_text, :live?]
           label fn -> dgettext("mishka_gervaz", "Version") end
           render &VersionsTab.version_cell/1
 
