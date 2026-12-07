@@ -574,6 +574,19 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       Enum.find(saved.draft["groups"], &(&1["key"] == key))
     end
 
+    test "the time limit is asked only of a group that runs at the same time or for each item",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      field = "#group-setup-each-form input[name='form[time_limit_seconds]']"
+      refute has_element?(view, field)
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "together"}})
+      |> render_change()
+
+      assert has_element?(view, field)
+    end
+
     test "is chosen on the Group tab, saved, and drawn inside its parent", %{
       conn: conn,
       workflow: workflow

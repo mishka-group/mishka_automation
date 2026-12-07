@@ -149,6 +149,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :time_limit_seconds, :number do
+          visible fn state -> FormState.value(state, :mode, "in_order") != "in_order" end
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Time limit") end
 
