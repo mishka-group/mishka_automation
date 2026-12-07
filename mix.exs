@@ -163,16 +163,16 @@ defmodule MishkaAutomation.MixProject do
       {:lazy_html, "~> 0.1", only: :test},
       # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin
       # LiveView base and the extension provision.
-      mishka_dep(:mishka_cms_core, "~> 0.0.7"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.8"),
       # Every link, page and setup step is a plugin on one of its events.
       mishka_dep(:mishka_installer, "~> 0.1.18"),
       # Every admin table and form.
-      mishka_dep(:mishka_gervaz, "~> 0.0.13"),
+      mishka_dep(:mishka_gervaz, "~> 0.0.14"),
       # The slug of a project, for its address.
-      mishka_dep(:mishka_slug, "~> 0.0.3"),
+      mishka_dep(:mishka_slug, "~> 0.0.4"),
       # The workflow builder is a kind of its editor (`MishkaAutomationWeb.Builder.WorkflowKind`).
       # Optional: a host without the builder has no workflow builder, and nothing else changes.
-      mishka_dep(:mishka_cms_builder, "~> 0.0.2", optional: true),
+      mishka_dep(:mishka_cms_builder, "~> 0.0.3", optional: true),
       {:igniter, "~> 0.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
