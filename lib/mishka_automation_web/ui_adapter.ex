@@ -425,14 +425,14 @@ defmodule MishkaAutomationWeb.UIAdapter do
         <.icon :if={@action_icon} name={@action_icon} class="size-4" />
         {@action_label}
       </button>
-      <a
+      <.link
         :if={is_nil(@action_click) && @action_path && @action_label}
-        href={@action_path}
+        navigate={@action_path}
         class="mt-1 inline-flex items-center gap-2 rounded-xl bg-[linear-gradient(140deg,#6d69e6,#4f4bcc)] px-[15px] py-[9px] text-[12.5px] font-bold text-white transition-opacity hover:opacity-95"
       >
         <.icon :if={@action_icon} name={@action_icon} class="size-4" />
         {@action_label}
-      </a>
+      </.link>
     </div>
     """
   end

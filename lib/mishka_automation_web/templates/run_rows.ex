@@ -248,8 +248,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       ]}
       style={"grid-template-columns: #{@grid}"}
     >
-      <a
-        href={@path}
+      <.link
+        navigate={@path}
         class={[
           "text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
           Components.mono_font()
@@ -257,7 +257,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         data-testid="run-number"
       >
         {Words.number(@record)}
-      </a>
+      </.link>
       <span class="min-w-0">
         <span class="block truncate text-[13px] font-bold text-[#17161a]" data-testid="run-workflow">
           {@workflow && @workflow.name}

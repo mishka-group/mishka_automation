@@ -162,9 +162,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
       |> assign(:sub, sub)
 
     ~H"""
-    <a
+    <.link
       id={@id}
-      href={"/admin/dashboard/automation/workflows/#{@record.id}"}
+      navigate={"/admin/dashboard/automation/workflows/#{@record.id}"}
       data-testid="board-card"
       data-state={@record.shown_state}
       class={[
@@ -180,7 +180,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
       <span class={["mt-[5px] block truncate text-[10.5px] font-semibold", Parts.line_class(@record)]}>
         {Parts.latest_line(@record, @state.current_user)}
       </span>
-    </a>
+    </.link>
     """
   end
 end

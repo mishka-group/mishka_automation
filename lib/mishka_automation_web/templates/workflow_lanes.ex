@@ -282,13 +282,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           {initials(@owner)}
         </span>
         <span class="min-w-0">
-          <a
-            href={@path}
+          <.link
+            navigate={@path}
             class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
             data-testid="workflow-name"
           >
             {@record.name}
-          </a>
+          </.link>
           <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
             <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
               {@record.project && @record.project.name}
@@ -304,13 +304,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </span>
       </span>
 
-      <a
-        href={@path <> "?tab=trust"}
+      <.link
+        navigate={@path <> "?tab=trust"}
         title={gettext("Open its level and evidence")}
         class="relative z-[1] text-inherit no-underline"
       >
         <Chrome.level level={@record.level} />
-      </a>
+      </.link>
 
       <span>
         <span
@@ -326,8 +326,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </span>
       </span>
 
-      <a
-        href={if @ran?, do: @run_path, else: @path}
+      <.link
+        navigate={if @ran?, do: @run_path, else: @path}
         title={
           if @ran?,
             do: gettext("Open its latest run"),
@@ -343,7 +343,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         ]}>
           {Parts.latest_line(@record, @state.current_user)}
         </span>
-      </a>
+      </.link>
 
       <Chrome.history history={Parts.history(@record)} />
 
