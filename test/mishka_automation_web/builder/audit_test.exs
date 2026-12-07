@@ -336,6 +336,35 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(Audit.findings(lone, ctx(ctx)), "empty_group")
   end
 
+  test "Remove the group takes an empty group with the empty groups inside it, the deepest first",
+       ctx do
+    groups =
+      @draft["groups"] ++
+        [
+          %{"key" => "outer", "name" => "Outer", "x" => 800, "y" => 40},
+          %{"key" => "middle", "name" => "Middle", "parent" => "outer"},
+          %{"key" => "inner", "name" => "Inner", "parent" => "middle"}
+        ]
+
+    doc = @draft["steps"] |> with_steps(groups) |> document()
+
+    assert {:error, refused} = Document.check(%{kind: :remove_container, id: "outer"}, doc, %{})
+    assert refused =~ "inner group"
+
+    assert {:ops, ops, "Fixed: removed 3 empty groups"} =
+             Audit.fix("empty_group", "remove", [{:container, "outer"}], doc, ctx(ctx))
+
+    assert Enum.map(ops, & &1.id) == ~w(inner middle outer)
+
+    left =
+      Enum.reduce(ops, doc, fn op, doc ->
+        assert :ok = Document.check(op, doc, %{})
+        applied(doc, [op])
+      end)
+
+    refute Enum.any?(left.containers, &(&1.id in ~w(outer middle inner)))
+  end
+
   test "a start group holding only the trigger, piped to an approval with no form, is clean",
        ctx do
     approve = %{

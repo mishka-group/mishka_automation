@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group" (never a start's) |
+  | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
@@ -453,6 +453,17 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp inner?(container), do: field(container, :parent) not in [nil, ""]
 
+  # How many groups the group `id` sits inside: an empty group goes after the groups inside it.
+  defp depth(document, id) do
+    case Enum.find(document.containers, &(field(&1, :id) == id)) do
+      nil -> 0
+      container -> parent_depth(document, field(container, :parent))
+    end
+  end
+
+  defp parent_depth(_document, parent) when parent in [nil, ""], do: 0
+  defp parent_depth(document, parent), do: 1 + depth(document, parent)
+
   defp outside_unasked(document) do
     steps = Enum.reject(document.nodes, &trigger?/1)
 
@@ -599,8 +610,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp offers?(found, fix), do: Enum.any?(found[:fixes] || [], &(&1.fix == fix))
 
-  defp fixed("empty_group", "remove", found, _document, _ctx) do
-    ops = Enum.map(found, &%{kind: :remove_container, id: &1.container})
+  defp fixed("empty_group", "remove", found, document, _ctx) do
+    ops =
+      found
+      |> Enum.flat_map(&[&1.container | Document.inner_groups(document, &1.container)])
+      |> Enum.uniq()
+      |> Enum.sort_by(&depth(document, &1), :desc)
+      |> Enum.map(&%{kind: :remove_container, id: &1})
 
     label =
       ngettext(

@@ -642,6 +642,77 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
              )
     end
 
+    defp nested!(workflow, site, steps) do
+      draft = %{
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{"key" => "main", "name" => "Main"},
+          %{"key" => "outer", "name" => "Outer"},
+          %{"key" => "each", "name" => "Each", "parent" => "outer"}
+        ],
+        "steps" => steps,
+        "pipes" => []
+      }
+
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(workflow, draft, authorize?: false, tenant: site.id)
+
+      workflow
+    end
+
+    defp held_line(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=group-rail] > div:first-child > p")
+      |> LazyHTML.text()
+    end
+
+    test "a group holding a group counts the steps inside it, and is not removed", %{
+      conn: conn,
+      workflow: workflow,
+      site: site
+    } do
+      steps =
+        for id <- ~w(one two),
+            do: %{"id" => id, "type" => "delay", "name" => id, "group" => "each"}
+
+      workflow = nested!(workflow, site, steps)
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
+
+      assert held_line(view) =~ "1 group · 2 steps"
+
+      view |> element("#group-remove") |> render_click()
+
+      assert has_element?(view, "[data-testid=group-remove-refused]", "Move its 2 steps")
+      refute has_element?(view, "#group-remove-confirm")
+    end
+
+    test "a group holding only an empty group is not removed, and says why", %{
+      conn: conn,
+      workflow: workflow,
+      site: site
+    } do
+      workflow = nested!(workflow, site, [])
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
+
+      assert held_line(view) =~ "1 group · 0 steps"
+
+      view |> element("#group-remove") |> render_click()
+
+      assert has_element?(view, "[data-testid=group-remove-refused]", "Take its inner group out")
+      refute has_element?(view, "#group-remove-confirm")
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      assert held_line(view) =~ "0 steps"
+      refute held_line(view) =~ "group ·"
+
+      view |> element("#group-remove") |> render_click()
+      view |> element("#group-remove-confirm") |> render_click()
+
+      refute has_element?(view, "#pb-graph-container-each")
+    end
+
     test "a group with a pipe stays out, as the draft's nesting rule says", %{
       conn: conn,
       workflow: workflow
