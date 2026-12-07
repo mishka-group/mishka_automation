@@ -15,6 +15,12 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   needs on that site again and gives the window the new `context`. A site admin has no Site
   field: the workflow is made on their own site.
 
+  Its head says "Built in" for a template of code, which nobody edits, and "Featured" when the
+  site features it. A saved template the person may change has Edit beside the close button,
+  which pushes `"template_rename"` (the card menu's "Rename and describe"). Whoever may feature
+  templates on the site (`MishkaAutomation.TemplateFeature`) gets the Featured toggle, which
+  pushes `"template_feature"` with `featured` to the page.
+
   The page draws it, opens it while the address holds `use=1` and closes it when that goes. Its
   close button, backdrop and Escape push `"use_close"` to the page, and "Set up step by step"
   pushes `"step_by_step"`: both change the address, so a reload or Back opens what it shows. The
@@ -41,13 +47,16 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   attr(:needs, :list, required: true)
   attr(:context, :map, required: true)
   attr(:round, :integer, required: true, doc: "starts the form over when it changes")
+  attr(:featured, :boolean, default: false, doc: "whether the site features it")
+  attr(:may_feature, :boolean, default: false, doc: "whether the person may change that")
 
   def window(assigns) do
     assigns =
       assign(assigns,
         id: @window,
         form_id: "template-use-#{:erlang.phash2(assigns.entry.key)}-#{assigns.round}",
-        missing: missing(assigns.needs, assigns.context[:site_id])
+        missing: missing(assigns.needs, assigns.context[:site_id]),
+        chips: chips(assigns.entry, assigns.featured)
       )
 
     ~H"""
@@ -62,7 +71,34 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           )
         }
         request_close={JS.push("use_close")}
+        chips={@chips}
+        actions_at={:head}
       >
+        <:actions :if={@entry.manage?}>
+          <Components.action_button
+            icon="edit"
+            phx-click="template_rename"
+            phx-value-template={@entry.key}
+            data-testid="template-use-edit"
+          >
+            {gettext("Edit")}
+          </Components.action_button>
+        </:actions>
+        <form
+          :if={@may_feature}
+          id="template-feature-form"
+          phx-change="template_feature"
+          class="mb-3"
+          data-testid="template-feature"
+        >
+          <UIAdapter.toggle_input
+            id="template-feature-toggle"
+            name="featured"
+            label={gettext("Featured")}
+            note={gettext("Everyone on this site sees it featured, first in New workflow.")}
+            checked={@featured}
+          />
+        </form>
         <div :if={@entry.usual_cost} class="mb-3">
           <Parts.usual_cost cost={@entry.usual_cost} />
         </div>
@@ -113,6 +149,12 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
       </UIAdapter.window>
     </div>
     """
+  end
+
+  defp chips(entry, featured) do
+    built_in = if entry.saved?, do: [], else: [{:mute, gettext("Built in")}]
+    featured = if featured, do: [{:warn, gettext("Featured")}], else: []
+    built_in ++ featured
   end
 
   # What is missing is known only on a site: before a master picks one, nothing is said.

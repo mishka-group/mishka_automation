@@ -211,6 +211,31 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     assert :error = Template.fetch(ctx.key, %{actor: ctx.admin, site_id: ctx.workflow.site_id})
   end
 
+  describe "the Use window's head" do
+    test "Edit beside the close button opens Rename and describe for who may change it", ctx do
+      view = open(ctx.maker, "?template=#{ctx.key}&use=1")
+      refute has_element?(view, "[data-testid=template-use-window]", "Built in")
+      view |> element("[data-testid=template-use-edit]") |> render_click()
+      assert has_element?(view, "[data-testid=template-rename-window]", "Home call")
+      render_async(view)
+
+      view
+      |> element("#template-rename-#{ctx.saved.id}-0-form")
+      |> render_submit(%{"form" => %{"name" => "Home call, edited"}})
+
+      assert has_element?(view, "[data-testid=template-use-window]", "Home call, edited")
+
+      mate = open(ctx.mate, "?template=#{ctx.key}&use=1")
+      refute has_element?(mate, "[data-testid=template-use-edit]")
+    end
+
+    test "a template of code says Built in and has no Edit", ctx do
+      view = open(ctx.admin, "?template=watch_site&use=1")
+      assert has_element?(view, "[data-testid=template-use-window]", "Built in")
+      refute has_element?(view, "[data-testid=template-use-edit]")
+    end
+  end
+
   describe "another tab" do
     test "a template removed elsewhere leaves the gallery at once, and Use on it is refused",
          ctx do

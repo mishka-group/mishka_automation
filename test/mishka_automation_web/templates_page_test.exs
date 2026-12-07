@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, Template}
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
            )
 
     view
-    |> element("[data-testid=template-use-window] form")
+    |> element("[data-testid=template-use-window] form[phx-submit=save]")
     |> render_submit(%{
       "form" => %{
         "name" => "Watch the shop",
@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   test "a refused name or answer stays in the Use window with its sentence", ctx do
     {view, _html} = open(ctx, "?template=watch_site&use=1")
-    form = "[data-testid=template-use-window] form"
+    form = "[data-testid=template-use-window] form[phx-submit=save]"
     good = %{"address" => @public, "approver" => "role:publisher"}
 
     view |> element(form) |> render_submit(%{"form" => %{"name" => "  ", "answers" => good}})
@@ -337,7 +337,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       {view, _html} = open(ctx, "?template=#{ctx.key}&use=1")
       assert has_element?(view, "[data-testid=template-use-need]", "Home API is not connected")
 
-      form = "[data-testid=template-use-window] form"
+      form = "[data-testid=template-use-window] form[phx-submit=save]"
 
       view
       |> element(form)
@@ -426,6 +426,32 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-featured-check_addresses]")
   end
 
+  test "the Featured toggle of the Use window features a template on the site, for its admin only",
+       ctx do
+    {view, _html} = open(ctx, "?template=check_addresses&use=1")
+    refute has_element?(view, "[data-testid=template-use-window]", "Featured for everyone")
+
+    view
+    |> element("#template-feature-form")
+    |> render_change(%{"featured" => "true"})
+
+    assert render(view) =~ "is featured for everyone on this site."
+    assert has_element?(view, "#template-feature-toggle[checked]")
+    assert ["check_addresses"] = Map.keys(Template.featured(ctx.site.id, ctx.admin))
+
+    view
+    |> element("#template-feature-form")
+    |> render_change(%{"featured" => "false"})
+
+    refute has_element?(view, "#template-feature-toggle[checked]")
+    assert %{} == Template.featured(ctx.site.id, ctx.admin)
+
+    reader = narrow_conn(ctx.site, ["admin:dashboard:automation:workflow"])
+    {:ok, view, _html} = live(reader, @root <> "?template=check_addresses&use=1")
+    assert has_element?(view, "[data-testid=template-use-window]")
+    refute has_element?(view, "[data-testid=template-feature]")
+  end
+
   describe "a master" do
     setup %{conn: conn} do
       boss =
@@ -466,7 +492,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     test "on All sites, Use asks for the site last, makes the workflow there and opens the builder",
          ctx do
       view = as_master(ctx, "?template=check_addresses&use=1")
-      use_form = "[data-testid=template-use-window] form"
+      use_form = "[data-testid=template-use-window] form[phx-submit=save]"
 
       assert has_element?(view, "[id^=template-use-] [role=combobox][phx-value-filter=site_id]")
       refute render(view) =~ "top bar"
@@ -525,7 +551,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert_patch(view, @root <> "?site=#{ctx.shop.id}&template=check_addresses&use=1")
 
       view
-      |> element("[data-testid=template-use-window] form")
+      |> element("[data-testid=template-use-window] form[phx-submit=save]")
       |> render_submit(%{"form" => %{"name" => "Check the shop"}})
 
       assert [_workflow] = made(ctx, ctx.shop)
@@ -533,12 +559,23 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert {_path, _flash} = assert_redirect(view)
     end
 
+    test "the Featured toggle acts on the site picked, and is not offered before one is", ctx do
+      view = as_master(ctx, "?template=check_addresses&use=1")
+      refute has_element?(view, "[data-testid=template-feature]")
+
+      pick_site(view, "template-use-", ctx.shop)
+      view |> element("#template-feature-form") |> render_change(%{"featured" => "true"})
+
+      assert ["check_addresses"] = Map.keys(Template.featured(ctx.shop.id, ctx.boss))
+      assert %{} == Template.featured(ctx.site.id, ctx.boss)
+    end
+
     test "the site in the address survives a reload", ctx do
       view = as_master(ctx, "?template=check_addresses&use=1&site=#{ctx.shop.id}")
       assert has_element?(view, site_value("template-use-", ctx.shop))
 
       view
-      |> element("[data-testid=template-use-window] form")
+      |> element("[data-testid=template-use-window] form[phx-submit=save]")
       |> render_submit(%{"form" => %{"name" => "Check the shop"}})
 
       assert [_workflow] = made(ctx, ctx.shop)
@@ -583,7 +620,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, _html} = open(ctx, "?template=check_addresses&use=1&site=#{create_site!().id}")
 
     view
-    |> element("[data-testid=template-use-window] form")
+    |> element("[data-testid=template-use-window] form[phx-submit=save]")
     |> render_submit(%{"form" => %{"name" => "Mine", "site_id" => create_site!().id}})
 
     assert [_workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)

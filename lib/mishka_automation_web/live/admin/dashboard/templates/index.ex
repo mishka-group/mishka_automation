@@ -105,6 +105,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         step: 1,
         used: false,
         use_needs: [],
+        use_featured: false,
+        may_feature: false,
         use_answers: %{},
         renaming: nil,
         followed: MapSet.new(),
@@ -144,6 +146,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           use_answers: %{},
           use_needs: Template.needs(entry, context[:site_id], context.actor)
         )
+        |> feature_state()
         |> Windows.open(UseWindow.window())
 
       false ->
@@ -169,12 +172,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
            Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
-        assign(new_socket, :use_needs, needs)
+
+        new_socket
+        |> assign(:use_needs, needs)
+        |> feature_state()
 
       false ->
         new_socket
     end
   end
+
+  # Whether the template of the Use window is featured on its site, and whether the person may
+  # change that there (the policies of `MishkaAutomation.TemplateFeature`).
+  defp feature_state(
+         %{assigns: %{entry: %{key: key}, use_context: %{actor: actor, site_id: site_id}}} =
+           socket
+       )
+       when is_binary(site_id) do
+    assign(socket,
+      use_featured: Map.has_key?(Template.featured(site_id, actor), key),
+      may_feature: MishkaAutomation.can_feature_template?(actor, key, tenant: site_id)
+    )
+  end
+
+  defp feature_state(socket), do: assign(socket, use_featured: false, may_feature: false)
 
   defp site_for(user, picked, entry) do
     case AdminSite.master?(user) do
@@ -309,6 +330,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  def handle_event("template_feature", params, socket) do
+    %{entry: entry, use_context: %{actor: actor, site_id: site_id}} = socket.assigns
+    on? = params["featured"] == "true"
+    opts = [actor: actor, tenant: site_id]
+
+    result =
+      case on? do
+        true -> MishkaAutomation.feature_template(entry.key, opts)
+        false -> MishkaAutomation.unfeature_template(entry.key, opts)
+      end
+
+    new_socket =
+      case result do
+        {:ok, _row} -> Toast.push(socket, :ok, featured_word(on?, entry.name))
+        {:error, error} -> Toast.push(socket, :error, why(error))
+      end
+
+    {:noreply, feature_state(new_socket)}
+  end
+
   def handle_event("template_rename", %{"template" => key}, socket) do
     case changeable(socket, key) do
       {:ok, entry} ->
@@ -406,6 +447,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   defp why(_error), do: gettext("You may not change this template.")
 
+  defp featured_word(true, name),
+    do: gettext(~s("%{name}" is featured for everyone on this site.), name: name)
+
+  defp featured_word(false, name), do: gettext(~s("%{name}" is no longer featured.), name: name)
+
   defp changed(socket, key) do
     new_socket = read_gallery(socket)
 
@@ -490,7 +536,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         },
         socket
       ),
-      do: {:noreply, LivePage.soon(socket, &read_gallery/1)}
+      do: {:noreply, socket |> LivePage.soon(&read_gallery/1) |> feature_state()}
 
   def handle_info({:templates_follow, run_id}, socket) do
     case MapSet.member?(socket.assigns.followed, run_id) do
@@ -616,6 +662,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         entry={@entry}
         needs={@use_needs}
         context={@use_context}
+        featured={@use_featured}
+        may_feature={@may_feature}
         round={@form_round}
       />
 
