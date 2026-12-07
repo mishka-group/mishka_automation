@@ -10,17 +10,20 @@ defmodule MishkaAutomation.Project.PeopleForm do
   start with. Each one's role can be changed on its own afterwards (`MishkaAutomation.ProjectMember`'s
   `:change_role`, its own gervaz form), so every person ends up with the role that fits them.
 
-  It holds nothing of its own: `:add` gives each person picked a role through
-  `MishkaAutomation.ProjectMember`'s `:add`, as the person on the page, in one transaction, so the
-  member's own policies and checks decide and one refusal adds nobody.
+  It holds nothing of its own: `:add` (a site's) and `:master_add` (a master's, with the project's
+  site in `site_id`) give each person picked a role through `MishkaAutomation.ProjectMember`'s own
+  `:add` and `:master_add`, as the person on the page, in one transaction, so the member's own
+  policies and checks decide and one refusal adds nobody.
 
-  The panel opens it with `defaults`: `project_id`, `site_id` (the project's site) and `role`.
+  The panel opens it with `defaults`: `project_id`, `site_id` (the project's site, which a
+  master's Site field shows and cannot change) and `role`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Pickers
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @roles [:viewer, :runner, :editor, :publisher]
 
@@ -32,7 +35,7 @@ defmodule MishkaAutomation.Project.PeopleForm do
 
       source do
         actions do
-          create :add
+          create {:master_add, :add}
           read :read
         end
 
@@ -41,11 +44,25 @@ defmodule MishkaAutomation.Project.PeopleForm do
 
       groups do
         group :who do
-          fields [:project_id, :user_ids, :role]
+          fields [:site_id, :project_id, :user_ids, :role]
         end
       end
 
       fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
         field :project_id, :hidden
 
         field :user_ids, :relation do
@@ -102,7 +119,21 @@ defmodule MishkaAutomation.Project.PeopleForm do
     defaults [:read]
 
     create :add do
+      description "Gives the people picked a role in a project of the person's own site."
       accept [:project_id, :user_ids, :role]
+      validate {TenantContext, require_master: false}
+
+      validate present(:user_ids),
+        message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
+
+      manual __MODULE__.Add
+    end
+
+    create :master_add do
+      description "Gives the people picked a role in a project of the site `site_id`: a master."
+      accept [:site_id, :project_id, :user_ids, :role]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
 
       validate present(:user_ids),
         message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
@@ -113,6 +144,7 @@ defmodule MishkaAutomation.Project.PeopleForm do
 
   attributes do
     uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
     attribute :project_id, :uuid, public?: true, allow_nil?: false
     attribute :user_ids, {:array, :uuid}, public?: true, default: []
 
@@ -155,45 +187,57 @@ defmodule MishkaAutomation.Project.PeopleForm do
 
   defmodule Add do
     @moduledoc """
-    Gives every person picked the role through `MishkaAutomation.ProjectMember`'s `:add`, as the
-    actor, under the project's site, in one transaction: all of them, or none.
+    Gives every person picked the role through `MishkaAutomation.ProjectMember`'s own action, in
+    one transaction, all of them or none: `:master_add` on the site picked for a master's
+    `:master_add`, `:add` on the person's own site for `:add`.
     """
     use Ash.Resource.ManualCreate
 
+    alias Ash.Changeset
+
     @impl true
     def create(changeset, _opts, context) do
-      project_id = Ash.Changeset.get_attribute(changeset, :project_id)
-      user_ids = Ash.Changeset.get_attribute(changeset, :user_ids)
-      role = Ash.Changeset.get_attribute(changeset, :role)
+      attributes =
+        Map.new(
+          [:site_id, :project_id, :user_ids, :role],
+          &{&1, Changeset.get_attribute(changeset, &1)}
+        )
 
-      with {:ok, project} <-
-             Ash.get(MishkaAutomation.Project, project_id,
-               action: :read_any,
-               actor: context.actor
-             ),
-           {:ok, added} <- add(project, user_ids, role, context.actor) do
+      with {:ok, added} <- add(changeset.action.name, attributes, changeset.tenant, context.actor) do
         {:ok,
-         struct(changeset.resource, %{
-           id: Ash.UUID.generate(),
-           project_id: project_id,
-           user_ids: user_ids,
-           role: role,
-           added: added
-         })}
+         struct(
+           changeset.resource,
+           Map.merge(attributes, %{id: Ash.UUID.generate(), added: added})
+         )}
       end
     end
 
-    defp add(project, user_ids, role, actor) do
-      inputs = Enum.map(user_ids, &%{project_id: project.id, user_id: &1, role: role})
+    defp add(:master_add, attributes, _tenant, actor),
+      do: bulk(attributes, [site_id: attributes.site_id], :master_add, actor: actor)
+
+    defp add(:add, attributes, tenant, actor),
+      do: bulk(attributes, [], :add, actor: actor, tenant: tenant)
+
+    defp bulk(attributes, extra, action, opts) do
+      inputs =
+        Enum.map(
+          attributes.user_ids,
+          &Map.new(
+            [project_id: attributes.project_id, user_id: &1, role: attributes.role] ++ extra
+          )
+        )
 
       result =
-        Ash.bulk_create(inputs, MishkaAutomation.ProjectMember, :add,
-          actor: actor,
-          tenant: project.site_id,
-          transaction: :all,
-          rollback_on_error?: true,
-          return_errors?: true,
-          stop_on_error?: true
+        Ash.bulk_create(
+          inputs,
+          MishkaAutomation.ProjectMember,
+          action,
+          [
+            transaction: :all,
+            rollback_on_error?: true,
+            return_errors?: true,
+            stop_on_error?: true
+          ] ++ opts
         )
 
       case result do

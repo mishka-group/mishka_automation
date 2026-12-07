@@ -373,19 +373,29 @@ defmodule MishkaAutomation.WorkflowTest do
       assert found.id == workflow.id
     end
 
-    test "a master names the site to make one on; a site user cannot name another site", ctx do
+    test "a master makes one on the site named through :master_create; a site user cannot", ctx do
+      master_create = fn input, actor ->
+        Workflow
+        |> Ash.Changeset.for_create(:master_create, input, actor: actor)
+        |> Ash.create()
+      end
+
       assert {:ok, %Workflow{site_id: site_id}} =
-               MishkaAutomation.create_workflow(
+               master_create.(
                  %{name: "Picked", project_id: ctx.project.id, site_id: ctx.site.id},
-                 actor: ctx.master
+                 ctx.master
                )
 
       assert site_id == ctx.site.id
 
-      assert {:error, error} =
-               create(ctx, %{name: "Elsewhere", site_id: ctx.other.id}, ctx.publisher)
+      assert {:error, _refused} =
+               master_create.(
+                 %{name: "Elsewhere", project_id: ctx.project.id, site_id: ctx.other.id},
+                 ctx.publisher
+               )
 
-      assert Exception.message(error) =~ "Only a master may pick the site."
+      assert {:error, _no_such_input} =
+               create(ctx, %{name: "Elsewhere", site_id: ctx.other.id}, ctx.publisher)
     end
 
     test "no one makes a version except by publishing", ctx do

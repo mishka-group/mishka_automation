@@ -30,7 +30,8 @@ defmodule MishkaAutomation.ProjectMember do
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:project", "admin:api:automation:project"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @areas
@@ -60,10 +61,45 @@ defmodule MishkaAutomation.ProjectMember do
       accept [:user_id, :role]
     end
 
+    read :master_read do
+      description "Reads the members of any site's projects, and what they load: a master on All sites."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+    end
+
+    read :master_get do
+      description "Reads one member of any site by id: a master's role form."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
+
     create :add do
-      description "Gives a person of the site a role in the project."
+      description "Gives a person of the site a role in one of its projects."
       primary? true
       accept [:project_id, :user_id, :role]
+      validate {TenantContext, require_master: false}
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate {TenantIsolation,
+                field: :user_id,
+                resource: MishkaCmsCore.Accounts.User,
+                message: dgettext_noop("errors", "Person not found or not of your site.")}
+
+      validate &__MODULE__.not_oneself/2
+    end
+
+    create :master_add do
+      description "Gives a person a role in a project of the site `site_id` (the project's): a master."
+      accept [:site_id, :project_id, :user_id, :role]
+      multitenancy :allow_global
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -79,13 +115,32 @@ defmodule MishkaAutomation.ProjectMember do
     end
 
     update :change_role do
-      description "Gives the member another role."
+      description "Gives the member another role, on the person's own site."
       accept [:role]
+      validate {TenantContext, require_master: false}
+    end
+
+    update :master_change_role do
+      description "Gives a member of any site another role: a master."
+      require_atomic? false
+      accept [:role]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
     end
 
     destroy :remove do
-      description "Takes the person out of the project."
+      description "Takes the person out of the project, on the person's own site."
       primary? true
+      validate {TenantContext, require_master: false}
+    end
+
+    destroy :master_remove do
+      description "Takes a person out of a project of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
     end
   end
 
@@ -98,7 +153,7 @@ defmodule MishkaAutomation.ProjectMember do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action([:add, :change_role, :remove]) do
+    policy action([:add, :change_role, :remove, :master_add, :master_change_role, :master_remove]) do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
@@ -107,7 +162,7 @@ defmodule MishkaAutomation.ProjectMember do
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
-    policy action([:add, :change_role, :remove]) do
+    policy action([:add, :change_role, :remove, :master_add, :master_change_role, :master_remove]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}

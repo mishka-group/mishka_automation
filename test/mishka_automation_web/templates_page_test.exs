@@ -542,21 +542,29 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       refute has_element?(view, "[data-testid=template-use-need]")
     end
 
-    test "the top bar's pick fills the Site field, and the master may still change it", ctx do
-      :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.boss, ctx.site.id)
-      view = as_master(ctx, "?template=check_addresses&use=1")
-      assert has_element?(view, site_value("template-use-", ctx.site))
-
-      pick_site(view, "template-use-", ctx.shop)
-      assert_patch(view, @root <> "?site=#{ctx.shop.id}&template=check_addresses&use=1")
+    test "with one site picked in the top bar the master is its admin: no Site field, made there",
+         ctx do
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.boss, ctx.shop.id)
+      view = as_master(ctx, "?template=check_addresses&use=1&site=#{ctx.site.id}")
+      refute has_element?(view, "[id^=template-use-] [role=combobox][phx-value-filter=site_id]")
 
       view
       |> element("[data-testid=template-use-window] form[phx-submit=save]")
-      |> render_submit(%{"form" => %{"name" => "Check the shop"}})
+      |> render_submit(%{"form" => %{"name" => "Check the shop", "site_id" => ctx.site.id}})
 
       assert [_workflow] = made(ctx, ctx.shop)
       assert [] = made(ctx, ctx.site)
       assert {_path, _flash} = assert_redirect(view)
+    end
+
+    test "on All sites the Site field starts empty: nothing picks the site for the master", ctx do
+      view = as_master(ctx, "?template=check_addresses&use=1")
+      assert has_element?(view, "[id^=template-use-] [role=combobox][phx-value-filter=site_id]")
+
+      for site <- [ctx.site, ctx.shop],
+          do: refute(has_element?(view, site_value("template-use-", site)))
+
+      refute has_element?(view, "[data-testid=template-feature]")
     end
 
     test "the Featured toggle acts on the site picked, and is not offered before one is", ctx do

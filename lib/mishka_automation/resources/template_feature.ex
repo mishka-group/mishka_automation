@@ -14,14 +14,16 @@ defmodule MishkaAutomation.TemplateFeature do
   turning it on again is the same action, and who featured it stays on the row. `:featured` reads
   a site's featured ones, the newest featured first.
 
-  The person who may change the site's templates features them: a master (acting as the site's
-  admin, `MishkaCmsCore.Accounts.AdminSite.acting/2`) or a person of the site holding the
-  templates area (`admin:dashboard:automation:template`); whoever reads templates or workflows
-  reads them. A site user reads and writes only their own site's.
+  The person who may change the site's templates features them: a person of the site holding the
+  templates area (`admin:dashboard:automation:template`), on their own site (`:feature`,
+  `:unfeature`), or a master on any site (`:master_feature`, `:master_unfeature`, the site in
+  `site_id`); whoever reads templates or workflows reads them. A site user reads and writes only
+  their own site's.
 
-  Every change is broadcast on the site's template topic, `automation:template:<site>:changed`
-  (`MishkaAutomation.Topics.templates/1`, `Ash.Notifier.PubSub`), as a saved template's are, so an
-  open gallery and an open "New workflow" form show it without a reload.
+  Every change, a site's or a master's, is broadcast on the site's template topic,
+  `automation:template:<site>:changed` (`MishkaAutomation.Topics.templates/1`,
+  `Ash.Notifier.PubSub`), as a saved template's are, so an open gallery and an open "New workflow"
+  form show it without a reload; a master on All sites follows every site's.
 
   ## Telemetry
 
@@ -39,6 +41,8 @@ defmodule MishkaAutomation.TemplateFeature do
 
   alias MishkaAutomation.Resources.Changes.TemplateEvent
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @write ["admin:dashboard:automation:template", "admin:api:automation:template"]
   @read @write ++ ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
@@ -63,12 +67,29 @@ defmodule MishkaAutomation.TemplateFeature do
     end
 
     create :feature do
-      description "Features a template on the site."
+      description "Features a template on the person's own site."
       upsert? true
       upsert_identity :one_per_key
       upsert_fields [:featured, :featured_at, :featured_by_id, :updated_at]
       accept [:key]
 
+      validate {TenantContext, require_master: false}
+      change set_attribute(:featured, true)
+      change set_attribute(:featured_at, &DateTime.utc_now/0)
+      change relate_actor(:featured_by, allow_nil?: true)
+      change {TemplateEvent, event: :featured}
+    end
+
+    create :master_feature do
+      description "Features a template on the site `site_id`: a master."
+      upsert? true
+      upsert_identity :one_per_key
+      upsert_fields [:featured, :featured_at, :featured_by_id, :updated_at]
+      accept [:key, :site_id]
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change set_attribute(:featured, true)
       change set_attribute(:featured_at, &DateTime.utc_now/0)
       change relate_actor(:featured_by, allow_nil?: true)
@@ -76,12 +97,27 @@ defmodule MishkaAutomation.TemplateFeature do
     end
 
     create :unfeature do
-      description "Takes a template off the site's featured ones; who featured it is kept."
+      description "Takes a template off the person's own site's featured ones; who featured it is kept."
       upsert? true
       upsert_identity :one_per_key
       upsert_fields [:featured, :updated_at]
       accept [:key]
 
+      validate {TenantContext, require_master: false}
+      change set_attribute(:featured, false)
+      change {TemplateEvent, event: :featured}
+    end
+
+    create :master_unfeature do
+      description "Takes a template off the featured ones of the site `site_id`: a master."
+      upsert? true
+      upsert_identity :one_per_key
+      upsert_fields [:featured, :updated_at]
+      accept [:key, :site_id]
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change set_attribute(:featured, false)
       change {TemplateEvent, event: :featured}
     end

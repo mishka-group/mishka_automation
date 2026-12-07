@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Template.Page.Try do
   makes, then the workflow.
 
   A sandbox run needs its workflow, so `start/4` makes the draft first as a try
-  (`:create_from_template` with `try: true`), or saves the new answers into the try it made
+  (`:create_from_template` with `try: true`, or `:master_create_from_template` on the site of
+  `opts`' tenant for a master on All sites), or saves the new answers into the try it made
   before, and starts one sandbox run of it with the template's sample input
   (`MishkaAutomation.Engine.Sandbox`: reads are real, outside actions are only written down, a
   person's step is answered by the sandbox). `create/2` keeps the try ("Create the workflow"),
@@ -76,8 +77,18 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
-  defp tried(entry, answers, nil, opts),
-    do: MishkaAutomation.create_from_template(entry.key, %{answers: answers, try: true}, opts)
+  defp tried(entry, answers, nil, opts) do
+    input = %{answers: answers, try: true}
+
+    case Keyword.fetch!(opts, :actor) do
+      %{site_id: nil} = actor ->
+        site_input = Map.put(input, :site_id, Keyword.fetch!(opts, :tenant))
+        MishkaAutomation.master_create_from_template(entry.key, site_input, actor: actor)
+
+      _site_person ->
+        MishkaAutomation.create_from_template(entry.key, input, opts)
+    end
+  end
 
   defp tried(entry, answers, %Workflow{} = workflow, opts) do
     with {:ok, built} <- Template.answers(entry, answers) do

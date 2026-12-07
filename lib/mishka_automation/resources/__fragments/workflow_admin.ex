@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The form
 
-  "New workflow" makes a draft through `:create` in five tabs: Start, Basics, Trigger, Trust and
+  "New workflow" makes a draft through `:create`, or `:master_create` for a master on All sites,
+  who picks its site in the Site field whatever number of sites there is, in five tabs: Start, Basics, Trigger, Trust and
   People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
@@ -401,7 +402,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       source do
         actions do
-          create :create
+          create {:master_create, :create}
           update :save_draft
           read :read
         end
@@ -618,27 +619,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         field :site_id, :relation do
-          virtual true
-          resource MishkaCmsCore.Runtime.Site
-          required true
-          restricted true
-          show_on :create
           display_field :name
           search_field :name
           mode :search
-          load &Pickers.sites/2
+          required true
+          restricted true
+          show_on :create
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Site") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A workflow lives on one site. Only a master sees this field."
-              )
-            end
           end
         end
 

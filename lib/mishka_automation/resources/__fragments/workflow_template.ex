@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   @moduledoc """
   A `MishkaAutomation.Workflow` made from a template (#34, `MishkaAutomation.Template`):
 
-    * `:create_from_template` makes the draft at level 1 from a template's key and the answers to
+    * `:create_from_template` (a site's) and `:master_create_from_template` (a master's, on the
+      site `site_id`) make the draft at level 1 from a template's key and the answers to
       its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
       template, in the project given, else
       the project named like the template's group, else the person's first project they may edit.
@@ -24,7 +25,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   attributes do
     attribute :template_key, :string do
@@ -43,7 +45,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
 
   actions do
     create :create_from_template do
-      description "Makes a draft at level 1 from a template and the answers to its questions."
+      description "Makes a draft at level 1 on the person's own site from a template and the answers to its questions."
       accept [:project_id]
 
       argument :template, :string do
@@ -68,6 +70,49 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
         description "A draft made to try the template, kept later by `:keep_template`."
       end
 
+      validate {TenantContext, require_master: false}
+      change Changes.FromTemplate
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      change Changes.StartDraft
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+    end
+
+    create :master_create_from_template do
+      description "Makes a draft at level 1 from a template on the site `site_id` a master picks."
+      accept [:project_id, :site_id]
+
+      argument :template, :string do
+        allow_nil? false
+        constraints max_length: 200
+      end
+
+      argument :name, :string do
+        description "The workflow's name; the template's when left out, refused when blank."
+        constraints allow_empty?: true
+      end
+
+      argument :answers, :map, default: %{}
+
+      argument :draft, :map do
+        public? false
+        description "The template's draft with the answers, put by `FromTemplate`."
+      end
+
+      argument :try, :boolean do
+        default false
+        description "A draft made to try the template, kept later by `:keep_template`."
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change Changes.FromTemplate
 
       validate {TenantIsolation,
@@ -97,7 +142,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   end
 
   policies do
-    policy action([:create_from_template, :keep_template]) do
+    policy action([:create_from_template, :master_create_from_template, :keep_template]) do
       authorize_if actor_attribute_equals(:site_id, nil)
 
       authorize_if {AccessPermissions,

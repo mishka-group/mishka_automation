@@ -12,14 +12,14 @@ defmodule MishkaAutomation.Template.Page.UseForm do
   try) and answers this form with the new workflow's id in `workflow_id`, so the page opens it in
   the builder. A name or an answer the workflow refuses stays under its field.
 
-  The last field, Site, is a master's alone (`restricted`): a combobox that searches the active
-  sites a page at a time (`MishkaAutomationWeb.Pickers.sites/2`), filled with the site the page
-  works in. A master's workflow is made on the site picked there, by the master acting as that
-  site's admin (`MishkaCmsCore.Accounts.AdminSite.acting/2`); a site admin's on the `site_id` of
-  `defaults`, their own. With no site the form says so under the field and makes nothing.
+  Like every admin form of the CMS it runs a master's action for a master on All sites
+  (`:master_use`, which makes the workflow with `MishkaAutomation.master_create_from_template/3`
+  on the site picked) and the site's own for anyone else (`:use`, on their own site). The last
+  field, Site, is a master's alone (`restricted`), whatever number of sites there is: with no site
+  picked the form says so under the field and makes nothing.
 
-  The page opens it with `template` (the key), `site_id`, `actor`, `name` and `answers` in its
-  `defaults`. Each change of the questions is handed to the page as the setup's are
+  The page opens it with `template` (the key), `site_id` (the site picked so far, if any),
+  `actor`, `name` and `answers` in its `defaults`. Each change of the questions is handed to the page as the setup's are
   (`AnswersForm.changed/2`), so "Set up step by step" keeps what was typed, and a pick of the site
   as `{:site_picked, UseForm, site_id}` (`changed/2`).
   """
@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
   alias MishkaAutomation.Template.Page.AnswersForm
   alias MishkaAutomationWeb.Pickers
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   mishka_gervaz do
     form do
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
       source do
         actions do
-          create :use
+          create {:master_use, :use}
           read :read
         end
 
@@ -71,21 +72,15 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
         field :site_id, :relation do
           resource MishkaCmsCore.Runtime.Site
-          required true
-          restricted true
           display_field :name
           search_field :name
           mode :search
-          load &MishkaAutomationWeb.Pickers.sites/2
+          required true
+          restricted true
+          show_on :create
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Site") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No site matches") end
-
-            description fn ->
-              dgettext("mishka_gervaz", "The workflow is made on this site.")
-            end
           end
         end
       end
@@ -111,12 +106,21 @@ defmodule MishkaAutomation.Template.Page.UseForm do
     defaults [:read]
 
     create :use do
-      description "Makes a draft at level 1 from a template, named as given, with no sandbox try."
+      description "Makes a draft at level 1 on the person's own site from a template, named as given, with no sandbox try."
+      accept [:template, :name, :answers]
+      validate {TenantContext, require_master: false}
+      validate AnswersForm.Answers
+      manual MishkaAutomation.Template.Page.UseForm.Made
+    end
+
+    create :master_use do
+      description "Makes a draft at level 1 from a template on the site a master picks, named as given, with no sandbox try."
       accept [:template, :site_id, :name, :answers]
 
       validate present(:site_id),
         message: dgettext_noop("mishka_gervaz", "Pick the site to make it on.")
 
+      validate {TenantContext, require_master: true}
       validate AnswersForm.Answers
       manual MishkaAutomation.Template.Page.UseForm.Made
     end
@@ -144,18 +148,18 @@ defmodule MishkaAutomation.Template.Page.UseForm do
 
   defmodule Made do
     @moduledoc """
-    The create of the use form: the workflow made from the template
-    (`MishkaAutomation.create_from_template/3`), its id in `workflow_id` and its name as kept; its
-    refusal as it is.
+    The create of the use form: the workflow made from the template, its id in `workflow_id` and
+    its name as kept; its refusal as it is. `:master_use` makes it with
+    `MishkaAutomation.master_create_from_template/3` on the site picked, `:use` with
+    `MishkaAutomation.create_from_template/3` on the person's own site.
     """
     use Ash.Resource.ManualCreate
 
     alias Ash.Changeset
-    alias MishkaCmsCore.Accounts.AdminSite
 
     @impl true
     def create(changeset, _opts, context) do
-      site_id = Changeset.get_attribute(changeset, :site_id)
+      template = Changeset.get_attribute(changeset, :template)
 
       params = %{
         name: Changeset.get_attribute(changeset, :name),
@@ -163,12 +167,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
         try: false
       }
 
-      case MishkaAutomation.create_from_template(
-             Changeset.get_attribute(changeset, :template),
-             params,
-             actor: acting(context.actor, site_id),
-             tenant: site_id
-           ) do
+      case make(changeset, template, params, context.actor) do
         {:ok, workflow} ->
           changeset
           |> Changeset.force_change_attributes(%{workflow_id: workflow.id, name: workflow.name})
@@ -179,11 +178,16 @@ defmodule MishkaAutomation.Template.Page.UseForm do
       end
     end
 
-    defp acting(actor, site_id) do
-      case AdminSite.master?(actor) do
-        true -> AdminSite.acting(actor, site_id)
-        false -> actor
-      end
+    defp make(%{action: %{name: :master_use}} = changeset, template, params, actor) do
+      site_params = Map.put(params, :site_id, Changeset.get_attribute(changeset, :site_id))
+      MishkaAutomation.master_create_from_template(template, site_params, actor: actor)
     end
+
+    defp make(changeset, template, params, actor),
+      do:
+        MishkaAutomation.create_from_template(template, params,
+          actor: actor,
+          tenant: changeset.tenant
+        )
   end
 end

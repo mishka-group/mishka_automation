@@ -21,9 +21,9 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectMemberAdmin do
 
       source do
         actions do
-          create :add
-          update :change_role
-          read :read
+          create {:master_add, :add}
+          update {:master_change_role, :change_role}
+          read {:master_get, :read}
         end
 
         access :create, false

@@ -5,16 +5,16 @@
 defmodule MishkaAutomation.Template.Page.SiteForm do
   @moduledoc """
   "Site", the last field of the Pick step of the Templates page's setup (#34), as mishka_gervaz
-  declares it: a combobox that searches the active sites by name a page at a time
-  (`MishkaAutomationWeb.Pickers.sites/2`). It is restricted to masters, so a site admin, who sets
-  a template up on their own site, never sees it.
+  declares it: the CMS's Site field, a combobox that searches the sites by name. It is restricted
+  to masters on All sites, so a site admin, or a master with one site picked in the top bar, who
+  sets a template up on that site, never sees it.
 
   It is never saved. A pick is handed to the page as `{:site_picked, SiteForm, site_id}`
   (`MishkaAutomationWeb.Pickers.site_picked/2`, the form's `on_validate` hook, run in the page's
   process), as the Use window's Site field (`MishkaAutomation.Template.Page.UseForm`) hands its
   own, and the page sets the template up on that site.
 
-  The page opens it with `site_id`, the site the setup works in (none yet on All sites), in
+  The page opens it with `site_id`, the site picked so far (none until the master picks one), in
   `defaults`.
   """
 
@@ -39,21 +39,15 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
       fields do
         field :site_id, :relation do
           resource MishkaCmsCore.Runtime.Site
-          required true
-          restricted true
           display_field :name
           search_field :name
           mode :search
-          load &MishkaAutomationWeb.Pickers.sites/2
+          required true
+          restricted true
+          show_on :create
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Site") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No site matches") end
-
-            description fn ->
-              dgettext("mishka_gervaz", "The workflow is made on this site.")
-            end
           end
         end
       end

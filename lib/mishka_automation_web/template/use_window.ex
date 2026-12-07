@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
           resource={UseForm}
-          current_user={Parts.form_user(@context.actor)}
+          current_user={@context.actor}
           submit={:external}
           defaults={
             %{

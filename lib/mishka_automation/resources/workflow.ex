@@ -79,7 +79,8 @@ defmodule MishkaAutomation.Workflow do
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Runtime.Resources.Validations.TenantIsolation
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -160,7 +161,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     create :create do
-      description "Starts a workflow as a draft: a name, and a draft from a template or an import."
+      description "Starts a workflow as a draft on the person's own site: a name, and a draft from a template or an import."
       primary? true
       accept [:name, :project_id]
       allow_nil_input [:project_id]
@@ -208,11 +209,82 @@ defmodule MishkaAutomation.Workflow do
         constraints max_length: 60
       end
 
-      argument :site_id, :uuid do
-        description "The site a master makes it on, picked in the form (`Changes.SiteOfMaster`)."
+      validate {TenantContext, require_master: false}
+      change Changes.NewProject
+
+      validate argument_does_not_equal(:start_with, "template"),
+        message:
+          dgettext_noop(
+            "errors",
+            "Pick a template in the list: its window on the Templates page makes the workflow."
+          )
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      change Changes.StartDraft
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [by_id: actor(:id)]
+    end
+
+    create :master_create do
+      description "Starts a workflow as a draft on the site a master picks in the form."
+      accept [:name, :project_id, :site_id]
+      allow_nil_input [:project_id]
+      allow_post_action_authorization? true
+
+      argument :draft, :map do
+        description "A definition to start from, as data; a manual trigger and no steps when empty."
       end
 
-      change Changes.SiteOfMaster
+      argument :start_with, :string do
+        description "How the form asked to start: `empty`, or `template`, which the form hands to the Templates page and never creates here."
+        constraints match: ~r/^(empty|template)$/
+      end
+
+      argument :template, :string do
+        description "The template picked in the form; it only opens the Templates page."
+      end
+
+      argument :description, :string, constraints: [max_length: 200]
+      argument :level, :integer, constraints: [min: 1, max: 2]
+
+      argument :trigger_type, :string do
+        description "How a workflow started empty starts; with it the answers below build the trigger."
+        constraints match: ~r/^(manual|schedule|webhook|event|chat|signal)$/
+      end
+
+      argument :how_often, :string, constraints: [match: ~r/^(15m|hour|day|week|cron)$/]
+      argument :timezone, :string, constraints: [max_length: 64]
+      argument :cron, :string, constraints: [max_length: 120]
+      argument :event, :string, constraints: [max_length: 120]
+      argument :verify, :string, constraints: [match: ~r/^(hmac_sha256|none)$/]
+      argument :channel, :string, constraints: [max_length: 120]
+      argument :signal, :string, constraints: [max_length: 120]
+
+      argument :owner_id, :uuid do
+        description "Who owns it; the person who makes it when none is given."
+      end
+
+      argument :answered_by, {:array, :uuid}
+      argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
+      argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
+
+      argument :new_project, :string do
+        description "A project to make for it, by name, when none is picked: its maker is the project's first publisher."
+        constraints max_length: 60
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       change Changes.NewProject
 
       validate argument_does_not_equal(:start_with, "template"),
@@ -353,7 +425,7 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {ProjectRole, role: :viewer}
     end
 
-    policy action([:create, :save_draft]) do
+    policy action([:create, :master_create, :save_draft]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor}

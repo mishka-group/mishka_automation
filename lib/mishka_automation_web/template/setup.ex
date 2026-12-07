@@ -27,11 +27,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
   The Pick step shows the template's usual cost as "Usual cost: ..." when its developer declared
   one (`MishkaAutomation.Template`, `usual_cost`), and nothing when not.
 
-  A master picks the site last in the Pick step (`MishkaAutomation.Template.Page.SiteForm`), as the
+  A master on All sites picks the site last in the Pick step (`MishkaAutomation.Template.Page.SiteForm`), as the
   Connect step after it lists that site's connections; the page hears the pick and gives the panel
   the `context` of that site. Until a site is picked the panel stays on Pick, and the later steps
   say "On {site}". When the site changes, the panel reads the needs again and drops a try made on
-  the site before. A site admin has no Site field and works on their own site.
+  the site before. The try is made through `:master_create_from_template` on that site
+  (`MishkaAutomation.Template.Page.Try`). A site admin, or a master with one site picked in the
+  top bar, has no Site field and works on that site through the site's own actions.
 
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`
@@ -44,7 +46,6 @@ defmodule MishkaAutomationWeb.Template.Setup do
   alias MishkaAutomation.Template.Page.{AnswersForm, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -329,7 +330,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       assign(assigns,
         outcome: outcome(assigns),
         missing: Enum.count(assigns.needs, &(not &1.connected?)),
-        master: AdminSite.master?(assigns.context.actor),
+        master: is_nil(assigns.context.actor.site_id),
         parts:
           Enum.filter(assigns.setup_parts || [], &((&1.area || "pick") == area(assigns.step)))
       )
@@ -375,7 +376,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
             module={MishkaGervaz.Form.Web.Live}
             id="template-site-form"
             resource={SiteForm}
-            current_user={Parts.form_user(@context.actor)}
+            current_user={@context.actor}
             submit={:external}
             defaults={%{site_id: @context.site_id}}
           />

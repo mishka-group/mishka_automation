@@ -53,19 +53,6 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def usual_cost(assigns), do: ~H""
 
   @doc """
-  The person a form with the master's Site field is drawn for: a master as a master (no
-  `site_id`, so gervaz shows a `restricted` field), whatever site the page works in; anybody else
-  as they are.
-  """
-  @spec form_user(map()) :: map()
-  def form_user(actor) do
-    case AdminSite.master?(actor) do
-      true -> %{actor | site_id: nil}
-      false -> actor
-    end
-  end
-
-  @doc """
   "On {site}", the site a master sets the template up on, from the site cache (no query); nothing
   for a site admin, who works only in their own, or before a site is picked.
   """

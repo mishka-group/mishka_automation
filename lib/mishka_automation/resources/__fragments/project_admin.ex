@@ -26,9 +26,10 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
   ## The form
 
-  "New project" and Rename: its name and what it is for. A master on All sites also picks the
-  site of a new project, in a search combobox (`site_id`, restricted to masters, on create only);
-  the project's create makes it on that site (`MishkaAutomation.Resources.Changes.SiteOfMaster`).
+  "New project" and Rename: its name and what it is for. Like every admin form of the CMS it runs a
+  master's actions for a master on All sites (`:master_create`, `:master_update`, `:master_get`)
+  and the site's own for anyone else: a master picks the site of a new project in the Site field
+  (`site_id`, restricted to masters, on create only), whatever number of sites there is.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -188,9 +189,9 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
       source do
         actions do
-          create :create
-          update :update
-          read :read
+          create {:master_create, :create}
+          update {:master_update, :update}
+          read {:master_get, :read}
         end
       end
 
@@ -202,26 +203,14 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
       fields do
         field :site_id, :relation do
-          virtual true
-          resource MishkaCmsCore.Runtime.Site
-          required true
-          restricted true
-          show_on :create
           display_field :name
           search_field :name
           mode :search
-          load &MishkaAutomationWeb.Pickers.sites/2
+          restricted true
+          show_on :create
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Site") end
-            placeholder fn -> dgettext("mishka_gervaz", "Search the sites by name") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A project lives on one site. Only a master sees this field."
-              )
-            end
           end
         end
 

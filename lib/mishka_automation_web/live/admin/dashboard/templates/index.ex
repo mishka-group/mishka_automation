@@ -36,15 +36,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   ## The site a template is set up on
 
-  A site admin sets a template up on their own site. A master picks the site in the Use window's
-  Site field (`MishkaAutomation.Template.Page.UseForm`) or in the Pick step's
-  (`MishkaAutomation.Template.Page.SiteForm`), both filled with the site the page works in: the
-  one picked before (`site` in the address, so a reload keeps it), else the top bar's pick
-  (`MishkaCmsCore.Accounts.AdminSite`), else the site a saved template belongs to, else the only
-  active site. A pick comes to the page as `{:site_picked, form, site_id}` and goes in the
-  address; the Use window and the setup panel are then given `%{actor:, site_id:}` for that site,
-  the master acting as its admin (`AdminSite.acting/2`), and read what the template needs there
-  again. The gallery, the card menus and the parts keep the page's own context.
+  As on every admin page of the CMS, the page works in the site the person works in: a site
+  admin's own, or the one a master picked in the top bar (`MishkaCmsCore.Accounts.AdminSite`),
+  where the master is that site's admin and the forms run the site's actions. A master on All
+  sites picks the site in the Use window's Site field (`MishkaAutomation.Template.Page.UseForm`)
+  or in the Pick step's (`MishkaAutomation.Template.Page.SiteForm`), whatever number of sites
+  there is; nothing picks it for them. A pick comes to the page as `{:site_picked, form, site_id}`
+  and goes in the address (`site`, so a reload keeps it); the Use window and the setup panel are
+  then given `%{actor:, site_id:}` for that site, read what the template needs there again and
+  make the workflow there through the master's actions (`:master_use`,
+  `:master_create_from_template`). The gallery, the card menus and the parts keep the page's own
+  context.
 
   ## Following changes
 
@@ -77,7 +79,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
@@ -164,8 +165,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   # The site the template is set up on, see the moduledoc; the Use window's needs are read again
   # when it changes while the window is open.
   defp place(%{assigns: %{current_user: user, use_context: was, entry: entry}} = socket, picked) do
-    site_id = site_for(user, picked, entry)
-    context = %{actor: acting(user, site_id), site_id: site_id}
+    site_id = site_for(user, picked)
+    context = %{actor: user, site_id: site_id}
     new_socket = assign(socket, :use_context, context)
 
     case entry != nil and site_id != was.site_id and
@@ -191,18 +192,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
        when is_binary(site_id) do
     assign(socket,
       use_featured: Map.has_key?(Template.featured(site_id, actor), key),
-      may_feature: MishkaAutomation.can_feature_template?(actor, key, tenant: site_id)
+      may_feature: may_feature?(actor, key, site_id)
     )
   end
 
   defp feature_state(socket), do: assign(socket, use_featured: false, may_feature: false)
 
-  defp site_for(user, picked, entry) do
-    case AdminSite.master?(user) do
-      true -> active_site(picked) || user.site_id || own_site(entry) || only_site()
-      false -> user.site_id
-    end
-  end
+  # A master on All sites features through the master's actions, the site named; anyone else
+  # through the site's own, on their site.
+  defp may_feature?(%{site_id: nil} = actor, key, site_id),
+    do: MishkaAutomation.can_master_feature_template?(actor, key, site_id)
+
+  defp may_feature?(actor, key, site_id),
+    do: MishkaAutomation.can_feature_template?(actor, key, tenant: site_id)
+
+  defp feature(true, key, %{site_id: nil} = actor, site_id),
+    do: MishkaAutomation.master_feature_template(key, site_id, actor: actor)
+
+  defp feature(false, key, %{site_id: nil} = actor, site_id),
+    do: MishkaAutomation.master_unfeature_template(key, site_id, actor: actor)
+
+  defp feature(true, key, actor, site_id),
+    do: MishkaAutomation.feature_template(key, actor: actor, tenant: site_id)
+
+  defp feature(false, key, actor, site_id),
+    do: MishkaAutomation.unfeature_template(key, actor: actor, tenant: site_id)
+
+  defp site_for(%{site_id: nil}, picked), do: active_site(picked)
+  defp site_for(user, _picked), do: user.site_id
 
   defp active_site(site_id) when is_binary(site_id) do
     case SiteState.get(site_id) do
@@ -212,25 +229,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   end
 
   defp active_site(_none), do: nil
-
-  defp own_site(%{origin: {:saved, %{site_id: site_id}}}), do: site_id
-  defp own_site(_entry), do: nil
-
-  defp only_site do
-    case SiteState.get_active_sites() do
-      [%{id: site_id}] -> site_id
-      _none_or_many -> nil
-    end
-  end
-
-  defp acting(user, site_id) when is_binary(site_id) do
-    case AdminSite.master?(user) do
-      true -> AdminSite.acting(user, site_id)
-      false -> user
-    end
-  end
-
-  defp acting(user, _none), do: user
 
   defp read_gallery(socket) do
     context = socket.assigns.context
@@ -333,16 +331,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("template_feature", params, socket) do
     %{entry: entry, use_context: %{actor: actor, site_id: site_id}} = socket.assigns
     on? = params["featured"] == "true"
-    opts = [actor: actor, tenant: site_id]
-
-    result =
-      case on? do
-        true -> MishkaAutomation.feature_template(entry.key, opts)
-        false -> MishkaAutomation.unfeature_template(entry.key, opts)
-      end
 
     new_socket =
-      case result do
+      case feature(on?, entry.key, actor, site_id) do
         {:ok, _row} -> Toast.push(socket, :ok, featured_word(on?, entry.name))
         {:error, error} -> Toast.push(socket, :error, why(error))
       end
