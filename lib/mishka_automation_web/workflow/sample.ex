@@ -443,14 +443,15 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc """
   What a template's runs usually cost, as the Set up panel says it ("about $0.19 a run"), from
-  the steps of its draft.
+  the kinds of its steps (`MishkaAutomation.Template.Entry`'s `steps`), for a template whose
+  developer wrote none.
   """
   # TODO: read the usual cost of a template from the runs of the workflows made from it once runs record their cost
   @spec usual_cost([map()]) :: String.t()
   def usual_cost(steps) do
-    case run_cost(steps) do
+    case steps |> Enum.map(&step_cost(&1[:kind])) |> Enum.sum() do
       cost when cost > 0 -> gettext("about %{cost} a run", cost: money(cost))
-      _free -> gettext("nothing: it calls no model")
+      _free -> gettext("nothing, it calls no model")
     end
   end
 

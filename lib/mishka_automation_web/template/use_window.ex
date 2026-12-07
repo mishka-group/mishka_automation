@@ -99,8 +99,10 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             checked={@featured}
           />
         </form>
-        <div :if={@entry.usual_cost} class="mb-3">
-          <Parts.usual_cost cost={@entry.usual_cost} />
+        <div class="mb-3">
+          <Parts.usual_cost cost={
+            @entry.usual_cost || MishkaAutomationWeb.Workflow.Sample.usual_cost(@entry.steps)
+          } />
         </div>
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p

@@ -362,8 +362,10 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
         </div>
-        <div :if={@entry.usual_cost} class="mt-3.5">
-          <Parts.usual_cost cost={@entry.usual_cost} />
+        <div class="mt-3.5">
+          <Parts.usual_cost cost={
+            @entry.usual_cost || MishkaAutomationWeb.Workflow.Sample.usual_cost(@entry.steps)
+          } />
         </div>
         <Components.soft class="mt-3.5 px-[11px] py-[9px]">
           <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>

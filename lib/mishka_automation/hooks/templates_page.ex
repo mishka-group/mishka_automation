@@ -8,9 +8,8 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`) for the page `automation.templates` like any other
   extension's:
 
-    * `:header_action`: `start_empty` (20), "Start empty", which opens the shared "New workflow"
-      form. "Describe what you want" (10) is the assistant's and is not registered until the AI
-      stage (`MishkaAutomation.Settings.Features.on?(:assistant)`).
+    * `:header_action`: `describe` (10), "Describe what you want", and `start_empty` (20), "Start
+      empty", which open the shared "New workflow" form.
     * `:setup_step`: none of its own. Another extension's part is drawn in the setup panel under
       the body of the step its `area` names (`"pick"`, `"connect"`, `"fill"` or `"try"`; `"pick"`
       when empty), given the chosen template (`MishkaAutomation.Template.Page.Entry`) as `record`.
@@ -37,6 +36,13 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
   def header_actions do
     [
       %{
+        key: "describe",
+        label: gettext_noop("Describe what you want"),
+        order: 10,
+        icon: "spark",
+        handle: {__MODULE__, :describe}
+      },
+      %{
         key: "start_empty",
         label: gettext_noop("Start empty"),
         order: 20,
@@ -45,6 +51,11 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
       }
     ]
   end
+
+  @doc ~s("Describe what you want": for now the shared "New workflow" form, as "Start empty".)
+  # TODO: open the assistant that drafts a workflow from a description once the assistant exists
+  @spec describe(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def describe(socket, params), do: start_empty(socket, params)
 
   @doc ~s("Start empty": the shared "New workflow" form of the Workflows page.)
   @spec start_empty(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

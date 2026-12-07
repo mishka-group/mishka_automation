@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(view, "[data-testid=templates-chip-all]", "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "2")
     refute has_element?(view, "[data-testid=templates-more]")
-    refute html =~ "Describe what you want"
+    assert html =~ "Describe what you want"
 
     view |> element("[data-testid=templates-chip-Monitoring]") |> render_click()
     assert_patch(view, @root <> "?cat=Monitoring")
@@ -229,7 +229,19 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=call_after_approval")
   end
 
-  test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows none",
+  test "the head offers Describe what you want and Start empty, each opening the New workflow form",
+       ctx do
+    {view, _html} = open(ctx, "")
+    assert has_element?(view, "[data-testid=templates-header-start_empty]", "Start empty")
+
+    view
+    |> element("[data-testid=templates-header-describe]", "Describe what you want")
+    |> render_click()
+
+    assert_redirect(view, "/admin/dashboard/automation/workflows?new=1")
+  end
+
+  test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows its steps' cost",
        ctx do
     :ok = Installer.register!(MishkaAutomation.Test.Hooks.Templates, Plugins.event(:templates))
 
@@ -250,12 +262,21 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              "Usual cost: About $0.02 a run"
            )
 
-    {view, html} = open(ctx, "?template=watch_site")
-    refute has_element?(view, "[data-testid=template-cost]")
-    refute html =~ "Usual cost"
+    {view, _html} = open(ctx, "?template=watch_site")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-step-pick] [data-testid=template-cost]",
+             ~r/Usual cost: (about \$\d+\.\d\d a run|nothing, it calls no model)/
+           )
 
     {view, _html} = open(ctx, "?template=watch_site&use=1")
-    refute has_element?(view, "[data-testid=template-use-window] [data-testid=template-cost]")
+
+    assert has_element?(
+             view,
+             "[data-testid=template-use-window] [data-testid=template-cost]",
+             ~r/Usual cost: (about \$\d+\.\d\d a run|nothing, it calls no model)/
+           )
   end
 
   describe "a saved template whose setup asks which connection to use" do
