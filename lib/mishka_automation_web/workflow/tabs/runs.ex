@@ -4,11 +4,12 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   @moduledoc """
-  The Runs tab of One workflow (#56): the Runs page's table (`MishkaAutomationWeb.Run.Table`,
-  with the columns and actions other extensions add on `automation.workflow.runs`) kept to this
-  workflow, one result at a time from a segmented control whose every choice carries its count
-  from one grouped read (`run_counts`), and the way to all its runs on the Runs page, its name in
-  the search.
+  The Runs tab of One workflow (#56): its latest 12 runs in the Runs page's table
+  (`MishkaAutomationWeb.Run.Table`, with the columns and actions other extensions add on
+  `automation.workflow.runs`) kept to this workflow and drawn in the tab's own columns
+  (`MishkaAutomationWeb.Templates.RunRows`), one result at a time from a segmented control whose
+  every choice carries its count from one grouped read (`run_counts`), and the way to all its runs
+  on the Runs page (its `workflow` filter).
   """
 
   use Phoenix.LiveComponent
@@ -19,6 +20,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.{Panel, UrlNames}
+
+  @latest 12
 
   # Each choice and the word of the table's state filter it is (`MishkaAutomation.Run.List`).
   @results %{
@@ -39,7 +42,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(workflow: assigns.record, context: assigns.context)
+      |> assign(workflow: assigns.record, context: assigns.context, latest: @latest)
       |> assign_new(:result, fn -> "all" end)
       |> assign_new(:parts, fn ->
         Table.parts(MishkaAutomation.Events.workflow_runs_page(), assigns.context)
@@ -67,7 +70,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
 
   defp url_state(socket) do
     id = socket.assigns.workflow.id
-    params = %{"workflow" => id, "state" => @results[socket.assigns.result]}
+
+    params = %{
+      "workflow" => id,
+      "state" => @results[socket.assigns.result],
+      "per" => to_string(@latest)
+    }
+
     uri = MishkaAutomationWeb.Routes.workflow_path(id, "runs")
     assign(socket, :url_state, UrlNames.decode(params, uri, Run, Table.names()))
   end
@@ -116,11 +125,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
       />
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
         <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-foot">
-          {gettext("Older runs are kept for %{days} days.", days: @workflow.keep_days)}
+          {gettext("Showing the latest %{n}. Older runs are kept for %{days} days.",
+            n: @latest,
+            days: @workflow.keep_days
+          )}
         </span>
         <.link
           :if={(@workflow.run_count || 0) > 0}
-          navigate={"/admin/dashboard/automation/runs?" <> URI.encode_query(%{"q" => @workflow.name})}
+          navigate={MishkaAutomationWeb.Routes.workflow_runs_path(@workflow.id)}
           class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
           data-testid="runs-all"
         >

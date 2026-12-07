@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   The rows of the Runs page (#29), the template of `MishkaAutomation.Run`'s table, drawn as the
   design's board draws them: one row per run with its number, its workflow and project, its state
   with a dot that pulses while it moves, its steps as segments and the line under them, who started
-  it, when, and how long it took. A row opens One run (#57). A run that arrives over realtime
+  it, when, how long it took and what it cost. A row opens One run (#57). A run that arrives over realtime
   glows once (lavender, 2.4 s); a master on All sites sees each row's site.
 
   The page's filter row is drawn above the card (the table's `filter_actions` slot, whose `parts`
@@ -22,7 +22,14 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   reads the older rows again. The footer says how many rows are shown of how many, and holds
   "Load older runs".
 
-  There is no Cost column: no run records a cost yet (`MishkaAutomation.Settings.Features.on?(:spend)`).
+  The Cost column shows `MishkaAutomationWeb.Workflow.Sample.cost_of/1` until runs record their cost.
+
+  ## One workflow
+
+  Drawn by One workflow's Runs tab (its parts' `page` is `"automation.workflow.runs"`), it draws only the rows,
+  inside the tab's own card, in the columns of that tab: Run, Result, the step it stopped or stands
+  at ("ran to the end"), Started by, When, Time and Cost; the tab draws the heading and the
+  footer.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -35,14 +42,17 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 104px"
+  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 96px 64px"
+  @one "90px 190px minmax(0,1.3fr) minmax(0,1fr) 100px 76px 70px"
   @skeleton [{"70%", "80%"}, {"84%", "60%"}, {"58%", "72%"}, {"76%", "66%"}, {"64%", "84%"}]
   @filters [:q, :state, :project, :by, :x]
+  @one_page MishkaAutomation.Events.workflow_runs_page()
 
   @impl true
   def name, do: :run_rows
@@ -58,6 +68,161 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   @impl true
   def render(assigns) do
+    case parts(assigns) do
+      %{page: @one_page} -> render_one(assigns)
+      _runs_page -> render_all(assigns)
+    end
+  end
+
+  defp render_one(assigns) do
+    parts = parts(assigns)
+    state = assigns.state
+
+    assigns =
+      assigns
+      |> assign(:parts, parts)
+      |> assign(:grid, grid(@one, parts))
+      |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
+      |> assign(:skeleton, @skeleton)
+
+    ~H"""
+    <div id={@static.id} data-testid="runs-table">
+      <div class="overflow-x-auto">
+        <div class="min-w-[860px]">
+          <div
+            class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]"
+            style={"grid-template-columns: #{@grid}"}
+          >
+            <span>{gettext("Run")}</span>
+            <span>{gettext("Result")}</span>
+            <span>{gettext("Stopped or stands at")}</span>
+            <span>{gettext("Started by")}</span>
+            <span>{gettext("When")}</span>
+            <span class="text-right">{gettext("Time")}</span>
+            <span class="text-right">{gettext("Cost")}</span>
+            <span :for={part <- @parts.column} data-testid="runs-column-head">
+              {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+            </span>
+            <span :if={@parts.row_action != []}></span>
+          </div>
+
+          <div :if={@loading?} class="mk-late" data-testid="runs-skeleton">
+            <.skeleton_row :for={{a, b} <- @skeleton} grid={@grid} a={a} b={b} />
+          </div>
+
+          <div :if={@failed?}>{render_error(assigns)}</div>
+
+          <div
+            id={"#{@static.id}-rows"}
+            phx-update="stream"
+            class={[@loading? && "mk-stale"]}
+            data-testid="runs-rows"
+          >
+            <.one_row
+              :for={{id, record} <- @stream}
+              id={id}
+              record={record}
+              state={@state}
+              parts={@parts}
+              grid={@grid}
+            />
+          </div>
+
+          <div
+            :if={@empty? and !@failed? and !@loading?}
+            class="flex flex-col items-center gap-1 px-5 py-8 text-center"
+            data-testid="runs-empty"
+          >
+            <div class="text-sm font-bold text-[#17161a]">{gettext("No run here")}</div>
+            <div class="text-xs font-medium text-[#6f6d68]" data-testid="runs-empty-text">
+              {gettext("No run of this workflow ended this way yet.")}
+            </div>
+          </div>
+        </div>
+      </div>
+      {Shared.render_overlays(assigns)}
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:record, :map, required: true)
+  attr(:state, :map, required: true)
+  attr(:parts, :map, required: true)
+  attr(:grid, :string, required: true)
+
+  defp one_row(assigns) do
+    assigns =
+      assigns
+      |> assign(:path, MishkaAutomationWeb.Routes.run_path(assigns.record.id))
+      |> assign(:context, assigns.parts.context)
+
+    ~H"""
+    <div
+      id={@id}
+      role="row"
+      data-testid="run-row"
+      data-state={@record.shown_state}
+      class="mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]"
+      style={"grid-template-columns: #{@grid}"}
+    >
+      <.link
+        navigate={@path}
+        class={[
+          "text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
+          Components.mono_font()
+        ]}
+        data-testid="run-number"
+      >
+        {Words.number(@record)}
+      </.link>
+      <span><Components.run_pill state={@record.shown_state} /></span>
+      <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-stands-at">
+        {stands_at(@record)}
+      </span>
+      <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-started-by">
+        {started_by(@record, @state.current_user.id)}
+      </span>
+      <span class="text-xs font-medium text-[#6f6d68]">{ago(@record.inserted_at)}</span>
+      <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
+        {time(@record)}
+      </span>
+      <span
+        class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}
+        data-testid="run-cost"
+      >
+        {Sample.cost_of(@record)}
+      </span>
+      <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
+        <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
+      </span>
+      <span :if={@parts.row_action != []} class="relative z-[1] flex justify-end gap-1.5">
+        <button
+          :for={part <- @parts.row_action}
+          type="button"
+          phx-click="runs_row_action"
+          phx-value-key={part.key}
+          phx-value-id={@record.id}
+          title={Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+          data-testid="run-row-action"
+          class="mk-b2 inline-flex h-[30px] items-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-2.5 text-[11.5px] font-bold text-[#3a382f]"
+        >
+          {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+        </button>
+      </span>
+    </div>
+    """
+  end
+
+  @doc ~s(Where a run stopped or stands, for One workflow's Runs tab: the step in quotes, or "ran to the end".)
+  @spec stands_at(map()) :: String.t()
+  def stands_at(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
+    do: gettext("ran to the end")
+
+  def stands_at(%{current_step_name: step}) when is_binary(step), do: "\"#{step}\""
+  def stands_at(_run), do: ""
+
+  defp render_all(assigns) do
     parts = parts(assigns)
     state = assigns.state
 
@@ -66,7 +231,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       |> assign_new(:before_table, fn -> [] end)
       |> assign_new(:filter_actions, fn -> [] end)
       |> assign(:parts, parts)
-      |> assign(:grid, grid(parts))
+      |> assign(:grid, grid(@own, parts))
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:more_failed?, state.loading == :error and state.has_initial_data?)
       |> assign(:skeleton, @skeleton)
@@ -117,6 +282,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
               <span>{gettext("Started by")}</span>
               <span>{gettext("Started")}</span>
               <span class="text-right">{gettext("Time")}</span>
+              <span class="text-right">{gettext("Cost")}</span>
               <span :for={part <- @parts.column} data-testid="runs-column-head">
                 {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
               </span>
@@ -289,6 +455,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
         {time(@record)}
       </span>
+      <span
+        class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}
+        data-testid="run-cost"
+      >
+        {Sample.cost_of(@record)}
+      </span>
       <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
         <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
       </span>
@@ -327,6 +499,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span class="mk-skel h-3.5 rounded-[7px]" style={"width: #{@b}"}></span>
       <span class="mk-skel h-3.5 rounded-[7px]"></span>
       <span class="mk-skel h-3.5 rounded-[7px]"></span>
+      <span class="mk-skel h-3.5 rounded-[7px]"></span>
     </div>
     """
   end
@@ -351,10 +524,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   defp parts(%{filter_actions: [%{parts: %{} = parts} | _]}), do: parts
   defp parts(_assigns), do: Table.none()
 
-  defp grid(parts) do
+  defp grid(own, parts) do
     extra = Enum.map(parts.column, fn _part -> " minmax(0,1fr)" end)
     actions = if parts.row_action == [], do: [], else: [" auto"]
-    IO.iodata_to_binary([@own, extra, actions])
+    IO.iodata_to_binary([own, extra, actions])
   end
 
   defp filter(state, name) do
@@ -420,7 +593,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       seconds when seconds < 60 -> gettext("now")
       seconds when seconds < 3600 -> gettext("%{count} min ago", count: div(seconds, 60))
       seconds when seconds < 86_400 -> gettext("%{count} h ago", count: div(seconds, 3600))
-      seconds -> gettext("%{count} days ago", count: div(seconds, 86_400))
+      seconds -> ngettext("1 day ago", "%{count} days ago", div(seconds, 86_400))
     end
   end
 

@@ -10,8 +10,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   The page is thin. Five tiles count the runs (`MishkaAutomation.Run.List.tiles/2`, a block that
   reads by itself, `MishkaCmsCoreWeb.Live.Admin.Panel`) and each one filters the list; the list is
   `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
-  address in #29's parameters, `state`, `q`, `project`, `by` and `range` (today, week, month),
-  which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
+  address in #29's parameters, `state`, `q`, `project`, `by`, `range` (today, week, month) and
+  `workflow` (the runs of one workflow, as its page's "All runs of this workflow" opens it: a chip
+  above the list names it and clears it), which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
   so a shared link opens the same list. Search, State and Started by are the table's own filters in
   one form that sends the page the new values (`MishkaAutomationWeb.PageFilters.form/1`). Project is the table's combobox of the projects the reader
   sees, whose pick the table hands the page (`MishkaAutomationWeb.PageFilters`). "Clear the filters" clears all but the range.
@@ -61,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @path "/admin/dashboard/automation/runs"
   @table "runs-table"
   @export_window MishkaAutomation.Hooks.RunsPage.export_window()
-  @filters ~w(q state project by)
+  @filters ~w(q state project by workflow)
   @form_filters ~w(q state by)
 
   @impl true
@@ -78,6 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:form_round, 0)
       |> assign(:download, nil)
       |> assign(:tiles_range, nil)
+      |> assign(:only, nil)
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
@@ -100,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       socket
       |> assign(:params, own)
       |> assign(:url_state, url_state)
+      |> only(own["workflow"])
       |> tiles_of_range(RunList.range(own["range"]))
 
     {:noreply, new_socket}
@@ -131,6 +134,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     plugins = Enum.map(socket.assigns.parts.filter, & &1.key)
     {:noreply, patch(socket, Map.new(@filters ++ plugins, &{&1, nil}))}
   end
+
+  def handle_event("every_workflow", _params, socket),
+    do: {:noreply, patch(socket, %{"workflow" => nil})}
 
   def handle_event("runs_header_action", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.parts.header_action, key, socket, params)}
@@ -195,6 +201,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     push_patch(socket, to: if(query == "", do: @path, else: @path <> "?" <> query))
   end
 
+  ## The workflow the list keeps to
+
+  defp only(%{assigns: %{only: %{id: id}}} = socket, id), do: socket
+
+  defp only(socket, id) when is_binary(id) and id != "" do
+    user = socket.assigns.current_user
+
+    workflow =
+      case Ash.get(MishkaAutomation.Workflow, id,
+             action: :read_any,
+             actor: user,
+             tenant: user.site_id
+           ) do
+        {:ok, workflow} -> workflow
+        {:error, _error} -> nil
+      end
+
+    socket
+    |> assign(:only, workflow && %{id: workflow.id, name: workflow.name})
+    |> assign(:tiles_range, nil)
+  end
+
+  defp only(%{assigns: %{only: nil}} = socket, _none), do: socket
+  defp only(socket, _none), do: socket |> assign(:only, nil) |> assign(:tiles_range, nil)
+
   ## The tiles
 
   defp tiles_of_range(%{assigns: %{tiles_range: range}} = socket, range), do: socket
@@ -208,7 +239,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   defp read_tiles(socket) do
     user = socket.assigns.current_user
     range = socket.assigns.tiles_range
-    Panel.read(socket, :tiles, fn -> {:ok, RunList.tiles(user, range: range)} end)
+    workflow_id = socket.assigns.only && socket.assigns.only.id
+
+    Panel.read(socket, :tiles, fn ->
+      {:ok, RunList.tiles(user, range: range, workflow_id: workflow_id)}
+    end)
   end
 
   ## What the template draws

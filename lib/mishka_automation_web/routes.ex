@@ -82,6 +82,20 @@ defmodule MishkaAutomationWeb.Routes do
   @spec workflows_path() :: String.t()
   def workflows_path, do: "/admin/dashboard/automation/workflows"
 
+  @doc """
+  The page of one person in Automation: for now the Workflows list of the workflows they own,
+  the closest page there is to the design's Person page.
+  """
+  # TODO: open the person's own page (what they own, answer and may do) once Automation has a People page
+  @spec person_path(String.t()) :: String.t()
+  def person_path(user_id),
+    do: workflows_path() <> "?" <> URI.encode_query(%{"owner" => user_id})
+
+  @doc "The address of the Runs list of one workflow (its `workflow` filter)."
+  @spec workflow_runs_path(String.t()) :: String.t()
+  def workflow_runs_path(workflow_id),
+    do: "/admin/dashboard/automation/runs?" <> URI.encode_query(%{"workflow" => workflow_id})
+
   @doc "The address of Automation's Settings page."
   @spec settings_path() :: String.t()
   def settings_path, do: "/admin/dashboard/automation/settings"

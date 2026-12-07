@@ -110,13 +110,13 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     view = open(ctx.conn)
 
     assert has_element?(view, "h1", "Runs")
-    assert numbers(view) == ["#3", "#2", "#1"]
+    assert numbers(view) == ["#2", "#3", "#1"]
     assert has_element?(view, "[data-state=wait] [data-testid=run-state]", "Waits for a person")
     assert has_element?(view, "[data-state=fail]", ~s(failed at "Tell a person"))
     assert has_element?(view, "[data-state=ok]", "ran to the end")
     assert has_element?(view, "[data-testid=run-started-by]", "by hand")
     assert has_element?(view, "a[href='/admin/dashboard/automation/runs/#{first.id}']", "#1")
-    refute render(view) =~ "Cost"
+    assert has_element?(view, "[data-testid=run-cost]")
   end
 
   test "the first page holds 14 rows and Load older runs adds 8", ctx do
@@ -200,6 +200,24 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert_patch(view, @path)
     render_async(view)
     assert length(numbers(view)) == 2
+  end
+
+  test "?workflow= keeps the list to one workflow's runs, and Show every workflow clears it",
+       ctx do
+    run(ctx)
+    other = workflow(ctx, "Restock")
+    %{workflow_id: other.id} |> start_run!(opts(ctx)) |> Ash.Seed.update!(%{state: :succeeded})
+
+    view = open(ctx.conn, @path <> "?workflow=#{ctx.digest.id}")
+    assert length(numbers(view)) == 1
+    assert has_element?(view, "[data-testid=runs-only]", "Weekly digest")
+    assert has_element?(view, "[data-testid=run-workflow]", "Weekly digest")
+
+    view |> element("[data-testid=runs-only-clear]") |> render_click()
+    assert_patch(view, @path)
+    render_async(view)
+    assert length(numbers(view)) == 2
+    refute has_element?(view, "[data-testid=runs-only]")
   end
 
   # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.

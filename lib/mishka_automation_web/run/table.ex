@@ -55,24 +55,28 @@ defmodule MishkaAutomationWeb.Run.Table do
           row_action: [PageParts.Part.t()],
           filter: [PageParts.Part.t()],
           header_action: [PageParts.Part.t()],
-          context: map()
+          context: map(),
+          page: String.t() | nil
         }
 
   @doc "The pages a runs table is drawn on, by their PageParts key."
   @spec pages() :: [String.t()]
   def pages, do: @pages
 
-  @doc "The parts of `page` that `context`'s actor sees, by slot, with the context itself."
+  @doc """
+  The parts of `page` that `context`'s actor sees, by slot, with the context itself and the page
+  (`:page`), which tells the rows which of the two pages draws them.
+  """
   @spec parts(String.t(), map()) :: parts()
   def parts(page, context) when page in @pages do
     @slots
     |> Map.new(&{&1, PageParts.all(page, &1, context)})
-    |> Map.put(:context, context)
+    |> Map.merge(%{context: context, page: page})
   end
 
   @doc "No parts: what a page draws before it has asked."
   @spec none() :: parts()
-  def none, do: @slots |> Map.new(&{&1, []}) |> Map.put(:context, %{})
+  def none, do: @slots |> Map.new(&{&1, []}) |> Map.merge(%{context: %{}, page: nil})
 
   @doc """
   What the rows load for the columns other extensions add, on both pages, for `user`. The table
@@ -130,7 +134,6 @@ defmodule MishkaAutomationWeb.Run.Table do
     do: [
       {gettext("Running"), "running"},
       {gettext("Waiting for a person"), "waiting"},
-      {gettext("Waiting for its time"), "timer"},
       {gettext("Failed"), "failed"},
       {gettext("Finished well"), "finished"},
       {gettext("Stopped by a person"), "stopped"},

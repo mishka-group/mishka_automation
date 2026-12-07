@@ -37,6 +37,28 @@ SPDX-License-Identifier: Apache-2.0
 
   <LivePage.live_band held={@live_held} testid="runs-live-band" />
 
+  <div
+    :if={@only}
+    class="flex flex-wrap items-center gap-2 text-xs font-medium text-[#6f6d68]"
+    data-testid="runs-only"
+  >
+    {gettext("Only the runs of")}
+    <.link
+      navigate={MishkaAutomationWeb.Routes.workflow_path(@only.id)}
+      class="font-bold text-[#4f4bcc] no-underline"
+    >
+      {@only.name}
+    </.link>
+    <button
+      type="button"
+      phx-click="every_workflow"
+      class="mk-b2 inline-flex h-7 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-2.5 text-[11.5px] font-bold text-[#3a382f]"
+      data-testid="runs-only-clear"
+    >
+      {gettext("Show every workflow")}
+    </button>
+  </div>
+
   <Panel.panel :let={tiles} async={@tiles} key={:tiles} rows={1}>
     <div
       class="grid grid-cols-5 gap-3 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
