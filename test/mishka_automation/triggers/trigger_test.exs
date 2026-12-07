@@ -32,7 +32,7 @@ defmodule MishkaAutomation.TriggerTest do
   test "the builder's card is the first row once the workflow is live, and follows it", ctx do
     assert [row] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
     assert row.from_draft and row.on
-    assert row.title == "Every day at 02:00"
+    assert row.title == "Every night at 02:00"
     assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
 
     {:ok, _off} = MishkaAutomation.switch_trigger(row, false, opts(ctx))
@@ -246,6 +246,14 @@ defmodule MishkaAutomation.TriggerTest do
 
     Settings.put(Defaults.key("signed"), false, site_id: ctx.site.id)
     assert {:ok, _trigger} = add(ctx, %{type: "webhook", settings: %{"verify" => "none"}})
+  end
+
+  test "a schedule says its time in words: the small hours are the night" do
+    title = &MishkaAutomation.TriggerType.Schedule.title(%{"cron" => &1})
+
+    assert title.("0 2 * * *") == "Every night at 02:00"
+    assert title.("0 6 * * *") == "Every day at 06:00"
+    assert title.("*/5 * * * *") == "Every 5 minutes"
   end
 
   test "a new schedule takes the site's missed-time rule", ctx do

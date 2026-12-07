@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Design do
   def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
   def run_state(:run), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:wait), do: entry(:warn, gettext("Waits for a person"), pulse: :warn)
-  def run_state(:timer), do: entry(:info, gettext("Waits for its time"), pulse: :info)
+  def run_state(:timer), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:fail), do: entry(:bad, gettext("Failed"))
   def run_state(:ok), do: entry(:ok, gettext("Finished well"))
   def run_state(:asked), do: entry(:ok, gettext("Finished, asked a person"), dot: "bg-[#e0a23a]")
@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.Design do
   @spec level(1..4) :: entry()
   def level(1) do
     %{
-      label: gettext("Assist"),
+      label: gettext("Level %{n}", n: 1),
       rule: gettext("Asks every time"),
       text: gettext("Every step waits for a person."),
       bg: "bg-[#e9e7e1]",
@@ -181,7 +181,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(2) do
     %{
-      label: gettext("Supervised"),
+      label: gettext("Level %{n}", n: 2),
       rule: gettext("Asks before outside actions"),
       text:
         gettext(
@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(3) do
     %{
-      label: gettext("Trusted"),
+      label: gettext("Level %{n}", n: 3),
       rule: gettext("Asks only when unsure"),
       text: gettext("Waits only on low confidence, a risky path or a failed check."),
       bg: "bg-[#8b87ea]",
@@ -208,7 +208,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(4) do
     %{
-      label: gettext("Autonomous"),
+      label: gettext("Level %{n}", n: 4),
       rule: gettext("Runs alone, reports after"),
       text: gettext("Runs inside its budget and scope, and reports after."),
       bg: "bg-[#17161a]",
@@ -275,26 +275,14 @@ defmodule MishkaAutomationWeb.Design do
   @doc """
   How a workflow starts, in a few words, from its trigger as stored (`%{"type" => …, "settings" =>
   …}`, or that map as JSON text, as a read of part of a JSON column gives it): "By hand",
-  "On a schedule · 0 2 * * *", "On blog:post:published"…
+  "Every night at 02:00", "Blog: a post is published"…, in its trigger type's own words
+  (`title/1` of `MishkaAutomation.TriggerType`).
   """
   @spec trigger_text(map() | nil) :: String.t()
-  def trigger_text(%{"type" => "schedule", "settings" => %{"cron" => cron}}) when is_binary(cron),
-    do: gettext("On a schedule · %{cron}", cron: cron)
-
-  def trigger_text(%{"type" => "event", "settings" => %{"event" => event}}) when is_binary(event),
-    do: gettext("On %{event}", event: event)
-
-  def trigger_text(%{"type" => "chat", "settings" => %{"channel" => channel}})
-      when is_binary(channel),
-      do: gettext("A chat message in %{channel}", channel: channel)
-
-  def trigger_text(%{"type" => "signal", "settings" => %{"name" => name}}) when is_binary(name),
-    do: gettext("On the signal %{name}", name: name)
-
-  def trigger_text(%{"type" => type}) when is_binary(type) do
-    case Enum.find(trigger_kinds(), &(to_string(&1) == type)) do
-      nil -> gettext("By hand")
-      kind -> trigger_kind(kind).label
+  def trigger_text(%{"type" => type} = trigger) when is_binary(type) do
+    case MishkaAutomation.Plugins.fetch(:trigger_types, type) do
+      {:ok, module} -> module.title(trigger["settings"] || %{})
+      :error -> gettext("By hand")
     end
   end
 

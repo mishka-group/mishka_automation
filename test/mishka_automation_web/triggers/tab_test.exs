@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(view, "[data-testid=trigger-switch][aria-pressed=false]")
 
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    assert settled(view) =~ ~s(The trigger &quot;Every day at 02:00&quot; is on.)
+    assert settled(view) =~ ~s(The trigger &quot;Every night at 02:00&quot; is on.)
   end
 
   test "Send a test starts a sandbox run and links to it", ctx do

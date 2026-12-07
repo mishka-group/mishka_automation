@@ -29,13 +29,20 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   def title(_settings), do: gettext("On a schedule")
 
   defp words(["*", "*", "*", "*", "*"], _cron), do: gettext("Every minute")
-  defp words(["*/15", "*", "*", "*", "*"], _cron), do: gettext("Every 15 minutes")
   defp words(["0", "*", "*", "*", "*"], _cron), do: gettext("Every hour")
 
+  defp words(["*/" <> step, "*", "*", "*", "*"], cron) do
+    case Integer.parse(step) do
+      {minutes, ""} when minutes in 2..59 -> gettext("Every %{n} minutes", n: minutes)
+      _other -> words(:cron, cron)
+    end
+  end
+
   defp words([minute, hour, "*", "*", "*"], cron) do
-    case clock(hour, minute) do
-      nil -> words(:cron, cron)
-      at -> gettext("Every day at %{at}", at: at)
+    case {clock(hour, minute), Integer.parse(hour)} do
+      {nil, _hour} -> words(:cron, cron)
+      {at, {h, ""}} when h < 5 -> gettext("Every night at %{at}", at: at)
+      {at, _hour} -> gettext("Every day at %{at}", at: at)
     end
   end
 
