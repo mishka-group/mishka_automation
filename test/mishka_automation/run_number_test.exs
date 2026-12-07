@@ -209,6 +209,12 @@ defmodule MishkaAutomation.RunNumberTest do
     start = ~U[2026-12-02 10:00:00Z]
     assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 10:01:05Z]}) == "1m 5s"
 
+    assert Words.duration(%{
+             inserted_at: start,
+             finished_at: DateTime.add(start, 246, :millisecond)
+           }) ==
+             "246 ms"
+
     assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 12:30:00Z]}) ==
              "2h 30m"
   end

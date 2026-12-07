@@ -91,16 +91,19 @@ defmodule MishkaAutomationWeb.Run.Words do
   end
 
   @doc """
-  How long the run took, or has taken so far when it has not finished: "45s", "1m 5s", "2h 30m",
-  "3d 4h".
+  How long the run took, or has taken so far when it has not finished: "246 ms", "45s", "1m 5s",
+  "2h 30m", "3d 4h".
   """
   @spec duration(map(), DateTime.t()) :: String.t()
   def duration(run, now \\ DateTime.utc_now())
 
   def duration(%{inserted_at: %DateTime{} = start} = run, now) do
     finish = Map.get(run, :finished_at) || now
-    seconds = max(DateTime.diff(finish, start), 0)
-    span(seconds)
+
+    case max(DateTime.diff(finish, start, :millisecond), 0) do
+      ms when ms < 1000 -> gettext("%{n} ms", n: ms)
+      ms -> span(div(ms, 1000))
+    end
   end
 
   def duration(_run, _now), do: ""
