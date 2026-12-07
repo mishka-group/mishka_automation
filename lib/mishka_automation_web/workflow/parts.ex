@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
-  alias MishkaAutomationWeb.Workflow.{Actions, Page}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
+  alias MishkaAutomationWeb.Design
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -595,10 +596,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           gettext("Step %{i} of %{n} · %{kind}",
             i: @it.index,
             n: length(@lane),
-            kind: MishkaAutomationWeb.Workflow.Tabs.Overview.kind(@it.type).label
+            kind: Design.step_kind(@it.kind).label
           )
       }
-      icon="flow"
+      icon={(@it && Design.step_kind(@it.kind).icon) || "flow"}
     >
       <div :if={@it} class="flex flex-col gap-4" data-testid="step-drawer">
         <div class="flex flex-wrap gap-1.5">
@@ -608,8 +609,16 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <section>
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What it does")}</h3>
           <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-does">
-            {Page.step_summary(@it.type)}
+            {Sample.does(@it)}
           </p>
+          <pre
+            :if={Sample.prompt(@workflow, @it)}
+            class={[
+              "mt-2 mb-0 whitespace-pre-wrap rounded-xl bg-[#17161a] px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#e8e6f0]",
+              Components.mono_font()
+            ]}
+            data-testid="step-drawer-prompt"
+          >{Sample.prompt(@workflow, @it)}</pre>
           <StepTypeParts.type_link
             :if={@it.type}
             key={@it.type}
@@ -621,7 +630,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
             {gettext("Last 20 runs of this step")}
           </h3>
-          <dl class="m-0 mt-2 grid grid-cols-3 gap-2">
+          <dl class="m-0 mt-2 grid grid-cols-2 gap-2">
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Usual time")}</dt>
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">{Page.ms(@numbers["usual_ms"])}</dd>
@@ -631,6 +640,13 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">
                 {Page.share(@numbers && %{"finished" => @numbers["runs"], "well" => @numbers["well"]})}
               </dd>
+            </div>
+            <div
+              class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2"
+              data-testid="step-drawer-cost-share"
+            >
+              <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Share of the cost")}</dt>
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold">{Sample.cost_share(@it, @lane)}</dd>
             </div>
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>
@@ -746,7 +762,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   defp version_sub(%{version: %{} = version}),
     do:
-      "#{MishkaAutomationWeb.Templates.WorkflowParts.email(version.published_by)} · #{MishkaAutomationWeb.Templates.WorkflowParts.ago(version.published_at)}"
+      "#{MishkaAutomationWeb.Templates.WorkflowParts.person_name(version.published_by)} · #{MishkaAutomationWeb.Templates.WorkflowParts.ago(version.published_at)}"
 
   defp version_sub(_open), do: nil
 

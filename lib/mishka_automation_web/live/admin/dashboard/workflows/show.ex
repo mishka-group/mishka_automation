@@ -613,7 +613,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           >
             {label(part)}
           </Components.action_button>
-          <RecordPage.more :if={@menu != [] and @workflow.state != :archived} id="workflow-more">
+          <RecordPage.more
+            :if={@menu != [] and @workflow.state != :archived}
+            id="workflow-more"
+            icon_only
+          >
             <button
               :for={part <- @menu}
               type="button"

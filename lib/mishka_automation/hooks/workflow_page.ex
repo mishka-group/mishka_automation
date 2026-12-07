@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   @doc ~s(The "Checks and evals" tab's count: its eval cases that pass of all, "4/5", none without a suite.)
   @spec suite_count(map()) :: String.t() | nil
   def suite_count(%MishkaAutomation.Workflow{} = workflow),
-    do: workflow |> MishkaAutomationWeb.Workflow.Page.lane() |> Sample.suite_count()
+    do: Sample.suite_count(workflow, MishkaAutomationWeb.Workflow.Page.lane(workflow))
 
   def suite_count(_record), do: nil
 

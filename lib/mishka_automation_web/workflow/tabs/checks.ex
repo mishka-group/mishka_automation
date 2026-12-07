@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
       assign(socket,
         workflow: assigns.record,
         checks: Sample.checks(lane),
-        suite: Sample.suite(lane)
+        suite: Sample.suite(assigns.record, lane)
       )
 
     {:ok, new_socket}

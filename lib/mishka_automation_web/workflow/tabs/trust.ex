@@ -64,8 +64,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     assigns =
       assign(assigns,
         evidence: Sample.evidence(assigns.workflow, assigns.lane),
-        budget: Sample.budget(assigns.lane),
-        budget_rows: Sample.budget_rows(assigns.lane)
+        budget: Sample.budget(assigns.workflow, assigns.lane),
+        budget_rows: Sample.budget_rows(assigns.workflow, assigns.lane)
       )
 
     ~H"""

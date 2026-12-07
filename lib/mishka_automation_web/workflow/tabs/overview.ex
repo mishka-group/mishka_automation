@@ -38,8 +38,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(workflow: workflow, lane: lane, context: assigns.context)
       |> assign(
         uses: Sample.uses(workflow, lane),
-        budget: Sample.budget(lane),
-        suite: Sample.suite(lane),
+        budget: Sample.budget(workflow, lane),
+        suite: Sample.suite(workflow, lane),
         check_count: Sample.check_count(lane)
       )
       |> answerers(workflow)
@@ -155,10 +155,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   <span class="text-[13.5px] font-bold text-[#17161a]">{step.name}</span>
                   <span class={[
                     "inline-flex items-center whitespace-nowrap rounded-[7px] px-[7px] py-px text-[10.5px] font-semibold",
-                    kind(step.type).bg,
-                    kind(step.type).fg
+                    Design.step_kind(step.kind).bg,
+                    Design.step_kind(step.kind).fg
                   ]}>
-                    {kind(step.type).label}
+                    {Design.step_kind(step.kind).label}
                   </span>
                   <span :if={step.note} class="text-[11.5px] font-medium text-[#6f6d68]">
                     {step.note}
@@ -353,13 +353,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           </h2>
           <dl class="m-0 mt-3 flex flex-col">
             <.fact label={gettext("Owner")} testid="fact-owner">
-              <span class="flex items-center gap-2">
+              <.link
+                :if={@workflow.owner_id}
+                navigate={Routes.person_path(@workflow.owner_id)}
+                class="flex items-center gap-2 text-[#17161a] no-underline"
+                data-testid="fact-owner-link"
+              >
                 <Components.avatar
                   name={WorkflowParts.owner_name(@workflow)}
                   class={WorkflowParts.avatar_class(WorkflowParts.owner_name(@workflow))}
                 />
                 {WorkflowParts.owner_name(@workflow)}
-              </span>
+              </.link>
+              <span :if={is_nil(@workflow.owner_id)}>{WorkflowParts.owner_name(@workflow)}</span>
             </.fact>
             <.fact label={gettext("Project")} testid="fact-project">{@workflow.project.name}</.fact>
             <.fact label={gettext("Site")} testid="fact-site">{site_name(@workflow)}</.fact>
@@ -411,14 +417,17 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 class="flex justify-end pl-[5px]"
                 title={Page.answers(@workflow)}
               >
-                <Components.avatar
-                  :for={name <- elem(@answerers, 1)}
-                  name={name}
-                  class={[
-                    "-ml-[5px] border-2 border-white",
-                    WorkflowParts.avatar_class(name)
-                  ]}
-                />
+                <.link
+                  :for={person <- elem(@answerers, 1)}
+                  navigate={Routes.person_path(person.id)}
+                  class="-ml-[5px] rounded-full no-underline"
+                  data-testid="fact-answerer"
+                >
+                  <Components.avatar
+                    name={person.name}
+                    class={["border-2 border-white", WorkflowParts.avatar_class(person.name)]}
+                  />
+                </.link>
               </span>
               <span :if={elem(@answerers, 1) == []}>{Page.answers(@workflow)}</span>
             </.fact>
@@ -594,10 +603,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
   defp site_name(_workflow), do: "—"
-
-  @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kind/1`)."
-  @spec kind(String.t() | nil) :: map()
-  def kind(type), do: type |> Page.step_kind() |> Design.step_kind()
 
   defp stop_class(:done), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
   defp stop_class(:run), do: "mk-pulse-i border-[#6d69e6] bg-[#6d69e6] text-white"

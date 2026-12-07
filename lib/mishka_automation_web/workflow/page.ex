@@ -241,7 +241,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc """
   The lane: each step with its state in the newest run, `:done`, `:kept` (from the run it was
   started again from), `:run`, `:wait` (for a person), `:fail`, `:stopped`, `:skipped`, or, when
-  that run did not reach it, `:todo` (`:untried` for a draft, `:paused` for a paused workflow).
+  that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
+  paused workflow `:paused`, whatever its newest run did.
 
   A step waiting for its own time (a delay, the pause before its next try) or for its group's
   branches is `:run`, as the workflow then shows running. Each step also says how often it ran in
@@ -250,7 +251,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   """
   @spec lane(Workflow.t()) :: [map()]
   def lane(workflow) do
-    reached = reached(workflow.latest_run)
+    reached =
+      if workflow.shown_state in [:paused, :draft], do: %{}, else: reached(workflow.latest_run)
+
     rest = %{state: rest(workflow.shown_state), round: nil, try: nil, branches: nil}
 
     for {step, index} <- Enum.with_index(steps(workflow), 1) do
@@ -259,7 +262,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         index: index,
         name: step["name"] || step["id"],
         type: step["type"],
-        kind: step_kind(step["type"]),
+        kind: MishkaAutomationWeb.Workflow.Sample.kind(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
@@ -322,11 +325,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc """
   The names of the people the draft names to answer its cards (`metadata.cards.answered_by` and
-  each step's `settings.answered_by`), at most five, for `actor`, said the way
-  `MishkaAutomation.People` says a person; `[]` when it names nobody. One query, none when nobody
+  each step's `settings.answered_by`), at most five, for `actor`, each as `%{id:, name:}` with
+  the name `MishkaAutomation.People` says; `[]` when it names nobody. One query, none when nobody
   is named.
   """
-  @spec answerers(Workflow.t(), map()) :: [String.t()]
+  @spec answerers(Workflow.t(), map()) :: [%{id: String.t(), name: String.t()}]
   def answerers(%{draft: draft}, actor) do
     draft = draft || %{}
     steps = draft |> Draft.get(["steps"]) |> List.wrap()
@@ -372,7 +375,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     for id <- ids, Map.has_key?(people, id) do
       person = people[id]
       shown = if person.site_id, do: person, else: nil
-      MishkaAutomation.People.name(shown, id, actor, masters)
+      %{id: id, name: MishkaAutomation.People.name(shown, id, actor, masters)}
     end
   end
 

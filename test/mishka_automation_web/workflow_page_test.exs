@@ -391,7 +391,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, "[data-testid=activity-cost]", "n/a")
       assert has_element?(view, "[data-testid=fact-budget]", "no model spend")
-      assert has_element?(view, "[data-testid=uses-tools] [data-testid=uses-chip]", "http.fetch")
+      assert has_element?(view, "[data-testid=uses-tools] [data-testid=uses-chip]", "web.fetch")
       assert has_element?(view, "[data-testid=uses-models]", "None. It has no AI step.")
       assert has_element?(view, "[data-testid=uses-knowledge]", "Content project notes")
       assert has_element?(view, "[data-testid=proof-evals]", "none")
@@ -466,6 +466,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow, "?tab=runs")
 
       assert rows(view) == 2
+      assert has_element?(view, "[data-testid=run-stands-at]", "ran to the end")
+      refute has_element?(view, "[data-testid=run-workflow]")
       assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
       assert has_element?(view, "[data-testid=runs-result-all]", "2")
       assert has_element?(view, "[data-testid=runs-result-fail]", "1")
@@ -481,8 +483,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               ~s([data-testid=runs-all][href="/admin/dashboard/automation/runs?q=Weekly+digest"])
+               ~s([data-testid=runs-all][href="/admin/dashboard/automation/runs?workflow=#{workflow.id}"])
              )
+
+      assert has_element?(view, "[data-testid=workflow-runs-foot]", "Showing the latest 12.")
     end
 
     test "a workflow that never ran has no row and no way to all its runs", ctx do
@@ -682,15 +686,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert view |> search("project_id", "Mark") |> offers?("project_id", "Marketing")
       search(view, "owner_id", "@")
-      assert offers?(view, "owner_id", to_string(member.email))
-      assert offers?(view, "owner_id", to_string(outsider.email))
-      assert offers?(view, "owner_id", to_string(other_master.email))
+      assert offers?(view, "owner_id", MishkaAutomation.People.display(member.email))
+      assert offers?(view, "owner_id", MishkaAutomation.People.display(outsider.email))
+      assert offers?(view, "owner_id", MishkaAutomation.People.display(other_master.email))
 
       admin_view = settings(log_in(build_conn_for_host(), ctx.admin), workflow)
       search(admin_view, "owner_id", "@")
-      assert offers?(admin_view, "owner_id", to_string(member.email))
-      refute offers?(admin_view, "owner_id", to_string(outsider.email))
-      refute offers?(admin_view, "owner_id", to_string(other_master.email))
+      assert offers?(admin_view, "owner_id", MishkaAutomation.People.display(member.email))
+      refute offers?(admin_view, "owner_id", MishkaAutomation.People.display(outsider.email))
+      refute offers?(admin_view, "owner_id", MishkaAutomation.People.display(other_master.email))
 
       view |> pick("owner_id", member.id, to_string(member.email)) |> save_settings(%{})
       assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."

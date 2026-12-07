@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
     assert html =~ "Everyone on this site"
     refute html =~ "Every site of this install"
     assert html =~ "Who answers cards"
-    refute html =~ "Budget"
+    refute has_element?(view, "[data-testid=workflow-save-template]", "Budget")
 
     view
     |> element("#workflow-save-template-0-form")

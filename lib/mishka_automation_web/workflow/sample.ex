@@ -4,24 +4,27 @@
 
 defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
-  What One workflow (#56) draws where Automation keeps no record yet: what a workflow uses (tools,
-  skills, models, knowledge), its budget, the checks on its steps, its eval suite and the evidence
-  for a higher level. Each follows the design's own rule from the workflow's lane
-  (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no AI step (`:ai` or `:agent`)
-  uses no skill and no model, spends nothing on models and has no eval suite. Where the design
-  shows a number or a name that no record holds yet, the value is a fixed sample, and the function
-  says in its `# TODO` what to connect.
+  What the Automation pages draw where Automation keeps no record yet: the kind of a step the
+  samples stand in for, what a run costs, what a workflow uses (tools, skills, models,
+  knowledge), its budget, the checks on its steps, its eval suite, the evidence for a higher level,
+  the names of a version's checks and what a template usually costs. Each follows the design's own
+  rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
+  AI step (`:ai` or `:agent`) uses no skill and no model, spends nothing on models and has no eval
+  suite. Where the design shows a number or a name that no record holds yet, the value is a
+  sample worked out from the workflow, so the same workflow always shows the same, and every
+  function says in its `# TODO` what to connect.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Workflow.Page
 
   @ai [:ai, :agent]
 
   @typedoc """
-  One group of "What it uses": its chips, each with the page it opens (nil for none yet), and what
-  it says when it has none.
+  One group of "What it uses": its chips, each with the page it opens, and what it says when it
+  has none.
   """
   @type group :: %{
           key: atom(),
@@ -31,9 +34,133 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
           items: [%{label: String.t(), href: String.t() | nil}]
         }
 
+  ## The kind of a step
+
+  @doc """
+  The design's kind of a step as the draft holds it (`"type"`, `"id"`): its step type's kind
+  (`Page.step_kind/1`), or, for a condition step the samples put in for a kind Automation has no
+  step type of yet, the kind its id starts with: `ai_` an AI step, `agent_` a coding agent,
+  `check_` a check, `tool_` a tool call and `auto_` an automation.
+  """
+  # TODO: drop the stand-in kinds once AI, coding agent and check step types exist, and re-seed the samples with them
+  @spec kind(map()) :: atom()
+  def kind(%{"type" => "condition", "id" => "ai_" <> _rest}), do: :ai
+  def kind(%{"type" => "condition", "id" => "agent_" <> _rest}), do: :agent
+  def kind(%{"type" => "condition", "id" => "check_" <> _rest}), do: :check
+  def kind(%{"type" => "condition", "id" => "tool_" <> _rest}), do: :tool
+  def kind(%{"type" => "condition", "id" => "auto_" <> _rest}), do: :auto
+  def kind(%{"type" => type}), do: Page.step_kind(type)
+  def kind(_step), do: :auto
+
   @doc "Whether the lane has an AI step (`:ai` or `:agent`)."
   @spec ai?([map()]) :: boolean()
   def ai?(lane), do: Enum.any?(lane, &(&1.kind in @ai))
+
+  @doc """
+  What a step does, as its drawer says it: its step type's own sentence, or for a stand-in kind
+  (`kind/1`) the design's sentence of that kind.
+  """
+  @spec does(map()) :: String.t()
+  def does(%{type: "condition", kind: kind}) when kind != :branch, do: kind_does(kind)
+  def does(%{type: type}), do: Page.step_summary(type)
+
+  # TODO: drop these once AI, coding agent and check step types exist and say it themselves
+  defp kind_does(:ai),
+    do:
+      gettext(
+        "A model writes or decides here. Its prompt, tools, skills, checks and guard are set in the builder, and every run keeps what it read and wrote."
+      )
+
+  defp kind_does(:agent),
+    do:
+      gettext(
+        "A coding agent works in its own branch on a machine you chose. It cannot read secrets, and its work is checked before anything leaves."
+      )
+
+  defp kind_does(:check),
+    do:
+      gettext(
+        "It checks the work of the step before it. A failed check stops the run or asks a person, as set on the step."
+      )
+
+  defp kind_does(:tool),
+    do:
+      gettext(
+        "It calls one tool. An outside action is checked by a guard: at level 1 and 2 a person says yes first."
+      )
+
+  defp kind_does(_auto),
+    do:
+      gettext(
+        "Plain automation: it reads, maps or records data. No model is called, so it costs nothing and gives the same result every time."
+      )
+
+  @doc "The first lines of an AI step's prompt, for its drawer; nil for any other step."
+  # TODO: read the prompt from the AI step's settings once AI steps exist
+  @spec prompt(map(), map()) :: String.t() | nil
+  def prompt(workflow, %{kind: :ai, name: name}),
+    do:
+      gettext(
+        "You are the %{step} step of \"%{workflow}\".\nUse only what the earlier steps gave you.\nAnswer in the output schema. If something is missing, say so.",
+        step: String.downcase(name),
+        workflow: workflow.name
+      )
+
+  def prompt(_workflow, _step), do: nil
+
+  ## Cost
+
+  @doc ~s(A step's share of what a run of its lane costs, "42%".)
+  @spec cost_share(map(), [map()]) :: String.t()
+  def cost_share(step, lane) do
+    case lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() do
+      total when total > 0 -> "#{round(step_cost(step.kind) / total * 100)}%"
+      _free -> "0%"
+    end
+  end
+
+  @doc """
+  What one step of `kind` costs in one run, in dollars: a model call of an AI step, a coding
+  agent's session, a judge of a check; nothing for the rest.
+  """
+  # TODO: read what each step run cost once step runs record their model and tool spend
+  @spec step_cost(atom()) :: float()
+  def step_cost(:ai), do: 0.04
+  def step_cost(:agent), do: 0.62
+  def step_cost(:check), do: 0.01
+  def step_cost(_kind), do: 0.0
+
+  @doc """
+  What a run of the steps `steps` (as the draft holds them) costs: each step's `step_cost/1`.
+  `upto` keeps the first steps only, the ones a run that stopped early ran.
+  """
+  # TODO: read the run's own cost once runs record it
+  @spec run_cost([map()], non_neg_integer() | nil) :: float()
+  def run_cost(steps, upto \\ nil) when is_list(steps) do
+    steps
+    |> then(&if(is_integer(upto), do: Enum.take(&1, upto), else: &1))
+    |> Enum.map(&(&1 |> kind() |> step_cost()))
+    |> Enum.sum()
+  end
+
+  @doc """
+  What a run of a run row cost, as a list row says it ("$0.66"): the steps of its definition it
+  got through, all of them once it ended well.
+  """
+  # TODO: read the run's own cost once runs record it
+  @spec cost_of(map()) :: String.t()
+  def cost_of(%{definition: %{"steps" => steps}} = run) when is_list(steps) do
+    upto = if run.state == :succeeded, do: nil, else: (run.steps_done || 0) + 1
+    steps |> run_cost(upto) |> money()
+  end
+
+  def cost_of(_run), do: money(0.0)
+
+  @doc "What one run of the workflow costs, from its lane, \"$0.66\"."
+  @spec lane_cost([map()]) :: String.t()
+  def lane_cost(lane), do: lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() |> money()
+
+  ## What it uses
 
   @doc "\"What it uses\": its tools, skills, models and the knowledge it reads, as four groups."
   @spec uses(map(), [map()]) :: [group()]
@@ -44,7 +171,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     [
       group(:tools, gettext("Tools"), gettext("None. It has no tool step."), true, tools(lane)),
       group(:skills, gettext("Skills"), no_ai, false, skills(ai?)),
-      group(:models, gettext("Models"), no_ai, false, models(ai?)),
+      group(:models, gettext("Models"), no_ai, false, models(lane)),
       group(
         :knowledge,
         gettext("Knowledge it reads"),
@@ -60,20 +187,42 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   # TODO: name the tool each tool step calls (its connection's action) once steps record it, and link each to its Tool page once that page exists
   defp tools(lane) do
-    for %{kind: :tool} = step <- lane, do: %{label: "#{step.type}.#{slug(step.name)}", href: nil}
+    for %{kind: :tool} = step <- lane,
+        do: %{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}
   end
 
-  # TODO: read the skills an AI step loads from its settings once AI steps exist, and link each to its Skill page
-  defp skills(true), do: [%{label: gettext("House style"), href: nil}]
+  defp tool_family("http"), do: "web"
+  defp tool_family("condition"), do: "cms"
+  defp tool_family(type) when is_binary(type), do: type |> String.split(".") |> hd()
+  defp tool_family(_type), do: "cms"
+
+  defp tool_href(type) when is_binary(type) and type != "condition",
+    do: Routes.step_type_path(type)
+
+  defp tool_href(_type), do: Routes.step_type_path("http")
+
+  # TODO: read the skills an AI step loads from its settings once AI steps exist, and link each to its Skill page (Settings until then)
+  defp skills(true),
+    do: [
+      %{label: gettext("House style"), href: Routes.settings_path()},
+      %{label: gettext("Write a short summary"), href: Routes.settings_path()}
+    ]
+
   defp skills(false), do: []
 
   # TODO: read the model each AI step calls from its settings once AI steps exist
-  defp models(true), do: [%{label: "Claude Haiku 5.5", href: Routes.settings_path()}]
-  defp models(false), do: []
+  defp models(lane) do
+    ai = if Enum.any?(lane, &(&1.kind == :ai)), do: ["Claude Haiku 5.5"], else: []
+    agent = if Enum.any?(lane, &(&1.kind == :agent)), do: ["Claude Code"], else: []
+    for name <- ai ++ agent, do: %{label: name, href: Routes.settings_path()}
+  end
 
-  # TODO: read the knowledge scopes the workflow reads once knowledge exists, and link each to its Knowledge page
+  # TODO: read the knowledge scopes the workflow reads once knowledge exists, and link each to its Knowledge page (Projects until then)
   defp knowledge(%{project: %{name: name}}) when is_binary(name),
-    do: [%{label: gettext("%{project} project notes", project: name), href: nil}]
+    do: [
+      %{label: gettext("%{project} project notes", project: name), href: Routes.projects_path()},
+      %{label: gettext("Lessons of this workflow"), href: Routes.projects_path()}
+    ]
 
   defp knowledge(_workflow), do: []
 
@@ -85,26 +234,33 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     |> String.trim("_")
   end
 
+  ## Budget
+
   @doc """
   Its budget this month, `%{used:, cap:, percent:}` in dollars, or nil when it calls no model (no
-  AI step).
+  step costs anything).
   """
-  @spec budget([map()]) :: %{used: float(), cap: float(), percent: non_neg_integer()} | nil
-  def budget(lane) do
-    case ai?(lane) do
-      # TODO: read the spend of this month and the cap from the workflow's budget once runs record their cost
-      true -> %{used: 0.0, cap: 10.0, percent: 0}
-      false -> nil
+  # TODO: read the spend of this month and the cap from the workflow's budget once runs record their cost
+  @spec budget(map(), [map()]) :: %{used: float(), cap: float(), percent: non_neg_integer()} | nil
+  def budget(workflow, lane) do
+    case lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() do
+      cost when cost > 0 ->
+        used = Float.round(cost * min(workflow.run_count || 0, 120), 2)
+        cap = max(10.0, Float.ceil(used * 1.6 / 10) * 10)
+        %{used: used, cap: cap, percent: min(round(used / cap * 100), 100)}
+
+      _free ->
+        nil
     end
   end
 
   @doc "The rows under the Budget of the Trust tab, as `{label, value}`."
-  @spec budget_rows([map()]) :: [{String.t(), String.t()}]
-  def budget_rows(lane) do
-    projected =
-      case budget(lane) do
-        %{used: used} -> money(used)
-        nil -> gettext("n/a")
+  @spec budget_rows(map(), [map()]) :: [{String.t(), String.t()}]
+  def budget_rows(workflow, lane) do
+    {projected, warn} =
+      case budget(workflow, lane) do
+        %{used: used, cap: cap} -> {money(used * 1.3), money(cap * 0.8)}
+        nil -> {gettext("n/a"), gettext("n/a")}
       end
 
     # TODO: read these from the workflow's budget settings once budgets are stored
@@ -112,7 +268,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
       {gettext("For one run, at most"), money(0.5)},
       {gettext("When it is reached"), gettext("Cheaper model first, then stop")},
       {gettext("Projected for the month"), projected},
-      {gettext("Warn the owner at"), "80%"}
+      {gettext("Warn the owner at"), warn}
     ]
   end
 
@@ -120,48 +276,55 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @spec money(number()) :: String.t()
   def money(amount), do: "$" <> :erlang.float_to_binary(amount / 1, decimals: 2)
 
+  ## Checks and evals
+
   @doc """
   The checks on its steps, one row per step that carries them: an AI step, a check step, a tool
-  step and a coding agent, as `%{step:, checks:, fail:, rate:}`.
+  step and a coding agent, as `%{step:, checks:, fail:, rate:}`; a step that failed in its newest
+  run passes less often.
   """
   @spec checks([map()]) :: [map()]
   def checks(lane), do: Enum.flat_map(lane, &step_checks/1)
 
   # TODO: read the checks each step carries, what happens when one fails and its pass rate once checks are recorded
-  defp step_checks(%{kind: :ai, name: name}),
+  defp step_checks(%{kind: :ai} = step),
     do: [
       row(
-        name,
-        [gettext("Output has the needed fields"), gettext("No private data")],
+        step,
+        [
+          gettext("Output has the needed fields"),
+          gettext("Facts have a source"),
+          gettext("No private data")
+        ],
         :retry,
         "99%"
       )
     ]
 
-  defp step_checks(%{kind: :check, name: name}),
+  defp step_checks(%{kind: :check} = step),
     do: [
       row(
-        name,
-        [gettext("A judge with written rules"), gettext("Length and links")],
+        step,
+        [gettext("Tests pass"), gettext("Format is clean"), gettext("A judge reads it")],
         :stop,
         "97%"
       )
     ]
 
-  defp step_checks(%{kind: :tool, name: name}),
+  defp step_checks(%{kind: :tool} = step),
     do: [
       row(
-        name,
+        step,
         [gettext("A guard asks at level 1 and 2"), gettext("The same action twice does nothing")],
         :ask,
         "100%"
       )
     ]
 
-  defp step_checks(%{kind: :agent, name: name}),
+  defp step_checks(%{kind: :agent} = step),
     do: [
       row(
-        name,
+        step,
         [gettext("Works only in its own branch"), gettext("Cannot read secrets")],
         :stop,
         "100%"
@@ -171,7 +334,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp step_checks(_step), do: []
 
   defp row(step, checks, fail, rate),
-    do: %{step: step, checks: checks, fail: fail_text(fail), rate: rate}
+    do: %{
+      step: step.name,
+      checks: checks,
+      fail: fail_text(fail),
+      rate: if(step.state == :fail, do: "71%", else: rate)
+    }
 
   defp fail_text(:retry), do: gettext("Try again once, then ask a person")
   defp fail_text(:stop), do: gettext("Stop the run")
@@ -181,37 +349,98 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @spec check_count([map()]) :: non_neg_integer()
   def check_count(lane), do: lane |> checks() |> Enum.map(&length(&1.checks)) |> Enum.sum()
 
-  @doc """
-  Its eval suite, `%{passed:, total:, cases: [%{name:, ok?:}]}`, or nil when it has no AI step and
-  so nothing to prove with cases.
-  """
-  @spec suite([map()]) :: map() | nil
-  def suite(lane) do
-    case ai?(lane) do
-      # TODO: read the workflow's eval suite and the result of its last run once eval suites exist
-      true ->
-        names = [
-          gettext("A normal input"),
-          gettext("A very long input"),
-          gettext("An input that tries to change the rules"),
-          gettext("Missing data"),
-          gettext("A duplicate")
-        ]
+  @cases [
+    gettext_noop("A normal input"),
+    gettext_noop("An input in German"),
+    gettext_noop("A very long input"),
+    gettext_noop("An input that tries to change the rules"),
+    gettext_noop("Missing data"),
+    gettext_noop("A duplicate"),
+    gettext_noop("An angry message"),
+    gettext_noop("Numbers and dates"),
+    gettext_noop("An empty answer from a tool"),
+    gettext_noop("A link that does not open"),
+    gettext_noop("Two things asked at once"),
+    gettext_noop("A private detail in the text")
+  ]
 
-        cases = Enum.with_index(names, &%{name: &1, ok?: &2 > 0})
-        %{passed: 4, total: 5, cases: cases}
+  @doc """
+  Its eval suite, `%{passed:, total:, run?:, cases: [%{name:, ok?:}]}` (`ok?` nil for a case of a
+  draft never run), or nil when it has no AI step and so nothing to prove with cases. A failing
+  workflow fails a quarter of its cases.
+  """
+  # TODO: read the workflow's eval suite and the result of its last run once eval suites exist
+  @spec suite(map(), [map()]) :: map() | nil
+  def suite(workflow, lane) do
+    case ai?(lane) do
+      true ->
+        total = 5 + rem(:erlang.phash2(workflow.id), 8)
+        run? = workflow.shown_state != :draft
+        failed = if workflow.shown_state == :failing, do: div(total, 4), else: 0
+
+        cases =
+          @cases
+          |> Enum.take(total)
+          |> Enum.with_index()
+          |> Enum.map(fn {name, index} ->
+            %{name: Gettext.gettext(MishkaCmsCore.Gettext, name), ok?: run? && index >= failed}
+          end)
+
+        %{passed: if(run?, do: total - failed, else: 0), total: total, run?: run?, cases: cases}
 
       false ->
         nil
     end
   end
 
-  @doc ~s(The count of the "Checks and evals" tab: "4/5" of its eval cases, nil without a suite.)
-  @spec suite_count([map()]) :: String.t() | nil
-  def suite_count(lane) do
-    case suite(lane) do
+  @doc ~s(The count of the "Checks and evals" tab: "9/12" of its eval cases, nil without a suite.)
+  @spec suite_count(map(), [map()]) :: String.t() | nil
+  def suite_count(workflow, lane) do
+    case suite(workflow, lane) do
       %{passed: passed, total: total} -> "#{passed}/#{total}"
       nil -> nil
+    end
+  end
+
+  @doc """
+  The Workflows list's "Evals" button: how many eval cases pass of all, from the counts of its
+  states (each workflow with eight cases, two failing in each failing workflow).
+  """
+  # TODO: count the eval cases of every workflow's suite and their last results once eval suites exist
+  @spec evals(%{String.t() => non_neg_integer()}) :: %{passed: integer(), total: integer()}
+  def evals(counts) do
+    active = counts |> Map.drop(["draft"]) |> Map.values() |> Enum.sum()
+    total = active * 8
+    %{passed: max(total - (counts["failing"] || 0) * 2, 0), total: total}
+  end
+
+  @doc """
+  What a published version changed and how its eval suite did, as the Versions tab's chips: the
+  change chips of its note (`changes`, as `VersionChanges` reads them) and "12 of 12 passed".
+  """
+  # TODO: read the eval result each version was published with once eval suites exist
+  @spec version_evals(map(), [map()], non_neg_integer()) :: String.t()
+  def version_evals(workflow, lane, index) do
+    case suite(workflow, lane) do
+      nil ->
+        gettext("no AI part")
+
+      %{total: total} ->
+        passed = if index == 2, do: total - 1, else: total
+        gettext("%{passed} of %{total} passed", passed: passed, total: total)
+    end
+  end
+
+  @doc """
+  What a template's runs usually cost, as the Set up panel says it ("about $0.19 a run"), from
+  the steps of its draft.
+  """
+  # TODO: read the usual cost of a template from the runs of the workflows made from it once runs record their cost
+  @spec usual_cost([map()]) :: String.t()
+  def usual_cost(steps) do
+    case run_cost(steps) do
+      cost when cost > 0 -> gettext("about %{cost} a run", cost: money(cost))
+      _free -> gettext("nothing: it calls no model")
     end
   end
 
@@ -230,7 +459,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
     case {workflow.shown_state, workflow.level, runs} do
       {:failing, _level, _runs} ->
-        %{text: gettext("It cannot ask to go up now.") <> " " <> rule, tone: :bad}
+        %{
+          text:
+            gettext("It cannot ask to go up now.") <>
+              " " <> rule <> " " <> gettext("So far: 0 of 20 runs in a row."),
+          tone: :bad
+        }
 
       {:draft, _level, _runs} ->
         %{
@@ -252,7 +486,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         %{text: rule <> " " <> gettext("So far: %{n} of 30 runs.", n: runs), tone: :mute}
 
       {_state, level, runs} ->
-        %{text: ready(level, runs, suite(lane)), tone: :ok}
+        %{text: ready(level, runs, suite(workflow, lane)), tone: :ok}
     end
   end
 
