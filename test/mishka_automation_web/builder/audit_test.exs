@@ -122,6 +122,55 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [_, _, _ | _] = found
   end
 
+  test "an empty group a run skips is a warning; one where pipes split is an error", ctx do
+    groups =
+      @draft["groups"] ++
+        [
+          %{"key" => "later", "name" => "Later", "x" => 800, "y" => 40},
+          %{"key" => "other", "name" => "Other", "x" => 800, "y" => 400}
+        ]
+
+    set = %{"url" => "https://example.com"}
+
+    steps = [
+      hd(@draft["steps"]),
+      Map.put(unset("file", "later"), "settings", set),
+      Map.put(unset("tell", "other"), "settings", set)
+    ]
+
+    through = [
+      %{"from" => "collect", "to" => "decide"},
+      %{"from" => "decide", "to" => "later"},
+      %{"from" => "later", "to" => "other"}
+    ]
+
+    found = steps |> with_steps(groups, through) |> document() |> Audit.findings(ctx(ctx))
+
+    assert [
+             %{
+               level: :warning,
+               container: "decide",
+               message: "Empty group: skipped when it runs",
+               fixes: [%{fix: "remove"}]
+             }
+           ] = ruled(found, "empty_group")
+
+    assert [%{level: :ok}] = ruled(found, "ready_groups")
+
+    split = [
+      %{"from" => "collect", "to" => "decide"},
+      %{"from" => "decide", "to" => "later"},
+      %{"from" => "decide", "to" => "other"}
+    ]
+
+    found = steps |> with_steps(groups, split) |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{level: :error, container: "decide", message: "No steps yet"}] =
+             ruled(found, "empty_group")
+
+    assert [%{level: :note}] = ruled(found, "ready_groups")
+  end
+
   test "a finding's sentence leaves the part's name to the row that shows it", ctx do
     groups = @draft["groups"] ++ [%{"key" => "later", "name" => "Later", "x" => 800, "y" => 40}]
     fetch = Map.put(unset("one", "collect"), "name", "Fetch it")

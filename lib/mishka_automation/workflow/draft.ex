@@ -62,6 +62,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
   leads the last member's failure.
 
+  ## An empty group
+
+  A group that holds no step is a problem on the pipes that join it, unless a run skips it
+  (`skipped?/2`): one pipe in, at most one out, neither an "If it fails" path nor a loop. The pipe
+  coming in then enters where the pipe going out leads (its condition, or the group after it),
+  and a run that comes in with no pipe out ends there. A start group may hold no step, as above.
+
   The steps `compile/1` makes have ids holding two underscores (`write__join`, `pipe__2`), which a
   person's step may not have, so `of/1` can tell them apart and give the Builder its draft back
   from a published version.
@@ -501,7 +508,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     pipes
     |> Enum.with_index(1)
-    |> Enum.flat_map(fn {pipe, n} -> pipe_errors(pipe, n, by_key, {filled, start_groups}) end)
+    |> Enum.flat_map(fn {pipe, n} ->
+      pipe_errors(pipe, n, by_key, {filled, start_groups, pipes})
+    end)
   end
 
   # Every trigger has its key, and every start its own top-level group; only then are the lines
@@ -811,7 +820,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp loop_error(_pipe, _n, _max), do: nil
 
-  defp joins_error(pipe, n, by_key, {filled, start}) do
+  defp joins_error(pipe, n, by_key, {filled, start, pipes}) do
     cond do
       not Map.has_key?(by_key, pipe.from) or not Map.has_key?(by_key, pipe.to) ->
         error(:pipes, gettext("A pipe joins two groups of this workflow."), pipe: n)
@@ -822,7 +831,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           rule: "loop_cap"
         )
 
-      empty = pipe |> joined(start) |> Enum.find(&(not MapSet.member?(filled, &1))) ->
+      empty = pipe |> joined(start) |> Enum.find(&stopped?(&1, filled, pipes)) ->
         message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
         error(:pipes, message, pipe: n, group: empty, rule: "empty_group")
 
@@ -832,6 +841,38 @@ defmodule MishkaAutomation.Workflow.Draft do
       true ->
         nil
     end
+  end
+
+  # A group with no step stops a pipe unless a run skips it (`skipped?/2`).
+  defp stopped?(group, filled, pipes),
+    do: not MapSet.member?(filled, group) and not skipped?(group, pipes)
+
+  @doc """
+  Whether a run skips the group `key` when it holds no step: exactly one pipe enters it, from
+  another group, and at most one leaves it, to another group, neither an "If it fails" path nor a
+  loop. The compiled plan passes straight through it (`compile/2`): the pipe coming in goes on to
+  where the pipe going out leads, through that pipe's condition when it has one, and the run ends
+  there when no pipe leaves. Its rules (retry, failure, fallback, time limit) do nothing, since it
+  holds nothing. Any other empty group splits or joins the flow, and stays a problem. Takes built
+  or stored pipes.
+  """
+  @spec skipped?(String.t(), list()) :: boolean()
+  def skipped?(key, pipes) when is_list(pipes) do
+    into = Enum.filter(pipes, &(field(&1, :to) == key))
+    out = Enum.filter(pipes, &(field(&1, :from) == key))
+
+    match?([_], into) and Enum.count_until(out, 2) < 2 and Enum.all?(into ++ out, &straight?/1)
+  end
+
+  def skipped?(_key, _pipes), do: false
+
+  defp straight?(pipe) do
+    field(pipe, :from) != field(pipe, :to) and is_nil(field(pipe, :max_visits)) and
+      field(pipe, :on) != "error" and
+      case Plugins.fetch(:pipe_kinds, field(pipe, :kind) || "always") do
+        {:ok, kind} -> not PipeKind.back?(kind) and kind.info().tone != "no"
+        :error -> false
+      end
   end
 
   # A pipe may leave a start group while it holds no step (the trigger alone): the run then
@@ -1098,24 +1139,30 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     all_parts = compile_groups(draft, rules)
     parts = Enum.filter(all_parts, &is_nil(&1.parent))
-    by_key = Map.new(all_parts, &{&1.key, &1})
+    made = Map.new(all_parts, &{&1.key, &1})
+
+    caught =
+      for group <- draft.groups,
+          catches?(made[group.key], rules[group.key]),
+          into: MapSet.new(),
+          do: group.key
+
+    piped =
+      draft.pipes
+      |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
+      |> Enum.with_index(1)
+
+    by_key = passed_through(made, draft, piped)
 
     catches =
       draft.groups
       |> Enum.map(&catch_part(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
       |> Enum.reject(&is_nil/1)
 
-    caught = MapSet.new(catches, & &1.key)
-
     carried =
       draft.groups
       |> Enum.reject(&MapSet.member?(caught, &1.key))
       |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
-
-    piped =
-      draft.pipes
-      |> Enum.reject(&(&1.on == "error" and MapSet.member?(caught, &1.from)))
-      |> Enum.with_index(1)
 
     {pipe_steps, pipe_edges} =
       piped
@@ -1148,19 +1195,66 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Shapes.to_data()
   end
 
+  # An empty group a run skips (`skipped?/2`) is entered where its pipe out leads: that pipe's
+  # condition, the group after it (itself skipped, when it is one too), or nowhere.
+  defp passed_through(by_key, draft, piped) do
+    starts = draft |> starts() |> MapSet.new(& &1.group)
+
+    skipped =
+      for %{key: key, parent: nil} <- draft.groups,
+          by_key[key].entry == nil,
+          not MapSet.member?(starts, key),
+          skipped?(key, draft.pipes),
+          into: MapSet.new(),
+          do: key
+
+    Enum.reduce(skipped, by_key, &through(&2, &1, piped, skipped, MapSet.new()))
+  end
+
+  defp through(by_key, key, piped, skipped, seen) do
+    seen = MapSet.put(seen, key)
+
+    after_it =
+      case Enum.find(piped, fn {pipe, _n} -> pipe.from == key end) do
+        {%{to: to}, _n} -> to
+        nil -> nil
+      end
+
+    by_key =
+      case MapSet.member?(skipped, after_it) and not MapSet.member?(seen, after_it) do
+        true -> through(by_key, after_it, piped, skipped, seen)
+        false -> by_key
+      end
+
+    put_in(by_key, [key, :entry], entry(by_key[key], piped, by_key))
+  end
+
   # A group with a retry or a fallback other than the default gets one made `caught` step every
   # failure leads to: a capped loop back to its entry, then the fallback (ADR 0006). A group with
   # neither, and no failure rule that carries on, makes nothing.
-  defp catch_part(_group, %{entry: nil}, _rules, _pipes, _by_key), do: nil
+  defp catches?(%{entry: nil}, _rules), do: false
+
+  defp catches?(_part, rules) do
+    retry = rules["retry"] || %{}
+    {retry["times"] || 0, retry["then"] || "pipe"} != {0, "pipe"}
+  end
 
   defp catch_part(group, part, rules, pipes, by_key) do
-    retry = rules["retry"] || %{}
-    times = retry["times"] || 0
-    then = retry["then"] || "pipe"
+    case catches?(part, rules) do
+      true ->
+        retry = rules["retry"] || %{}
 
-    case {times, then} do
-      {0, "pipe"} -> nil
-      _caught -> caught(group, part, rules, times, then, pipe_targets(group, part, pipes, by_key))
+        caught(
+          group,
+          part,
+          rules,
+          retry["times"] || 0,
+          retry["then"] || "pipe",
+          pipe_targets(group, part, pipes, by_key)
+        )
+
+      false ->
+        nil
     end
   end
 
@@ -1344,24 +1438,28 @@ defmodule MishkaAutomation.Workflow.Draft do
         into = entered(from, check.id, from_on, n)
 
         out =
-          Parts.edge(check.id, by_key[pipe.to].entry, "true",
+          taken(check.id, by_key[pipe.to].entry,
             pipe: n,
             max_visits: pipe.max_visits,
             exhausted_to: at_cap(pipe, next)
           )
 
-        {[check | steps], [out | into] ++ edges, {check.id, "false"}}
+        {[check | steps], out ++ into ++ edges, {check.id, "false"}}
       end)
 
     {from, from_on} = last
 
     plain_edges =
-      for {pipe, n} <- plain, from != nil do
+      for {pipe, n} <- plain, from != nil, by_key[pipe.to].entry != nil do
         Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
       end
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
   end
+
+  # The edge a condition that holds takes; none into an empty group the run ends at.
+  defp taken(_from, nil, _origin), do: []
+  defp taken(from, to, origin), do: [Parts.edge(from, to, "true", origin)]
 
   # The edge into a pipe's condition step; none from a start group that holds no step.
   defp entered(nil, _to, _on, _n), do: []

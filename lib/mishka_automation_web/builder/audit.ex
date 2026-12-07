@@ -24,7 +24,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `empty_group`: a group has no steps, nor a trigger | error | Groups and pipes | "Remove the group" (never a start's) |
+  | `empty_group`: a group has no steps, nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group" (never a start's) |
+  | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`) | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
@@ -69,7 +70,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(document, ctx) do
     draft = Document.to_draft(document)
-    empty = empty_groups(document)
+    empty = empty_groups(document, draft["pipes"])
     flagged = MapSet.new(empty, & &1.container)
 
     found =
@@ -404,24 +405,42 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp empty_groups(document) do
+  defp empty_groups(document, pipes) do
     starts = start_groups(document)
 
     for container <- document.containers,
         id = field(container, :id),
         empty?(document, id) do
-      %{
+      start? = MapSet.member?(starts, id)
+
+      start?
+      |> empty_group(Draft.skipped?(id, pipes))
+      |> Map.merge(%{
         rule: "empty_group",
-        level: :error,
         group: groups_group(),
         container: id,
-        message: gettext("No steps yet"),
-        detail: gettext("A run that comes into this group finds nothing to do."),
         suggestion: gettext("Add a step from the Library, or remove the group."),
-        fixes: remove_group_fix(MapSet.member?(starts, id))
-      }
+        fixes: remove_group_fix(start?)
+      })
     end
   end
+
+  defp empty_group(false, true),
+    do: %{
+      level: :warning,
+      message: gettext("Empty group: skipped when it runs"),
+      detail:
+        gettext(
+          "It holds no step, so a run goes straight on along its pipe. Its rules do nothing."
+        )
+    }
+
+  defp empty_group(_start?, _skipped?),
+    do: %{
+      level: :error,
+      message: gettext("No steps yet"),
+      detail: gettext("A run that comes into this group finds nothing to do.")
+    }
 
   defp remove_group_fix(true), do: []
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
@@ -815,7 +834,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
 
   # The groups a start begins in: each trigger's, or the first group when there is none.
-  defp start_groups(document) do
+  @doc """
+  The keys of the groups of `document` a run starts in: each trigger's group, or the first group
+  when it holds no trigger yet. Such a group is never removed for being empty.
+  """
+  @spec start_groups(map()) :: MapSet.t(String.t())
+  def start_groups(document) do
     case Enum.filter(document.nodes, &trigger?/1) do
       [] -> document.containers |> Enum.take(1) |> MapSet.new(&field(&1, :id))
       triggers -> MapSet.new(triggers, &field(&1, :container))

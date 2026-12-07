@@ -80,4 +80,70 @@ defmodule MishkaAutomation.RunDraftTest do
 
     assert Exception.message(error) =~ "Only a sandbox run tries the draft."
   end
+
+  describe "an empty group" do
+    defp gapped(pipes) do
+      %{
+        "meta" => %{"name" => "Gap"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{"key" => "before", "name" => "Before"},
+          %{"key" => "gap", "name" => "Gap"},
+          %{"key" => "after", "name" => "After"},
+          %{"key" => "other", "name" => "Other"}
+        ],
+        "steps" => [
+          %{"id" => "one", "group" => "before", "type" => "test.work", "name" => "One"},
+          %{"id" => "two", "group" => "after", "type" => "test.work", "name" => "Two"},
+          %{"id" => "three", "group" => "other", "type" => "test.work", "name" => "Three"}
+        ],
+        "pipes" => pipes
+      }
+    end
+
+    defp gap_workflow(ctx, pipes) do
+      create_workflow!(
+        %{name: "Gap", project_id: ctx.project.id, draft: gapped(pipes)},
+        ctx.opts
+      )
+    end
+
+    test "with one pipe in and one out is skipped: the run goes from the group before to the one after, and it publishes",
+         ctx do
+      workflow =
+        gap_workflow(ctx, [
+          %{"from" => "before", "to" => "gap"},
+          %{"from" => "gap", "to" => "after"},
+          %{"from" => "after", "to" => "other"}
+        ])
+
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, draft: true}, ctx.opts)
+      drain(scheduled: true)
+
+      ran =
+        MishkaAutomation.list_step_runs!(ctx.opts)
+        |> Enum.filter(&(&1.run_id == run.id))
+        |> Enum.map(& &1.step_id)
+
+      assert ["one", "three", "two"] == Enum.sort(ran)
+      assert %{state: :succeeded} = Ash.get!(Run, run.id, ctx.opts)
+
+      published = MishkaAutomation.publish_workflow!(workflow, %{note: "v1"}, ctx.opts)
+      assert %{state: :active, live_version_id: "" <> _version} = published
+    end
+
+    test "where pipes split is refused when it publishes", ctx do
+      workflow =
+        gap_workflow(ctx, [
+          %{"from" => "before", "to" => "gap"},
+          %{"from" => "gap", "to" => "after"},
+          %{"from" => "gap", "to" => "other"}
+        ])
+
+      assert {:error, error} =
+               MishkaAutomation.publish_workflow(workflow, %{note: "v1"}, ctx.opts)
+
+      assert Exception.message(error) =~ "Group Gap has no steps yet."
+    end
+  end
 end

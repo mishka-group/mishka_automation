@@ -217,8 +217,11 @@ defmodule MishkaAutomation.Workflow.DraftTest do
                  draft(groups, steps, [%{"from" => "write", "to" => "write", "max_visits" => 2}])
                )
 
-      assert {:error, [%{pipe: 1}]} =
+      assert {:ok, _skipped} =
                Draft.compile(draft(groups, steps, [%{"from" => "write", "to" => "empty"}]))
+
+      failing = %{"from" => "write", "to" => "empty", "kind" => "failure", "on" => "error"}
+      assert {:error, [%{pipe: 1}]} = Draft.compile(draft(groups, steps, [failing]))
 
       assert {:error, [%{pipe: 1}]} =
                Draft.compile(draft(groups, steps, [%{"from" => "write", "to" => "ghost"}]))
@@ -236,11 +239,100 @@ defmodule MishkaAutomation.Workflow.DraftTest do
     end
   end
 
+  describe "an empty group" do
+    defp gap(pipes, groups \\ [group("later")], steps \\ [http("file", "later")]) do
+      draft(
+        [group("write"), group("gap")] ++ groups,
+        [http("send", "write")] ++ steps,
+        pipes
+      )
+    end
+
+    defp other(pipes),
+      do:
+        gap(pipes, [group("later"), group("other")], [
+          http("file", "later"),
+          http("tell", "other")
+        ])
+
+    defp empty_error?(errors, key),
+      do: Enum.any?(errors, &(&1[:rule] == "empty_group" and &1[:group] == key))
+
+    test "with one pipe in and one out is skipped: the pipe in goes on to the group after" do
+      pipes = [%{"from" => "write", "to" => "gap"}, %{"from" => "gap", "to" => "later"}]
+      attrs = compiled(gap(pipes))
+
+      refute Enum.any?(attrs["steps"], &(&1["group"] == "gap"))
+      assert paths(attrs) == [{"send", "file", "ok"}]
+      assert {:ok, %Definition{}} = Draft.definition(gap(pipes))
+    end
+
+    test "with one pipe in and none out is skipped: the run ends there" do
+      ends = gap([%{"from" => "write", "to" => "gap"}], [], [])
+
+      assert paths(compiled(ends)) == []
+      assert {:ok, %Definition{}} = Draft.definition(ends)
+    end
+
+    test "a condition on the pipe out still decides, and two empty groups in a row pass through" do
+      when_ = %{"value" => "input.go", "is" => "eq", "compared_with" => "yes"}
+
+      checked = [
+        %{"from" => "write", "to" => "gap"},
+        %{"from" => "gap", "to" => "later", "condition" => when_}
+      ]
+
+      attrs = compiled(gap(checked))
+      assert {"send", "pipe__2", "ok"} in paths(attrs)
+      assert {"pipe__2", "file", "true"} in paths(attrs)
+      assert {:ok, %Definition{}} = Draft.definition(gap(checked))
+
+      chain = [
+        %{"from" => "write", "to" => "gap"},
+        %{"from" => "gap", "to" => "gap2"},
+        %{"from" => "gap2", "to" => "later"}
+      ]
+
+      two = gap(chain, [group("gap2"), group("later")])
+      assert paths(compiled(two)) == [{"send", "file", "ok"}]
+      assert {:ok, %Definition{}} = Draft.definition(two)
+    end
+
+    test "where pipes split or join, or an If it fails pipe or a loop touches it, is an error" do
+      shapes = [
+        split: [
+          %{"from" => "write", "to" => "gap"},
+          %{"from" => "gap", "to" => "later"},
+          %{"from" => "gap", "to" => "other"}
+        ],
+        join: [
+          %{"from" => "write", "to" => "gap"},
+          %{"from" => "other", "to" => "gap"},
+          %{"from" => "gap", "to" => "later"}
+        ],
+        failure: [
+          %{"from" => "write", "to" => "gap", "kind" => "failure", "on" => "error"},
+          %{"from" => "gap", "to" => "later"}
+        ],
+        loop: [
+          %{"from" => "write", "to" => "gap"},
+          %{"from" => "gap", "to" => "write", "kind" => "loop", "max_visits" => 2}
+        ]
+      ]
+
+      for {shape, pipes} <- shapes do
+        assert {:error, errors} = Draft.definition(other(pipes)), "#{shape} published"
+        assert empty_error?(errors, "gap"), "#{shape} has no empty_group error"
+        refute Draft.skipped?("gap", pipes)
+      end
+    end
+  end
+
   describe "every problem at once (E-06)" do
     test "two unset steps and a pipe into a group with no step are all named" do
       one = put_in(http("one", "write"), ["settings", "url"], "nope")
       two = put_in(http("two", "write"), ["settings", "url"], "nope")
-      pipes = [%{"from" => "write", "to" => "later"}]
+      pipes = [%{"from" => "write", "to" => "later", "kind" => "failure", "on" => "error"}]
 
       assert {:error, errors} =
                Draft.definition(draft([group("write"), group("later")], [one, two], pipes))
@@ -271,7 +363,10 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       {:ok, gated} = Draft.definition(draft(groups, [ask("ok", "decide")], checked))
       assert %{type: "condition"} = Definition.start(gated)
 
-      into = [%{"from" => "decide", "to" => "later"}]
+      into = [
+        %{"from" => "decide", "to" => "later"},
+        %{"from" => "decide", "to" => "later", "on" => "rejected"}
+      ]
 
       {:error, errors} =
         Draft.definition(draft([group("decide"), group("later")], [ask("ok", "decide")], into))
