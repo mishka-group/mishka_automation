@@ -481,8 +481,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       kind: :healthy,
       title: healthy_title(workflow.latest_run),
       text:
-        gettext("%{today} runs today · %{share} of the last 20 finished well",
-          today: workflow.runs_today || 0,
+        ngettext(
+          "%{count} run today · %{share} of the last 20 finished well",
+          "%{count} runs today · %{share} of the last 20 finished well",
+          workflow.runs_today || 0,
           share: WorkflowParts.well(workflow)
         )
     }

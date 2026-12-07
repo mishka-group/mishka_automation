@@ -214,20 +214,22 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   defp value(value), do: to_string(value)
 
   @doc """
-  The run limit's choices (#56, the owner's Question 6): the site's default with its time, 10
-  minutes, 1 hour, 1 day and no limit, and the workflow's own when the builder set another.
+  The run limit's choices (#56, the owner's Question 6): the site's default with its time, 2
+  minutes, 10 minutes, 1 hour, 1 day and no limit, and the workflow's own when the builder set
+  another.
   """
   @spec run_limits(non_neg_integer() | nil, non_neg_integer() | nil) :: [{String.t(), String.t()}]
   def run_limits(own, site) do
     choices = [
       {gettext("The site default (%{time})", time: seconds(site)), ""},
+      {gettext("2 minutes"), "120"},
       {gettext("10 minutes"), "600"},
       {gettext("1 hour"), "3600"},
       {gettext("1 day"), "86400"},
       {gettext("No limit"), "0"}
     ]
 
-    case own in [nil, 0, 600, 3600, 86_400] do
+    case own in [nil, 0, 120, 600, 3600, 86_400] do
       true -> choices
       false -> choices ++ [{seconds(own), to_string(own)}]
     end

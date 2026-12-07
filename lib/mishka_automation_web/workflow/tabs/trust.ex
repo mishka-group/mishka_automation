@@ -21,7 +21,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Workflow.{Page, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
@@ -267,23 +266,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   @doc """
   What a run may do alone: each action with what it does at each level, from 1 to 4: `:alone`,
-  `:asks`, `:unsure` or `:never`. "Call a model" is there only while spending is on.
+  `:asks`, `:unsure` or `:never`.
   """
   @spec rows() :: [{String.t(), [:alone | :asks | :unsure | :never]}]
   def rows do
     [
       {gettext("Read from the CMS"), [:alone, :alone, :alone, :alone]},
-      {:model, gettext("Call a model"), [:alone, :alone, :alone, :alone]},
+      {gettext("Call a model"), [:alone, :alone, :alone, :alone]},
       {gettext("Write a draft in the CMS"), [:asks, :alone, :alone, :alone]},
       {gettext("Publish on the site"), [:asks, :asks, :unsure, :alone]},
       {gettext("Send a message outside"), [:asks, :asks, :unsure, :alone]},
       {gettext("Spend money or refund"), [:asks, :asks, :asks, :unsure]},
       {gettext("Delete something"), [:never, :never, :never, :asks]}
     ]
-    |> Enum.flat_map(fn
-      {:model, action, cells} -> if Features.on?(:spend), do: [{action, cells}], else: []
-      row -> [row]
-    end)
   end
 
   @doc "The words of one cell of `rows/0`."
