@@ -60,7 +60,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -655,7 +654,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         workflow={@workflow}
         sandbox={@run_sandbox}
         form_id={"workflow-run-form-#{@form_round}"}
-        user={acting(@current_user, @workflow.site_id)}
+        user={@current_user}
       />
       <Parts.publish_drawer
         :if={@may.publish and @workflow.shown_state == :draft}
@@ -665,7 +664,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         :if={@may.publish}
         workflow={@workflow}
         form_id={"workflow-lower-form-#{@form_round}"}
-        user={acting(@current_user, @workflow.site_id)}
+        user={@current_user}
       />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
       <Parts.version_drawer workflow={@workflow} open={@version} />
@@ -674,9 +673,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     </div>
     """
   end
-
-  defp acting(%{site_id: nil} = user, site_id), do: AdminSite.acting(user, site_id)
-  defp acting(user, _site_id), do: user
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

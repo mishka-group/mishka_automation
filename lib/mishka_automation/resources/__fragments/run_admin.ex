@@ -7,7 +7,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
   The "Run now" form of the Workflows page (#28) for `MishkaAutomation.Run`, as mishka_gervaz
   declares it: it starts a run through `:start` with its input, in the sandbox or not, and why.
 
-  The page opens it with `defaults`: `workflow_id`, `sandbox` (on for a draft) and `input_rows`,
+  A master on All sites starts it through `:master_start` on the workflow's site, which the form's
+  Site field shows and does not let them change; anyone else through `:start` on their own site.
+
+  The page opens it with `defaults`: `workflow_id`, `site_id` (the workflow's), `sandbox` (on for
+  a draft) and `input_rows`,
   the names of the workflow's input with each box's placeholder (`MishkaAutomation.Schema.input_rows/1`:
   its input shape's fields, a list or a group typed as JSON, or `input` when it has none), which
   become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
@@ -25,13 +29,26 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
 
       source do
         actions do
-          create :start
+          create {:master_start, :start}
           update :cancel
           read :read
         end
       end
 
       fields do
+        field :site_id, :relation do
+          restricted true
+          show_on :create
+          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
         field :workflow_id, :hidden
 
         field :input, MishkaAutomationWeb.FieldTypes.RunInput do

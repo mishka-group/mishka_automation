@@ -58,7 +58,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
@@ -712,11 +711,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @doc false
   def window_ids, do: %{new: @new_window, run: @run_window, bulk: @bulk_window}
-
-  @doc false
-  def acting(user, nil), do: user
-  def acting(%{site_id: nil} = user, site_id), do: AdminSite.acting(user, site_id)
-  def acting(user, _site_id), do: user
 
   @doc false
   def run_defaults(workflow), do: Actions.run_defaults(workflow)

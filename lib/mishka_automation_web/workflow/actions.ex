@@ -213,6 +213,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
     %{
       workflow_id: workflow.id,
+      site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
       input_rows: rows
     }

@@ -647,9 +647,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
 
   @doc false
-  def acting(user, site_id), do: Workflows.acting(user, site_id)
-
-  @doc false
   def run_defaults(run), do: Workflows.run_defaults(run.workflow)
 
   @doc false

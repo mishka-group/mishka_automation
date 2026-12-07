@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Run.Export do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Run
   alias MishkaAutomation.Run.List, as: RunList
@@ -177,23 +179,24 @@ defmodule MishkaAutomation.Run.Export do
   def io(run), do: [Jason.encode!(run.input), Jason.encode!(run.data)]
 
   @doc """
-  The file of `export` for `actor` (its maker): `{body, count}`. The runs are read as the maker,
-  in the export's site, or every site's for an export made on All sites.
+  The file of `export` for `actor` (its maker): `{body, count}`. The runs are read as the maker:
+  a site user's through `:list` on their site, a master's through `:master_list`, kept to the
+  export's site, or every site's for an export made on All sites.
   """
   @spec make(MishkaAutomation.RunExport.t(), map()) :: {binary(), non_neg_integer()}
   def make(export, actor) do
     groups = Enum.filter(groups(), &(&1.key in export.columns))
     header = own_columns() ++ Enum.flat_map(groups, & &1.columns)
     loads = Enum.flat_map(groups, & &1.loads)
-    reader = reader(actor, export.site_id)
 
     lines =
       Run
       |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-      |> Ash.Query.for_read(RunList.read(reader, :list), %{range: to_string(export.range)},
-        actor: reader,
-        tenant: reader.site_id
+      |> Ash.Query.for_read(RunList.read(actor, :list), %{range: to_string(export.range)},
+        actor: actor,
+        tenant: actor.site_id
       )
+      |> on_site(actor, export.site_id)
       |> Ash.Query.load(loads)
       |> Ash.stream!(batch_size: @batch, stream_with: :offset, allow_stream_with: :offset)
       |> Enum.map(&(own(&1) ++ Enum.flat_map(groups, fn group -> values(group, &1) end)))
@@ -202,9 +205,12 @@ defmodule MishkaAutomation.Run.Export do
     {body, length(lines)}
   end
 
-  defp reader(actor, nil), do: actor
-  defp reader(%{site_id: site_id} = actor, site_id), do: actor
-  defp reader(actor, site_id), do: MishkaCmsCore.Accounts.AdminSite.acting(actor, site_id)
+  # A master reads through the master's read of every site, kept to the export's site when it was
+  # made in one; a site user's read is their own site's already.
+  defp on_site(query, %{site_id: nil}, site_id) when is_binary(site_id),
+    do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp on_site(query, _actor, _site_id), do: query
 
   defp own_columns, do: ~w(run workflow project state started_at finished_at time)
 

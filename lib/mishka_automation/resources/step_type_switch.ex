@@ -17,7 +17,9 @@ defmodule MishkaAutomation.StepTypeSwitch do
   stay on the row after it is on again.
 
   The pages open it with the library area (`admin:dashboard:automation:library`); a site user
-  reads and writes only their own site's.
+  reads and writes only their own site's. Both are a site's actions, with the site as the tenant:
+  the One step type page offers the switch only in one site, a site admin's or the one a master
+  picked in the top bar (`MishkaCmsCore.Accounts.AdminSite`), never on All sites.
 
   ## Telemetry
 
@@ -32,6 +34,7 @@ defmodule MishkaAutomation.StepTypeSwitch do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @write ["admin:dashboard:automation:library", "admin:api:automation:library"]
   @read @write ++ ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
@@ -61,6 +64,7 @@ defmodule MishkaAutomation.StepTypeSwitch do
         constraints min_length: 1, max_length: 500
       end
 
+      validate {TenantContext, require_master: false}
       change set_attribute(:off, true)
       change set_attribute(:reason, arg(:reason))
       change relate_actor(:off_by, allow_nil?: true)
@@ -73,6 +77,7 @@ defmodule MishkaAutomation.StepTypeSwitch do
       upsert_identity :one_per_key
       upsert_fields [:off, :updated_at]
       accept [:key]
+      validate {TenantContext, require_master: false}
       change set_attribute(:off, false)
       change MishkaAutomation.Resources.Changes.StepTypeSwitched
     end
