@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
+  @moduledoc """
+  The Audit follows the workflow's runs while the builder is open: a sandbox run that starts clears
+  "Never tried in the sandbox" without a reload.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [%{"key" => "main", "name" => "Main"}],
+    "steps" => [
+      %{
+        "id" => "wait",
+        "group" => "main",
+        "type" => "delay",
+        "name" => "Wait",
+        "settings" => %{"seconds" => 60}
+      }
+    ]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      create_workflow!(%{name: "Walk", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow, admin: admin}
+  end
+
+  test "a sandbox run that starts clears Never tried in the sandbox, with no reload",
+       %{conn: conn, workflow: workflow, admin: admin, site: site} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+    assert render(view) =~ "Never tried in the sandbox"
+
+    run = start_run!(%{workflow_id: workflow.id, sandbox: true}, actor: admin, tenant: site.id)
+
+    send(view.pid, %Phoenix.Socket.Broadcast{event: "created", payload: %{data: run}})
+
+    refute render(view) =~ "Never tried in the sandbox"
+  end
+end

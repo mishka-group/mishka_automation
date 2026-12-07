@@ -37,13 +37,32 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
 
     heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
 
-    assert {:ok, %{run: %{state: :running, step_name: "Fetch the page"}, steps: %{}} = overlay} =
-             Live.overlay(heard, %{shown?: true}, ctx)
+    assert {:ok, %{run: %{state: :running, step_name: "Fetch the page"}, steps: %{}} = overlay,
+            :audit} = Live.overlay(heard, %{shown?: true}, ctx)
 
     assert Live.line(overlay.run) =~ ~s(running "Fetch the page")
 
     other = %{heard | payload: %{data: %{run | workflow_id: Ash.UUID.generate()}}}
     assert :ignore = Live.overlay(other, overlay, ctx)
+  end
+
+  test "a run that starts or ends has the Audit worked out again; one still moving does not",
+       %{ctx: ctx, site: site} do
+    run = %Run{
+      id: Ash.UUID.generate(),
+      workflow_id: ctx.id,
+      site_id: site.id,
+      state: :running,
+      current_step_id: "fetch",
+      definition: %{"steps" => [%{"id" => "fetch", "name" => "Fetch the page"}]}
+    }
+
+    heard = &%Phoenix.Socket.Broadcast{event: "updated", payload: %{data: &1}}
+
+    assert {:ok, started, :audit} = Live.overlay(heard.(run), %{shown?: true}, ctx)
+    assert {:ok, still} = Live.overlay(heard.(run), started, ctx)
+    assert {:ok, ended, :audit} = Live.overlay(heard.(%{run | state: :succeeded}), still, ctx)
+    assert {:ok, _same} = Live.overlay(heard.(%{run | state: :succeeded}), ended, ctx)
   end
 
   test "a run waiting for its time says so; only a person's step waits for a person",
@@ -59,7 +78,7 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
 
     heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
 
-    assert {:ok, %{run: %{waits_for: :time}} = overlay} =
+    assert {:ok, %{run: %{waits_for: :time}} = overlay, :audit} =
              Live.overlay(heard, %{shown?: true}, ctx)
 
     label = Live.line(overlay.run)

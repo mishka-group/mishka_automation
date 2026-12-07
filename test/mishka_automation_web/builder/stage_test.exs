@@ -333,7 +333,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       run = Ash.get!(Run, run.id, actor: ctx.actor, tenant: run.site_id)
 
       heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
-      assert {:ok, overlay} = Live.overlay(heard, %{shown?: true}, ctx)
+      assert {:ok, overlay, :audit} = Live.overlay(heard, %{shown?: true}, ctx)
 
       assert overlay.steps["wait"] == :done and overlay.steps["rest"] == :done
       assert overlay.line =~ "It finished well"

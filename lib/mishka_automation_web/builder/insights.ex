@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   @moduledoc """
   The workflow editor's card over its Audit (`builder:audit:insights`, registered by
   `MishkaAutomation.Hooks.BuilderAuditInsights`): what the workflow's own runs say about the
-  draft, read once when the Audit opens.
+  draft, read when the Audit opens and again when a run of it ends (the builder's `audited`
+  count, `MishkaAutomationWeb.Builder.Live`).
 
     * **Last runs**: of its last 20 runs, how many finished, the share that went well, the usual
       and the slowest time (the workflow's `recent` calculation).
@@ -43,14 +44,16 @@ defmodule MishkaAutomationWeb.Builder.Insights do
         workflow_id: get_in(assigns, [:ctx, :id]),
         actor: assigns[:current_user]
       )
-      |> read_once()
+      |> read_once(assigns[:audited] || 0)
 
     {:ok, new_socket}
   end
 
-  defp read_once(%{assigns: %{runs: _read}} = socket), do: socket
+  defp read_once(%{assigns: %{runs: _read, audited: audited}} = socket, audited), do: socket
 
-  defp read_once(%{assigns: %{workflow_id: id, actor: actor}} = socket) when is_binary(id) do
+  defp read_once(socket, audited), do: socket |> assign(:audited, audited) |> read_runs()
+
+  defp read_runs(%{assigns: %{workflow_id: id, actor: actor}} = socket) when is_binary(id) do
     MishkaGervaz.Messages.assign_async(socket, :runs, fn ->
       case runs(id, actor) do
         {:ok, runs} -> {:ok, %{runs: runs}}
@@ -59,7 +62,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     end)
   end
 
-  defp read_once(socket), do: assign(socket, :runs, Phoenix.LiveView.AsyncResult.ok(nil))
+  defp read_runs(socket), do: assign(socket, :runs, Phoenix.LiveView.AsyncResult.ok(nil))
 
   @doc """
   The last runs of the workflow `id` as `actor` reads them: `recent` (the workflow's numbers of

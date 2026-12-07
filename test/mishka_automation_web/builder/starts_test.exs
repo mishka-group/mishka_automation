@@ -254,7 +254,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     run = Ash.get!(Run, run.id, actor: ctx.admin, tenant: ctx.site.id)
 
     heard = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: run}}
-    assert {:ok, overlay} = Live.overlay(heard, %{shown?: true}, preview_ctx)
+    assert {:ok, overlay, :audit} = Live.overlay(heard, %{shown?: true}, preview_ctx)
     assert overlay.steps["trigger_2"] == :done and Map.has_key?(overlay.steps, "refund")
     refute Map.has_key?(overlay.steps, "trigger") or Map.has_key?(overlay.steps, "wait")
   end
