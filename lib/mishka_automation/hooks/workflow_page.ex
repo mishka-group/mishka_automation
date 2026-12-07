@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   extension's, so the page draws ours and theirs the same way:
 
     * `:tab`: `overview` (10), `runs` (20, its runs in all), `versions` (30, the live version's
-      number), `trust` (50) and `settings` (60). Order 40 is left for the Triggers tab, which
-      the triggers' own plugin adds; "Checks and evals" is AI and not registered.
+      number), `trust` ("Trust and budget", 50), `checks` ("Checks and evals", 55, its eval cases
+      that pass of all, `MishkaAutomationWeb.Workflow.Sample.suite_count/1`) and `settings` (60).
+      Order 40 is left for the Triggers tab, which the triggers' own plugin adds.
     * `:menu_item` ("More actions"): `duplicate` (10) for an editor of its project and `archive`
       (90) for a publisher. Order 20 to 80 is left for others, such as "Save as a template".
 
@@ -22,7 +23,7 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Actions, Tabs}
+  alias MishkaAutomationWeb.Workflow.{Actions, Sample, Tabs}
 
   @page MishkaAutomation.Events.workflow_page()
 
@@ -54,7 +55,14 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
         component: Tabs.Versions,
         count: {__MODULE__, :live_number}
       },
-      %{key: "trust", label: gettext_noop("Trust"), order: 50, component: Tabs.Trust},
+      %{key: "trust", label: gettext_noop("Trust and budget"), order: 50, component: Tabs.Trust},
+      %{
+        key: "checks",
+        label: gettext_noop("Checks and evals"),
+        order: 55,
+        component: Tabs.Checks,
+        count: {__MODULE__, :suite_count}
+      },
       %{key: "settings", label: gettext_noop("Settings"), order: 60, component: Tabs.Settings}
     ]
   end
@@ -92,6 +100,13 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   @spec live_number(map()) :: pos_integer() | nil
   def live_number(%{live_version: %{number: number}}), do: number
   def live_number(_workflow), do: nil
+
+  @doc ~s(The "Checks and evals" tab's count: its eval cases that pass of all, "4/5", none without a suite.)
+  @spec suite_count(map()) :: String.t() | nil
+  def suite_count(%MishkaAutomation.Workflow{} = workflow),
+    do: workflow |> MishkaAutomationWeb.Workflow.Page.lane() |> Sample.suite_count()
+
+  def suite_count(_record), do: nil
 
   @doc "Whether the context's person may change the workflow's draft: an editor of its project."
   @spec editor?(map()) :: boolean()

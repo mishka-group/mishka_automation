@@ -696,6 +696,21 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  describe "the Checks and evals tab" do
+    test "the checks on its tool step, Add a check in the builder, and no eval suite without AI",
+         ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=checks")
+
+      assert has_element?(view, "[data-testid=record-tabs-checks]", "Checks and evals")
+      assert has_element?(view, "[data-testid=record-tabs-trust]", "Trust and budget")
+      refute has_element?(view, "[data-testid=record-tabs-checks-count]")
+      assert has_element?(view, "[data-testid=checks-row]", "Fetch")
+      assert has_element?(view, "[data-testid=checks-add][href='#{@root}/#{workflow.id}/edit']")
+      assert has_element?(view, "[data-testid=checks-no-suite]", "No eval suite")
+    end
+  end
+
   describe "the Trust tab" do
     test "its level, what each level may do alone, and the history; Lower it with a reason",
          ctx do
