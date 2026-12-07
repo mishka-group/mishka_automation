@@ -478,6 +478,23 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
+  test "Change the budget opens the budget of one ticked workflow, and says where for many",
+       ctx do
+    [one, two] = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+    view = open(ctx.conn)
+
+    tick(view, one)
+    tick(view, two)
+    view |> element("[data-testid=workflows-bulk-budget]") |> render_click()
+    assert render(view) =~ "A budget is set on each workflow for now."
+
+    view = open(ctx.conn)
+    tick(view, one)
+    view |> element("[data-testid=workflows-bulk-budget]") |> render_click()
+
+    assert_redirect(view, MishkaAutomationWeb.Workflow.Sample.budget_path(one))
+  end
+
   describe "the bulk window's forms" do
     defp bulk_form(view), do: form(view, "[id^=bulk-form-] form")
 

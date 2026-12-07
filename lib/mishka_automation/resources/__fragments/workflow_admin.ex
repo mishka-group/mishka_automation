@@ -330,6 +330,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
+        action :budget do
+          handler &WorkflowParts.picked(:budget, &1, &2)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Change the budget") end
+          end
+        end
+
         action :archive do
           handler &WorkflowParts.picked(:archive, &1, &2)
 

@@ -380,6 +380,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> Ask.ask(confirm, nil, "do_bulk", %{"kind" => "archive"})
   end
 
+  defp ask_bulk(socket, "budget", [workflow]),
+    do: push_navigate(socket, to: MishkaAutomationWeb.Workflow.Sample.budget_path(workflow))
+
+  # TODO: open a form that sets the budget of every picked workflow at once, once budgets are stored
+  defp ask_bulk(socket, "budget", workflows) do
+    text =
+      gettext(
+        "A budget is set on each workflow for now. Pick one of the %{count} to change its budget.",
+        count: length(workflows)
+      )
+
+    Toast.push(socket, :info, text)
+  end
+
   defp ask_bulk(socket, kind, workflows) when kind in ["lower_level", "move"] do
     socket
     |> assign(:picked, %{kind: kind, workflows: workflows})
