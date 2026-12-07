@@ -18,6 +18,12 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
   chip for a master on All sites), how many workflows it holds and how many people have a role in
   it. Each row has People, Rename and, while it holds no workflow, Delete: events the page answers.
 
+  The table is live (`realtime`): a project made, renamed or deleted anywhere comes in, changes in
+  place or leaves (`automation:project:<site_id>:changed`, every site's for a master on All
+  sites), and a row's counts follow its workflows (`also MishkaAutomation.Workflow`,
+  `workflow_projects/1`) and its people (`also MishkaAutomation.ProjectMember`). Only the rows a
+  change touches are read again.
+
   ## The form
 
   "New project" and Rename: its name and what it is for. A master on All sites also picks the
@@ -142,6 +148,23 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
         end
       end
 
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:project"
+        events ["changed"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also MishkaAutomation.Workflow do
+          rows &MishkaAutomation.Resources.Fragments.ProjectAdmin.workflow_projects/1
+        end
+
+        also MishkaAutomation.ProjectMember do
+          events ["changed"]
+          rows fn notification -> notification.data.project_id end
+        end
+      end
+
       pagination do
         type :numbered
         page_size 20
@@ -230,4 +253,26 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
       end
     end
   end
+
+  @doc """
+  The projects whose Workflows count a workflow's notification changes: its project when it is
+  made or deleted, the one it left and the one it joined when it moves, and none for any other
+  update, so a rename or a pause reads no row.
+  """
+  @spec workflow_projects(Ash.Notifier.Notification.t()) :: String.t() | [String.t()] | nil
+  def workflow_projects(%{
+        action: %{type: :update},
+        data: %{project_id: project_id},
+        changeset: %{data: %{project_id: project_id}}
+      }),
+      do: nil
+
+  def workflow_projects(%{
+        action: %{type: :update},
+        data: %{project_id: joined},
+        changeset: %{data: %{project_id: left}}
+      }),
+      do: [left, joined]
+
+  def workflow_projects(%{data: %{project_id: project_id}}), do: project_id
 end

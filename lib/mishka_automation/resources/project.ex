@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Project do
   one it names or `default_name/0` (`MishkaAutomation.Resources.Changes.NewProject`), with that
   workflow's maker as its first publisher.
 
-  Every change is broadcast on `automation:project:<site_id>:changed`.
+  Every change is broadcast on `automation:project:<site_id>:changed`, and on
+  `automation:project:changed` for a master on All sites; the Projects table follows both
+  (`realtime`, `MishkaAutomation.Resources.Fragments.ProjectAdmin`).
   """
 
   use Ash.Resource,
@@ -129,9 +131,9 @@ defmodule MishkaAutomation.Project do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:project"
 
-    publish_all :create, [:site_id, "changed"]
-    publish_all :update, [:site_id, "changed"]
-    publish_all :destroy, [:site_id, "changed"]
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

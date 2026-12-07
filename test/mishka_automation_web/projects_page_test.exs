@@ -37,6 +37,28 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> Enum.map(&String.trim(LazyHTML.text(&1)))
   end
 
+  # A broadcast reaches the table through the page's forwarder, and the table reads the rows it
+  # names in a burst of its own: each render waits for the messages sent before it.
+  defp settle(view) do
+    render(view)
+    render(view)
+    render_async(view)
+  end
+
+  defp texts(view, testid) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=#{testid}]")
+    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+  end
+
+  defp rows(view) do
+    [names(view), texts(view, "project-workflows"), texts(view, "project-people")]
+    |> Enum.zip()
+    |> Map.new(fn {name, workflows, people} -> {name, {workflows, people}} end)
+  end
+
   defp row_action(view, event, project) do
     send(view.pid, {:row_action, event, %{"id" => project.id}})
     render_async(view)
@@ -141,6 +163,8 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> element("[data-member='#{member.id}'] [data-testid=project-member-change]")
     |> render_click()
 
+    render_async(view)
+
     view
     |> form("[id^=project-role-form] form")
     |> render_submit(%{"form" => %{"role" => "viewer"}})
@@ -193,6 +217,57 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     assert has_element?(view, "#gervaz-toasts", ~s("Content" was deleted.))
     assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
+  end
+
+  test "a project made, renamed or deleted elsewhere reaches the open table without a reload",
+       ctx do
+    view = open(ctx.admin_conn)
+
+    shop = create_project!(%{name: "Shop"}, opts(ctx))
+    settle(view)
+    assert Enum.sort(names(view)) == ["Content", "Shop"]
+
+    store = MishkaAutomation.update_project!(shop, %{name: "Store"}, opts(ctx))
+    settle(view)
+    assert Enum.sort(names(view)) == ["Content", "Store"]
+
+    MishkaAutomation.destroy_project!(store, opts(ctx))
+    settle(view)
+    assert names(view) == ["Content"]
+  end
+
+  test "a row's counts follow its workflows and its people without a reload", ctx do
+    shop = create_project!(%{name: "Shop"}, opts(ctx))
+    view = open(ctx.admin_conn)
+    assert rows(view)["Content"] == {"0 workflows", "1 person"}
+
+    digest = create_workflow!(%{name: "Digest", project_id: ctx.project.id}, opts(ctx))
+    settle(view)
+    assert rows(view)["Content"] == {"1 workflow", "1 person"}
+
+    MishkaAutomation.move_workflow!(digest, shop.id, opts(ctx))
+    settle(view)
+
+    assert {rows(view)["Content"], rows(view)["Shop"]} ==
+             {{"0 workflows", "1 person"}, {"1 workflow", "1 person"}}
+
+    cara = create_user!(site_id: ctx.site.id, email: "cara@site.test")
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: cara.id, role: :viewer},
+      opts(ctx)
+    )
+
+    settle(view)
+    assert rows(view)["Content"] == {"0 workflows", "2 people"}
+  end
+
+  test "a master on All sites sees a project made in a site arrive without a reload", ctx do
+    view = open(ctx.conn)
+
+    create_project!(%{name: "Shop"}, opts(ctx))
+    settle(view)
+    assert "Shop" in names(view)
   end
 
   test "a person without the project area is not let in", ctx do
