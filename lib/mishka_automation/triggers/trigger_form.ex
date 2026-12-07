@@ -330,13 +330,14 @@ end
 defmodule MishkaAutomation.Triggers.TriggerForm.Save do
   @moduledoc """
   Saves the trigger form (`MishkaAutomation.Triggers.TriggerForm`): its answers become the type and
-  settings of a `MishkaAutomation.Trigger`, added or changed as the person. The site is the
-  person's own, or for a master the workflow's.
+  settings of a `MishkaAutomation.Trigger`, added or changed as the person (`:add`, `:edit`), or
+  for a master on the workflow's site (`:master_add`, `:master_edit`).
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.StartDraft
+  alias MishkaAutomation.Scope
 
   @fields %{name: :signal, type: :kind, settings: :kind}
 
@@ -375,15 +376,19 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
   defp workflow(_id, _actor), do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp save(nil, workflow, attributes, actor) do
-    attributes
-    |> Map.put(:workflow_id, workflow.id)
-    |> MishkaAutomation.add_trigger(actor: actor, tenant: workflow.site_id)
+    Scope.create(
+      MishkaAutomation.Trigger,
+      :add,
+      Map.put(attributes, :workflow_id, workflow.id),
+      actor,
+      workflow.site_id
+    )
   end
 
   defp save(id, workflow, attributes, actor) do
     with {:ok, trigger} <-
            Ash.get(MishkaAutomation.Trigger, id, actor: actor, tenant: workflow.site_id) do
-      MishkaAutomation.edit_trigger(trigger, attributes, actor: actor, tenant: workflow.site_id)
+      Scope.update(trigger, :edit, attributes, actor)
     end
   end
 
