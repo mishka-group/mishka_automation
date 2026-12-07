@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   | Draft | Graph | Kept in `data` |
   |---|---|---|
-  | a group (`key`, `name`, `mode`, `x`, `y`, `note`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`) | `mode`, `rules`, `parent`, `place` |
+  | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`, `parent`, `place`) | `mode`, `rules` |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
@@ -249,7 +249,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       end)
 
     %{
-      containers: Enum.map(groups, &container(&1, keys)),
+      containers: Enum.map(groups, &container(&1, keys, leads(triggers))),
       nodes: triggers ++ Enum.map(steps, &step_node/1),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
       meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
@@ -389,8 +389,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  # A parent that is not a group of the draft is left out; the draft's problems name it.
-  defp container(group, keys) do
+  # A parent that is not a group of the draft is left out; the draft's problems name it. A group's
+  # place counts its parent's steps, a container's its parent's nodes, a trigger first among them.
+  defp container(group, keys, leads) do
     group = stringified(group)
     mode = group["mode"] || "in_order"
     parent = if MapSet.member?(keys, group["parent"]), do: group["parent"]
@@ -399,6 +400,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     %{
       id: group["key"],
       parent: parent,
+      place: parent && shifted(group["place"], leads[parent] || 0),
       label: group["name"] || group["key"],
       badge: mode_label(mode),
       note: group["note"],
@@ -406,8 +408,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       y: y,
       data: %{
         "mode" => mode,
-        "rules" => group["rules"] || %{},
-        "place" => group["place"]
+        "rules" => group["rules"] || %{}
       }
     }
   end
@@ -881,9 +882,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "pipe_ids" => Enum.map(document.edges, &field(&1, :id))
       })
 
-    groups = Enum.map(document.containers, &group/1)
-
     {triggers, nodes} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
+    leads = leads(triggers)
+    groups = Enum.map(document.containers, &group(&1, leads))
+
     triggers = triggers |> Enum.map(&plain/1) |> TriggerPart.ordered()
 
     steps =
@@ -932,8 +934,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp main_group(trigger, first, first), do: trigger
   defp main_group(trigger, group, _first), do: Map.put(trigger, "group", group)
 
-  defp group(container) do
+  # How many trigger nodes lead each group, by its key.
+  defp leads(triggers), do: Enum.frequencies_by(triggers, &field(&1, :container))
+
+  defp shifted(nil, _by), do: nil
+  defp shifted(place, by), do: max(place + by, 0)
+
+  defp group(container, leads) do
     data = stored(field(container, :data))
+    parent = field(container, :parent)
 
     %{
       "key" => field(container, :id),
@@ -942,8 +951,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "x" => field(container, :x),
       "y" => field(container, :y),
       "note" => field(container, :note),
-      "parent" => field(container, :parent),
-      "place" => data["place"],
+      "parent" => parent,
+      "place" => parent && shifted(field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{}
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)

@@ -413,6 +413,33 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert Enum.map(kept.containers, &{&1.x, &1.y}) == [{8, 8}, {8, 8}]
   end
 
+  test "a group inside a group opens at its place among its parent's steps and saves it back" do
+    draft = %{
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{"key" => "main", "name" => "Main"},
+        %{"key" => "share", "name" => "Share", "parent" => "main", "place" => 1},
+        %{"key" => "tail", "name" => "Tail", "parent" => "main"}
+      ],
+      "steps" =>
+        for(
+          {id, group} <- [{"first", "main"}, {"last", "main"}, {"a", "share"}],
+          do: %{"id" => id, "group" => group, "type" => "delay", "name" => id}
+        )
+    }
+
+    {:ok, graph} = Graph.builder(Document.to_graph(draft))
+
+    assert graph |> Graph.members("main") |> Enum.map(& &1.id) ==
+             ~w(trigger first share last tail)
+
+    {:ok, op} = Op.build(%{kind: :add_node, container: "main", index: 5, item: %{id: "log"}})
+    {:ok, graph, "log"} = Op.apply_to(op, graph)
+    places = Map.new(Document.to_draft(graph)["groups"], &{&1["key"], &1["place"]})
+
+    assert places == %{"main" => nil, "share" => 1, "tail" => 2}
+  end
+
   test "a draft read back from the graph says the builder placed it, and keeps its metadata",
        ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
