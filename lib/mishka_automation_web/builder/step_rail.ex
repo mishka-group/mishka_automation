@@ -367,7 +367,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       assign(assigns,
         info: info,
         group: group,
-        level: assigns.session.meta[:level] || 2
+        level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2
       )
 
     ~H"""

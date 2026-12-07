@@ -11,6 +11,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so.
+
+  What it may do alone (`rows/0`, `cell_word/1`) and the words of a level history entry
+  (`entry_title/1`, `entry_note/1`, `entry_dot/1`) are shared with the builder's Level drawer
+  (`MishkaAutomationWeb.Builder.RunLog.Level`).
   """
 
   use Phoenix.LiveComponent
@@ -172,10 +176,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] px-3 py-2.5"
               data-testid="trust-history-entry"
             >
-              <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", dot(entry)]}></span>
+              <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
               <span class="min-w-0 flex-auto">
-                <span class="block text-[12.5px] font-bold text-[#17161a]">{title(entry)}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{note(entry)}</span>
+                <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
+                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry)}</span>
               </span>
               <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
                 {Calendar.strftime(entry.inserted_at, "%-d %b")}
@@ -188,8 +192,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     """
   end
 
-  # Each action, and at each level: `:alone`, `:asks`, `:unsure` or `:never`.
-  defp rows do
+  @doc """
+  What a run may do alone: each action with what it does at each level, from 1 to 4: `:alone`,
+  `:asks`, `:unsure` or `:never`. "Call a model" is there only while spending is on.
+  """
+  @spec rows() :: [{String.t(), [:alone | :asks | :unsure | :never]}]
+  def rows do
     [
       {gettext("Read from the CMS"), [:alone, :alone, :alone, :alone]},
       {:model, gettext("Call a model"), [:alone, :alone, :alone, :alone]},
@@ -205,10 +213,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     end)
   end
 
-  defp cell_word(:alone), do: gettext("Runs alone")
-  defp cell_word(:asks), do: gettext("Asks first")
-  defp cell_word(:unsure), do: gettext("Asks when unsure")
-  defp cell_word(:never), do: gettext("Never")
+  @doc "The words of one cell of `rows/0`."
+  @spec cell_word(:alone | :asks | :unsure | :never) :: String.t()
+  def cell_word(:alone), do: gettext("Runs alone")
+  def cell_word(:asks), do: gettext("Asks first")
+  def cell_word(:unsure), do: gettext("Asks when unsure")
+  def cell_word(:never), do: gettext("Never")
 
   defp cell_class(:alone), do: "bg-[#e9f6ef] text-[#177a53]"
   defp cell_class(:asks), do: "bg-[#fdf3dc] text-[#8a5a00]"
@@ -225,21 +235,27 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp who(%{by_text: text}) when is_binary(text), do: text
   defp who(_entry), do: gettext("someone")
 
-  defp dot(%{from: nil}), do: "bg-[#a8a5a0]"
-  defp dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
-  defp dot(_lowered), do: "bg-[#c8546d]"
+  @doc "The dot of a level history entry: grey when made, green when raised, rose when lowered."
+  @spec entry_dot(map()) :: String.t()
+  def entry_dot(%{from: nil}), do: "bg-[#a8a5a0]"
+  def entry_dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
+  def entry_dot(_lowered), do: "bg-[#c8546d]"
 
-  defp title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
+  @doc ~s(What a level history entry did: "Dropped from level 3 to level 2".)
+  @spec entry_title(map()) :: String.t()
+  def entry_title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
 
-  defp title(%{from: from, level: level}) when level > from,
+  def entry_title(%{from: from, level: level}) when level > from,
     do: gettext("Raised from level %{from} to level %{to}", from: from, to: level)
 
-  defp title(%{from: from, level: level}),
+  def entry_title(%{from: from, level: level}),
     do: gettext("Dropped from level %{from} to level %{to}", from: from, to: level)
 
-  defp note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
+  @doc "Why and by whom, under a level history entry (its `by_text` loaded)."
+  @spec entry_note(map()) :: String.t()
+  def entry_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
 
-  defp note(entry) do
+  def entry_note(entry) do
     who = who(entry)
 
     case entry.reason do

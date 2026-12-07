@@ -879,23 +879,118 @@ end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @moduledoc """
-  What the top bar's Level chip opens (#33): the workflow's autonomy level in a line
-  (`MishkaAutomationWeb.Builder.Live.level_title/1`) and the way to its Trust tab on One workflow,
-  where it is lowered and its history kept.
+  What the top bar's Level chip opens (#33): the workflow's autonomy level and what it means here,
+  drawn from the Trust tab's own words (`MishkaAutomationWeb.Workflow.Tabs.Trust`):
+
+    * its title (`MishkaAutomationWeb.Builder.Live.level_title/1`) and the rule of levels;
+    * "At level N this workflow": the Trust tab's "What it may do alone" at its level, as four
+      lists (runs alone, asks first, asks when unsure, never), each with its icon;
+    * "Steps here that will ask": the steps of the draft whose type asks at this level, with why
+      (`MishkaAutomationWeb.Builder.Guard.at/2`);
+    * the newest three entries of its level history (one read, async);
+    * "Lower it", for a publisher of its project (`meta.may_lower?`): the Trust tab's form
+      (`MishkaAutomation.Workflow.Page.LowerForm`) right in the drawer. Once it lowers the
+      workflow, the drawer reads the history again, the page hears the new level
+      (`{:automation_level, level}`, so the chip follows) and a toast says so;
+    * the way to the Trust tab, where the whole history is kept.
+
+  Automation records no evidence toward a higher level yet, so the drawer draws none.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Builder.Live
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Builder.{Guard, Live, TriggerPart}
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Tabs.Trust
+  alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @ways [:alone, :asks, :unsure, :never]
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, lowering?: false, round: 0, read_for: nil)}
+
+  @impl true
+  def update(%{saved: %{level: level}}, socket) do
+    send(self(), {:automation_level, level})
+    KindHost.flash(:info, gettext("The level is %{n} now.", n: level))
+
+    new_socket =
+      socket
+      |> assign(lowering?: false, read_for: nil)
+      |> update(:round, &(&1 + 1))
+      |> history(level)
+
+    {:ok, new_socket}
+  end
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> history(Live.level(assigns))
+
+    {:ok, new_socket}
+  end
+
+  # The history is read once per level the drawer shows: when it opens and after a lowering.
+  defp history(%{assigns: %{read_for: level}} = socket, level), do: socket
+
+  defp history(socket, level) do
+    session = socket.assigns.session
+    actor = socket.assigns.current_user
+    site = (session.meta || %{})[:site_id] || session.site_id
+    newest = Ash.Query.limit(MishkaAutomation.LevelChange, 3)
+
+    socket
+    |> assign(:read_for, level)
+    |> MishkaGervaz.Messages.assign_async(:history, fn ->
+      case MishkaAutomation.level_history(session.resource_id,
+             actor: actor,
+             tenant: site,
+             query: newest,
+             load: [:by_text]
+           ) do
+        {:ok, rows} -> {:ok, %{history: rows}}
+        {:error, reason} -> {:error, reason}
+      end
+    end)
+  end
+
+  @impl true
+  def handle_event("lower", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:lowering?, true)
+      |> update(:round, &(&1 + 1))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("lower_cancel", _params, socket),
+    do: {:noreply, assign(socket, :lowering?, false)}
 
   @impl true
   def render(assigns) do
+    level = Live.level(assigns) || 1
+
+    assigns =
+      assign(assigns,
+        level: level,
+        column: column(level),
+        asking: asking(assigns.session.document, level),
+        may_lower?: (assigns.session.meta || %{})[:may_lower?] == true,
+        form_id: "#{assigns.id}-lower-#{assigns.round}"
+      )
+
     ~H"""
-    <div id={@id} data-testid="builder-level" class="flex flex-col gap-3 p-5">
+    <div id={@id} data-testid="builder-level" data-level={@level} class="flex flex-col gap-4 p-5">
       <div class="flex items-center justify-between gap-3">
-        <h2 class="m-0 text-[16px] font-semibold text-[#17161a]">
-          {Live.level_title(%{session: @session})}
+        <h2 class={["m-0 text-[16px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {Live.level_title(assigns)}
         </h2>
         <button
           type="button"
@@ -905,11 +1000,155 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           {gettext("Close")}
         </button>
       </div>
-      <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
-        {gettext(
-          "The level says what a run may do alone. It is lowered on the Trust tab, which keeps why and who."
-        )}
+      <p class="m-0 -mt-2 text-[12.5px] font-medium text-[#6f6d68]">
+        {gettext("The level says what a run may do alone. A step can be stricter, never looser.")}
       </p>
+
+      <section data-testid="builder-level-may">
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">
+          {gettext("At level %{n} this workflow", n: @level)}
+        </h3>
+        <div class="flex flex-col gap-2">
+          <div
+            :for={{way, actions} <- @column}
+            class="rounded-[12px] border border-[#ecebe6] px-3 py-2.5"
+            data-testid="builder-level-way"
+            data-way={way}
+          >
+            <p class={["m-0 flex items-center gap-1.5 text-[12px] font-bold", way_tone(way)]}>
+              <Components.glyph name={way_icon(way)} size={14} />
+              {Trust.cell_word(way)}
+            </p>
+            <ul class="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
+              <li
+                :for={action <- actions}
+                class="rounded-[8px] bg-[#f7f6f3] px-2 py-0.5 text-[11.5px] font-semibold text-[#3a382f]"
+              >
+                {action}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section data-testid="builder-level-asking">
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">
+          {gettext("Steps here that will ask")}
+        </h3>
+        <p :if={@asking == []} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+          {gettext("None. At this level every step of the draft runs alone.")}
+        </p>
+        <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+          <li
+            :for={{node, way, reason} <- @asking}
+            class="flex items-start gap-2 rounded-[10px] border border-[#ecebe6] px-3 py-2"
+            data-testid="builder-level-asking-step"
+            data-step={node.id}
+            data-way={way}
+          >
+            <Components.glyph
+              name={(way == :person && "user") || "shield"}
+              size={14}
+              class="mt-0.5 flex-none text-[#8a5a00]"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{node.label}</span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">{reason}</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section data-testid="builder-level-history">
+        <h3 class="m-0 mb-2 text-[13px] font-bold text-[#17161a]">{gettext("Level history")}</h3>
+        <Panel.panel :let={history} async={@history} key={:history} rows={2}>
+          <p :if={history == []} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+            {gettext("No change yet.")}
+          </p>
+          <ol class="m-0 flex list-none flex-col gap-1.5 p-0">
+            <li
+              :for={entry <- history}
+              class="flex items-start gap-2.5 rounded-[10px] border border-[#ecebe6] px-3 py-2"
+              data-testid="builder-level-history-entry"
+            >
+              <span class={["mt-[5px] size-2 flex-none rounded-full", Trust.entry_dot(entry)]} />
+              <span class="min-w-0 flex-auto">
+                <span class="block text-[12px] font-bold text-[#17161a]">
+                  {Trust.entry_title(entry)}
+                </span>
+                <span class="block text-[11px] font-medium text-[#6f6d68]">
+                  {Trust.entry_note(entry)}
+                </span>
+              </span>
+              <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+                {Calendar.strftime(entry.inserted_at, "%-d %b")}
+              </span>
+            </li>
+          </ol>
+        </Panel.panel>
+      </section>
+
+      <section :if={@may_lower?} data-testid="builder-level-lower">
+        <p :if={@level == 1} class="m-0 text-[12px] font-medium text-[#6f6d68]">
+          {gettext("It is already at level 1, the lowest.")}
+        </p>
+        <Components.action_button
+          :if={@level > 1 and not @lowering?}
+          phx-click="lower"
+          phx-target={@myself}
+          data-testid="builder-level-lower-open"
+        >
+          {gettext("Lower it")}
+        </Components.action_button>
+        <div
+          :if={@level > 1 and @lowering?}
+          class="rounded-[12px] border border-[#ecebe6] p-3"
+          data-testid="builder-level-lower-form"
+        >
+          <p class="m-0 mb-2 text-[12px] font-medium text-[#6f6d68]">
+            {gettext("It takes effect at once. Going up again needs evidence.")}
+          </p>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={MishkaAutomation.Workflow.Page.LowerForm}
+            current_user={@current_user}
+            submit={:external}
+            defaults={
+              Map.put(
+                WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
+                :notify,
+                {__MODULE__, @id}
+              )
+            }
+          />
+          <div class="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              phx-click="lower_cancel"
+              phx-target={@myself}
+              data-testid="builder-level-lower-cancel"
+              class="h-9 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+            >
+              {gettext("Cancel")}
+            </button>
+            <button
+              type="submit"
+              form={@form_id <> "-form"}
+              data-testid="builder-level-lower-save"
+              class={[
+                "inline-flex h-9 items-center gap-2 rounded-[10px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-4 text-[12.5px] font-bold text-white hover:opacity-95",
+                Tailwind.working_class()
+              ]}
+            >
+              <Tailwind.working label={gettext("Lowering…")}>
+                {gettext("Lower the level")}
+              </Tailwind.working>
+            </button>
+          </div>
+        </div>
+      </section>
+
       <a
         data-testid="builder-level-trust"
         href={Routes.workflow_path(@session.resource_id, "trust")}
@@ -920,4 +1159,46 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     </div>
     """
   end
+
+  # The Trust tab's actions at `level`, by what a run does with each.
+  defp column(level) do
+    grouped =
+      Enum.group_by(
+        Trust.rows(),
+        fn {_action, cells} -> Enum.at(cells, level - 1) end,
+        &elem(&1, 0)
+      )
+
+    for way <- @ways, actions = Map.get(grouped, way, []), actions != [], do: {way, actions}
+  end
+
+  # The steps of the draft whose type asks at `level`, or is always a person's, with why.
+  defp asking(%{nodes: nodes}, level) do
+    for node <- nodes,
+        not TriggerPart.trigger?(node),
+        {way, reason} = Guard.at(level, info(node.type)),
+        way in [:asks, :person],
+        do: {node, way, reason}
+  end
+
+  defp asking(_document, _level), do: []
+
+  defp info(type) when is_binary(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> module.info()
+      :error -> nil
+    end
+  end
+
+  defp info(_type), do: nil
+
+  defp way_icon(:alone), do: "check"
+  defp way_icon(:asks), do: "user"
+  defp way_icon(:unsure), do: "info"
+  defp way_icon(:never), do: "x"
+
+  defp way_tone(:alone), do: "text-[#177a53]"
+  defp way_tone(:asks), do: "text-[#8a5a00]"
+  defp way_tone(:unsure), do: "text-[#4f4bcc]"
+  defp way_tone(:never), do: "text-[#a23a52]"
 end

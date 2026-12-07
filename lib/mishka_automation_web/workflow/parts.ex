@@ -741,23 +741,27 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   ## Lower the level
 
+  @doc """
+  What "Lower the level" (`MishkaAutomation.Workflow.Page.LowerForm`) opens with for `workflow`
+  (its `id` and `level`): one level below by default, and each level below as a choice. The
+  Trust tab's window and the builder's Level drawer open it the same.
+  """
+  @spec lower_defaults(%{id: String.t(), level: 1..4}) :: map()
+  def lower_defaults(%{id: id, level: level}) do
+    %{
+      workflow_id: id,
+      level: to_string(max(level - 1, 1)),
+      levels: for(n <- 1..max(level - 1, 1), do: {gettext("Level %{n}", n: n), to_string(n)})
+    }
+  end
+
   @doc "\"Lower the level of …\" (#56): the new level, one below the current by default, and why."
   attr(:workflow, :map, required: true)
   attr(:form_id, :string, required: true)
   attr(:user, :map, required: true)
 
   def lower_window(assigns) do
-    level = assigns.workflow.level
-
-    assigns =
-      assign(assigns,
-        id: @lower_window,
-        defaults: %{
-          workflow_id: assigns.workflow.id,
-          level: to_string(max(level - 1, 1)),
-          levels: for(n <- 1..max(level - 1, 1), do: {gettext("Level %{n}", n: n), to_string(n)})
-        }
-      )
+    assigns = assign(assigns, id: @lower_window, defaults: lower_defaults(assigns.workflow))
 
     ~H"""
     <UIAdapter.window

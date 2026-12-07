@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   `%{run: %{id, state, step, step_name, ...}, steps: %{step_id => state}, ran, held}`, the run's
   own start's trigger (its `start_key`) done once it started. `ran` is each step's newest step
   run (`%{id, state, time}`), `held` what a sandbox run kept from doing (`%{effects, people}`,
-  `nil` for a real run). A run of another workflow is ignored. The first message, `:opened`,
+  `nil` for a real run). A run of another workflow is ignored. `{:automation_level, level}`, sent
+  by the Level drawer once it lowered the workflow, keeps the new level as the overlay's `level`,
+  which the Level chip reads before the session's (`level/1`). The first message, `:opened`,
   reads the newest run. A run that starts or ends
   answers `{:ok, overlay, :audit}`, so the Audit's "Never tried in the sandbox" and its runs card follow
   it without a reload.
@@ -101,6 +103,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
       {:error, _gone} -> :ignore
     end
   end
+
+  def overlay({:automation_level, level}, overlay, _ctx) when level in 1..4,
+    do: {:ok, Map.put(overlay, :level, level)}
 
   def overlay(message, _overlay, _ctx) do
     MishkaGervaz.Table.Realtime.forward(message)
@@ -352,17 +357,31 @@ defmodule MishkaAutomationWeb.Builder.Live do
   opened (`MishkaAutomationWeb.Builder.Document`'s `meta`), "L2 · asks before outside actions".
   """
   @spec level_label(map()) :: String.t()
-  def level_label(%{session: %{meta: %{level: level}}}) when is_integer(level),
-    do: gettext("L%{n} · %{what}", n: level, what: level_words(level))
-
-  def level_label(_state), do: gettext("Level")
+  def level_label(state) do
+    case level(state) do
+      nil -> gettext("Level")
+      level -> gettext("L%{n} · %{what}", n: level, what: level_words(level))
+    end
+  end
 
   @doc ~s(The Level drawer's heading: "Level 2 · asks before outside actions".)
   @spec level_title(map()) :: String.t()
-  def level_title(%{session: %{meta: %{level: level}}}) when is_integer(level),
-    do: gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+  def level_title(state) do
+    case level(state) do
+      nil -> gettext("Level")
+      level -> gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+    end
+  end
 
-  def level_title(_state), do: gettext("Level")
+  @doc """
+  The workflow's autonomy level on the builder: the one it was lowered to on this page (the
+  overlay's `level`, `{:automation_level, level}` heard by `overlay/3`), else the one it opened at
+  (the session's `meta`); `nil` when neither says.
+  """
+  @spec level(map()) :: 1..4 | nil
+  def level(%{overlay: %{level: level}}) when level in 1..4, do: level
+  def level(%{session: %{meta: %{level: level}}}) when level in 1..4, do: level
+  def level(_state), do: nil
 
   defp level_words(1), do: gettext("asks every time")
   defp level_words(2), do: gettext("asks before outside actions")
@@ -374,10 +393,14 @@ defmodule MishkaAutomationWeb.Builder.Live do
   workflow runs alone (level 4), blue between.
   """
   @spec level_tone(map()) :: :ok | :info | :warning | :neutral
-  def level_tone(%{session: %{meta: %{level: 1}}}), do: :ok
-  def level_tone(%{session: %{meta: %{level: 4}}}), do: :warning
-  def level_tone(%{session: %{meta: %{level: level}}}) when is_integer(level), do: :info
-  def level_tone(_state), do: :neutral
+  def level_tone(state) do
+    case level(state) do
+      1 -> :ok
+      4 -> :warning
+      nil -> :neutral
+      _between -> :info
+    end
+  end
 
   @doc """
   The look of the top bar's Publish button (the kind's `stage state`): `:live` while the draft is

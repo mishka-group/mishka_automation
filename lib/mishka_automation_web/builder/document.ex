@@ -54,7 +54,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   with the same sentence and the workflows list, so the answer does not tell which ids exist.
   Its `meta` says whether the person may save the workflow as a template
   (`may_save_template?`, `MishkaAutomation.Hooks.SaveTemplate.editor?/1`), read in the same query,
-  so the top bar's "Save as a template" asks nothing of the database when it is drawn.
+  so the top bar's "Save as a template" asks nothing of the database when it is drawn, and
+  whether they may lower its level (`may_lower?`, a publisher of its project,
+  `MishkaAutomation.Hooks.WorkflowPage.publisher?/1`), for the Level drawer.
 
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
@@ -141,6 +143,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
             opened
             |> Map.put(:chips, MishkaAutomationWeb.Builder.Live.chips(workflow, actor))
             |> put_in([:meta, :may_save_template?], may_save_template?)
+            |> put_in(
+              [:meta, :may_lower?],
+              MishkaAutomation.Hooks.WorkflowPage.publisher?(%{record: workflow, actor: actor})
+            )
 
           {:ok, new_opened}
         end

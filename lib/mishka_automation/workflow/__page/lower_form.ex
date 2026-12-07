@@ -9,7 +9,9 @@ defmodule MishkaAutomation.Workflow.Page.LowerForm do
   through its `:lower_level`, as the person, at once.
 
   The page opens it with `defaults`: `workflow_id`, `level` (one below the current) and `levels`
-  (the choices).
+  (the choices), `MishkaAutomationWeb.Workflow.Parts.lower_defaults/1`. The builder's Level
+  drawer adds `notify: {module, id}`, and its `after_save` (`MishkaAutomation.Builder.Edits.saved/2`)
+  hands the lowered record there; the Trust tab hears the form's `{:form_saved, ...}` instead.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -51,6 +53,10 @@ defmodule MishkaAutomation.Workflow.Page.LowerForm do
             placeholder fn -> dgettext("mishka_gervaz", "A check started to fail") end
           end
         end
+      end
+
+      hooks do
+        after_save &MishkaAutomation.Builder.Edits.saved/2
       end
 
       presentation do

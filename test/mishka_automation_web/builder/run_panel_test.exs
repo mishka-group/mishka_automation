@@ -194,6 +194,80 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
     end
   end
 
+  describe "the Level drawer" do
+    test "shows the level, what it may do alone, the steps that ask and the history; Lower it",
+         ctx do
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+      render_click(view, "kind_action", %{"key" => "level"})
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=builder-level][data-level='2']")
+      assert render(view) =~ "A step can be stricter, never looser."
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-way][data-way=alone]",
+               "Read from the CMS"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-way][data-way=asks]",
+               "Publish on the site"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-way][data-way=never]",
+               "Delete something"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-asking-step][data-step=fetch][data-way=asks]",
+               "An outside action always asks first"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-asking-step][data-step=ask][data-way=person]"
+             )
+
+      assert has_element?(view, "[data-testid=builder-level-history-entry]", "Created at level 2")
+      assert has_element?(view, "[data-testid=builder-level-trust]", "Open the Trust tab")
+
+      view |> element("[data-testid=builder-level-lower-open]") |> render_click()
+
+      view
+      |> form("[data-testid=builder-level-lower-form] form")
+      |> render_submit(%{"form" => %{"level" => "1", "reason" => ""}})
+
+      assert render(view) =~ "Please say why, in a few words."
+      assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 2
+
+      view
+      |> form("[data-testid=builder-level-lower-form] form")
+      |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
+
+      assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 1
+      html = render(view)
+      assert html =~ "The level is 1 now."
+      assert html =~ "L1 · asks every time"
+      assert has_element?(view, "[data-testid=builder-level][data-level='1']")
+
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-history-entry]",
+               "Dropped from level 2 to level 1"
+             )
+
+      assert has_element?(view, "[data-testid=builder-level-lower]", "already at level 1")
+      refute has_element?(view, "[data-testid=builder-level-lower-open]")
+    end
+  end
+
   # The fetch step's url as the open editor's session holds it.
   defp url(workflow) do
     id = workflow.id
