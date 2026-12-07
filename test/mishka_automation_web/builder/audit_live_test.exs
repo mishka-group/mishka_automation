@@ -55,12 +55,20 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
        %{conn: conn, workflow: workflow, admin: admin, site: site} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     render_hook(view, "set_rail_tab", %{"tab" => "audit"})
-    assert render(view) =~ "Never tried in the sandbox"
+    assert audit_read(view) =~ "Never tried in the sandbox"
 
     run = start_run!(%{workflow_id: workflow.id, sandbox: true}, actor: admin, tenant: site.id)
 
     send(view.pid, %Phoenix.Socket.Broadcast{event: "created", payload: %{data: run}})
 
-    refute render(view) =~ "Never tried in the sandbox"
+    refute audit_read(view) =~ "Never tried in the sandbox"
+  end
+
+  # The Audit is a gervaz table: it keeps one newer read waiting behind the running one
+  # (`MishkaGervaz.Messages.start_read/3`), so the second `render_async/1` waits on the read the
+  # first one's answer started.
+  defp audit_read(view) do
+    render_async(view)
+    render_async(view)
   end
 end
