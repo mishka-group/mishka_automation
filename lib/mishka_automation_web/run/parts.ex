@@ -346,7 +346,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:builder, :string, default: nil, doc: "the builder's address on this step")
 
   def record_head(assigns) do
-    assigns = assign(assigns, :kind, Library.kind(assigns.step.type) || :auto)
+    assigns = assign(assigns, :kind, Map.get(assigns.step, :kind, :auto))
 
     ~H"""
     <div class="flex flex-wrap items-start gap-3" data-testid="run-record-head">
@@ -723,7 +723,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               </Components.chip>
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">
-              {Design.step_kind(Library.kind(row.type) || :auto).label}
+              {Design.step_kind(kind(@names, row)).label}
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">{Page.took(row) || "—"}</span>
             <span class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row.state)]}>
@@ -737,6 +737,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   defp cols, do: "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_80px_minmax(0,2fr)]"
+
+  defp kind(names, row) do
+    case names[row.step_id] do
+      %{kind: kind} -> kind
+      _gone -> Library.kind(row.type) || :auto
+    end
+  end
 
   defp name(names, id) do
     case names[id] do

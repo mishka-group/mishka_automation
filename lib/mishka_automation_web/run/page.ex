@@ -81,8 +81,9 @@ defmodule MishkaAutomationWeb.Run.Page do
   def steps(_run), do: []
 
   @doc """
-  The lane: each step of `steps/1` with its number, its state in the run, the step run it shows
-  (its newest attempt) and its attempts.
+  The lane: each step of `steps/1` with its number, its kind and the kind's icon (the core
+  `Stepper` draws it in the stop), its state in the run, the step run it shows (its newest
+  attempt) and its attempts.
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
@@ -93,12 +94,15 @@ defmodule MishkaAutomationWeb.Run.Page do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       state = state(run, step, last)
+      kind = MishkaAutomationWeb.Workflow.Sample.kind(step)
 
       %{
         id: step["id"],
         name: step["name"] || step["id"],
         type: step["type"],
         group: step["group"],
+        kind: kind,
+        icon: MishkaAutomationWeb.Design.step_kind(kind).icon,
         number: index,
         state: state,
         step_run: last,
@@ -337,7 +341,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp who(card) do
-    names = card |> People.may_answer() |> Enum.map(&to_string(&1.email))
+    names = card |> People.may_answer() |> Enum.map(&MishkaAutomation.People.display(&1.email))
 
     case names do
       [] ->
