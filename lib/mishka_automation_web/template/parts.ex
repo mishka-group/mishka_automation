@@ -18,6 +18,8 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   alias MishkaAutomation.Template
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias Phoenix.LiveView.JS
 
   @tints %{
@@ -49,6 +51,51 @@ defmodule MishkaAutomationWeb.Template.Parts do
   end
 
   def usual_cost(assigns), do: ~H""
+
+  @doc """
+  The person a form with the master's Site field is drawn for: a master as a master (no
+  `site_id`, so gervaz shows a `restricted` field), whatever site the page works in; anybody else
+  as they are.
+  """
+  @spec form_user(map()) :: map()
+  def form_user(actor) do
+    case AdminSite.master?(actor) do
+      true -> %{actor | site_id: nil}
+      false -> actor
+    end
+  end
+
+  @doc """
+  "On {site}", the site a master sets the template up on, from the site cache (no query); nothing
+  for a site admin, who works only in their own, or before a site is picked.
+  """
+  attr(:context, :map, required: true)
+  attr(:class, :string, default: nil)
+
+  def site_line(%{context: %{actor: actor, site_id: site_id}} = assigns)
+      when is_binary(site_id) do
+    assigns =
+      assign(assigns,
+        master: AdminSite.master?(actor),
+        name:
+          case SiteState.get(site_id) do
+            {:ok, %{name: name}} -> name
+            {:error, :not_found} -> nil
+          end
+      )
+
+    ~H"""
+    <p
+      :if={@master and @name}
+      class={["m-0 text-xs font-semibold text-[#6f6d68]", @class]}
+      data-testid="template-site"
+    >
+      {gettext("On %{site}", site: @name)}
+    </p>
+    """
+  end
+
+  def site_line(assigns), do: ~H""
 
   @doc "The words of the four steps of the setup, in order."
   @spec mark_names() :: [String.t()]

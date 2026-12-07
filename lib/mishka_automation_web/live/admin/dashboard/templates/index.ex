@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   @moduledoc """
-  The Templates page (#34) at `/admin/dashboard/automation/templates?cat=&q=&template=&step=&use=`:
-  the gallery of ready workflows on the left, the setup panel of the chosen one on the right
+  The Templates page (#34) at
+  `/admin/dashboard/automation/templates?cat=&q=&template=&step=&use=&site=`: the gallery of ready
+  workflows on the left, the setup panel of the chosen one on the right
   (`MishkaAutomationWeb.Template.Setup`).
 
   "Use" on a card opens a short window (`MishkaAutomationWeb.Template.UseWindow`): the name and
@@ -33,6 +34,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   own action (`:rename`, `:refresh`, `:destroy`), so its policies refuse anyone else, and the card
   list is read again once, with no skeleton, so the gallery shows the change at once.
 
+  ## The site a template is set up on
+
+  A site admin sets a template up on their own site. A master picks the site in the Use window's
+  Site field (`MishkaAutomation.Template.Page.UseForm`) or in the Pick step's
+  (`MishkaAutomation.Template.Page.SiteForm`), both filled with the site the page works in: the
+  one picked before (`site` in the address, so a reload keeps it), else the top bar's pick
+  (`MishkaCmsCore.Accounts.AdminSite`), else the site a saved template belongs to, else the only
+  active site. A pick comes to the page as `{:site_picked, form, site_id}` and goes in the
+  address; the Use window and the setup panel are then given `%{actor:, site_id:}` for that site,
+  the master acting as its admin (`AdminSite.acting/2`), and read what the template needs there
+  again. The gallery, the card menus and the parts keep the page's own context.
+
+  ## Following changes
+
   The page follows the saved templates of the site it shows (`MishkaAutomation.Topics.templates/1`
   through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
   a template saved, renamed, updated or removed in another tab reads the cards again once for a
@@ -59,15 +74,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Template, Topics}
-  alias MishkaAutomation.Template.Page.UseForm
+  alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.templates_page()
   @first 9
-  @names ~w(cat q template step use)
+  @names ~w(cat q template step use site)
   @use_form "template-use-"
   @search_class "h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-medium text-[#3a382f] outline-none transition-shadow focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
 
@@ -81,6 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       |> assign(
         page_title: gettext("Templates"),
         context: context,
+        use_context: context,
         params: %{},
         more: false,
         entry: nil,
@@ -110,13 +128,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       socket
       |> assign(params: kept, step: step(kept["step"]))
       |> pick(kept["template"])
+      |> place(kept["site"])
       |> use_window(kept["use"] == "1")
 
     {:noreply, new_socket}
   end
 
   # The Use window follows the address: open while it holds `use=1`, closed once it does not.
-  defp use_window(%{assigns: %{entry: %{} = entry, context: context}} = socket, true) do
+  defp use_window(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, true) do
     case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
         socket
@@ -138,6 +157,59 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       false -> socket
     end
   end
+
+  # The site the template is set up on, see the moduledoc; the Use window's needs are read again
+  # when it changes while the window is open.
+  defp place(%{assigns: %{current_user: user, use_context: was, entry: entry}} = socket, picked) do
+    site_id = site_for(user, picked, entry)
+    context = %{actor: acting(user, site_id), site_id: site_id}
+    new_socket = assign(socket, :use_context, context)
+
+    case entry != nil and site_id != was.site_id and
+           Windows.open?(socket.assigns, UseWindow.window()) do
+      true ->
+        needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
+        assign(new_socket, :use_needs, needs)
+
+      false ->
+        new_socket
+    end
+  end
+
+  defp site_for(user, picked, entry) do
+    case AdminSite.master?(user) do
+      true -> active_site(picked) || user.site_id || own_site(entry) || only_site()
+      false -> user.site_id
+    end
+  end
+
+  defp active_site(site_id) when is_binary(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{active: true}} -> site_id
+      _gone -> nil
+    end
+  end
+
+  defp active_site(_none), do: nil
+
+  defp own_site(%{origin: {:saved, %{site_id: site_id}}}), do: site_id
+  defp own_site(_entry), do: nil
+
+  defp only_site do
+    case SiteState.get_active_sites() do
+      [%{id: site_id}] -> site_id
+      _none_or_many -> nil
+    end
+  end
+
+  defp acting(user, site_id) when is_binary(site_id) do
+    case AdminSite.master?(user) do
+      true -> AdminSite.acting(user, site_id)
+      false -> user
+    end
+  end
+
+  defp acting(user, _none), do: user
 
   defp read_gallery(socket) do
     context = socket.assigns.context
@@ -423,6 +495,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     end
   end
 
+  def handle_info({:site_picked, form, site_id}, socket) when form in [UseForm, SiteForm],
+    do: {:noreply, patch(socket, %{"site" => site_id})}
+
   def handle_info({:template_answers, @use_form <> _round, answers} = message, socket) do
     send_update(Setup, id: "template-setup", heard: message)
     {:noreply, use_needs(socket, answers)}
@@ -443,7 +518,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   # What the Use window warns about follows the connection answered in it: the needs are read again
   # when the answers name another connection, once, and not on every keystroke.
-  defp use_needs(%{assigns: %{entry: %{} = entry, context: context}} = socket, answers) do
+  defp use_needs(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, answers) do
     names = fn answers -> entry |> Template.wanted(answers) |> Enum.map(& &1.name) end
 
     case names.(answers) == names.(socket.assigns.use_answers) do
@@ -523,7 +598,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           more={@more}
           entry={@entry}
           step={@step}
-          context={@context}
+          context={@use_context}
           setup_parts={@setup_parts}
         />
       </.async_result>
@@ -532,7 +607,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         :if={@used and @entry != nil}
         entry={@entry}
         needs={@use_needs}
-        context={@context}
+        context={@use_context}
         round={@form_round}
       />
 

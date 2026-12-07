@@ -6,8 +6,14 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   @moduledoc """
   "Use" on a card of the Templates page (#34, #108): a short window with the gervaz form of
   `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, and its
-  questions), the template's usual cost when it declares one (`Parts.usual_cost/1`, #115), one line for each connection the site has not made (it warns, never blocks),
-  "Create and open in the builder" and "Set up step by step".
+  questions, and for a master the Site last), the template's usual cost when it declares one
+  (`Parts.usual_cost/1`, #115), one line for each connection the site has not made (it warns,
+  never blocks), "Create and open in the builder" and "Set up step by step".
+
+  A master picks the site in the form's Site field, filled with the site the page works in (the
+  top bar's pick, or the one picked before); the page hears the pick, reads what the template
+  needs on that site again and gives the window the new `context`. A site admin has no Site
+  field: the workflow is made on their own site.
 
   The page draws it, opens it while the address holds `use=1` and closes it when that goes. Its
   close button, backdrop and Escape push `"use_close"` to the page, and "Set up step by step"
@@ -41,8 +47,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
       assign(assigns,
         id: @window,
         form_id: "template-use-#{:erlang.phash2(assigns.entry.key)}-#{assigns.round}",
-        missing: Enum.reject(assigns.needs, & &1.connected?),
-        no_site: is_nil(assigns.context[:site_id])
+        missing: missing(assigns.needs, assigns.context[:site_id])
       )
 
     ~H"""
@@ -73,19 +78,11 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             )}
           </p>
         </div>
-        <p
-          :if={@no_site}
-          class="m-0 text-xs font-semibold text-[#6f6d68]"
-          data-testid="template-use-pick-site"
-        >
-          {gettext("Pick a site in the top bar to set this template up there.")}
-        </p>
         <.live_component
-          :if={not @no_site}
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
           resource={UseForm}
-          current_user={@context.actor}
+          current_user={Parts.form_user(@context.actor)}
           submit={:external}
           defaults={
             %{
@@ -105,7 +102,6 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           </Components.action_button>
           <span class="flex-auto"></span>
           <Components.action_button
-            :if={not @no_site}
             variant={:primary}
             type="submit"
             form={@form_id <> "-form"}
@@ -118,4 +114,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
     </div>
     """
   end
+
+  # What is missing is known only on a site: before a master picks one, nothing is said.
+  defp missing(needs, site_id) when is_binary(site_id), do: Enum.reject(needs, & &1.connected?)
+  defp missing(_needs, _site_id), do: []
 end
