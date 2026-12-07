@@ -121,16 +121,21 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   def dot_of(_state), do: %{state: :not_reached, class: "bg-[#cfcdc6]"}
 
   attr(:container, :map, required: true)
+  attr(:inside, :string, default: nil, doc: "the name of the group it sits inside, if any")
   attr(:selected?, :boolean, default: false)
   attr(:marks, :list, default: [])
 
   @doc """
   A group's header: the grip, the name, the badge of its mode and, on a group with no steps yet
-  that another line enters, where the lines meet.
+  that another line enters, where the lines meet. The badge's title and accessible name say
+  what the mode does (its `summary`) and, for a group inside another, that it runs as one step
+  of that group.
   """
   def group(assigns) do
     mode = Map.get(assigns.container.data || %{}, "mode", "in_order")
-    assigns = assign(assigns, :badge, Document.mode_label(mode))
+    badge = Document.mode_label(mode)
+    hint = mode_hint(mode, assigns.inside)
+    assigns = assign(assigns, badge: badge, hint: hint, named: badge_name(badge, hint))
 
     ~H"""
     <span class="flex min-w-0 flex-1 items-center gap-2" data-testid="automation-group">
@@ -149,12 +154,33 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         {@container.label}
       </span>
       <.marks marks={@marks} class="flex-none" />
-      <span class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]">
+      <span
+        data-testid="group-mode"
+        title={@hint}
+        aria-label={@named}
+        class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-bold text-[#5c5a54]"
+      >
         {@badge}
       </span>
     </span>
     """
   end
+
+  # What the mode does, and for a group inside another, whose step it is.
+  defp mode_hint(mode, inside) do
+    summary =
+      case Plugins.fetch(:group_modes, mode) do
+        {:ok, module} -> module.info().summary
+        :error -> nil
+      end
+
+    [summary, inside && gettext("Runs as one step of %{group}.", group: inside)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp badge_name(badge, ""), do: badge
+  defp badge_name(badge, hint), do: "#{badge}: #{hint}"
 
   attr(:marks, :list, required: true)
   attr(:class, :string, default: "mt-1")

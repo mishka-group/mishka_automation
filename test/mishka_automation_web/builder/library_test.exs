@@ -79,6 +79,32 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
              ~s(data-testid="group-grip")
   end
 
+  test "a group's mode badge says what the mode does and, inside another, whose step it is" do
+    group = %{id: "share", label: "Share", parent: nil, data: %{"mode" => "together"}}
+
+    badge = fn assigns ->
+      Nodes
+      |> Function.capture(:group, 1)
+      |> render_component(assigns)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=group-mode]")
+    end
+
+    top = badge.(container: group)
+
+    assert LazyHTML.attribute(top, "title") == [
+             "Runs its steps at the same time and waits for them."
+           ]
+
+    assert ["at the same time: Runs its steps" <> _] = LazyHTML.attribute(top, "aria-label")
+
+    inner = badge.(container: %{group | parent: "main"}, inside: "New group 2")
+
+    assert LazyHTML.attribute(inner, "title") == [
+             "Runs its steps at the same time and waits for them. Runs as one step of New group 2."
+           ]
+  end
+
   defp render(node, overlay),
     do: render_component(&Nodes.step/1, node: node, overlay: overlay)
 end

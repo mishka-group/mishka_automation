@@ -609,6 +609,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert saved_group(workflow, "each")["parent"] == "main"
       assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
 
+      assert has_element?(
+               view,
+               "#pb-graph-container-each [data-testid=group-mode][title$='Runs as one step of Main.']"
+             )
+
       inside(view, "each", "")
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
       refute saved_group(workflow, "each")["parent"]
