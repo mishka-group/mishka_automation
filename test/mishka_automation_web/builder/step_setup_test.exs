@@ -619,7 +619,15 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       })
       |> render_change()
 
-      assert %{"join" => "count", "max_parallel" => 60} = live_group(workflow, "each")["rules"]
+      count = "#group-setup-each-form input[name='form[count]']"
+      assert has_element?(view, count)
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"count" => "1"}})
+      |> render_change()
+
+      assert %{"join" => "count", "count" => 1, "max_parallel" => 60} =
+               live_group(workflow, "each")["rules"]
 
       view
       |> form("#group-setup-each-form", %{"form" => %{"mode" => "in_order"}})
@@ -631,6 +639,9 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       for key <- ~w(join count max_parallel time_limit_seconds),
           do: refute(Map.has_key?(rules, key))
+
+      for key <- ~w(join count max_parallel time_limit_seconds),
+          do: refute(has_element?(view, "#group-setup-each-form [name='form[#{key}]']"))
     end
 
     test "is chosen on the Group tab, saved, and drawn inside its parent", %{
