@@ -29,8 +29,8 @@ defmodule MishkaAutomation.Dev.Samples do
   The engine stamps everything it writes with the time it runs, so a run made today says today.
   The one thing written around the actions is the date: once a workflow's runs are made, its
   older runs (a sample's `history`) are moved back over the last fourteen days, each with its step
-  runs, cards, branches and journal by the same amount (`backdate/3`), and its versions back
-  before them. Its newest runs (`now`) stay where they are.
+  runs, cards, branches and journal by the same amount (`backdate/3`), and its versions and the
+  day it was made back before them. Its newest runs (`now`) stay where they are.
 
   ## Again
 
@@ -277,7 +277,8 @@ defmodule MishkaAutomation.Dev.Samples do
   @doc """
   Moves the runs `run_ids` (oldest first) of `workflow` back over the last fourteen days, the
   oldest the furthest, each with its step runs, cards, branches and journal, and the workflow's
-  versions back before them, the live one fifteen days and each older one nine more.
+  versions back before them, the live one fifteen days and each older one nine more, and the entry
+  of its level history that says it was made, before its first version.
   """
   @spec backdate(Workflow.t(), [String.t()], String.t()) :: :ok
   def backdate(workflow, run_ids, site_id) do
@@ -313,11 +314,14 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   defp versions(repo, workflow, site_id) do
-    Version
-    |> Ash.Query.filter(workflow_id == ^workflow.id)
-    |> Ash.Query.sort(number: :desc)
-    |> Ash.Query.select([:id])
-    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    versions =
+      Version
+      |> Ash.Query.filter(workflow_id == ^workflow.id)
+      |> Ash.Query.sort(number: :desc)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+
+    versions
     |> Enum.with_index()
     |> Enum.each(fn {version, index} ->
       repo.query!(
@@ -325,5 +329,10 @@ defmodule MishkaAutomation.Dev.Samples do
         [Ecto.UUID.dump!(version.id), (15 + index * 9) * @day / 1]
       )
     end)
+
+    repo.query!(
+      ~s|UPDATE mishka_automation_level_changes SET inserted_at = inserted_at - make_interval(secs => $2) WHERE workflow_id = $1 AND "from" IS NULL|,
+      [Ecto.UUID.dump!(workflow.id), (16 + length(versions) * 9) * @day / 1]
+    )
   end
 end

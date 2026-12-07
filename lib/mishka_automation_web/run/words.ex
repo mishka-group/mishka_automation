@@ -78,6 +78,18 @@ defmodule MishkaAutomationWeb.Run.Words do
     end
   end
 
+  @doc ~s(A day as a short history says it: "today 09:41", "yesterday 18:02", "21 Oct".)
+  @spec day(DateTime.t(), DateTime.t()) :: String.t()
+  def day(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    time = Calendar.strftime(at, "%H:%M")
+
+    case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
+      0 -> gettext("today %{time}", time: time)
+      1 -> gettext("yesterday %{time}", time: time)
+      _older -> Calendar.strftime(at, "%-d %b")
+    end
+  end
+
   @doc """
   How long the run took, or has taken so far when it has not finished: "45s", "1m 5s", "2h 30m",
   "3d 4h".

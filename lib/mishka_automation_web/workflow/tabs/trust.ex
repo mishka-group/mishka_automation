@@ -244,7 +244,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             <ol class="m-0 flex list-none flex-col gap-2 p-0" data-testid="trust-history">
               <li
                 :for={entry <- history}
-                class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] px-3 py-2.5"
+                class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
                 data-testid="trust-history-entry"
               >
                 <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
@@ -252,8 +252,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                   <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
                   <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry)}</span>
                 </span>
-                <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
-                  {Calendar.strftime(entry.inserted_at, "%-d %b")}
+                <span class={[
+                  "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
+                  Components.mono_font()
+                ]}>
+                  {MishkaAutomationWeb.Run.Words.day(entry.inserted_at)}
                 </span>
               </li>
             </ol>
@@ -328,9 +331,20 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   def entry_title(%{from: from, level: level}),
     do: gettext("Dropped from level %{from} to level %{to}", from: from, to: level)
 
-  @doc "Why and by whom, under a level history entry (its `by_text` loaded)."
+  @doc """
+  Why and by whom, under a level history entry (its `by_text` loaded): "By Omid Rahimi" when it
+  was made, "Approved by Alex Brandt" when raised, the reason and who when lowered.
+  """
   @spec entry_note(map()) :: String.t()
   def entry_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
+
+  # TODO: add "after N clean runs" from the evidence a raise keeps, once raising a level is built
+  def entry_note(%{from: from, level: level} = entry) when level > from do
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("Approved by %{who}", who: who(entry))
+      reason -> gettext("Approved by %{who}. %{reason}", who: who(entry), reason: reason)
+    end
+  end
 
   def entry_note(entry) do
     who = who(entry)

@@ -144,6 +144,21 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.day_at(~U[2026-10-02 07:15:00Z], now) == "2 Oct at 07:15"
     assert Words.clock(~U[2026-12-07 09:41:00Z], now) == "09:41"
     assert Words.clock(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
+    assert Words.day(~U[2026-12-07 09:41:00Z], now) == "today 09:41"
+    assert Words.day(~U[2026-12-06 18:02:00Z], now) == "yesterday 18:02"
+    assert Words.day(~U[2026-10-21 07:15:00Z], now) == "21 Oct"
+  end
+
+  test "a level history entry names who made, raised or lowered it" do
+    alias MishkaAutomationWeb.Workflow.Tabs.Trust
+
+    made = %{from: nil, level: 2, reason: nil, by_text: "Omid Rahimi"}
+    raised = %{from: 1, level: 2, reason: nil, by_text: "Alex Brandt"}
+    lowered = %{from: 2, level: 1, reason: "Three runs failed", by_text: "Jonas Weber"}
+
+    assert Trust.entry_note(made) == "By Omid Rahimi"
+    assert Trust.entry_note(raised) == "Approved by Alex Brandt"
+    assert Trust.entry_note(lowered) == "Three runs failed · Jonas Weber"
   end
 
   test "the run's words: its number, state, progress and duration" do
