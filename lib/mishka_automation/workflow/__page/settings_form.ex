@@ -341,7 +341,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
   @doc """
   Saves `values` (the form's, string keys) on `workflow` through `:update_settings` as `opts`'
-  actor, and answers whether anything changed.
+  actor, `:master_update_settings` for a master (`MishkaAutomation.Scope`), and answers whether
+  anything changed.
   """
   @spec save(MishkaAutomation.Workflow.t(), map(), keyword()) ::
           {:ok, boolean()} | {:error, term()}
@@ -368,7 +369,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         {:ok, false}
 
       true ->
-        with {:ok, _saved} <- MishkaAutomation.update_workflow_settings(workflow, params, opts),
+        with {:ok, _saved} <-
+               MishkaAutomation.Scope.update(workflow, :update_settings, params, opts[:actor]),
              do: {:ok, true}
     end
   end

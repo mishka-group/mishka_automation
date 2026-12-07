@@ -855,7 +855,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, saved} <-
-           MishkaAutomation.save_draft(workflow, draft, actor: actor, tenant: workflow.site_id) do
+           MishkaAutomation.Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
       {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
     else
       {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}

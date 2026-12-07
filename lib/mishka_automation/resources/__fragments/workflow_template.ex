@@ -129,6 +129,17 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     update :keep_template do
       description "Keeps a draft made to try a template: \"Create the workflow\"."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:template_try, true)
+      change set_attribute(:template_try, false)
+    end
+
+    update :master_keep_template do
+      description "Keeps a draft made to try a template: \"Create the workflow\", on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:template_try, true)
       change set_attribute(:template_try, false)
     end
@@ -136,13 +147,29 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     destroy :drop_template_try do
       description "Drops a draft made to try a template that was not kept, with its runs."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:template_try, true)
+      validate attribute_equals(:state, :draft)
+    end
+
+    destroy :master_drop_template_try do
+      description "Drops a draft made to try a template that was not kept, with its runs, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:template_try, true)
       validate attribute_equals(:state, :draft)
     end
   end
 
   policies do
-    policy action([:create_from_template, :master_create_from_template, :keep_template]) do
+    policy action([
+             :create_from_template,
+             :master_create_from_template,
+             :keep_template,
+             :master_keep_template
+           ]) do
       authorize_if actor_attribute_equals(:site_id, nil)
 
       authorize_if {AccessPermissions,
@@ -151,7 +178,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       authorize_if {ProjectRole, role: :editor}
     end
 
-    policy action(:drop_template_try) do
+    policy action([:drop_template_try, :master_drop_template_try]) do
       authorize_if expr(created_by_id == ^actor(:id))
     end
   end

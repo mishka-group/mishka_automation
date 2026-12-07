@@ -108,7 +108,13 @@ defmodule MishkaAutomation.Hooks.WorkflowPage do
   @doc "\"Duplicate\": a copy as a draft at level 1, said in a toast with the way to the list."
   @spec duplicate(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def duplicate(%{assigns: %{workflow: workflow}} = socket, _params) do
-    case MishkaAutomation.duplicate_workflow(workflow.id, %{}, Actions.opts(socket, workflow)) do
+    case MishkaAutomation.Scope.create(
+           MishkaAutomation.Workflow,
+           :duplicate,
+           %{workflow_id: workflow.id},
+           socket.assigns.current_user,
+           workflow.site_id
+         ) do
       {:ok, _copy} ->
         MishkaGervaz.Toast.push(socket, :ok, gettext("A copy was made as a draft at level 1."),
           navigate: "/admin/dashboard/automation/workflows",

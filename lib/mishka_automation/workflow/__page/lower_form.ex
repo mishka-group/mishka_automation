@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Workflow.Page.LowerForm do
   end
 
   defmodule Lower do
-    @moduledoc "Lowers the workflow (`MishkaAutomation.Workflow`'s `:lower_level`) as the person."
+    @moduledoc "Lowers the workflow (`MishkaAutomation.Workflow`'s `:lower_level`, `:master_lower_level` for a master) as the person."
     use Ash.Resource.ManualCreate
 
     @impl true
@@ -100,9 +100,11 @@ defmodule MishkaAutomation.Workflow.Page.LowerForm do
       with {:ok, workflow} <-
              Ash.get(MishkaAutomation.Workflow, id, action: :read_any, actor: context.actor),
            {:ok, lowered} <-
-             MishkaAutomation.lower_workflow_level(workflow, level, reason,
-               actor: context.actor,
-               tenant: workflow.site_id
+             MishkaAutomation.Scope.update(
+               workflow,
+               :lower_level,
+               %{level: level, reason: reason},
+               context.actor
              ) do
         {:ok,
          struct(changeset.resource, %{

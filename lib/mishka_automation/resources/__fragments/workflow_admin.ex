@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         actions do
           read {:master_read, :lanes}
           get {:master_read, :lanes}
-          destroy {:destroy, :destroy}
+          destroy {:master_destroy, :destroy}
         end
       end
 
@@ -403,7 +403,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       source do
         actions do
           create {:master_create, :create}
-          update :save_draft
+          update {:master_save_draft, :save_draft}
           read :read
         end
       end

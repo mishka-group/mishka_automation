@@ -26,6 +26,12 @@ defmodule MishkaAutomation.Workflow do
   it; moving needs the publisher role in both projects. A master and a
   person holding all of Automation hold every role.
 
+  Every write a person makes has a site action and a master action, as Blog's
+  `{:master_publish, :publish}`: the site's runs with the person's own site as the tenant
+  (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext`), the master's (`:master_<action>`)
+  with no tenant on the record's site, or the site it names when it makes one.
+  `MishkaAutomation.Scope` picks the one for the person.
+
   ## States
 
   `draft` (never published), `active`, `paused` (starts nothing; keeps why, who and when),
@@ -312,6 +318,18 @@ defmodule MishkaAutomation.Workflow do
     update :save_draft do
       description "Keeps the Builder's draft and what is still wrong with it."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :draft, :map, allow_nil?: false
+      validate attribute_does_not_equal(:state, :archived)
+      change Changes.SaveDraft
+    end
+
+    update :master_save_draft do
+      description "Keeps the Builder's draft and what is still wrong with it, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
       change Changes.SaveDraft
@@ -320,6 +338,18 @@ defmodule MishkaAutomation.Workflow do
     update :publish do
       description "Builds the draft and makes it the next version, which then runs."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change {Changes.Publish, source: :draft}
+    end
+
+    update :master_publish do
+      description "Builds the draft and makes it the next version, which then runs, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :draft}
@@ -328,6 +358,19 @@ defmodule MishkaAutomation.Workflow do
     update :restore do
       description "Publishes an earlier version again, as a new version, and makes it the draft."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :version_id, :uuid, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change {Changes.Publish, source: :version}
+    end
+
+    update :master_restore do
+      description "Publishes an earlier version again, as a new version, and makes it the draft, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :version_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
@@ -337,6 +380,21 @@ defmodule MishkaAutomation.Workflow do
     update :pause do
       description "Stops it from starting runs, and keeps why and who."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_equals(:state, :active)
+      change set_attribute(:state, :paused)
+      change set_attribute(:paused_reason, arg(:reason))
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change relate_actor(:paused_by, allow_nil?: true)
+    end
+
+    update :master_pause do
+      description "Stops it from starting runs, and keeps why and who, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_equals(:state, :active)
       change set_attribute(:state, :paused)
@@ -348,6 +406,19 @@ defmodule MishkaAutomation.Workflow do
     update :resume do
       description "Lets a paused workflow start runs again."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:state, :paused)
+      change set_attribute(:state, :active)
+      change set_attribute(:paused_reason, nil)
+      change set_attribute(:paused_by_id, nil)
+    end
+
+    update :master_resume do
+      description "Lets a paused workflow start runs again, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:state, :paused)
       change set_attribute(:state, :active)
       change set_attribute(:paused_reason, nil)
@@ -357,6 +428,21 @@ defmodule MishkaAutomation.Workflow do
     update :archive do
       description "Hides it from the list and stops it; keeps why, when and who."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:state, :archived)
+      change set_attribute(:archived_reason, arg(:reason))
+      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change relate_actor(:archived_by, allow_nil?: true)
+    end
+
+    update :master_archive do
+      description "Hides it from the list and stops it; keeps why, when and who, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change set_attribute(:state, :archived)
@@ -368,6 +454,25 @@ defmodule MishkaAutomation.Workflow do
     update :move do
       description "Moves it to another project of the site; publisher in both."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :project_id, :uuid, allow_nil?: false
+      validate attribute_does_not_equal(:state, :archived)
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate MishkaAutomation.Resources.Validations.PublisherOfTarget
+      change set_attribute(:project_id, arg(:project_id))
+    end
+
+    update :master_move do
+      description "Moves it to another project of the site; publisher in both, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :project_id, :uuid, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
 
@@ -383,6 +488,23 @@ defmodule MishkaAutomation.Workflow do
     update :lower_level do
       description "Lowers its autonomy level, never raising it, and keeps why."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
+      argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
+      change Changes.LowerLevel
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
+        where: [changing(:level)]
+    end
+
+    update :master_lower_level do
+      description "Lowers its autonomy level, never raising it, and keeps why, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
       argument :reason, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 500]
       change Changes.LowerLevel
@@ -396,6 +518,17 @@ defmodule MishkaAutomation.Workflow do
     update :unarchive do
       description "Brings it back, paused when it has a version and as a draft when not."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:state, :archived)
+      change Changes.Unarchive
+    end
+
+    update :master_unarchive do
+      description "Brings it back, paused when it has a version and as a draft when not, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate attribute_equals(:state, :archived)
       change Changes.Unarchive
     end
@@ -404,6 +537,16 @@ defmodule MishkaAutomation.Workflow do
       description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived."
       primary? true
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.MayDelete
+    end
+
+    destroy :master_destroy do
+      description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       validate MishkaAutomation.Resources.Validations.MayDelete
     end
   end
@@ -425,7 +568,7 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {ProjectRole, role: :viewer}
     end
 
-    policy action([:create, :master_create, :save_draft]) do
+    policy action([:create, :master_create, :save_draft, :master_save_draft]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor}
@@ -433,14 +576,23 @@ defmodule MishkaAutomation.Workflow do
 
     policy action([
              :publish,
+             :master_publish,
              :restore,
+             :master_restore,
              :pause,
+             :master_pause,
              :resume,
+             :master_resume,
              :archive,
+             :master_archive,
              :unarchive,
+             :master_unarchive,
              :destroy,
+             :master_destroy,
              :move,
-             :lower_level
+             :master_move,
+             :lower_level,
+             :master_lower_level
            ]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}

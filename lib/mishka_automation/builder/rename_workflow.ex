@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Builder.RenameWorkflow do
 end
 
 defmodule MishkaAutomation.Builder.RenameWorkflow.Write do
-  @moduledoc "The manual create of `MishkaAutomation.Builder.RenameWorkflow`: `:update_settings` as the actor."
+  @moduledoc "The manual create of `MishkaAutomation.Builder.RenameWorkflow`: `:update_settings` as the actor, `:master_update_settings` for a master."
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -110,11 +110,11 @@ defmodule MishkaAutomation.Builder.RenameWorkflow.Write do
 
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, renamed} <-
-           MishkaAutomation.update_workflow_settings(
+           MishkaAutomation.Scope.update(
              workflow,
+             :update_settings,
              %{name: name, description: description},
-             actor: actor,
-             tenant: workflow.site_id
+             actor
            ) do
       {:ok,
        struct(changeset.resource,

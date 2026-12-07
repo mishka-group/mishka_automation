@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, StepRun, Workflow}
+  alias MishkaAutomation.{Run, Scope, StepRun, Workflow}
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.Entry
 
@@ -59,9 +59,12 @@ defmodule MishkaAutomation.Template.Page.Try do
   end
 
   defp run(entry, workflow, opts) do
-    case MishkaAutomation.start_run(
+    case Scope.create(
+           Run,
+           :start,
            %{workflow_id: workflow.id, sandbox: true, input: entry.sample_input},
-           opts
+           opts[:actor],
+           workflow.site_id
          ) do
       {:ok, run} ->
         :telemetry.execute(@tried, %{}, %{
@@ -93,14 +96,20 @@ defmodule MishkaAutomation.Template.Page.Try do
   defp tried(entry, answers, %Workflow{} = workflow, opts) do
     with {:ok, built} <- Template.answers(entry, answers) do
       draft = entry |> Template.draft(built) |> Map.put("meta", workflow.draft["meta"])
-      MishkaAutomation.save_draft(workflow, Map.merge(workflow.draft, draft), opts)
+
+      Scope.update(
+        workflow,
+        :save_draft,
+        %{draft: Map.merge(workflow.draft, draft)},
+        opts[:actor]
+      )
     end
   end
 
   @doc "Keeps the try `workflow`: the workflow is created."
   @spec create(Workflow.t(), keyword()) :: {:ok, Workflow.t()} | {:error, term()}
   def create(workflow, opts) do
-    with {:ok, kept} <- MishkaAutomation.keep_template(workflow, opts) do
+    with {:ok, kept} <- Scope.update(workflow, :keep_template, opts[:actor]) do
       :telemetry.execute(@created, %{}, %{template: kept.template_key, workflow_id: kept.id})
       {:ok, kept}
     end
@@ -109,7 +118,7 @@ defmodule MishkaAutomation.Template.Page.Try do
   @doc "Drops the try `workflow` and its runs; one already kept, or none, stays."
   @spec drop(Workflow.t() | nil, keyword()) :: :ok
   def drop(%Workflow{template_try: true} = workflow, opts) do
-    _dropped = MishkaAutomation.drop_template_try(workflow, opts)
+    _dropped = Scope.destroy(workflow, :drop_template_try, opts[:actor])
     :ok
   end
 

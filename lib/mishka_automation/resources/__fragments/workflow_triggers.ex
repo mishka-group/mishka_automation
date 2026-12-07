@@ -14,7 +14,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTriggers do
   changes do
     change MishkaAutomation.Resources.Changes.SyncTriggers,
       on: [:update],
-      where: [action_is([:publish, :restore, :go_live])]
+      where: [
+        action_is([
+          :publish,
+          :master_publish,
+          :restore,
+          :master_restore,
+          :go_live,
+          :master_go_live
+        ])
+      ]
   end
 
   relationships do

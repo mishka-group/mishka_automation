@@ -441,7 +441,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp bulk(socket, "pause", workflows, _params) do
     active = Enum.filter(workflows, &(&1.state == :active))
-    done = Actions.each(socket, active, &MishkaAutomation.pause_workflow(&1, &2))
+    done = Actions.each(socket, active, :pause)
 
     text =
       ngettext("%{count} workflow is paused.", "%{count} workflows are paused.", length(done))
@@ -454,7 +454,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk(socket, "resume", workflows, _params) do
     {drafts, others} = Enum.split_with(workflows, &(&1.state == :draft))
     paused = Enum.filter(others, &(&1.state == :paused))
-    done = Actions.each(socket, paused, &MishkaAutomation.resume_workflow(&1, &2))
+    done = Actions.each(socket, paused, :resume)
 
     text =
       ngettext("%{count} workflow is on.", "%{count} workflows are on.", length(done)) <>
@@ -466,12 +466,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, "archive", workflows, %{"reason" => reason}) do
-    done =
-      Actions.each(
-        socket,
-        workflows,
-        &MishkaAutomation.archive_workflow(&1, %{reason: reason}, &2)
-      )
+    done = Actions.each(socket, workflows, :archive, %{reason: reason})
 
     text =
       ngettext(
@@ -488,8 +483,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk(socket, "lower_level", workflows, %LowerManyForm{level: level, reason: reason}) do
     lower = Enum.filter(workflows, &(&1.level > level))
 
-    done =
-      Actions.each(socket, lower, &MishkaAutomation.lower_workflow_level(&1, level, reason, &2))
+    done = Actions.each(socket, lower, :lower_level, %{level: level, reason: reason})
 
     text =
       gettext("%{count} workflows are at level %{level} or lower now.",
@@ -503,7 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, "move", workflows, %MoveForm{project_id: project_id}) do
-    done = Actions.each(socket, workflows, &MishkaAutomation.move_workflow(&1, project_id, &2))
+    done = Actions.each(socket, workflows, :move, %{project_id: project_id})
     project = Enum.find(socket.assigns.choices.projects, &(&1.id == project_id))
     name = project && project.name
 

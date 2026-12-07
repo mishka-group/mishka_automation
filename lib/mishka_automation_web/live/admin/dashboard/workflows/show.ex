@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Resources.Validations.MayDelete
-  alias MishkaAutomation.{Run, Topics}
+  alias MishkaAutomation.{Run, Scope, Topics}
   alias MishkaAutomation.Workflow.Page.{LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Template.Origin
@@ -332,7 +332,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   end
 
   defp delete(%{assigns: %{workflow: workflow}} = socket) do
-    case MishkaAutomation.destroy_workflow(workflow, Actions.opts(socket, workflow)) do
+    case Scope.destroy(workflow, :destroy, socket.assigns.current_user) do
       :ok ->
         socket
         |> Toast.push(:ok, gettext("\"%{name}\" was deleted.", name: workflow.name),
@@ -373,9 +373,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   end
 
   defp move(%{assigns: %{workflow: workflow, moving: %{} = values}} = socket) do
+    actor = socket.assigns.current_user
     opts = Actions.opts(socket, workflow)
 
-    with {:ok, moved} <- MishkaAutomation.move_workflow(workflow, values["project_id"], opts),
+    with {:ok, moved} <-
+           Scope.update(workflow, :move, %{project_id: values["project_id"]}, actor),
          {:ok, _changed?} <- SettingsForm.save(moved, values, opts) do
       socket
       |> assign(:moving, nil)
@@ -427,7 +429,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     opts = Actions.opts(socket, workflow)
 
     with %{version: old} <- Page.version(workflow, id, socket.assigns.current_user),
-         {:ok, back} <- MishkaAutomation.restore_workflow(workflow, id, %{note: reason}, opts) do
+         {:ok, back} <-
+           Scope.update(workflow, :restore, %{version_id: id, note: reason}, opts[:actor]) do
       number = Ash.load!(back, [live_version: [:number]], opts).live_version.number
 
       socket
@@ -454,7 +457,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp go_live(%{assigns: %{workflow: workflow}} = socket) do
     opts = Actions.opts(socket, workflow)
 
-    case MishkaAutomation.go_live(workflow, %{}, opts) do
+    case Scope.update(workflow, :go_live, %{}, opts[:actor]) do
       {:ok, live} ->
         number = Ash.load!(live, [live_version: [:number]], opts).live_version.number
 
