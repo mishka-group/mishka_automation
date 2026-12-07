@@ -38,9 +38,10 @@ defmodule MishkaAutomation.Workflow do
   `archived` (hidden from the list, and the only state a workflow can be deleted from).
 
   The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
-  and an active workflow by its newest run: `running` (queued or running), `waiting`, `failing`
-  (it failed), else `healthy`. The Workflows list reads it with the newest run (`latest_run`), the
-  last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
+  and an active workflow by its newest run: `running` (queued or running, or waiting for its own
+  time or its branches: a delay, the pause before a step's next try, a group), `waiting` (an open
+  card: it waits for a person, `asks_now`), `failing` (it failed), else `healthy`. The Workflows
+  list reads it with the newest run (`latest_run`), the last 20 (`recent_runs`), the share that finished well (`well_share`), how it starts (`trigger`,
   `trigger_kind`, `start_count`) and its steps (`step_count`), all in the page's own read: aggregates and
   calculations, and two relationship loads for the whole page.
 
@@ -757,7 +758,8 @@ defmodule MishkaAutomation.Workflow do
                   state == :paused -> :paused
                   state == :archived -> :archived
                   latest_run_state in [:held, :queued, :running] -> :running
-                  latest_run_state == :waiting -> :waiting
+                  latest_run_state == :waiting and asks_now -> :waiting
+                  latest_run_state == :waiting -> :running
                   latest_run_state == :failed -> :failing
                   true -> :healthy
                 end
@@ -853,6 +855,15 @@ defmodule MishkaAutomation.Workflow do
       sort inserted_at: :desc
       multitenancy :bypass
       authorize? false
+    end
+
+    exists :asks_now, [:runs, :waits] do
+      public? true
+      filter expr(kind == :decision and state == :open)
+      multitenancy :bypass
+      authorize? false
+
+      description "Whether a run of it waits for a person: an open decision card, not a timer or its branches."
     end
 
     count :run_count, :runs do

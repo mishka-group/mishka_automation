@@ -46,6 +46,15 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     Ash.Seed.update!(run, Map.merge(%{state: state}, extra))
   end
 
+  defp wait(ctx, run, step_id, kind) do
+    Ash.Seed.seed!(MishkaAutomation.Wait, %{
+      run_id: run.id,
+      site_id: ctx.site.id,
+      step_id: step_id,
+      kind: kind
+    })
+  end
+
   defp lanes(ctx, args \\ %{}) do
     Workflow
     |> Ash.Query.for_read(:lanes, args, opts(ctx))
@@ -69,14 +78,18 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     failing = workflow(ctx, "Failing")
     waiting = workflow(ctx, "Waiting")
     running = workflow(ctx, "Running")
+    timer = workflow(ctx, "Timer")
     paused = workflow(ctx, "Paused")
 
     run(ctx, healthy, :failed)
     run(ctx, healthy, :succeeded)
     run(ctx, failing, :succeeded)
     run(ctx, failing, :failed, %{current_step_id: "ask"})
-    run(ctx, waiting, :waiting, %{current_step_id: "ask", steps_done: 1})
+    asking = run(ctx, waiting, :waiting, %{current_step_id: "ask", steps_done: 1})
+    wait(ctx, asking, "ask", :decision)
     run(ctx, running, :queued)
+    resting = run(ctx, timer, :waiting, %{current_step_id: "wait"})
+    wait(ctx, resting, "wait", :timer)
     MishkaAutomation.pause_workflow!(paused, opts(ctx))
 
     rows = lanes(ctx)
@@ -86,6 +99,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
     assert rows["Failing"].shown_state == :failing
     assert rows["Waiting"].shown_state == :waiting
     assert rows["Running"].shown_state == :running
+    assert rows["Timer"].shown_state == :running
     assert rows["Paused"].shown_state == :paused
     assert draft.id == rows["Draft"].id
 

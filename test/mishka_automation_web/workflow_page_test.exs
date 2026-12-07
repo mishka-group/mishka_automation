@@ -174,7 +174,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   test "waiting: the step it waits at and Answer the card", ctx do
     workflow = live!(ctx)
-    run!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1})
+    run = run!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1})
+
+    Ash.Seed.seed!(MishkaAutomation.Wait, %{
+      run_id: run.id,
+      site_id: ctx.site.id,
+      step_id: "ask",
+      kind: :decision
+    })
+
     view = open(ctx.conn, workflow)
 
     assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
