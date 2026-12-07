@@ -116,24 +116,21 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   @doc """
   What the Preview's form opens with for the workflow the builder has open: its id, the names
-  of its draft's input (its input shape's fields, or `input`), and its starts as the form's
+  of its draft's input (its input shape's fields, or `input`) with each box's placeholder
+  (`MishkaAutomation.Schema.input_rows/1`), and its starts as the form's
   choices (`{name, key}`, the main one first and chosen), which it asks only when there are more
   than one.
   """
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document}) do
-    names =
-      case get_in(document.meta, ["draft", "inputs"]) do
-        %{"fields" => [_ | _] = fields} -> Enum.map(fields, & &1["name"])
-        _none -> ["input"]
-      end
+    rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]))
 
     starts =
       for {key, name} <- Document.start_names(document), do: {name, key}
 
     %{
       workflow_id: id,
-      input_names: names,
+      input_rows: rows,
       starts: starts,
       start_key: starts |> List.first({nil, nil}) |> elem(1)
     }

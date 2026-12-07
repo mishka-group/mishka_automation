@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
   The "Run now" form of the Workflows page (#28) for `MishkaAutomation.Run`, as mishka_gervaz
   declares it: it starts a run through `:start` with its input, in the sandbox or not, and why.
 
-  The page opens it with `defaults`: `workflow_id`, `sandbox` (on for a draft) and `input_names`,
-  the names of the workflow's input (its input shape's fields, or `input` when it has none), which
+  The page opens it with `defaults`: `workflow_id`, `sandbox` (on for a draft) and `input_rows`,
+  the names of the workflow's input with each box's placeholder (`MishkaAutomation.Schema.input_rows/1`:
+  its input shape's fields, a list or a group typed as JSON, or `input` when it has none), which
   become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
   its buttons in the window's footer bar (`submit={:external}`).
   """
@@ -35,8 +36,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
 
         field :input, MishkaAutomationWeb.FieldTypes.RunInput do
           options fn state ->
-            for name <- state.defaults[:input_names] || ["input"],
-                do: [name: name, type: :text, label: name, placeholder: "value"]
+            for row <- state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil),
+                do: [name: row.name, type: :text, label: row.name, placeholder: row.placeholder]
           end
 
           ui do

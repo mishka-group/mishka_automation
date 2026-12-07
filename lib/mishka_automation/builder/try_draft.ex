@@ -55,8 +55,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
 
         field :input, MishkaAutomationWeb.FieldTypes.RunInput do
           options fn state ->
-            for name <- state.defaults[:input_names] || ["input"],
-                do: [name: name, type: :text, label: name, placeholder: "value"]
+            for row <- state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil),
+                do: [name: row.name, type: :text, label: row.name, placeholder: row.placeholder]
           end
 
           ui do

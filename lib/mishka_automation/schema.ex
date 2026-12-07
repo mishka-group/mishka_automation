@@ -84,6 +84,27 @@ defmodule MishkaAutomation.Schema do
   end
 
   @doc """
+  The rows a "Run now" or sandbox form asks for a stored input shape (`%{"fields" => [...]}`, as a
+  draft or a version keeps it): each field's name and the placeholder of its box. A list or a
+  group is typed as JSON, so its placeholder shows the shape, such as `[{"address": "…"}]`; `cast/2`
+  reads that text back. With no shape, one row named `input`.
+  """
+  @spec input_rows(map() | nil) :: [%{name: String.t(), placeholder: String.t()}]
+  def input_rows(%{"fields" => [_ | _] = fields}),
+    do: for(field <- fields, do: %{name: field["name"], placeholder: placeholder(field)})
+
+  def input_rows(_shape), do: [%{name: "input", placeholder: "value"}]
+
+  defp placeholder(%{"type" => "list", "fields" => [_ | _] = inner}),
+    do: "[" <> example(inner) <> "]"
+
+  defp placeholder(%{"type" => type}) when type in ~w(list multi_select), do: ~s(["…"])
+  defp placeholder(%{"type" => "group", "fields" => [_ | _] = inner}), do: example(inner)
+  defp placeholder(_field), do: "value"
+
+  defp example(fields), do: fields |> Map.new(&{&1["name"], "…"}) |> JSON.encode!()
+
+  @doc """
   Checks `value` against a built shape. Keys of `value` may be strings or atoms (a form sends
   strings); the result has string keys, every field of the shape present (its default, or `nil`),
   and no key the shape does not have.
@@ -205,6 +226,14 @@ defmodule MishkaAutomation.Schema do
       |> Enum.map(fn {_key, item} -> item end)
 
     {:ok, items}
+  end
+
+  defp coerce(%{type: type} = field, raw, path)
+       when type in ~w(list multi_select group) and is_binary(raw) do
+    case JSON.decode(String.trim(raw)) do
+      {:ok, decoded} when is_list(decoded) or is_map(decoded) -> coerce(field, decoded, path)
+      _not_json -> not_type(field, path)
+    end
   end
 
   defp coerce(field, _raw, path), do: not_type(field, path)
