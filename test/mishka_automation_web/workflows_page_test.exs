@@ -1153,6 +1153,19 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert render(view) =~ "is back in the list, paused."
   end
 
+  test "Restore brings a draft that was never published back as a draft, and says so", ctx do
+    idea = workflow(ctx, "Idea", false)
+    MishkaAutomation.archive_workflow!(idea, %{reason: "Not now"}, opts(ctx))
+
+    view = open(ctx.conn, @path <> "?scope=archived")
+    view |> element("[data-testid=workflow-restore]") |> render_click()
+
+    assert MishkaAutomation.get_workflow!(idea.id, opts(ctx)).state == :draft
+    html = render(view)
+    assert html =~ "is back in the list, as a draft."
+    refute html =~ "paused."
+  end
+
   defp names_on_board(view) do
     view
     |> render()

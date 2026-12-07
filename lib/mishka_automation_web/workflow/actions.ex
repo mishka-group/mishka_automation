@@ -146,19 +146,25 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     end)
   end
 
-  @doc "Brings the archived workflow `id` back, paused."
+  @doc """
+  Brings the archived workflow `id` back (`MishkaAutomation.Resources.Changes.Unarchive`): paused
+  when it was published, a draft when it never was, and the toast says which.
+  """
   @spec restore(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def restore(socket, id) do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :unarchive, actor(socket)) do
-        {:ok, back} ->
-          toast(socket, :ok, gettext("\"%{name}\" is back in the list, paused.", name: back.name))
-
-        {:error, error} ->
-          refused(socket, error)
+        {:ok, back} -> toast(socket, :ok, restored_words(back))
+        {:error, error} -> refused(socket, error)
       end
     end)
   end
+
+  defp restored_words(%Workflow{state: :draft, name: name}),
+    do: gettext("\"%{name}\" is back in the list, as a draft.", name: name)
+
+  defp restored_words(%Workflow{name: name}),
+    do: gettext("\"%{name}\" is back in the list, paused.", name: name)
 
   @doc """
   Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
