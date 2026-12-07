@@ -11,8 +11,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
   with the same reads, in one block that reads by itself (`MishkaCmsCoreWeb.Live.Admin.Panel`).
   The tab and the card are in the address; with no card the first one of the tab is chosen, and a
-  tab change clears it. Every answer is an action of the wait (`:answer`, `:give`, `:take_back`),
-  whose refusals are shown as they are written. Its windows are gervaz forms, each over a resource
+  tab change clears it. Every answer is an action of the wait (`:answer`, `:give`, `:take_back`,
+  and their `:master_` twins for a master, `MishkaAutomation.Scope`), whose refusals are shown as
+  they are written. Its windows are gervaz forms, each over a resource
   with no table: Reject (`MishkaAutomation.Decisions.RejectForm`), Ask for changes (`ChangesForm`),
   Give it (`GiveForm`, a search combobox of the people who may answer the card) and Reminders and
   end times (`RulesForm`); a refusal is drawn in the form.
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{RejectForm, RulesForm, Settings}
-  alias MishkaAutomation.Topics
+  alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Parts
@@ -367,7 +368,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   defp answered(socket, card, answer, words) do
-    case MishkaAutomation.answer_wait(card, answer, acting(socket, card)) do
+    case Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
       {:ok, done} ->
         after_answer(
           socket,
@@ -453,7 +454,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp take_back(socket, id) do
     with_card_socket(socket, id, fn card ->
-      case MishkaAutomation.take_back_card(card, acting(socket, card)) do
+      case Scope.update(card, :take_back, socket.assigns.current_user) do
         {:ok, _back} ->
           socket
           |> Toast.push(:info, gettext("The card is only yours again."))
@@ -517,9 +518,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> List.first()
     end)
   end
-
-  # The person, acting in the card's site (a master on All sites too).
-  defp acting(socket, card), do: [actor: socket.assigns.current_user, tenant: card.site_id]
 
   ## What the template draws
 

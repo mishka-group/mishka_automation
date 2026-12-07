@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
       draft: true
     }
 
-    case MishkaAutomation.start_run(attrs, actor: actor, tenant: workflow.site_id) do
+    case MishkaAutomation.Scope.create(Run, :start, attrs, actor, workflow.site_id) do
       {:ok, run} ->
         {:ok,
          %{
@@ -95,7 +95,9 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         {:ok, %{topics: [], said: gettext("Back to editing.")}}
 
       {:ok, runs} ->
-        cancelled = Enum.map(runs, &MishkaAutomation.cancel_run(&1, %{reason: stopped()}, opts))
+        cancelled =
+          Enum.map(runs, &MishkaAutomation.Scope.update(&1, :cancel, %{reason: stopped()}, actor))
+
         send(self(), {:kind_overlay, :opened})
         said_stopped(Enum.find(cancelled, &match?({:error, _error}, &1)))
 

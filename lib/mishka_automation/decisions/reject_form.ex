@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
     }
 
     with {:ok, card} <- CardForm.card(card_id, actor),
-         {:ok, done} <- MishkaAutomation.answer_wait(card, answer, CardForm.opts(card, actor)) do
+         {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
       {:ok, struct(RejectForm, %{id: Ash.UUID.generate(), card_id: done.id, run_id: done.run_id})}
     else
       {:error, error} -> {:error, CardForm.refused(error, RejectForm)}

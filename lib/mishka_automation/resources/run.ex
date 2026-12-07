@@ -339,6 +339,24 @@ defmodule MishkaAutomation.Run do
     update :cancel do
       description "Stops a run that has not finished; its open waits close."
       require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :reason, :string, constraints: [max_length: 500]
+      validate attribute_in(:state, [:held, :queued, :running, :waiting])
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:error, arg(:reason))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      emit MishkaAutomation.Engine.Signals, :run_cancelled, fields: [run_id: :id]
+
+      emit MishkaAutomation.Engine.Signals, :run_ended,
+        fields: [run_id: :id, workflow_id: :workflow_id]
+    end
+
+    update :master_cancel do
+      description "Stops a run that has not finished; its open waits close, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_in(:state, [:held, :queued, :running, :waiting])
       change set_attribute(:state, :cancelled)
@@ -416,7 +434,7 @@ defmodule MishkaAutomation.Run do
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
-    policy action(:start_from) do
+    policy action([:start_from, :master_start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -427,13 +445,13 @@ defmodule MishkaAutomation.Run do
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
-    policy action([:start, :master_start, :start_from]) do
+    policy action([:start, :master_start, :start_from, :master_start_from]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
     end
 
-    policy action(:cancel) do
+    policy action([:cancel, :master_cancel]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(workflow.owner_id == ^actor(:id))

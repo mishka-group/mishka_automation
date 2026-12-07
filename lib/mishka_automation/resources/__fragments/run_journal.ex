@@ -14,6 +14,6 @@ defmodule MishkaAutomation.Resources.Fragments.RunJournal do
   changes do
     change MishkaAutomation.Resources.Changes.JournalCancelled,
       on: [:update],
-      where: [action_is(:cancel)]
+      where: [action_is([:cancel, :master_cancel])]
   end
 end

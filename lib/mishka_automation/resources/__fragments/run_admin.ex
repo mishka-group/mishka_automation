@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
       source do
         actions do
           create {:master_start, :start}
-          update :cancel
+          update {:master_cancel, :cancel}
           read :read
         end
       end
