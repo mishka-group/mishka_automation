@@ -48,8 +48,19 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   @people [:lena, :omid, :sara, :jonas, :mina, :alex, :tara, :ben]
 
+  @accounts %{
+    lena: "lena.fischer",
+    omid: "omid.rahimi",
+    sara: "sara.nilsson",
+    jonas: "jonas.weber",
+    mina: "mina.park",
+    alex: "alex.brandt",
+    tara: "tara.singh",
+    ben: "ben.okafor"
+  }
+
   @projects [
-    {"Engineering", [omid: :publisher, ben: :runner, alex: :runner]},
+    {"Engineering", [omid: :publisher, ben: :publisher, alex: :runner]},
     {"Content", [lena: :publisher, mina: :publisher, jonas: :runner]},
     {"Commerce", [sara: :publisher, alex: :runner]},
     {"Marketing", [jonas: :publisher, lena: :runner]},
@@ -57,9 +68,16 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     {"Support", [tara: :publisher, sara: :runner]}
   ]
 
-  @doc "The people's keys: each becomes the account `<key>@<site>.test`."
+  @doc "The people's keys, each the account `account/1` names."
   @spec people() :: [atom()]
   def people, do: @people
+
+  @doc """
+  The account of a person's key, `<first>.<last>`, which the core makes `<first>.<last>@<site>.test`,
+  so the pages read the person's whole name from it (`MishkaAutomation.People.display/1`).
+  """
+  @spec account(atom()) :: String.t()
+  def account(key), do: Map.fetch!(@accounts, key)
 
   @doc "The projects, each with its members' roles."
   @spec projects() :: [{String.t(), keyword()}]
@@ -86,7 +104,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       share_post(),
       moderate_comments(),
       stock_sync(),
-      changelog_writer(),
+      changelog_writer(people),
       weekly_audit(),
       translate_docs(people),
       welcome_email(),
@@ -157,16 +175,31 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("work", "Fix it", [
-               has("issue", "Read the issue", "input.issue"),
-               equals("plan", "Is a fix ready?", "input.fix", "ready"),
-               call("check", "Check the code", "https://ci.example.invalid/checks", 1),
+               has("auto_read", "Read the issue", "input.issue"),
+               has("ai_find", "Find the code", "input.issue", "searches the repository"),
+               equals("ai_plan", "Plan the fix", "input.fix", "ready"),
+               has("agent_write", "Write the fix", "input.issue", "Claude Code on the server"),
+               call(
+                 "check_code",
+                 "Check the code",
+                 "https://ci.example.invalid/checks",
+                 1,
+                 "tests, format, a judge"
+               ),
                approval(
                  "ask",
                  "Ask before the pull request",
                  "Open the pull request?",
                  people[:omid]
                ),
-               call("open", "Open the pull request", "https://code.example.invalid/pulls", 1)
+               call(
+                 "tool_open",
+                 "Open the pull request",
+                 "https://code.example.invalid/pulls",
+                 1,
+                 "an outside action"
+               ),
+               has("auto_report", "Report", "input.issue")
              ])
            ], [], manual()}
       }
@@ -180,7 +213,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
     back = %{
       "answer" => "changes",
-      "back_to" => "write",
+      "back_to" => "ai_write",
       "note" => "One link returns 404. Fix it and send it again."
     }
 
@@ -203,16 +236,20 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("post", "Write and publish", [
-               has("url", "A URL arrives", "input.url"),
-               has("write", "Write the draft", "input.url"),
-               has("check", "Check the draft", "input.url"),
+               has("auto_url", "A URL arrives", "input.url"),
+               has("tool_fetch", "Fetch the page", "input.url"),
+               has("ai_outline", "Research and outline", "input.url"),
+               has("ai_write", "Write the draft", "input.url"),
+               has("check_draft", "Check the draft", "input.url", "links, grammar, a judge"),
                approval(
                  "approve",
                  "Approve the post",
                  "Publish \"Why we built a multi-site CMS\"?",
                  people[:lena]
                ),
-               has("share", "Share to the channel", "input.url")
+               has("tool_publish", "Publish on the blog", "input.url", "an outside action"),
+               has("tool_share", "Share to the channel", "input.url", "an outside action"),
+               has("auto_learn", "Save what was learned", "input.url")
              ])
            ], [], manual()}
       }
@@ -237,16 +274,17 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("refund", "Refund", [
-               has("ticket", "Read the ticket", "input.ticket"),
-               has("order", "Find the order", "input.ticket"),
-               rule("decide", "Is it above the limit?", "input.amount", "gt", 100),
+               has("auto_ticket", "Read the ticket", "input.ticket"),
+               has("tool_order", "Find the order", "input.ticket"),
+               rule("ai_decide", "Decide", "input.amount", "gt", 100),
                approval(
                  "ask",
                  "Ask about a refund above the limit",
                  "Refund $240.00 for order 20418?",
                  people[:sara]
                ),
-               has("answer", "Answer the customer", "input.ticket")
+               has("tool_refund", "Refund", "input.ticket", "a risky action"),
+               has("ai_answer", "Answer the customer", "input.ticket")
              ])
            ], [], manual()}
       }
@@ -268,10 +306,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("check", "Check", [
-               equals("list", "Any new advisories?", "input.feed", "new"),
+               equals("auto_list", "List the dependencies", "input.feed", "new"),
                delay("wait", "Wait for the advisories feed", 43_200),
-               has("match", "Match advisories", "input.feed"),
-               has("report", "Report", "input.feed")
+               has("ai_match", "Match advisories", "input.feed"),
+               has("tool_issues", "Open issues", "input.feed", "an outside action"),
+               has("auto_report", "Report", "input.feed")
              ])
            ], [], schedule("0 2 * * *")}
       }
@@ -279,7 +318,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   defp share_post do
-    tone = %{"value" => "steps.check.output.holds", "is" => "eq", "compared_with" => "true"}
+    tone = %{"value" => "steps.check_tone.output.holds", "is" => "eq", "compared_with" => "true"}
     post = {:run, %{"post" => "release-notes-0-0-5"}}
 
     spec(
@@ -294,9 +333,13 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         now: [post],
         draft_parts:
           {[
-             group("write", "Write", [has("write", "Write the teaser", "input.post")]),
-             group("check", "Check the tone", [has("check", "Check the tone", "input.post")]),
-             group("post", "Post", [has("post", "Post to the channels", "input.post")])
+             group("write", "Write", [has("ai_write", "Write the teaser", "input.post")]),
+             group("check", "Check the tone", [
+               has("check_tone", "Check the tone", "input.post", "a judge with written rules")
+             ]),
+             group("post", "Post", [
+               has("tool_post", "Post to the channels", "input.post", "an outside action")
+             ])
            ],
            [
              %{"from" => "write", "to" => "check"},
@@ -343,10 +386,13 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                 "rules" => %{"items" => "input.comments"}
               },
               [
-                in_group(has("rules", "Check it against the rules", "input.comments"), "each"),
-                in_group(has("keep", "Publish or hold", "input.comments"), "each")
+                in_group(
+                  has("ai_rules", "Check it against the rules", "input.comments"),
+                  "each"
+                ),
+                in_group(has("tool_keep", "Publish or hold", "input.comments"), "each")
               ]},
-             group("report", "Report", [has("report", "Report", "input.comments")])
+             group("report", "Report", [has("auto_report", "Report", "input.comments")])
            ], [%{"from" => "each", "to" => "report"}], manual()}
       }
     )
@@ -366,22 +412,24 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("sync", "Sync", [
-               equals("open", "Is the warehouse open?", "input.warehouse", "main"),
+               equals("auto_open", "Is the warehouse open?", "input.warehouse", "main"),
                call(
                  "fetch",
                  "Fetch the warehouse stock",
                  "https://warehouse.example.invalid/v2/stock",
                  3
                ),
-               has("compare", "Compare with the shop", "input.warehouse"),
-               has("flag", "Flag low stock", "input.warehouse")
+               has("auto_compare", "Compare with the shop", "input.warehouse"),
+               has("tool_update", "Update the products", "input.warehouse"),
+               has("auto_flag", "Flag low stock", "input.warehouse"),
+               has("auto_report", "Report", "input.warehouse")
              ])
-           ], [], manual()}
+           ], [], schedule("*/15 * * * *")}
       }
     )
   end
 
-  defp changelog_writer do
+  defp changelog_writer(people) do
     spec(
       "Changelog writer",
       "Writes the changelog entry of a release from its commits.",
@@ -395,10 +443,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("write", "Write", [
-               has("commits", "Read the commits", "input.tag"),
-               equals("group", "Is it a release?", "input.kind", "release"),
-               call("entry", "Write the entry", "https://writer.example.invalid/entries", 1),
-               has("check", "Check the entry", "input.tag")
+               has("tool_commits", "Read the commits", "input.tag"),
+               equals("ai_group", "Group them", "input.kind", "release"),
+               call("ai_entry", "Write the entry", "https://writer.example.invalid/entries", 1),
+               has("check_entry", "Check the entry", "input.tag", "a judge with written rules"),
+               approval("ask", "Ask before the commit", "Commit the changelog?", people[:ben]),
+               has("tool_commit", "Commit the changelog", "input.tag", "an outside action")
              ])
            ], [], manual()}
       }
@@ -424,10 +474,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("audit", "Audit", [
-               has("links", "Check the links", "input.site"),
-               has("titles", "Check the titles", "input.site"),
-               has("images", "Check the images", "input.site"),
-               has("report", "Write the report", "input.site")
+               has("tool_crawl", "Crawl the site", "input.site"),
+               has("auto_links", "Check the links", "input.site"),
+               has("ai_titles", "Check the titles", "input.site"),
+               has("auto_images", "Check the images", "input.site"),
+               has("ai_report", "Write the report", "input.site"),
+               has("tool_send", "Send the report", "input.site", "an outside action")
              ])
            ], [], schedule("0 7 * * 1")}
       }
@@ -445,12 +497,13 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("translate", "Translate", [
-               has("read", "Read the page", "input.page"),
-               has("translate", "Translate it", "input.page"),
+               has("auto_read", "Read the page", "input.page"),
+               has("ai_translate", "Translate it", "input.page"),
+               has("check_terms", "Check the terms", "input.page", "the site's word list"),
                approval("tag", "Ask which tag fits", "Which tag fits this page?", people[:mina]),
-               has("save", "Save as a draft", "input.page")
+               has("tool_save", "Save as a draft", "input.page")
              ])
-           ], [], manual()}
+           ], [], event()}
       }
     )
   end
@@ -470,9 +523,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("welcome", "Welcome", [
-               has("person", "Read the person", "input.email"),
-               has("language", "Pick the language", "input.language"),
-               has("record", "Record it", "input.email")
+               has("auto_person", "Read the person", "input.email"),
+               has("auto_language", "Pick the language", "input.language"),
+               has("tool_send", "Send the email", "input.email", "an outside action"),
+               has("auto_record", "Record it", "input.email")
              ])
            ], [], manual()}
       }
@@ -489,7 +543,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         history: pattern("gggg", %{?g => {:run, %{"email" => "reader@example.com"}}}),
         after: [{:archive, "Replaced by the newsletter extension."}],
         draft_parts:
-          {[group("add", "Add", [has("add", "Add to the list", "input.email")])], [], manual()}
+          {[group("add", "Add", [has("tool_add", "Add to the list", "input.email")])], [],
+           schedule("0 7 * * 1")}
       }
     )
   end
@@ -527,6 +582,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     :draft,
     :healthy
   ]
+  @schedules ["0 6 * * *", "*/15 * * * *", "0 2 * * *", "30 7 * * 1", "0 * * * *"]
 
   defp generated(index, people) do
     {project, members} = Enum.at(@projects, rem(index, length(@projects)))
@@ -535,21 +591,39 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     kind = Enum.at(@kinds, rem(index, length(@kinds)))
     verb = Enum.at(@verbs, rem(index, length(@verbs)))
     thing = Enum.at(@things, rem(index * 5 + 3, length(@things)))
-    name = "#{verb} #{thing}"
     runs = 6 + rem(index * 7, 9)
 
-    spec(name, "A workflow of the #{project} project.", project, owner, %{
+    spec("#{verb} #{thing}", describe(verb, thing), project, owner, %{
       level: 1 + rem(index, 2),
       versions:
-        Enum.take(["First version", "Clearer step names", "One step fewer"], 1 + rem(index, 3))
+        Enum.take(
+          ["First version", "Clearer step names", "One step fewer", "A check on the result"],
+          1 + rem(index, 4)
+        )
     })
-    |> Map.merge(kind(kind, runs, people[owner], index))
+    |> Map.merge(kind(kind, runs, people[owner], index, thing))
     |> then(&Map.put(&1, :draft, draft(&1)))
   end
 
-  defp kind(:healthy, runs, _owner, index) do
+  defp describe(verb, thing),
+    do: "#{verb_s(verb)} the #{thing} of the site and reports what it did."
+
+  defp verb_s("Index"), do: "Indexes"
+  defp verb_s("Archive"), do: "Archives"
+  defp verb_s(verb), do: verb <> "s"
+
+  defp trigger_of(index) do
+    case rem(index, 4) do
+      0 -> manual()
+      1 -> schedule(Enum.at(@schedules, rem(div(index, 4), length(@schedules))))
+      2 -> event()
+      3 -> schedule(Enum.at(@schedules, rem(div(index, 4) + 2, length(@schedules))))
+    end
+  end
+
+  defp kind(:healthy, runs, _owner, index, thing) do
     item = {:run, %{"item" => "#{index}"}}
-    triggers = Enum.at([manual(), schedule("0 6 * * *"), event()], rem(index, 3))
+    triggers = trigger_of(index)
 
     %{
       by_hand?: triggers == manual(),
@@ -558,15 +632,16 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       draft_parts:
         {[
            group("main", "Main", [
-             has("read", "Read the input", "input.item"),
-             has("decide", "Decide", "input.item"),
-             has("save", "Save it", "input.item")
+             has("auto_read", "Read the #{thing}", "input.item"),
+             has("ai_decide", "Decide what to change", "input.item"),
+             has("check_result", "Check the result", "input.item", "a judge with written rules"),
+             has("tool_save", "Save it", "input.item")
            ])
          ], [], triggers}
     }
   end
 
-  defp kind(:failing, runs, _owner, index) do
+  defp kind(:failing, runs, _owner, index, thing) do
     hold = {:run, %{"item" => "#{index}", "mode" => "hold"}}
     send = {:run, %{"item" => "#{index}", "mode" => "send"}}
 
@@ -576,16 +651,22 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       draft_parts:
         {[
            group("main", "Main", [
-             has("read", "Read the input", "input.item"),
-             equals("gate", "Is there something to send?", "input.mode", "send"),
-             call("send", "Send it", "https://service.example.invalid/items", 1),
-             has("record", "Record it", "input.item")
+             has("auto_read", "Read the #{thing}", "input.item"),
+             equals("ai_gate", "Is there something to send?", "input.mode", "send"),
+             call(
+               "tool_send",
+               "Send it",
+               "https://service.example.invalid/items",
+               1,
+               "an outside action"
+             ),
+             has("auto_record", "Record it", "input.item")
            ])
          ], [], manual()}
     }
   end
 
-  defp kind(:waiting, runs, owner, index) do
+  defp kind(:waiting, runs, owner, index, thing) do
     item = %{"item" => "#{index}"}
     approved = {:run, item, [%{"answer" => "approved"}]}
 
@@ -595,40 +676,41 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       draft_parts:
         {[
            group("main", "Main", [
-             has("read", "Read the input", "input.item"),
-             has("decide", "Decide", "input.item"),
-             approval("ask", "Ask a person", "Go on with item #{index}?", owner),
-             has("save", "Save it", "input.item")
+             has("auto_read", "Read the #{thing}", "input.item"),
+             has("ai_decide", "Decide what to change", "input.item"),
+             approval("ask", "Ask before the change", "Change the #{thing} now?", owner),
+             has("tool_save", "Save it", "input.item", "an outside action")
            ])
          ], [], manual()}
     }
   end
 
-  defp kind(:running, runs, _owner, index) do
+  defp kind(:running, runs, _owner, index, thing) do
     idle = {:run, %{"item" => "#{index}", "mode" => "idle"}}
 
     %{
+      by_hand?: false,
       history: List.duplicate(idle, runs),
       now: [{:run, %{"item" => "#{index}", "mode" => "go"}}],
       draft_parts:
         {[
            group("main", "Main", [
-             has("read", "Read the input", "input.item"),
-             equals("gate", "Is there a batch?", "input.mode", "go"),
+             has("auto_read", "Read the #{thing}", "input.item"),
+             equals("auto_gate", "Is there a batch?", "input.mode", "go"),
              delay("wait", "Wait for the batch", 43_200),
-             has("report", "Report", "input.item")
+             has("ai_report", "Write the report", "input.item")
            ])
-         ], [], manual()}
+         ], [], schedule("0 * * * *")}
     }
   end
 
-  defp kind(:paused, runs, owner, index) do
-    kind(:healthy, runs, owner, index)
+  defp kind(:paused, runs, owner, index, thing) do
+    kind(:healthy, runs, owner, index, thing)
     |> Map.merge(%{now: [], after: [{:pause, "Paused until the next season."}]})
   end
 
-  defp kind(:draft, _runs, owner, index) do
-    kind(:healthy, 0, owner, index) |> Map.merge(%{versions: [], history: [], now: []})
+  defp kind(:draft, _runs, owner, index, thing) do
+    kind(:healthy, 0, owner, index, thing) |> Map.merge(%{versions: [], history: [], now: []})
   end
 
   ## Steps and triggers
@@ -644,7 +726,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp in_group(step, key), do: Map.put(step, "group", key)
 
-  defp has(id, name, path), do: rule(id, name, path, "not_empty", nil)
+  defp has(id, name, path, note \\ nil),
+    do: id |> rule(name, path, "not_empty", nil) |> noted(note)
+
   defp equals(id, name, path, value), do: rule(id, name, path, "eq", value)
 
   defp rule(id, name, path, op, nil),
@@ -655,6 +739,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp condition(id, name, rule),
     do: %{"id" => id, "type" => "condition", "name" => name, "settings" => %{"rules" => [rule]}}
+
+  defp noted(step, nil), do: step
+  defp noted(step, note), do: Map.put(step, "note", note)
 
   defp delay(id, name, seconds),
     do: %{"id" => id, "type" => "delay", "name" => name, "settings" => %{"seconds" => seconds}}
@@ -670,7 +757,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     }
   end
 
-  defp call(id, name, url, tries) do
+  defp call(id, name, url, tries, note \\ nil) do
     %{
       "id" => id,
       "type" => "http",
@@ -678,5 +765,6 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "settings" => %{"method" => "GET", "url" => url},
       "retry" => %{"max_attempts" => tries, "backoff_seconds" => 1}
     }
+    |> noted(note)
   end
 end

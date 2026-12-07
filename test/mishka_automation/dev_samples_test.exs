@@ -73,12 +73,12 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert workflows(ctx)["Fix an issue"].level == 1
 
     sent_back = ctx |> runs("Publish a post from a URL") |> List.last()
-    assert Enum.any?(steps(ctx, sent_back), &(&1.step_id == "write" and &1.visit == 2))
+    assert Enum.any?(steps(ctx, sent_back), &(&1.step_id == "ai_write" and &1.visit == 2))
 
     assert Enum.map(runs(ctx, "Refund helper"), & &1.shown_state) == [:ok, :asked, :ok, :wait]
 
     looped = ctx |> runs("Share a published post") |> List.last()
-    assert Enum.count(steps(ctx, looped), &(&1.step_id == "write")) == 3
+    assert Enum.count(steps(ctx, looped), &(&1.step_id == "ai_write")) == 3
 
     each = ctx |> runs("Moderate new comments") |> List.last()
 
@@ -93,7 +93,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
     [_, _, _, failed, again] = runs(ctx, "Changelog writer")
     assert again.restarted_from_id == failed.id
-    assert again.from_step_id == "entry"
+    assert again.from_step_id == "ai_entry"
     assert Enum.count(steps(ctx, again), &(&1.state == :kept)) == 2
 
     assert :sandbox in Enum.map(runs(ctx, "Welcome email"), & &1.shown_state)
@@ -114,6 +114,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert length(versions) == 5
     live = Enum.max_by(versions, & &1.number)
     refute live.definition["meta"]["description"] =~ "(v"
+    assert length(live.definition["steps"]) == 8
+    assert Enum.all?(versions, &(&1.published_by_id == workflow.owner_id))
+
+    owner = Ash.get!(MishkaCmsCore.Accounts.User, workflow.owner_id, authorize?: false)
+    assert MishkaAutomation.People.display(owner.email) == "Omid Rahimi"
     assert Enum.all?(versions, &(DateTime.compare(&1.published_at, oldest.inserted_at) == :lt))
   end
 end

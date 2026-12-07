@@ -13,10 +13,10 @@ defmodule MishkaAutomation.Dev.Samples do
 
   Every row is made by the resource's own action, as the person who would make it: the people are
   the core's role accounts (`MishkaCmsCore.Dev.Seeds.seed_role_accounts/2`); a master makes the
-  projects, gives the people their roles, makes and publishes the workflows (a new version for each
-  change note, after `save_draft`), starts the runs of a workflow that runs by itself, lowers a
-  level and archives; a workflow's owner starts its runs by hand, answers its cards (approved,
-  rejected, sent back for changes) and pauses it (`MishkaAutomation.Scope`). A run is stopped with
+  projects, gives the people their roles and makes the workflows, starts the runs of a workflow
+  that runs by itself, lowers a level and archives; a workflow's owner, a publisher of its project,
+  publishes it (a new version for each change note, after `save_draft`), starts its runs by hand,
+  answers its cards (approved, rejected, sent back for changes) and pauses it (`MishkaAutomation.Scope`). A run is stopped with
   `:cancel` and started again from its failed step with `:start_from`.
 
   The engine runs every run. The seed runs the engine's queued jobs itself
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Dev.Samples do
   ## People and projects
 
   defp people(site_id) do
-    roles = for key <- SampleWorkflows.people(), do: {Atom.to_string(key), @permissions}
+    roles = for key <- SampleWorkflows.people(), do: {SampleWorkflows.account(key), @permissions}
 
     site_id
     |> Seeds.seed_role_accounts(roles)
@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Dev.Samples do
     }
 
     {:ok, workflow} = Scope.create(Workflow, :create, params, master, site_id)
-    workflow = publish(workflow, spec, master)
+    workflow = publish(workflow, spec, owner)
     who = %{master: master, owner: owner, site_id: site_id, by_hand?: spec.by_hand?}
 
     old = Enum.flat_map(spec.history, &act(&1, workflow, who))
@@ -163,32 +163,33 @@ defmodule MishkaAutomation.Dev.Samples do
     backdate(workflow, old, site_id)
   end
 
-  defp publish(workflow, %{versions: []}, _master), do: workflow
+  defp publish(workflow, %{versions: []}, _owner), do: workflow
 
-  # Each version but the live one carries its number in its description, so no two versions are
-  # the same draft; the live one is the sample's own draft.
-  defp publish(workflow, %{versions: notes} = spec, master) do
+  # Its owner saves and publishes each version. Each version but the live one carries its number
+  # in its description, so no two versions are the same draft; the live one is the sample's own
+  # draft.
+  defp publish(workflow, %{versions: notes} = spec, author) do
     count = length(notes)
 
     notes
     |> Enum.with_index(1)
     |> Enum.reduce(workflow, fn {note, number}, workflow ->
-      saved = save(workflow, spec, number, count, master)
-      {:ok, published} = Scope.update(saved, :publish, %{note: note}, master)
+      saved = save(workflow, spec, number, count, author)
+      {:ok, published} = Scope.update(saved, :publish, %{note: note}, author)
       published
     end)
   end
 
-  defp save(workflow, _spec, 1, 1, _master), do: workflow
+  defp save(workflow, _spec, 1, 1, _author), do: workflow
 
-  defp save(workflow, spec, count, count, master) do
-    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: spec.draft}, master)
+  defp save(workflow, spec, count, count, author) do
+    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: spec.draft}, author)
     saved
   end
 
-  defp save(workflow, spec, number, _count, master) do
+  defp save(workflow, spec, number, _count, author) do
     draft = put_in(spec.draft, ["meta", "description"], "#{spec.description} (v#{number})")
-    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: draft}, master)
+    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: draft}, author)
     saved
   end
 
