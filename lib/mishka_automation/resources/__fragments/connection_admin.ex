@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
   each row with its site's chip), newest first: its name with what it is for, its kind,
   "sealed ••••" (the secret is never shown), when it was last used and its health. A search on the
   name or the kind, and the switch All / Needs a look (refused, ending within 7 days, ended) /
-  Paused with their counts. An empty list says "No connection here. New connection makes one.",
-  true whether nothing exists yet or nothing fits the search, and pointing at the card's New
-  connection button. Each row has Open, which the part answers with the edit window. Rows
+  Paused with their counts. An empty list says "No connection yet. New connection makes one.",
+  pointing at the card's New connection button, or "No connection matches." while a filter or
+  search is set. Each row has Open, which the part answers with the edit window. Rows
   follow `automation:connection[:<site_id>]:created|updated|destroyed`.
 
   ## The form
@@ -162,8 +162,9 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
       empty_state message:
                     dgettext_noop(
                       "mishka_gervaz",
-                      "No connection here. New connection makes one."
+                      "No connection yet. New connection makes one."
                     ),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No connection matches."),
                   icon: "key"
 
       error_state message: dgettext_noop("mishka_gervaz", "The connections could not be read."),
