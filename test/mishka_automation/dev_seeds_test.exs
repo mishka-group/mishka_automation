@@ -71,4 +71,19 @@ defmodule MishkaAutomation.Dev.SeedsTest do
     other = %{payload | key: "mishka_blog"}
     assert {:reply, ^other} = MishkaAutomation.Hooks.Seed.call(other)
   end
+
+  test "the samples part needs a master among the seed's users", ctx do
+    site_user = %{id: Ecto.UUID.generate(), site_id: ctx.site.id}
+
+    payload = %{
+      key: "mishka_automation",
+      part: "samples",
+      site_id: ctx.site.id,
+      users: [site_user],
+      reports: []
+    }
+
+    assert {:reply, %{reports: [%{error: :no_master}]}} =
+             MishkaAutomation.Hooks.Seed.call(payload)
+  end
 end

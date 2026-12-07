@@ -1,0 +1,314 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Dev.Samples do
+  @moduledoc """
+  Automation's sample data on a development site (`MishkaAutomation.Hooks.Seed`, part `samples`):
+  the people, projects and workflows of `MishkaAutomation.Dev.SampleWorkflows`, each workflow with
+  its versions, its trigger, its runs over the last two weeks and its decision cards, so every
+  page of Automation is full and each state the pages draw can be opened.
+
+  ## Through the actions
+
+  Every row is made by the resource's own action, as the person who would make it: the people are
+  the core's role accounts (`MishkaCmsCore.Dev.Seeds.seed_role_accounts/2`); a master makes the
+  projects, gives the people their roles, makes and publishes the workflows (a new version for each
+  change note, after `save_draft`), starts the runs of a workflow that runs by itself, lowers a
+  level and archives; a workflow's owner starts its runs by hand, answers its cards (approved,
+  rejected, sent back for changes) and pauses it (`MishkaAutomation.Scope`). A run is stopped with
+  `:cancel` and started again from its failed step with `:start_from`.
+
+  The engine runs every run. The seed runs the engine's queued jobs itself
+  (`MishkaAutomation.Test.Engine.drain/1`) and reads each run again until it stops moving, since a
+  running server of the same database may take a job first. A wait for its time (a delay step, the
+  pause before a step's next try) is left to the engine's scheduler, as in production.
+
+  ## The dates
+
+  The engine stamps everything it writes with the time it runs, so a run made today says today.
+  The one thing written around the actions is the date: once a workflow's runs are made, its
+  older runs (a sample's `history`) are moved back over the last fourteen days, each with its step
+  runs, cards, branches and journal by the same amount (`backdate/3`), and its versions back
+  before them. Its newest runs (`now`) stay where they are.
+
+  ## Again
+
+  Running it again adds nothing: a person, a project or a membership already there is reused, and
+  a workflow whose name is already on the site is left as it is.
+
+  `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
+  and `:history`, the most older runs one workflow gets (all of its pattern by default).
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.Dev.SampleWorkflows
+  alias MishkaAutomation.{Project, ProjectMember, Provision, Run, Scope, Version, Wait, Workflow}
+  alias MishkaAutomation.Test.Engine
+  alias MishkaCmsCore.Dev.Seeds
+  alias MishkaCmsCore.Install.Bootstrap
+
+  @moving [:held, :queued, :running]
+  @tries 200
+  @pause_ms 50
+  @day 86_400
+  @span 14 * @day
+
+  @permissions [
+    "admin:dashboard:automation:workflow",
+    "admin:dashboard:automation:project",
+    "admin:dashboard:automation:run",
+    "admin:dashboard:automation:decision"
+  ]
+
+  @doc """
+  Seeds the samples on `site_id` as `master` (a user of no site); answers the names of the
+  workflows it made, `%{workflows: [name]}`, empty on a second run.
+  """
+  @spec seed(String.t(), map(), keyword()) :: %{workflows: [String.t()]}
+  def seed(site_id, master, opts \\ []) do
+    {:ok, _names} = Bootstrap.ensure_permissions(Provision.permissions())
+    people = people(site_id)
+    projects = projects(site_id, master, people)
+    there = names(site_id)
+
+    made =
+      for spec <- SampleWorkflows.all(people, Keyword.get(opts, :many, 36)),
+          not MapSet.member?(there, spec.name) do
+        spec
+        |> cut(Keyword.get(opts, :history))
+        |> make(projects[spec.project], site_id, master, people[spec.owner])
+
+        spec.name
+      end
+
+    %{workflows: made}
+  end
+
+  defp cut(spec, nil), do: spec
+  defp cut(spec, most), do: %{spec | history: Enum.take(spec.history, -most)}
+
+  ## People and projects
+
+  defp people(site_id) do
+    roles = for key <- SampleWorkflows.people(), do: {Atom.to_string(key), @permissions}
+
+    site_id
+    |> Seeds.seed_role_accounts(roles)
+    |> Enum.zip(SampleWorkflows.people())
+    |> Map.new(fn {user, key} -> {key, user} end)
+  end
+
+  defp projects(site_id, master, people) do
+    for {name, members} <- SampleWorkflows.projects(), into: %{} do
+      project_id = project(name, site_id, master)
+      joined = joined(project_id, site_id)
+
+      for {key, role} <- members, not MapSet.member?(joined, people[key].id) do
+        params = %{project_id: project_id, user_id: people[key].id, role: role}
+        {:ok, _member} = Scope.create(ProjectMember, :add, params, master, site_id)
+      end
+
+      {name, project_id}
+    end
+  end
+
+  defp project(name, site_id, master) do
+    case Project
+         |> Ash.Query.filter(name == ^name)
+         |> Ash.read_one!(tenant: site_id, authorize?: false) do
+      %{id: id} ->
+        id
+
+      nil ->
+        {:ok, project} = Scope.create(Project, :create, %{name: name}, master, site_id)
+        project.id
+    end
+  end
+
+  defp joined(project_id, site_id) do
+    ProjectMember
+    |> Ash.Query.filter(project_id == ^project_id)
+    |> Ash.Query.select([:user_id])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> MapSet.new(& &1.user_id)
+  end
+
+  defp names(site_id) do
+    Workflow
+    |> Ash.Query.select([:name])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> MapSet.new(& &1.name)
+  end
+
+  ## One workflow
+
+  defp make(spec, project_id, site_id, master, owner) do
+    params = %{
+      name: spec.name,
+      project_id: project_id,
+      draft: spec.draft,
+      level: spec.level,
+      owner_id: owner.id
+    }
+
+    {:ok, workflow} = Scope.create(Workflow, :create, params, master, site_id)
+    workflow = publish(workflow, spec, master)
+    who = %{master: master, owner: owner, site_id: site_id, by_hand?: spec.by_hand?}
+
+    old = Enum.flat_map(spec.history, &act(&1, workflow, who))
+    Enum.each(spec.now, &act(&1, workflow, who))
+    Enum.reduce(spec.after, workflow, &after_runs(&1, &2, who))
+    backdate(workflow, old, site_id)
+  end
+
+  defp publish(workflow, %{versions: []}, _master), do: workflow
+
+  defp publish(workflow, %{versions: [first | changes]} = spec, master) do
+    {:ok, live} = Scope.update(workflow, :publish, %{note: first}, master)
+
+    changes
+    |> Enum.with_index(2)
+    |> Enum.reduce(live, fn {note, number}, live ->
+      draft = put_in(spec.draft, ["meta", "description"], "#{spec.description} (v#{number})")
+      {:ok, saved} = Scope.update(live, :save_draft, %{draft: draft}, master)
+      {:ok, published} = Scope.update(saved, :publish, %{note: note}, master)
+      published
+    end)
+  end
+
+  defp act({:run, input}, workflow, who), do: act({:run, input, []}, workflow, who)
+
+  defp act({:run, input, answers}, workflow, who) do
+    run = start(workflow, %{input: input}, who)
+    Enum.reduce(answers, run, &answer(&2, &1, who))
+    [run.id]
+  end
+
+  defp act({:sandbox, input}, workflow, who) do
+    run = start(workflow, %{input: input, sandbox: true}, who)
+    [run.id]
+  end
+
+  defp act({:again, input}, workflow, who) do
+    %{state: :failed} = failed = start(workflow, %{input: input}, who)
+    {:ok, run} = Scope.create(Run, :start_from, %{run_id: failed.id}, who.owner, who.site_id)
+    settled(run, who.site_id)
+    [failed.id, run.id]
+  end
+
+  defp after_runs({:lower, level, reason}, workflow, who) do
+    {:ok, lowered} =
+      Scope.update(workflow, :lower_level, %{level: level, reason: reason}, who.master)
+
+    lowered
+  end
+
+  defp after_runs({:pause, reason}, workflow, who) do
+    {:ok, paused} = Scope.update(workflow, :pause, %{reason: reason}, who.owner)
+    paused
+  end
+
+  defp after_runs({:archive, reason}, workflow, who) do
+    {:ok, archived} = Scope.update(workflow, :archive, %{reason: reason}, who.master)
+    archived
+  end
+
+  # A workflow that starts by itself is started by the master in the seed, one started by hand by
+  # its owner, as a person on the site does.
+  defp start(workflow, params, who) do
+    starter = if who.by_hand?, do: who.owner, else: who.master
+    params = Map.put(params, :workflow_id, workflow.id)
+    {:ok, run} = Scope.create(Run, :start, params, starter, who.site_id)
+    settled(run, who.site_id)
+  end
+
+  defp answer(run, :stop, who) do
+    {:ok, stopped} =
+      Scope.update(run, :cancel, %{reason: SampleWorkflows.stop_reason()}, who.owner)
+
+    settled(stopped, who.site_id)
+  end
+
+  defp answer(run, answer, who) do
+    [card] =
+      Wait
+      |> Ash.Query.filter(run_id == ^run.id and state == :open and kind == :decision)
+      |> Ash.read!(tenant: who.site_id, authorize?: false)
+
+    {:ok, _answered} = Scope.update(card, :answer, %{answer: answer}, who.owner)
+    settled(run, who.site_id)
+  end
+
+  # The engine's jobs are run here; a job another node of the same database took is waited for,
+  # by reading the run again, until the run stops moving (or after about ten seconds).
+  defp settled(run, site_id, tries \\ @tries) do
+    :ok = Engine.drain()
+    now = Ash.get!(Run, run.id, tenant: site_id, authorize?: false)
+
+    case now.state in @moving and tries > 0 do
+      true ->
+        Process.sleep(@pause_ms)
+        settled(now, site_id, tries - 1)
+
+      false ->
+        now
+    end
+  end
+
+  ## The dates
+
+  @doc """
+  Moves the runs `run_ids` (oldest first) of `workflow` back over the last fourteen days, the
+  oldest the furthest, each with its step runs, cards, branches and journal, and the workflow's
+  versions back before them, the live one fifteen days and each older one nine more.
+  """
+  @spec backdate(Workflow.t(), [String.t()], String.t()) :: :ok
+  def backdate(workflow, run_ids, site_id) do
+    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+    count = length(run_ids)
+
+    run_ids
+    |> Enum.with_index()
+    |> Enum.each(fn {id, index} ->
+      seconds = div((count - index) * @span, max(count, 1)) - rem(index * 7919, 3600)
+      move(repo, Ecto.UUID.dump!(id), max(seconds, 3600))
+    end)
+
+    versions(repo, workflow, site_id)
+  end
+
+  @moves [
+    {"mishka_automation_runs", "id",
+     ~w(inserted_at updated_at finished_at deadline_at pieces_forgotten_at)},
+    {"mishka_automation_step_runs", "run_id", ~w(inserted_at finished_at closed_at deadline_at)},
+    {"mishka_automation_waits", "run_id", ~w(inserted_at answered_at until given_at remind_at)},
+    {"mishka_automation_branches", "run_id", ~w(inserted_at started_at finished_at deadline_at)},
+    {"mishka_automation_run_events", "run_id", ~w(at)}
+  ]
+
+  defp move(repo, id, seconds) do
+    for {table, key, columns} <- @moves do
+      set = Enum.map_join(columns, ", ", &"#{&1} = #{&1} - make_interval(secs => $2)")
+      repo.query!("UPDATE #{table} SET #{set} WHERE #{key} = $1", [id, seconds / 1])
+    end
+
+    :ok
+  end
+
+  defp versions(repo, workflow, site_id) do
+    Version
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Enum.with_index()
+    |> Enum.each(fn {version, index} ->
+      repo.query!(
+        "UPDATE mishka_automation_versions SET published_at = published_at - make_interval(secs => $2) WHERE id = $1",
+        [Ecto.UUID.dump!(version.id), (15 + index * 9) * @day / 1]
+      )
+    end)
+  end
+end

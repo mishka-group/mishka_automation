@@ -1,0 +1,117 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Dev.SamplesTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
+  alias MishkaAutomation.{Project, Run, Version, Workflow}
+
+  @small [many: 2, history: 3]
+
+  setup do
+    site = create_site!()
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    %{site: site, master: master, made: Samples.seed(site.id, master, @small)}
+  end
+
+  defp workflows(ctx) do
+    Workflow
+    |> Ash.Query.load([:shown_state, :run_count])
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Map.new(&{&1.name, &1})
+  end
+
+  defp runs(ctx, name) do
+    workflow = workflows(ctx)[name]
+
+    Run
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.Query.load([:shown_state])
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp steps(ctx, run), do: step_runs(run, tenant: ctx.site.id, authorize?: false)
+
+  @tag :capture_log
+  test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
+    assert Enum.take(ctx.made.workflows, 12) == SampleWorkflows.names()
+    assert length(ctx.made.workflows) == 14
+
+    states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
+
+    assert Map.take(states, SampleWorkflows.names()) == %{
+             "Fix an issue" => :failing,
+             "Publish a post from a URL" => :waiting,
+             "Refund helper" => :waiting,
+             "Nightly CVE check" => :running,
+             "Share a published post" => :healthy,
+             "Moderate new comments" => :healthy,
+             "Stock sync" => :running,
+             "Changelog writer" => :failing,
+             "Weekly site audit" => :paused,
+             "Translate new docs pages" => :draft,
+             "Welcome email" => :healthy,
+             "Old newsletter signup" => :archived
+           }
+
+    counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
+
+    projects = Ash.read!(Project, tenant: ctx.site.id, authorize?: false)
+    assert Samples.seed(ctx.site.id, ctx.master, @small) == %{workflows: []}
+    assert length(Ash.read!(Project, tenant: ctx.site.id, authorize?: false)) == length(projects)
+    assert Map.new(workflows(ctx), fn {name, w} -> {name, w.run_count} end) == counts
+  end
+
+  @tag :capture_log
+  test "the runs carry loops, retries, a for-each, a start again, a stop, a sandbox and dates",
+       ctx do
+    assert workflows(ctx)["Fix an issue"].level == 1
+
+    sent_back = ctx |> runs("Publish a post from a URL") |> List.last()
+    assert Enum.any?(steps(ctx, sent_back), &(&1.step_id == "write" and &1.visit == 2))
+
+    assert Enum.map(runs(ctx, "Refund helper"), & &1.shown_state) == [:ok, :asked, :ok, :wait]
+
+    looped = ctx |> runs("Share a published post") |> List.last()
+    assert Enum.count(steps(ctx, looped), &(&1.step_id == "write")) == 3
+
+    each = ctx |> runs("Moderate new comments") |> List.last()
+
+    assert Enum.any?(
+             steps(ctx, each),
+             &(&1.branches_total == 3 and &1.branches_ok == 3)
+           )
+
+    retried = ctx |> runs("Stock sync") |> List.last()
+    assert retried.shown_state == :timer
+    assert retried.data["attempts"]["fetch"] == 2
+
+    [_, _, _, failed, again] = runs(ctx, "Changelog writer")
+    assert again.restarted_from_id == failed.id
+    assert again.from_step_id == "entry"
+    assert Enum.count(steps(ctx, again), &(&1.state == :kept)) == 2
+
+    assert :sandbox in Enum.map(runs(ctx, "Welcome email"), & &1.shown_state)
+
+    workflow = workflows(ctx)["Fix an issue"]
+    [oldest | _] = all = runs(ctx, "Fix an issue")
+    newest = List.last(all)
+    now = DateTime.utc_now()
+
+    assert DateTime.diff(now, oldest.inserted_at, :day) in 4..14
+    assert DateTime.diff(now, newest.inserted_at, :minute) < 10
+
+    versions =
+      Version
+      |> Ash.Query.filter(workflow_id == ^workflow.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert length(versions) == 5
+    assert Enum.all?(versions, &(DateTime.compare(&1.published_at, oldest.inserted_at) == :lt))
+  end
+end
