@@ -172,6 +172,21 @@ defmodule MishkaAutomation.WorkflowTest do
     assert message =~ "Cron"
   end
 
+  test "a group's problem is refused with the group's name, not its key", ctx do
+    draft =
+      put_in(good_draft(), ["groups", Access.at(0)], %{
+        "key" => "main",
+        "name" => "Outer stage",
+        "rules" => %{"retry" => %{"then" => "nobody.knows"}}
+      })
+
+    {:ok, workflow} = create(ctx, %{draft: draft})
+
+    assert {:error, error} = act(ctx, workflow, :publish, %{})
+    assert Exception.message(error) =~ "Group Outer stage:"
+    refute Exception.message(error) =~ "Group main:"
+  end
+
   test "publishing makes numbered versions with counts, and a draft becomes active", ctx do
     {:ok, workflow} = create(ctx, %{draft: good_draft()})
 

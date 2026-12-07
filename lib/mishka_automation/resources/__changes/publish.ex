@@ -92,32 +92,51 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp build(:draft, stored, changeset) do
     retries = Changeset.get_attribute(changeset, :step_retries)
-    built(Workflow.Draft.definition(stored, changeset.tenant, step_retries: retries), changeset)
+
+    built(
+      Workflow.Draft.definition(stored, changeset.tenant, step_retries: retries),
+      stored,
+      changeset
+    )
   end
 
-  defp build(:version, stored, changeset), do: built(Definition.builder(stored), changeset)
+  defp build(:version, stored, changeset),
+    do: built(Definition.builder(stored), stored, changeset)
 
-  defp built({:ok, definition}, _changeset), do: {:ok, definition}
+  defp built({:ok, definition}, _stored, _changeset), do: {:ok, definition}
 
-  defp built({:error, errors}, changeset) do
+  # a group's problem is said with the group's name, which the admin sees on the canvas
+  defp built({:error, errors}, stored, changeset) do
+    names = names(stored)
+
     refused =
       errors
       |> Draft.listed()
-      |> Enum.reduce(changeset, &Changeset.add_error(&2, field: :draft, message: message(&1)))
+      |> Enum.reduce(
+        changeset,
+        &Changeset.add_error(&2, field: :draft, message: message(&1, names))
+      )
 
     {:error, refused}
   end
 
-  defp message(%{"step" => step, "message" => message}),
+  defp names(%{"groups" => groups}) when is_list(groups),
+    do:
+      for(%{"key" => key, "name" => name} <- groups, is_binary(name), into: %{}, do: {key, name})
+
+  defp names(_draft), do: %{}
+
+  defp message(%{"step" => step, "message" => message}, _names),
     do: gettext("Step %{step}: %{message}", step: step, message: message)
 
-  defp message(%{"group" => group, "message" => message}),
-    do: gettext("Group %{group}: %{message}", group: group, message: message)
+  defp message(%{"group" => group, "message" => message}, names),
+    do:
+      gettext("Group %{group}: %{message}", group: Map.get(names, group, group), message: message)
 
-  defp message(%{"pipe" => pipe, "message" => message}),
+  defp message(%{"pipe" => pipe, "message" => message}, _names),
     do: gettext("Pipe %{pipe}: %{message}", pipe: pipe, message: message)
 
-  defp message(%{"message" => message}), do: message
+  defp message(%{"message" => message}, _names), do: message
 
   defp publish(changeset, definition, note, context) do
     number = next_number(changeset)
