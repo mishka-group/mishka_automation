@@ -60,4 +60,17 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert Sample.version_evals(workflow, lane, 1) == "#{total} of #{total} passed"
     assert Sample.version_evals(workflow, [%{kind: :auto}], 0) == "no AI part"
   end
+
+  test "a workflow's cost a run is priced from its live version's steps, n/a before a run" do
+    steps = [
+      %{"id" => "ai_write", "type" => "http"},
+      %{"id" => "check_it", "type" => "condition"},
+      %{"id" => "wait", "type" => "delay"}
+    ]
+
+    workflow = %{well_share: 1.0, live_version: %{definition: %{"steps" => steps}}}
+
+    assert MishkaAutomationWeb.Templates.WorkflowParts.cost(workflow) == "$0.05"
+    assert MishkaAutomationWeb.Templates.WorkflowParts.cost(%{well_share: nil}) == "n/a"
+  end
 end

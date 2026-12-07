@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   rows stay; after 0.2 s six grey rows take their place. A read that fails draws the error block
   with "Try again".
 
-  The Cost column shows `WorkflowParts.cost/1`, which reads "$0.00" until runs record their cost.
+  The Cost column shows `WorkflowParts.cost/1`, priced from the live version's steps until runs record their cost.
   """
 
   use MishkaCmsCoreWeb.TableTemplate

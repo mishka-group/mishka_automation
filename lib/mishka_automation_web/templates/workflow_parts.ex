@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomationWeb.{Design, Pickers}
+  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Picked
@@ -215,9 +216,17 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def well(%{well_share: share}) when is_float(share), do: percent(share)
   def well(_workflow), do: gettext("n/a")
 
-  @doc ~s(What one run of the workflow costs, "$0.00" until runs record it, or "n/a" before one finished, as `well/1`.)
+  @doc """
+  What one run of the workflow costs, from the steps of its live version (loaded with its
+  `definition`) as `MishkaAutomationWeb.Workflow.Sample.run_cost/2` prices them, "$0.00" when it is
+  not loaded, or "n/a" before one finished, as `well/1`.
+  """
   @spec cost(map()) :: String.t()
   # TODO: connect the real cost of a run once runs record what their models and tools cost
+  def cost(%{well_share: share, live_version: %{definition: %{"steps" => steps}}})
+      when is_float(share) and is_list(steps),
+      do: steps |> Sample.run_cost() |> Sample.money()
+
   def cost(%{well_share: share}) when is_float(share), do: "$0.00"
   def cost(_workflow), do: gettext("n/a")
 
