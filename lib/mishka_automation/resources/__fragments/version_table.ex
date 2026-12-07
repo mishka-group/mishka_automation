@@ -12,6 +12,10 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
 
   `:in_builder` reads one workflow's versions a page at a time, and `:master_for_workflow` the same
   in any site, for a master on All sites.
+
+  The table is live (`realtime`): a version published or restored in another tab comes in at the
+  top, and the Live chip moves when the workflow's live version changes
+  (`also MishkaAutomation.Workflow`, `live_versions/1`), reading only the two rows it moves between.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -108,6 +112,19 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
         end
       end
 
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:version"
+        events ["created"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+
+        also MishkaAutomation.Workflow do
+          events ["updated"]
+          rows &MishkaAutomation.Resources.Fragments.VersionTable.live_versions/1
+        end
+      end
+
       pagination do
         type :numbered
         page_size 20
@@ -135,4 +152,23 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       end
     end
   end
+
+  @doc """
+  The versions whose Live chip a workflow's update moves: the one that was live and the one that
+  is now, and none when its live version stays, so a rename or a pause reads no row.
+  """
+  @spec live_versions(Ash.Notifier.Notification.t()) :: [String.t()] | nil
+  def live_versions(%{
+        data: %{live_version_id: version_id},
+        changeset: %{data: %{live_version_id: version_id}}
+      }),
+      do: nil
+
+  def live_versions(%{
+        data: %{live_version_id: now},
+        changeset: %{data: %{live_version_id: was}}
+      }),
+      do: Enum.reject([was, now], &is_nil/1)
+
+  def live_versions(_notification), do: nil
 end

@@ -42,8 +42,10 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   The builder hands this module every message its page hears that the builder does not know. A
   broadcast that one of the sheet's Gervaz tables follows (`MishkaAutomation.WorkflowDraft`'s, a
-  new version) goes on to that table (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab
-  sees a named draft saved in the first without a reload.
+  `MishkaAutomation.Version` published, a workflow whose live version moved) goes on to that table
+  (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab sees a named draft saved, a version
+  published or a roll back in the first without a reload. The page is the builder's, whose kind
+  host hands it here, so this is gervaz's forwarder for a page that keeps its own `handle_info/2`.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins

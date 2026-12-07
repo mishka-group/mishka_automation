@@ -53,6 +53,26 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     %{admin: admin, workflow: workflow}
   end
 
+  # A broadcast reaches the table through the kind's forwarder, and the table reads the rows it
+  # names in a burst of its own: each render waits for the messages sent before it.
+  defp settle(view) do
+    render(view)
+    render(view)
+    render_async(view)
+  end
+
+  defp versions(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=builder-version-row]")
+    |> Enum.map(fn row ->
+      number = row |> LazyHTML.query(".font-bold") |> Enum.at(0) |> LazyHTML.text()
+      live? = row |> LazyHTML.query("[data-testid=builder-version-live]") |> Enum.any?()
+      {String.trim(number), live?}
+    end)
+  end
+
   test "the two tabs are the workflow editor's only, the drafts one keeps named drafts" do
     [drafts, versions] = BuilderSheetTabs.entries()
 
@@ -112,5 +132,25 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     render(view)
     render_async(view)
     assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 live"
+  end
+
+  test "a version published elsewhere comes into the Versions tab, and Live moves to it", %{
+    conn: conn,
+    admin: admin,
+    site: site,
+    workflow: workflow
+  } do
+    opts = [actor: admin, tenant: site.id]
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    {:ok, live} = MishkaAutomation.go_live(workflow, %{note: "One"}, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_click(view, "open_sheet", %{"tab" => "versions"})
+    render_async(view)
+    assert versions(view) == [{"v1", true}]
+
+    {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
+    settle(view)
+    assert versions(view) == [{"v2", true}, {"v1", false}]
   end
 end

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Version do
   refused to everyone, and the workflow's actions make it inside their own transaction.
 
   A new version is broadcast on `automation:version:<workflow_id>:published`, after the
-  transaction commits.
+  transaction commits, and on `automation:version:<site_id>:created` (`automation:version:created`
+  for a master on All sites), which the builder's Versions table follows.
   """
 
   use Ash.Resource,
@@ -92,6 +93,7 @@ defmodule MishkaAutomation.Version do
     prefix "automation:version"
 
     publish :create, [:workflow_id, "published"]
+    publish :create, [[nil, :site_id], "created"]
   end
 
   multitenancy do
