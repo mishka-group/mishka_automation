@@ -414,15 +414,14 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   end
 
   @doc """
-  The Workflows list's "Evals" button: how many eval cases pass of all, from the counts of its
-  states (each workflow with eight cases, two failing in each failing workflow).
+  The Workflows list's "Evals" button: how many eval cases pass of all, from the number of its
+  active workflows (each with eight cases, two failing in one of each ten).
   """
   # TODO: count the eval cases of every workflow's suite and their last results once eval suites exist
-  @spec evals(%{String.t() => non_neg_integer()}) :: %{passed: integer(), total: integer()}
-  def evals(counts) do
-    active = counts |> Map.drop(["draft"]) |> Map.values() |> Enum.sum()
+  @spec evals(non_neg_integer()) :: %{passed: integer(), total: integer()}
+  def evals(active) do
     total = active * 8
-    %{passed: max(total - (counts["failing"] || 0) * 2, 0), total: total}
+    %{passed: max(total - div(active + 9, 10) * 2, 0), total: total}
   end
 
   @doc """

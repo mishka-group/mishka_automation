@@ -92,6 +92,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   test "the page lists the workflows with their state, newest first", ctx do
     view = open(ctx.conn)
     assert has_element?(view, "[data-testid=workflows-first]", "It starts as a draft.")
+    refute has_element?(view, "[data-testid=workflows-evals]")
 
     workflow(ctx, "Older")
     workflow(ctx, "Newer", false)
@@ -104,6 +105,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-state]", "Draft")
     assert has_element?(view, "[data-state=healthy] [data-testid=workflow-state]", "Healthy")
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
+    assert has_element?(view, "[data-testid=workflows-evals]", ~r/Evals: \d+ of \d+ pass/)
   end
 
   test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
@@ -1154,6 +1156,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-testid=board-column-healthy]", "1")
     assert Enum.count(names_on_board(view), &String.starts_with?(&1, "Draft")) == 4
 
+    refute has_element?(view, "[data-testid=board-more-healthy]")
     view |> element("[data-testid=board-more-paused]", "1 more") |> render_click()
     assert_patch(view, @path <> "?state=paused&view=lanes")
   end

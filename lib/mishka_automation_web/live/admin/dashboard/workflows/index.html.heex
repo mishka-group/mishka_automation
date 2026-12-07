@@ -28,6 +28,18 @@ SPDX-License-Identifier: Apache-2.0
           )}
     </:sub>
     <:actions>
+      <.link
+        :if={evals(@choices)}
+        navigate={evals_path()}
+        class="mk-b2 inline-flex h-10 items-center gap-[7px] rounded-[11px] border border-[#f0e1b8] bg-[#fdf8ea] px-[14px] text-[12.5px] font-bold text-[#7a5200] no-underline"
+        data-testid="workflows-evals"
+      >
+        <Components.glyph name="check" size={14} />
+        {gettext("Evals: %{passed} of %{total} pass",
+          passed: evals(@choices).passed,
+          total: evals(@choices).total
+        )}
+      </.link>
       <Components.action_button
         navigate={Routes.templates_path()}
         icon="grid"

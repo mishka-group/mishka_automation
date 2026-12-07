@@ -97,16 +97,18 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
             />
           </div>
           <div class="relative grid grid-cols-5 gap-x-3 px-2.5 pb-2.5">
-            <button
-              :for={column <- @columns}
-              type="button"
-              phx-click="more"
-              phx-value-state={column.more}
-              data-testid={"board-more-#{column.key}"}
-              class="mt-2 block w-full cursor-pointer border-0 bg-transparent text-center text-xs font-bold text-[#4f4bcc]"
-            >
-              {gettext("%{count} more", count: Chrome.number(column.left))}
-            </button>
+            <div :for={column <- @columns}>
+              <button
+                :if={column.left > 0}
+                type="button"
+                phx-click="more"
+                phx-value-state={column.more}
+                data-testid={"board-more-#{column.key}"}
+                class="mt-2 block w-full cursor-pointer border-0 bg-transparent text-center text-xs font-bold text-[#4f4bcc]"
+              >
+                {gettext("%{count} more", count: Chrome.number(column.left))}
+              </button>
+            </div>
           </div>
         </div>
       </div>
