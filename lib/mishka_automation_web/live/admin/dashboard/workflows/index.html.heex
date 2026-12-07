@@ -85,7 +85,7 @@ SPDX-License-Identifier: Apache-2.0
     <:filter_actions :let={table}>
       <PageFilters.form id="workflows-filters-form">
         <div
-          class="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 max-[900px]:grid-cols-2"
+          class="flex flex-wrap items-end gap-3"
           data-testid="workflows-filters"
         >
           <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
