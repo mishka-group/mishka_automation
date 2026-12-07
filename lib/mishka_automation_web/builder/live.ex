@@ -324,8 +324,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def level_title(_state), do: gettext("Level")
 
   defp level_words(1), do: gettext("asks every time")
+  defp level_words(2), do: gettext("asks before outside actions")
+  defp level_words(3), do: gettext("asks only when unsure")
   defp level_words(4), do: gettext("runs alone")
-  defp level_words(_level), do: gettext("asks before outside actions")
 
   @doc """
   The Level chip's tint: green while a person is asked every time (level 1), amber when the

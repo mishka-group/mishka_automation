@@ -395,6 +395,9 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     assert Live.level_tone(%{session: %{meta: %{level: 4}}}) == :warning
     assert Live.level_tone(%{}) == :neutral
     assert Live.level_title(%{session: %{meta: %{level: 1}}}) == "Level 1 · asks every time"
+
+    assert for(level <- 1..4, do: Live.level_title(%{session: %{meta: %{level: level}}})) ==
+             for(level <- 1..4, do: MishkaAutomationWeb.Design.level_option(level))
   end
 
   test "the editor opens with one crumb, the project's chip, and the site's for a master",
