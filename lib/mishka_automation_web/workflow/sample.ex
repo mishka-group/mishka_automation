@@ -594,4 +594,43 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   defp tokens(:agent), do: 18_400
   defp tokens(_kind), do: 640
+
+  ## A draft's list
+
+  @doc """
+  The draft's list as the design draws it for a workflow with an AI step: "Give it a monthly
+  budget" and "Run its eval cases once" before its own items (`items`, from
+  `MishkaAutomation.Workflow.ToDo`), "Every AI step has a check" after them. A workflow with no AI
+  step keeps its own items. These never stop a publish.
+  """
+  # TODO: move these into MishkaAutomation.Workflow.ToDo once budgets, eval suites and checks are stored
+  @spec draft_items(map(), [map()], [map()]) :: [map()]
+  def draft_items(workflow, lane, items) do
+    case suite(workflow, lane) do
+      nil ->
+        items
+
+      %{total: total} ->
+        [
+          %{
+            key: "budget",
+            label: gettext("Give it a monthly budget"),
+            done: false,
+            action: "go",
+            href: Routes.workflow_path(workflow.id, "trust"),
+            verb: gettext("Set it")
+          },
+          %{
+            key: "evals",
+            label: gettext("Run its %{n} eval cases once", n: total),
+            done: false,
+            action: "go",
+            href: Routes.workflow_path(workflow.id, "checks"),
+            verb: gettext("Run them")
+          }
+        ] ++
+          items ++
+          [%{key: "checks", label: gettext("Every AI step has a check"), done: true}]
+    end
+  end
 end

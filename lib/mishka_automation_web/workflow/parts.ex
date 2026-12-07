@@ -417,6 +417,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
+  defp to_do_action(%{item: %{action: "go", href: _href, verb: _verb}} = assigns) do
+    ~H"""
+    <Components.action_button navigate={@item.href} data-testid={"workflow-to-do-#{@item.key}-action"}>
+      {@item.verb}
+    </Components.action_button>
+    """
+  end
+
   defp to_do_action(assigns), do: ~H""
 
   defp card_path(%{id: id}), do: "/admin/dashboard/automation/decisions?card=#{id}"

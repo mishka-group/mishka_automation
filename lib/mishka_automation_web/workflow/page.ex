@@ -506,7 +506,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
-    items = workflow.to_do || []
+    items =
+      MishkaAutomationWeb.Workflow.Sample.draft_items(
+        workflow,
+        lane(workflow),
+        workflow.to_do || []
+      )
+
     done = Enum.count(items, & &1.done)
 
     %{

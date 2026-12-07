@@ -39,4 +39,14 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert tiles["cost"].value == "$0.010"
     assert tiles["model"].value == "0"
   end
+
+  test "a draft with an AI step lists a budget and its eval cases first, and never only its own items" do
+    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a", shown_state: :draft}
+    own = [%{key: "sandbox", label: "Try it once in the sandbox", done: false, action: "try"}]
+
+    assert Sample.draft_items(workflow, [%{kind: :auto}], own) == own
+
+    keys = workflow |> Sample.draft_items([%{kind: :ai}], own) |> Enum.map(& &1.key)
+    assert keys == ["budget", "evals", "sandbox", "checks"]
+  end
 end
