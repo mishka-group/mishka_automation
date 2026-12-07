@@ -102,6 +102,20 @@ defmodule MishkaAutomation.PeopleTest do
     assert texts.(AdminSite.acting(ctx.master, ctx.site.id)) == [People.display(ctx.master.email)]
   end
 
+  test "the master who paused and archived a workflow is named as the reader may see them", ctx do
+    {:ok, paused} =
+      MishkaAutomation.Scope.update(ctx.workflow, :pause, %{reason: "A break"}, ctx.master)
+
+    {:ok, _archived} =
+      MishkaAutomation.Scope.update(paused, :archive, %{reason: "Done"}, ctx.master)
+
+    assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.admin, ctx.site) == "a master"
+    assert read(Workflow, ctx.workflow.id, :paused_by_text, ctx.admin, ctx.site) == "a master"
+
+    assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.master, ctx.site) ==
+             People.display(ctx.master.email)
+  end
+
   test "people read by id name a master as the reader may see them", ctx do
     names = fn actor ->
       [ctx.master.id, ctx.admin.id, nil, ctx.master.id]

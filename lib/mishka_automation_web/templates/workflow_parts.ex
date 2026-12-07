@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     do: gettext("Never published")
 
   def latest_line(%{shown_state: :paused} = workflow, viewer, now) do
-    who = person(workflow.paused_by_id, viewer, Map.get(workflow, :paused_by))
+    who = person(workflow.paused_by_id, viewer, paused_by(workflow))
     gettext("Paused by %{who} %{when}", who: who, when: ago(workflow.paused_at, now))
   end
 
@@ -279,7 +279,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   defp person(nil, _viewer, _person), do: gettext("someone")
   defp person(id, %{id: id}, _person), do: gettext("you")
+  defp person(_id, _viewer, name) when is_binary(name), do: name
   defp person(_id, _viewer, person), do: person_name(person)
+
+  defp paused_by(%{paused_by_text: name}) when is_binary(name), do: name
+  defp paused_by(workflow), do: Map.get(workflow, :paused_by)
 
   @doc """
   Who published `version`: its `published_by_text` when loaded (a master's included,

@@ -378,9 +378,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     record = assigns.record
 
     who =
-      case record.archived_by do
-        %{id: id} when id == assigns.state.current_user.id -> gettext("you")
-        person -> Parts.person_name(person)
+      case {record.archived_by_id, Map.get(record, :archived_by_text)} do
+        {id, _name} when id == assigns.state.current_user.id -> gettext("you")
+        {_id, name} when is_binary(name) -> name
+        _no_name -> Parts.person_name(record.archived_by)
       end
 
     assigns =

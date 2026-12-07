@@ -195,6 +195,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       description "Its owner's name as the reader may see it, a master's included."
     end
 
+    calculate :paused_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :paused_by} do
+      public? true
+      description "Who paused it as the reader may see them, a master's included."
+    end
+
+    calculate :archived_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :archived_by} do
+      public? true
+      description "Who archived it as the reader may see them, a master's included."
+    end
+
     calculate :to_do,
               {:array, :struct},
               MishkaAutomation.Resources.Calculations.ToDo do

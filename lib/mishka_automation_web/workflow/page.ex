@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :start_count,
       :step_count,
       :owner_text,
+      :paused_by_text,
       site: [:name],
       project: [:name],
       owner: [:email],
