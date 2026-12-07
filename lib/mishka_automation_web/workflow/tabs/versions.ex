@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             {@version.note || gettext("No note was written.")}
           </div>
           <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-            {WorkflowParts.person_name(@version.published_by)} · {WorkflowParts.ago(
+            {WorkflowParts.person_name(@version.published_by)} · {MishkaAutomationWeb.Run.Words.day_at(
               @version.published_at
             )}
           </div>
