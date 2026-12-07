@@ -35,3 +35,13 @@ Plan #106, stages T1–T10 (#107–#116). Branch `feat/templates` in this repo, 
 
 1. Owner review on :4030, then push and open the three PRs (core, builder, Automation) and merge in that order.
 2. Release core, builder and guarded_struct so CI goes green for builder and Automation.
+
+## Later the same day (owner's second round)
+
+- New workflow → From a template: the three newest templates sit under the search as cards (saved ones first), with "See every template" to the gallery; the search pages 15 at a time with Load more (`Pickers.recent_templates/2`).
+- The builder's Audit follows runs live: a run that starts or ends answers `{:ok, overlay, :audit}` from `overlay/3` (core's kind contract), and the builder works the findings and insight cards out again. Needs core and builder `feat/kind-more-actions`.
+- Run page: "Open the builder" beside "Open the workflow".
+- A list or a group input is typed as JSON in Run now and the sandbox; the box's placeholder shows the shape (`Schema.input_rows/1`). Before, "Check a list of addresses" could never be tried, so never published.
+- The one-click window hides "A few questions" for a template that asks none.
+- Workflows, Runs and Templates filters are gervaz-drawn. Two gervaz gaps keep a small page `<form>` and the per-page `<select>`: mishka_gervaz#58.
+- Rule added to the mishka-code-design skill: every admin form, table, filter and search box is gervaz.
