@@ -135,7 +135,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-row]")
   end
 
-  test "Config draws the step type's own form as it ran, every field disabled", ctx do
+  test "Config lists the settings the step ran with in its type's words, and draws no form",
+       ctx do
     draft = %{
       "meta" => %{"name" => "Wait a minute"},
       "triggers" => [%{"type" => "manual"}],
@@ -160,14 +161,11 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pause&tab=config")
 
-    assert has_element?(view, "[data-testid=run-config] fieldset[disabled]")
-
-    assert has_element?(
-             view,
-             ~s([data-testid=run-config] fieldset[disabled] input[name$="[seconds]"][value="60"])
-           )
-
-    refute has_element?(view, "[data-testid=run-config] dl dt", "seconds")
+    assert has_element?(view, "[data-testid=run-config-row] dt", "Wait for (seconds)")
+    assert has_element?(view, "[data-testid=run-config-row] dd", "60")
+    refute has_element?(view, "[data-testid=run-config] dt", ~r/^\s*seconds\s*$/)
+    refute has_element?(view, "[data-testid=run-config] form")
+    refute has_element?(view, "[data-testid=run-config] input")
   end
 
   test "a step is pinned by its node and by its row, the tab stays, and Follow unpins", ctx do

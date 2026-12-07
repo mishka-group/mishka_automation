@@ -558,48 +558,34 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   The Config tab: the settings the step ran with, read from the version the run is pinned to (or
-  the draft a sandbox run kept), never from a later edit. A step whose type is installed shows them
-  in the type's own Setup form, the builder's (`MishkaAutomation.Builder.Typed.setup_defaults/2`),
-  inside a disabled `fieldset`, so every field reads as the builder draws it and none can change;
-  its tries and time limit follow as rows. A step whose type is missing, or has no settings, shows
-  its settings as names and values.
+  the draft a sandbox run kept), never from a later edit, as a read-only list of names and values.
+  A step whose type is installed names each setting with its Setup form's words
+  (`MishkaAutomation.Builder.Typed.setup_keys/1`, a choice by its option's words) and leaves out
+  the ones left empty; a step whose type is missing shows its settings by their own names. Its
+  tries and time limit follow.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
   attr(:context, :map, default: %{})
 
   def config(assigns) do
-    step = assigns.record.definition
-    setup = config_setup(step, assigns.context)
-
-    assigns =
-      assigns
-      |> assign(:setup, setup)
-      |> assign(:form_id, "run-config-form-" <> ((step && step["id"]) || "none"))
-      |> assign(:rows, config_rows(step, setup))
+    assigns = assign(assigns, :rows, config_rows(assigns.record.definition, assigns.context))
 
     ~H"""
     <div data-testid="run-config">
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">{@record.config_note}</p>
-      <fieldset
-        :if={@setup}
-        disabled
-        class="m-0 mb-3 min-w-0 border-0 p-0"
-        data-testid="run-config-form"
+      <p
+        :if={@rows == []}
+        class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+        data-testid="run-config-none"
       >
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={@setup.form}
-          current_user={@context[:actor]}
-          submit={:external}
-          defaults={@setup}
-        />
-      </fieldset>
+        {gettext("This step has no settings.")}
+      </p>
       <dl class="m-0 grid gap-x-6 gap-y-2 sm:grid-cols-2">
         <div
           :for={{name, value} <- @rows}
           class="flex min-w-0 flex-col gap-0.5 border-b border-[#f0efea] pb-2"
+          data-testid="run-config-row"
         >
           <dt class="text-[11px] font-bold text-[#6f6d68]">{name}</dt>
           <dd class={["m-0 break-words text-[12.5px] text-[#17161a]", Components.mono_font()]}>
@@ -611,27 +597,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp config_setup(%{"type" => type} = step, context) when is_binary(type) do
-    case Typed.setup_defaults(type, step["settings"] || %{}) do
-      {:ok, %{settings_module: module} = defaults} when not is_nil(module) ->
-        Map.merge(defaults, %{site_id: context[:site_id], actor: context[:actor]})
+  defp config_rows(nil, _context), do: []
 
-      _missing_or_none ->
-        nil
-    end
-  end
-
-  defp config_setup(_step, _context), do: nil
-
-  defp config_rows(nil, _setup), do: []
-
-  defp config_rows(step, setup) do
-    settings =
-      for {name, value} <- step["settings"] || %{},
-          is_nil(setup),
-          value not in [nil, "", [], %{}] do
-        {name, plain(value)}
-      end
+  defp config_rows(step, context) do
+    settings = Map.new(step["settings"] || %{}, fn {name, value} -> {to_string(name), value} end)
 
     retry =
       case step["retry"] do
@@ -645,8 +614,44 @@ defmodule MishkaAutomationWeb.Run.Parts do
         seconds -> [{gettext("Time limit"), gettext("%{n} s", n: seconds)}]
       end
 
-    Enum.sort(settings) ++ retry ++ timeout
+    setting_rows(step["type"], settings, context) ++ retry ++ timeout
   end
+
+  defp setting_rows(type, settings, context) when is_binary(type) do
+    case Typed.setup_defaults(type, settings) do
+      {:ok, %{settings_module: module} = defaults} when not is_nil(module) ->
+        keys =
+          defaults
+          |> Map.merge(%{site_id: context[:site_id], actor: context[:actor]})
+          |> Typed.setup_keys()
+
+        for key <- keys,
+            value = settings[to_string(key[:name])],
+            value not in [nil, "", [], %{}] do
+          {key[:label] || to_string(key[:name]), chosen(value, key[:options])}
+        end
+
+      _missing_or_none ->
+        raw_rows(settings)
+    end
+  end
+
+  defp setting_rows(_type, settings, _context), do: raw_rows(settings)
+
+  defp raw_rows(settings) do
+    for {name, value} <- Enum.sort(settings), value not in [nil, "", [], %{}] do
+      {name, plain(value)}
+    end
+  end
+
+  defp chosen(value, options) when is_list(options) do
+    Enum.find_value(options, plain(value), fn
+      {label, ^value} -> to_string(label)
+      _other -> nil
+    end)
+  end
+
+  defp chosen(value, _options), do: plain(value)
 
   defp plain(value) when is_binary(value), do: value
   defp plain(value) when is_number(value) or is_boolean(value), do: to_string(value)
