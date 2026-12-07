@@ -133,20 +133,25 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   end
 
   test "People adds many people at once, then changes one's role and takes one out", ctx do
-    ann = create_user!(site_id: ctx.site.id, email: "ann@site.test")
+    ann = create_user!(site_id: ctx.site.id, email: "ann.lee@site.test")
     bob = create_user!(site_id: ctx.site.id, email: "bob@site.test")
     elsewhere = create_site!(name: "elsewhere")
-    create_user!(site_id: elsewhere.id, email: "ann@elsewhere.test")
+    create_user!(site_id: elsewhere.id, email: "ann.ray@elsewhere.test")
 
     view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
-    assert has_element?(view, "[data-testid=project-member]", to_string(ctx.admin.email))
+
+    assert has_element?(
+             view,
+             "[data-testid=project-member]",
+             MishkaAutomation.People.display(ctx.admin.email)
+           )
 
     view
     |> element("[id^=multi-select-project-people-form][id$=-user_ids]")
     |> render_hook("relation_search", %{"filter" => "user_ids", "value" => "ann"})
 
-    assert has_element?(view, "[id^=multi-select-project-people-form]", "ann@site.test")
-    refute has_element?(view, "[id^=multi-select-project-people-form]", "ann@elsewhere.test")
+    assert has_element?(view, "[id^=multi-select-project-people-form]", "Ann Lee")
+    refute has_element?(view, "[id^=multi-select-project-people-form]", "Ann Ray")
 
     view
     |> pick_people([ann, bob])
@@ -176,7 +181,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> element("[data-testid=project-member-remove][phx-value-member='#{member.id}']")
     |> render_click()
 
-    assert has_element?(view, "h2", "Take bob@site.test out of Content?")
+    assert has_element?(view, "h2", "Take Bob out of Content?")
     render_click(view, "question_confirm", %{})
 
     assert role(ctx, ctx.project, bob) == nil
@@ -185,7 +190,13 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
   test "a master on All sites gives, changes and takes roles through the master's actions", ctx do
     ann = create_user!(site_id: ctx.site.id, email: "ann@site.test")
     view = row_action(open(ctx.conn), "project_people", ctx.project)
-    assert has_element?(view, "[data-testid=project-member]", to_string(ctx.admin.email))
+
+    assert has_element?(
+             view,
+             "[data-testid=project-member]",
+             MishkaAutomation.People.display(ctx.admin.email)
+           )
+
     assert has_element?(view, "[id^=project-people-form] [phx-value-filter=site_id]")
 
     view

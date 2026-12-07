@@ -415,8 +415,17 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     |> element(combobox)
     |> render_hook("relation_search", %{"filter" => "to_id", "value" => "@"})
 
-    assert has_element?(view, "[id^=give-form][id$=-field-to_id]", to_string(mate.email))
-    refute has_element?(view, "[id^=give-form][id$=-field-to_id]", to_string(outsider.email))
+    assert has_element?(
+             view,
+             "[id^=give-form][id$=-field-to_id]",
+             MishkaAutomation.People.display(mate.email)
+           )
+
+    refute has_element?(
+             view,
+             "[id^=give-form][id$=-field-to_id]",
+             MishkaAutomation.People.display(outsider.email)
+           )
 
     view
     |> element(combobox)

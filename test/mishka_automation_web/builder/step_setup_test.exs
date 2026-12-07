@@ -150,8 +150,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     test "a #{type} step's Who answers searches the site's people by email and keeps the picked",
          %{conn: conn, workflow: workflow, site: site} do
       type = unquote(type)
-      mate = create_user!(site_id: site.id, email: "mate@site.test")
-      stranger = create_user!(site_id: create_site!().id, email: "mate@elsewhere.test")
+      mate = create_user!(site_id: site.id, email: "mate.one@site.test")
+      stranger = create_user!(site_id: create_site!().id, email: "mate.two@elsewhere.test")
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
 
       view
@@ -165,21 +165,21 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       |> element(picker)
       |> render_hook("relation_search", %{"filter" => "answered_by", "value" => "mate"})
 
-      assert render(view) =~ "mate@site.test"
-      refute render(view) =~ "mate@elsewhere.test"
+      assert render(view) =~ "Mate One"
+      refute render(view) =~ "Mate Two"
 
       view
       |> element(picker)
       |> render_hook("relation_toggle", %{
         "filter" => "answered_by",
         "id" => mate.id,
-        "label" => "mate@site.test"
+        "label" => "Mate One"
       })
 
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: type))
       assert saved_step(workflow, type)["settings"]["answered_by"] == ["user:" <> mate.id]
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
-      assert has_element?(view, "#step-setup-#{type}-form", "mate@site.test")
+      assert has_element?(view, "#step-setup-#{type}-form", "Mate One")
     end
   end
 
@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   test "looking at an older version shows who answered then, offers no change, and leaving shows the draft's",
        %{conn: conn, workflow: workflow, site: site, admin: admin} do
     opts = [actor: admin, tenant: site.id]
-    mate = create_user!(site_id: site.id, email: "mate@site.test")
+    mate = create_user!(site_id: site.id, email: "mate.one@site.test")
 
     ask = fn answered_by ->
       %{
@@ -248,28 +248,28 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "ask"))
     setup = "[data-testid=step-setup]"
     picker = setup <> " [id^=multi-select-][id$=-answered_by]"
-    assert has_element?(view, setup, "mate@site.test")
+    assert has_element?(view, setup, "Mate One")
 
-    other = create_user!(site_id: site.id, email: "other@site.test")
+    other = create_user!(site_id: site.id, email: "other.one@site.test")
 
     view
     |> element(picker)
     |> render_hook("relation_toggle", %{
       "filter" => "answered_by",
       "id" => other.id,
-      "label" => "other@site.test"
+      "label" => "Other One"
     })
 
-    assert has_element?(view, setup, "other@site.test")
+    assert has_element?(view, setup, "Other One")
 
     render_hook(view, "snapshot_look", %{"ref" => "version:" <> version.id})
-    refute has_element?(view, setup, "mate@site.test")
-    refute has_element?(view, setup, "other@site.test")
+    refute has_element?(view, setup, "Mate One")
+    refute has_element?(view, setup, "Other One")
     refute has_element?(view, picker <> " input:not([disabled])")
 
     render_hook(view, "snapshot_leave", %{})
-    assert has_element?(view, setup, "mate@site.test")
-    assert has_element?(view, setup, "other@site.test")
+    assert has_element?(view, setup, "Mate One")
+    assert has_element?(view, setup, "Other One")
     assert has_element?(view, picker)
   end
 

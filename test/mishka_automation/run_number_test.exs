@@ -131,7 +131,17 @@ defmodule MishkaAutomation.RunNumberTest do
     theirs = Ash.load!(run, :started_by_text, actor: other, tenant: ctx.site.id)
 
     assert mine.started_by_text == "you, by hand"
-    assert theirs.started_by_text == "#{ctx.admin.email}, by hand"
+
+    assert theirs.started_by_text ==
+             "#{MishkaAutomation.People.display(ctx.admin.email)}, by hand"
+  end
+
+  test "a moment reads as today, yesterday or its date, with its time" do
+    now = ~U[2026-12-07 10:00:00Z]
+
+    assert Words.day_at(~U[2026-12-07 09:41:00Z], now) == "today at 09:41"
+    assert Words.day_at(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
+    assert Words.day_at(~U[2026-10-02 07:15:00Z], now) == "2 Oct at 07:15"
   end
 
   test "the run's words: its number, state, progress and duration" do
