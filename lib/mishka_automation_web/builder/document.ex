@@ -1039,6 +1039,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 
+  @doc """
+  Whether the group `container` goes with its last step when that step is deleted (the builder's
+  `MishkaCmsBuilderWeb.Live.GraphCanvas.removal/3`): every group but a start group
+  (`MishkaAutomationWeb.Builder.Audit.start_groups/1`). A group added empty stays until it is
+  removed itself.
+  """
+  @spec remove_emptied?(map(), map(), map()) :: boolean()
+  def remove_emptied?(container, document, _ctx),
+    do: not MapSet.member?(Audit.start_groups(document), field(container, :id))
+
   @impl true
   def check(%{kind: :remove_node, id: id} = op, document, ctx) do
     case trigger_node(document, id) do

@@ -7,7 +7,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   The Step tab of the workflow builder's rail (#33), opened when a step is chosen on the canvas.
 
   The Inspector's head names the step; under it the tab says its type and its group, with Rename,
-  Move to another group and Remove the step (which asks first). Its chips:
+  Move to another group and Remove the step (which asks first). Remove goes as Delete on the canvas
+  does (`MishkaCmsBuilderWeb.Live.GraphCanvas.removal/3`): the last step of a group takes the
+  empty group with it and joins its pipes, one undo step. Its chips:
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
       (`MishkaAutomation.Builder.StepSetup`), saved as you type;
@@ -44,6 +46,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
 
   @impl true
   def mount(socket),
@@ -230,29 +233,32 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   def handle_event("remove", _params, %{assigns: %{step: step, session: session}} = socket) do
-    outcome =
-      DocumentSession.apply_op(session.token, %{"kind" => "remove_node", "id" => step.id},
-        actor: socket.assigns.current_user,
-        params: %{"id" => session.resource_id}
-      )
+    user = socket.assigns.current_user
+    params = %{"id" => session.resource_id}
+    ctx = KindHost.ctx(user, params, session.token)
+    removal = GraphCanvas.removal(session, {:node, step.id}, ctx)
 
     new_socket =
-      case outcome do
-        {:ok, _session} ->
-          Parts.say(
-            socket,
-            :info,
-            gettext(~s("%{step}" was removed from the draft. Press ⌘Z to bring it back.),
-              step: step.label
-            )
-          )
-
-        {:error, reason} ->
-          Parts.say(socket, :error, if(is_binary(reason), do: reason, else: gettext("It stays.")))
+      case DocumentSession.apply_ops(session.token, removal.ops, removal.label,
+             actor: user,
+             params: params
+           ) do
+        {:ok, _session} -> Parts.say(socket, :info, removed_words(removal, step))
+        {:error, reason} when is_binary(reason) -> Parts.say(socket, :error, reason)
+        {:error, _reason} -> Parts.say(socket, :error, gettext("It stays."))
       end
 
     {:noreply, assign(new_socket, :removing?, false)}
   end
+
+  defp removed_words(%{emptied: nil}, step),
+    do:
+      gettext(~s("%{step}" was removed from the draft. Press ⌘Z to bring it back.),
+        step: step.label
+      )
+
+  defp removed_words(%{label: label}, _step),
+    do: gettext("%{change}. Press ⌘Z to bring them back.", change: label)
 
   @doc """
   Removes the start the Step tab shows, through the editor's session as one undo step

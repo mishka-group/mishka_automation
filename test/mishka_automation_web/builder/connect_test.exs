@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
           do: DocumentSession.close(token)
     end)
 
-    %{workflow: workflow}
+    %{workflow: workflow, admin: admin, project: project}
   end
 
   defp session do
@@ -102,11 +102,79 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert length(session().past) == before + 1
   end
 
-  test "an empty group between two pipes, deleted, leaves the first pipe running on; undo puts it back",
+  defp shape(%{document: graph}),
+    do: {Enum.sort(Enum.map(graph.containers, & &1.id)), graph.nodes, graph.edges}
+
+  test "the last step of a group, deleted, takes the empty group and joins its pipes; one undo puts both back",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     line(view, "decide", "publish")
-    render_hook(view, "ctx", %{"action" => "remove", "type" => "node", "id" => "wait"})
+    [%{id: pipe}] = Enum.filter(session().document.edges, &(&1.from == "collect"))
+    before = shape(session())
+    past = length(session().past)
+
+    view |> element("#pb-graph") |> render_hook("select", %{"type" => "node", "id" => "wait"})
+    render_hook(view, "shortcut", %{"key" => "delete"})
+
+    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
+    refute MishkaCmsBuilder.Graph.get(session().document, "wait")
+    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session().document.edges
+    assert length(session().past) == past + 1
+    assert hd(session().past).label == "Removed the step and its empty group Decide"
+
+    assert render(view) =~
+             "Removed the step and its empty group Decide. Press ⌘Z to bring them back."
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert shape(session()) == before
+  end
+
+  test "the Inspector's Remove on a group's last step takes the group too, as one undo step",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    before = shape(session())
+
+    view |> element("#pb-graph") |> render_hook("select", %{"type" => "node", "id" => "wait"})
+    view |> element("#step-remove") |> render_click()
+    view |> element("#step-remove-confirm") |> render_click()
+
+    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
+    assert session().document.edges == []
+    assert render(view) =~ "Removed the step and its empty group Decide"
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert shape(session()) == before
+  end
+
+  test "a step beside the trigger of its start group leaves the group",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    render_hook(view, "ctx", %{"action" => "remove", "type" => "node", "id" => "fetch"})
+
+    assert MishkaCmsBuilder.Graph.get(session().document, "collect")
+    refute MishkaCmsBuilder.Graph.get(session().document, "fetch")
+    assert hd(session().past).label == "Removed a step"
+  end
+
+  test "an empty group between two pipes, deleted, leaves the first pipe running on; undo puts it back",
+       %{conn: conn, site: site, admin: admin, project: project} do
+    draft =
+      Map.merge(@draft, %{
+        "steps" => Enum.take(@draft["steps"], 1),
+        "pipes" => [
+          %{"from" => "collect", "to" => "decide"},
+          %{"from" => "decide", "to" => "publish"}
+        ]
+      })
+
+    workflow =
+      create_workflow!(%{name: "Gap", project_id: project.id, draft: draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     [%{id: pipe}] = Enum.filter(session().document.edges, &(&1.from == "collect"))
     before = session().document.edges
 
