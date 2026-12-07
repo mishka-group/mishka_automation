@@ -578,17 +578,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
-        field :recent_template, :choice_cards do
+        field :recent_template, MishkaAutomationWeb.FieldTypes.TemplateCards do
           virtual true
-          options &Pickers.recent_templates/1
-
-          visible fn state ->
-            FormState.value(state, :start_with, "empty") == "template" and
-              Pickers.recent_templates(state) != []
-          end
+          visible fn state -> FormState.value(state, :start_with, "empty") == "template" end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "The newest") end
+            label fn -> dgettext("mishka_gervaz", "Templates") end
           end
         end
 

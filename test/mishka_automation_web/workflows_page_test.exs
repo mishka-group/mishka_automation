@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.{Template, Workflow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
 
   @path "/admin/dashboard/automation/workflows"
@@ -692,6 +692,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(cards) |> Enum.count() ==
                3
 
+      assert has_element?(view, "[data-testid=new-workflow-start-templates]", "The newest")
       assert has_element?(view, "[data-value^='saved.']", "Saved just now")
 
       assert has_element?(
@@ -708,6 +709,33 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       })
 
       assert_redirect(view, @templates <> "?template=watch_site&use=1")
+    end
+
+    test "the site's featured templates sit under the search instead, the newest featured first, live",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      {:ok, _row} = MishkaAutomation.feature_template("check_addresses", opts)
+      {:ok, _row} = MishkaAutomation.feature_template("call_after_approval", opts)
+
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> start_from_template()
+      featured = "[data-testid=new-workflow-start-templates][data-kind=featured]"
+      assert has_element?(view, featured, "Featured")
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#{featured} input[name='form[recent_template]']")
+             |> Enum.map(&LazyHTML.attribute(&1, "value"))
+             |> List.flatten() == ["call_after_approval", "check_addresses"]
+
+      assert has_element?(view, "#{featured} [data-testid=template-featured-check_addresses]")
+
+      ref = watch_telemetry([Template.event(:featured)])
+      {:ok, _row} = MishkaAutomation.unfeature_template("call_after_approval", opts)
+      {:ok, _row} = MishkaAutomation.unfeature_template("check_addresses", opts)
+      assert_received {[:mishka_cms, :automation_templates, :featured], ^ref, _count, _meta}
+
+      assert has_element?(view, "[data-testid=new-workflow-start-templates][data-kind=newest]")
     end
 
     test "Create with From a template chosen and nothing picked makes no workflow", ctx do

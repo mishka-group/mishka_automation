@@ -229,19 +229,34 @@ defmodule MishkaAutomationWeb.Pickers do
   end
 
   @doc """
-  The newest templates the person may use on the form's site, as the cards under the "New
-  workflow" form's template search (a `:choice_cards` field): the saved ones newest first, then the
-  modules in their order, `count` of them. Each card is the template's name and its one line.
-  """
-  @spec recent_templates(map(), pos_integer()) :: [keyword()]
-  def recent_templates(state, count \\ 3) do
-    {saved, modules} =
-      %{actor: Map.get(state, :current_user), site_id: site_id(state)}
-      |> MishkaAutomation.Template.list()
-      |> Enum.split_with(& &1.saved?)
+  The template cards under the "New workflow" form's template search
+  (`MishkaAutomationWeb.FieldTypes.TemplateCards`), from the templates the person may use on the
+  form's site, in one list read:
 
-    for entry <- Enum.take(saved ++ modules, count),
-        do: [label: entry.name, value: entry.key, description: entry.description]
+    * `{:featured, entries}`: the newest `count` featured on that site
+      (`MishkaAutomation.TemplateFeature`), the newest featured first;
+    * `{:newest, entries}` when the site features none: the newest `count`, the saved ones newest
+      first, then the modules in their order, so the cards are never empty while a template is.
+  """
+  @spec start_templates(map(), pos_integer()) ::
+          {:featured | :newest, [MishkaAutomation.Template.Page.Entry.t()]}
+  def start_templates(state, count \\ 3) do
+    entries =
+      MishkaAutomation.Template.list(%{
+        actor: Map.get(state, :current_user),
+        site_id: site_id(state)
+      })
+
+    case entries
+         |> Enum.filter(& &1.featured_at)
+         |> Enum.sort_by(& &1.featured_at, {:desc, DateTime}) do
+      [] ->
+        {saved, modules} = Enum.split_with(entries, & &1.saved?)
+        {:newest, Enum.take(saved ++ modules, count)}
+
+      featured ->
+        {:featured, Enum.take(featured, count)}
+    end
   end
 
   @doc """
@@ -252,7 +267,8 @@ defmodule MishkaAutomationWeb.Pickers do
 
   @doc """
   The template picked in the "New workflow" form's "From a template", in its search or on one of
-  the newest cards under it (`recent_templates/2`), is sent to the page as `{:template_picked, key}`, which opens that template's one-click window on the Templates page.
+  the cards under it (`start_templates/2`), is sent to the page as `{:template_picked, key}`,
+  which opens that template's one-click window on the Templates page.
   The params stay as they are.
   """
   @spec template_picked(map(), map()) :: map()

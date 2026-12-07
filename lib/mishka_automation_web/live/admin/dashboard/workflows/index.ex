@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   "From a template" in the head opens the Templates page; the "New workflow" form's own "From a
   template" picks a template and sends the person to its one-click window there
-  (`{:template_picked, key}`, `MishkaAutomationWeb.Routes.use_template_path/1`).
+  (`{:template_picked, key}`, `MishkaAutomationWeb.Routes.use_template_path/1`). Its cards are the
+  site's featured templates, or its newest (`MishkaAutomationWeb.FieldTypes.TemplateCards`); the
+  page follows the site's template topic (`MishkaAutomation.Topics.templates/1`), and a template
+  featured, saved or changed elsewhere draws the cards again without a reload.
 
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
@@ -49,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Project, Run, Workflow}
+  alias MishkaAutomation.{Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
@@ -57,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -97,6 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
+      |> LivePage.follow(&Topics.templates/1)
       |> load_choices()
 
     {:ok, new_socket}
@@ -278,6 +282,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, Actions.undo(socket, action, ids)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: resource}},
+        socket
+      )
+      when resource in [SavedTemplate, TemplateFeature] do
+    seen = System.unique_integer([:monotonic])
+    {:noreply, update(socket, :new_defaults, &Map.put(&1, :templates_seen, seen))}
+  end
 
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info

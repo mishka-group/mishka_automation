@@ -30,13 +30,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   ## The "New workflow" form
 
   @doc """
-  The line under the "New workflow" form's template search and its newest cards: a link to the
+  The line under the "New workflow" form's template search and its cards: a link to the
   Templates page, where every template is, a page at a time, with its groups and its preview.
   """
   @spec every_template(map()) :: Phoenix.LiveView.Rendered.t()
   def every_template(assigns) do
     ~H"""
-    <p class="m-0 text-[12.5px] font-medium text-[#6f6d68]" data-testid="new-workflow-every-template">
+    <p
+      class="mt-4 mb-0 text-[12.5px] font-medium text-[#6f6d68]"
+      data-testid="new-workflow-every-template"
+    >
       {gettext("Not here?")}
       <.link
         navigate={MishkaAutomationWeb.Routes.templates_path()}
