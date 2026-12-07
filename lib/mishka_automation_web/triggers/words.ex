@@ -77,10 +77,20 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
 
-  @doc "The \"last\" line of a trigger card."
+  @doc """
+  The "last" line of a trigger card: the later of when it last fired (`last_fired_at`) and when a
+  run last began at its start (`last_run_at`, when loaded), or "never".
+  """
   @spec last(MishkaAutomation.Trigger.t()) :: String.t()
-  def last(%{last_fired_at: nil}), do: gettext("last: never")
-  def last(%{last_fired_at: at}), do: gettext("last: %{when}", when: Localized.ago(at))
+  def last(trigger) do
+    case [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1) do
+      [] -> gettext("last: never")
+      times -> gettext("last: %{when}", when: Localized.ago(Enum.max(times, DateTime)))
+    end
+  end
+
+  defp last_run_at(%{last_run_at: %DateTime{} = at}), do: at
+  defp last_run_at(_trigger), do: nil
 
   @doc "The second line of a trigger card: when it fires next, or how it fires."
   @spec next(MishkaAutomation.Trigger.t()) :: String.t()

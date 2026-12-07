@@ -54,6 +54,14 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(view, "[data-testid=trigger-by-hand]")
   end
 
+  test "a trigger says when a run last began at its start", ctx do
+    assert has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
+
+    start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+
+    refute has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
+  end
+
   test "a webhook is added; its secret is shown once, then only its first characters", ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()

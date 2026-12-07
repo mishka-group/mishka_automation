@@ -527,6 +527,20 @@ defmodule MishkaAutomation.Trigger do
       read_action :related
       sortable? false
     end
+
+    has_many :runs, MishkaAutomation.Run do
+      source_attribute :workflow_id
+      destination_attribute :workflow_id
+      filter expr(start_key == parent(start_key))
+      description "The workflow's runs that began at this trigger's start."
+    end
+  end
+
+  aggregates do
+    max :last_run_at, :runs, :inserted_at do
+      public? true
+      description "When a run last began at this trigger's start, by hand or by the trigger."
+    end
   end
 
   identities do

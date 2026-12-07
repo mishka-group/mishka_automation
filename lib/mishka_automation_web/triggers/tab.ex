@@ -92,7 +92,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
     case MishkaAutomation.list_triggers(workflow.id,
            actor: context.actor,
-           tenant: workflow.site_id
+           tenant: workflow.site_id,
+           load: [:last_run_at]
          ) do
       {:ok, triggers} ->
         assign(socket,
@@ -436,7 +437,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
               {gettext("Start: %{start}", start: @starts[trigger.start_key])}
             </Components.chip>
           </.head>
-          <span class="text-right text-xs font-medium text-[#6f6d68]">
+          <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
             {Words.last(trigger)}<br />{Words.next(trigger)}
           </span>
           <button
