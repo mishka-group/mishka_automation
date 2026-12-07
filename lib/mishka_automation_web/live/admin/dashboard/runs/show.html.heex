@@ -84,6 +84,14 @@
       >
         {gettext("Open the workflow")}
       </Components.action_button>
+      <Components.action_button
+        :if={@may.edit and MishkaAutomation.Application.builder?()}
+        icon="edit"
+        href={MishkaAutomationWeb.Routes.builder_path(@run.workflow_id)}
+        data-testid="run-open-builder"
+      >
+        {gettext("Open the builder")}
+      </Components.action_button>
     </:actions>
 
     <LivePage.live_band held={@live_held} />
