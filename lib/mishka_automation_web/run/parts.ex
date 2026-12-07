@@ -86,15 +86,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:title>{gettext("Waiting for a person: %{step}", step: lower_first(@at_name))}</:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
-          <div :if={why(@card)} class="mt-0.5 text-[12px] font-medium">{why(@card)}</div>
-          <div :if={@card.until} class="mt-1 text-[12px] font-semibold">
-            <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
-              id={"run-card-left-" <> @card.id}
-              at={@card.until}
-              done={gettext("its time is up")}
-              warn={MishkaAutomationWeb.Decisions.Parts.warn()}
-              class="data-warning:font-extrabold data-warning:text-[#8a5a00]"
-            /> {gettext("left")}
+          <div class="mt-0.5 text-[12px] font-medium" data-testid="run-card-context">
+            {card_context(@card)}
           </div>
         </div>
         <p :if={!@card} class="m-0 mt-1 text-[12.5px] font-medium">
@@ -336,8 +329,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp approve_label(%{card_class: "pub"}), do: gettext("Approve and publish")
   defp approve_label(_card), do: gettext("Approve")
 
-  defp why(%{decision: %{"why" => why}}) when is_binary(why) and why != "", do: why
-  defp why(_card), do: nil
+  # What answering yes leads to (or why a person decides) and how long is left: "If you approve,
+  # \"Publish it\" makes it public. 52 min left."
+  defp card_context(card) do
+    [risk_or_why(card), left(card)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp risk_or_why(%{decision: decision}) do
+    MishkaAutomationWeb.Decisions.Parts.risk(decision) || why(decision)
+  end
+
+  defp why(%{"why" => why}) when is_binary(why) and why != "", do: why
+  defp why(_decision), do: nil
+
+  defp left(%{until: %DateTime{} = until}),
+    do: gettext("%{left} left.", left: MishkaAutomationWeb.Decisions.Parts.left(until))
+
+  defp left(_card), do: nil
 
   defp card_title(%{title: title}) when is_binary(title) and title != "", do: title
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title

@@ -277,6 +277,47 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   defp done_text(_card), do: gettext("The run went on with the answer.")
 
+  @doc """
+  What answering yes leads to, as one sentence from the card's next steps (`decision["next"]`):
+  the first that makes something public, cannot be taken back or reaches outside the site, else nil.
+  """
+  @spec risk(map() | nil) :: String.t() | nil
+  def risk(%{"next" => [_ | _] = next}) do
+    Enum.find_value(next, fn
+      %{"effect" => "public", "text" => step} ->
+        gettext("If you approve, \"%{step}\" makes it public.", step: step)
+
+      %{"effect" => "risky", "text" => step} ->
+        gettext("If you approve, \"%{step}\" cannot be taken back.", step: step)
+
+      %{"effect" => "outside", "text" => step} ->
+        gettext("If you approve, \"%{step}\" reaches outside the site.", step: step)
+
+      _own ->
+        nil
+    end)
+  end
+
+  def risk(_decision), do: nil
+
+  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "3 days".)
+  @spec left(DateTime.t(), DateTime.t()) :: String.t()
+  def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
+    case max(DateTime.diff(until, now), 0) do
+      seconds when seconds < 60 ->
+        gettext("%{n} s", n: seconds)
+
+      seconds when seconds < 3600 ->
+        gettext("%{n} min", n: div(seconds + 59, 60))
+
+      seconds when seconds < 86_400 ->
+        gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
+
+      seconds ->
+        ngettext("1 day", "%{count} days", div(seconds, 86_400))
+    end
+  end
+
   @doc "The word of a step's effect in \"If you approve, this happens next\"."
   @spec effect_word(String.t() | nil) :: String.t()
   def effect_word("public"), do: gettext("public")

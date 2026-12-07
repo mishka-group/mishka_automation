@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
   alias MishkaAutomationWeb.Design
-  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @run_window "workflow-run-window"
@@ -226,8 +226,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         ]}
         data-testid="workflow-card-left"
       >
-        <LivePage.countdown id="workflow-card-countdown" at={@banner.until} done={gettext("no time")} />
-        {gettext("left")}
+        {gettext("%{left} left", left: MishkaAutomationWeb.Decisions.Parts.left(@banner.until))}
       </span>
       <Components.action_button
         variant={:primary}

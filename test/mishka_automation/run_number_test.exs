@@ -149,6 +149,29 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.day(~U[2026-10-21 07:15:00Z], now) == "21 Oct"
   end
 
+  test "a card says how long is left and what a yes leads to" do
+    alias MishkaAutomationWeb.Decisions.Parts
+
+    now = ~U[2026-12-07 10:00:00Z]
+
+    assert Parts.left(~U[2026-12-07 10:00:45Z], now) == "45 s"
+    assert Parts.left(~U[2026-12-07 10:51:10Z], now) == "52 min"
+    assert Parts.left(~U[2026-12-07 12:10:00Z], now) == "2 h 10 min"
+    assert Parts.left(~U[2026-12-10 10:00:00Z], now) == "3 days"
+    assert Parts.left(~U[2026-12-07 09:00:00Z], now) == "0 s"
+
+    public = %{
+      "next" => [
+        %{"text" => "Draft", "effect" => "own"},
+        %{"text" => "Publish it", "effect" => "public"}
+      ]
+    }
+
+    assert Parts.risk(public) == ~s(If you approve, "Publish it" makes it public.)
+    assert Parts.risk(%{"next" => [%{"text" => "Note", "effect" => "own"}]}) == nil
+    assert Parts.risk(nil) == nil
+  end
+
   test "a level history entry names who made, raised or lowered it" do
     alias MishkaAutomationWeb.Workflow.Tabs.Trust
 

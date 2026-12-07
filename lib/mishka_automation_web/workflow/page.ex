@@ -549,8 +549,15 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp error_line(step, nil), do: gettext("%{step}: The step reported an error", step: step)
   defp error_line(step, error), do: "#{step}: #{error}"
 
-  defp card_text(%{decision: %{"prompt" => prompt}}, step) when is_binary(prompt),
-    do: gettext("%{prompt} Asked by the step \"%{step}\".", prompt: sentence(prompt), step: step)
+  defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt) do
+    asked =
+      gettext("%{prompt} Asked by the step \"%{step}\".", prompt: sentence(prompt), step: step)
+
+    case MishkaAutomationWeb.Decisions.Parts.risk(decision) do
+      nil -> asked
+      risk -> asked <> " " <> risk
+    end
+  end
 
   defp card_text(_card, _step), do: gettext("A card is open.")
 
