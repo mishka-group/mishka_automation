@@ -155,17 +155,25 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   end
 
   @doc """
-  What a run of a run row cost, as a list row says it ("$0.66"): the steps of its definition it
-  got through, all of them once it ended well.
+  What a run of a run row cost, as a list row says it ("$0.66"): the steps it got through of the
+  definition it ran (its own, a draft's, or its loaded `version`'s), all of them once it ended well.
   """
   # TODO: read the run's own cost once runs record it
   @spec cost_of(map()) :: String.t()
-  def cost_of(%{definition: %{"steps" => steps}} = run) when is_list(steps) do
-    upto = if run.state == :succeeded, do: nil, else: (run.steps_done || 0) + 1
-    steps |> run_cost(upto) |> money()
+  def cost_of(run) do
+    case ran(run) do
+      steps when is_list(steps) ->
+        upto = if run.state == :succeeded, do: nil, else: (run.steps_done || 0) + 1
+        steps |> run_cost(upto) |> money()
+
+      nil ->
+        money(0.0)
+    end
   end
 
-  def cost_of(_run), do: money(0.0)
+  defp ran(%{definition: %{"steps" => steps}}) when is_list(steps), do: steps
+  defp ran(%{version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
+  defp ran(_run), do: nil
 
   @doc "What one run of the workflow costs, from its lane, \"$0.66\"."
   @spec lane_cost([map()]) :: String.t()

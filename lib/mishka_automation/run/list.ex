@@ -158,7 +158,14 @@ defmodule MishkaAutomation.Run.List do
       |> Ash.Query.load(:project)
 
     named(actor) ++
-      [:shown_state, :current_step_name, :site, started_by: [:email], workflow: workflow]
+      [
+        :shown_state,
+        :current_step_name,
+        :site,
+        started_by: [:email],
+        workflow: workflow,
+        version: [:definition]
+      ]
   end
 
   defp named(%{site_id: site_id}) when is_binary(site_id), do: [:started_by_text]
