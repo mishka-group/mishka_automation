@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.WorkflowDraft
+  alias MishkaAutomation.{Scope, WorkflowDraft}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   defp written(workflow, {_name, replace}, draft, opts) when is_binary(replace) do
     case Ash.get(WorkflowDraft, replace, opts) do
       {:ok, %WorkflowDraft{workflow_id: id} = named} when id == workflow.id ->
-        named |> MishkaAutomation.replace_named_draft(draft, opts) |> said()
+        named |> Scope.update(:replace, %{draft: draft}, opts[:actor]) |> said()
 
       _gone ->
         {:error, gone()}
@@ -72,8 +72,13 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
           {:clash, %{id: taken.id, name: taken.name}}
 
         nil ->
-          %{workflow_id: workflow.id, name: name, draft: draft}
-          |> MishkaAutomation.save_draft_as(opts)
+          WorkflowDraft
+          |> Scope.create(
+            :save_as,
+            %{workflow_id: workflow.id, name: name, draft: draft},
+            opts[:actor],
+            workflow.site_id
+          )
           |> said()
       end
     end
@@ -112,7 +117,13 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
 
     outcome =
       with {:ok, workflow} <- Publishing.workflow(workflow_id, actor) do
-        MishkaAutomation.fork_draft(id, workflow.id, actor: actor, tenant: workflow.site_id)
+        Scope.create(
+          WorkflowDraft,
+          :fork,
+          %{draft_id: id, workflow_id: workflow.id},
+          actor,
+          workflow.site_id
+        )
       end
 
     case outcome do
