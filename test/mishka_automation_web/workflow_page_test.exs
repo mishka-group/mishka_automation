@@ -211,6 +211,36 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
            )
   end
 
+  test "failing: the dark box shows what the failed step wrote", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
+
+    step_run =
+      Ash.create!(
+        MishkaAutomation.StepRun,
+        %{
+          run_id: run.id,
+          step_id: "fetch",
+          type: "http",
+          key: "fetch",
+          execution_id: run.id
+        },
+        action: :record,
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+
+    Repo.query!(
+      "UPDATE mishka_automation_step_runs SET state = 'failed', output = $1, error = $2 WHERE id = $3",
+      [%{"status" => 500}, "The site answered 500.", Ecto.UUID.dump!(step_run.id)]
+    )
+
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-banner]", "Failing: stopped at \"Fetch\"")
+    assert has_element?(view, "[data-testid=workflow-error-detail]", ~s("status": 500))
+  end
+
   test "paused: Turn on again instead of Run now and Pause; Pause asks, and Undo turns it on",
        ctx do
     workflow = live!(ctx)
@@ -304,6 +334,25 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
 
     defp bg(class), do: class |> String.split() |> Enum.find(&String.starts_with?(&1, "bg-"))
+
+    test "a workflow with no AI step: its cost, no model spend, its tools and the proof", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=activity-cost]", "n/a")
+      assert has_element?(view, "[data-testid=fact-budget]", "no model spend")
+      assert has_element?(view, "[data-testid=uses-tools] [data-testid=uses-chip]", "http.fetch")
+      assert has_element?(view, "[data-testid=uses-models]", "None. It has no AI step.")
+      assert has_element?(view, "[data-testid=uses-knowledge]", "Content project notes")
+      assert has_element?(view, "[data-testid=proof-evals]", "none")
+      assert has_element?(view, "[data-testid=proof-step-checks]", "2")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=proof-checks][href="#{@root}/#{workflow.id}?tab=checks"])
+             )
+    end
 
     test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
       workflow = live!(ctx)

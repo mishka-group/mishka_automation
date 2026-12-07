@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def loads do
     step_runs =
       StepRun
-      |> Ash.Query.select([:step_id, :state, :error, :inserted_at])
+      |> Ash.Query.select([:step_id, :state, :error, :output, :inserted_at])
       |> Ash.Query.sort(inserted_at: :asc)
 
     cards =
@@ -242,9 +242,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         index: index,
         name: step["name"] || step["id"],
         type: step["type"],
+        kind: step_kind(step["type"]),
         note: step["note"],
         state: Map.get(reached, step["id"], rest),
-        error: error_of(workflow.latest_run, step["id"])
+        error: error_of(workflow.latest_run, step["id"], :error),
+        output: error_of(workflow.latest_run, step["id"], :output)
       }
     end
   end
@@ -264,17 +266,82 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp rest(:paused), do: :paused
   defp rest(_state), do: :todo
 
-  defp error_of(%{step_runs: step_runs}, id) when is_list(step_runs) do
+  defp error_of(%{step_runs: step_runs}, id, field) when is_list(step_runs) do
     step_runs
     |> Enum.filter(&(&1.step_id == id and &1.state == :failed))
     |> List.last()
     |> case do
       nil -> nil
-      step_run -> step_run.error
+      step_run -> Map.get(step_run, field)
     end
   end
 
-  defp error_of(_run, _id), do: nil
+  defp error_of(_run, _id, _field), do: nil
+
+  @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kinds/0`), `:auto` when it is not installed."
+  @spec step_kind(String.t() | nil) :: atom()
+  def step_kind(type) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> MishkaAutomation.Plugins.values(module).kind
+      :error -> :auto
+    end
+  end
+
+  @doc """
+  The names of the people the draft names to answer its cards (`metadata.cards.answered_by` and
+  each step's `settings.answered_by`), at most five, for `actor`, said the way
+  `MishkaAutomation.People` says a person; `[]` when it names nobody. One query, none when nobody
+  is named.
+  """
+  @spec answerers(Workflow.t(), map()) :: [String.t()]
+  def answerers(%{draft: draft}, actor) do
+    draft = draft || %{}
+    steps = draft |> Draft.get(["steps"]) |> List.wrap()
+
+    ids =
+      [
+        Draft.get(draft, ["metadata", "cards", "answered_by"])
+        | Enum.map(steps, &get_in(&1, ["settings", "answered_by"]))
+      ]
+      |> Enum.flat_map(&List.wrap/1)
+      |> Enum.map(&person_id/1)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.take(5)
+
+    names(ids, actor)
+  end
+
+  defp person_id("user:" <> id), do: person_id(id)
+
+  defp person_id(id) when is_binary(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> uuid
+      :error -> nil
+    end
+  end
+
+  defp person_id(_named), do: nil
+
+  defp names([], _actor), do: []
+
+  defp names(ids, actor) do
+    people =
+      MishkaCmsCore.Accounts.User
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.Query.select([:id, :email, :site_id])
+      |> Ash.read!(authorize?: false, tenant: nil)
+      |> Map.new(&{&1.id, &1})
+
+    masters =
+      for {id, %{site_id: nil, email: email}} <- people, into: %{}, do: {id, to_string(email)}
+
+    for id <- ids, Map.has_key?(people, id) do
+      person = people[id]
+      shown = if person.site_id, do: person, else: nil
+      MishkaAutomation.People.name(shown, id, actor, masters)
+    end
+  end
 
   @doc "What a step of `type` does, in its step type's own sentence."
   @spec step_summary(String.t() | nil) :: String.t()
@@ -321,7 +388,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{shown_state: :failing, latest_run: run} = workflow, _viewer) do
-    step = failed_step(workflow)
+    failed = workflow |> lane() |> Enum.find(&(&1.state == :fail))
+    step = failed && failed.name
 
     %{
       kind: :failing,
@@ -333,6 +401,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       text:
         gettext("The latest run failed. Open it to see what the step read and what went wrong."),
       error: error_line(step, run.error),
+      detail: detail(failed),
       run: run
     }
   end
@@ -415,15 +484,18 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def banner(_workflow, _viewer), do: %{kind: :none}
 
-  defp failed_step(workflow) do
-    workflow
-    |> lane()
-    |> Enum.find(&(&1.state == :fail))
-    |> case do
+  @detail_lines 12
+
+  # What the failed step wrote, for the dark box under the failing banner: its output as indented
+  # JSON, else its own error, at most `@detail_lines` lines.
+  defp detail(%{output: output, error: error}) do
+    case MishkaAutomationWeb.Run.Parts.json(output) || error do
       nil -> nil
-      step -> step.name
+      text -> text |> String.split("\n") |> Enum.take(@detail_lines) |> Enum.join("\n")
     end
   end
+
+  defp detail(_none), do: nil
 
   defp error_line(nil, nil), do: nil
   defp error_line(nil, error), do: error

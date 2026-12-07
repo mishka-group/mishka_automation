@@ -82,6 +82,10 @@ defmodule MishkaAutomationWeb.Routes do
   @spec workflows_path() :: String.t()
   def workflows_path, do: "/admin/dashboard/automation/workflows"
 
+  @doc "The address of Automation's Settings page."
+  @spec settings_path() :: String.t()
+  def settings_path, do: "/admin/dashboard/automation/settings"
+
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()
   def projects_path, do: "/admin/dashboard/automation/projects"

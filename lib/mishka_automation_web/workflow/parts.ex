@@ -182,7 +182,18 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <div class="text-[10.5px] font-bold text-[#f08aa0]">
           {@banner.error || gettext("The step reported an error")}
         </div>
-        <div class={["mt-1.5 text-[11px] text-[#bdbab3]", Components.mono_font()]}>
+        <pre
+          :if={@banner[:detail]}
+          class={[
+            "m-0 mt-1.5 max-h-[220px] overflow-auto whitespace-pre-wrap break-words text-[11.5px] leading-[1.6] text-[#e8e6f0]",
+            Components.mono_font()
+          ]}
+          data-testid="workflow-error-detail"
+        >{@banner.detail}</pre>
+        <div
+          :if={!@banner[:detail]}
+          class={["mt-1.5 text-[11px] text-[#bdbab3]", Components.mono_font()]}
+        >
           {gettext("No details were kept.")}
         </div>
       </div>

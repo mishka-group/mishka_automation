@@ -6,12 +6,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   @moduledoc """
   The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
   in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
-  right its facts. A part of `automation.workflow`'s `:tab` slot
-  (`MishkaAutomation.Hooks.WorkflowPage`).
+  right its facts (with its budget this month and who answers its cards), what it uses and its
+  proof. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
+
+  What Automation keeps no record of yet (cost, budget, tools, skills, models, knowledge, checks
+  and evals) comes from `MishkaAutomationWeb.Workflow.Sample`.
   """
 
   use Phoenix.LiveComponent
-  alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @blocks %{"activity" => :activity, "latest" => :latest}
@@ -19,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaAutomationWeb.Workflow.{Page, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
@@ -29,10 +31,18 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   def update(assigns, socket) do
     workflow = assigns.record
+    lane = Page.lane(workflow)
 
     new_socket =
       socket
-      |> assign(workflow: workflow, lane: Page.lane(workflow), context: assigns.context)
+      |> assign(workflow: workflow, lane: lane, context: assigns.context)
+      |> assign(
+        uses: Sample.uses(workflow, lane),
+        budget: Sample.budget(lane),
+        suite: Sample.suite(lane),
+        check_count: Sample.check_count(lane)
+      )
+      |> answerers(workflow)
       |> assign(
         facts: PageParts.all(MishkaAutomation.Events.workflow_page(), :fact, assigns.context),
         panels: PageParts.all(MishkaAutomation.Events.workflow_page(), :panel, assigns.context)
@@ -41,6 +51,21 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
     {:ok, new_socket}
   end
+
+  # Who answers its cards is read once per draft: the page hands the tab a new workflow on every
+  # change, and the draft names the same people until it is saved again.
+  defp answerers(%{assigns: %{answerers: {updated_at, _names}}} = socket, %{
+         updated_at: updated_at
+       }),
+       do: socket
+
+  defp answerers(socket, workflow),
+    do:
+      assign(
+        socket,
+        :answerers,
+        {workflow.updated_at, Page.answerers(workflow, socket.assigns.context.actor)}
+      )
 
   # A block reads when the tab opens, and again when the page hands it a "Try again" or a change.
   defp read_once(%{assigns: %{activity: _read}} = socket), do: socket
@@ -180,7 +205,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           </div>
           <Panel.panel :let={activity} async={@activity} key={:activity}>
             <div
-              class="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+              class="mt-3.5 grid grid-cols-2 gap-2.5 xl:grid-cols-4"
               data-testid="workflow-activity"
             >
               <.tile
@@ -203,14 +228,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 }
                 testid="activity-time"
               />
+              <.tile
+                label={gettext("Cost a run")}
+                value={WorkflowParts.cost(@workflow)}
+                note={
+                  ngettext(
+                    "asked a person once",
+                    "asked a person %{count} times",
+                    @workflow.recent["asked"] || 0
+                  )
+                }
+                testid="activity-cost"
+              />
             </div>
-            <p class="mt-2 mb-0 text-[11px] font-medium text-[#6f6d68]" data-testid="activity-asked">
-              {ngettext(
-                "It asked a person once in its last 20 runs.",
-                "It asked a person %{count} times in its last 20 runs.",
-                @workflow.recent["asked"] || 0
-              )}
-            </p>
             <div
               class="mt-3.5 flex h-[84px] items-end gap-[5px] border-b border-[#ecebe6]"
               data-testid="activity-days"
@@ -233,7 +263,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   class={[
                     "rounded-t-[3px]",
                     index == 13 && "bg-[#6d69e6]",
-                    index != 13 && "bg-[#1f9d6b]"
+                    index != 13 && "bg-[#8fcfab]"
                   ]}
                   style={"height: #{Page.bar(day["runs"] - day["failed"], activity)}%"}
                 ></span>
@@ -272,10 +302,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
             <.link
               :for={run <- runs}
               navigate={Routes.run_path(run.id)}
-              class="mk-row grid grid-cols-[70px_minmax(0,1.2fr)_minmax(0,1fr)_80px_64px] items-center gap-2.5 border-t border-[#f0efea] px-5 py-[11px] text-inherit no-underline"
+              class="mk-row grid grid-cols-[86px_minmax(0,1.2fr)_minmax(0,1fr)_90px_84px] items-center gap-3 border-t border-[#f0efea] px-5 py-2.5 text-inherit no-underline"
               data-testid="latest-run"
             >
-              <span class={["text-[11px] font-semibold text-[#5c5a54]", Components.mono_font()]}>
+              <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
                 {Words.number(run)}
               </span>
               <span><Components.run_pill state={run.shown_state} /></span>
@@ -348,8 +378,40 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 {Design.level(@workflow.level).rule}
               </.link>
             </.fact>
+            <div class="border-t border-[#f0efea] py-[9px]" data-testid="fact-budget">
+              <div class="flex items-baseline justify-between gap-2.5">
+                <span class="text-xs font-medium text-[#6f6d68]">{gettext("Budget this month")}</span>
+                <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
+                  {budget_text(@budget)}
+                </span>
+              </div>
+              <div class="mt-[7px] h-1.5 overflow-hidden rounded bg-[#eceae4]">
+                <div
+                  class={[
+                    "h-full rounded",
+                    (@budget && @budget.percent >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"
+                  ]}
+                  style={"width: #{(@budget && @budget.percent) || 0}%"}
+                >
+                </div>
+              </div>
+            </div>
             <.fact label={gettext("Answers its cards")} testid="fact-answers">
-              {Page.answers(@workflow)}
+              <span
+                :if={elem(@answerers, 1) != []}
+                class="flex justify-end pl-[5px]"
+                title={Page.answers(@workflow)}
+              >
+                <Components.avatar
+                  :for={name <- elem(@answerers, 1)}
+                  name={name}
+                  class={[
+                    "-ml-[5px] border-2 border-white",
+                    WorkflowParts.avatar_class(name)
+                  ]}
+                />
+              </span>
+              <span :if={elem(@answerers, 1) == []}>{Page.answers(@workflow)}</span>
             </.fact>
             <PageParts.part
               :for={part <- @facts}
@@ -360,6 +422,70 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
             />
           </dl>
         </section>
+
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-uses"
+        >
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("What it uses")}
+          </h2>
+          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+            {gettext("Press one to open it.")}
+          </div>
+          <div :for={group <- @uses} class="mt-3" data-testid={"uses-#{group.key}"}>
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{group.label}</div>
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
+              <.use_chip :for={item <- group.items} item={item} mono={group.mono?} />
+              <span :if={group.items == []} class="text-xs font-medium text-[#6f6d68]">
+                {group.none}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-proof"
+        >
+          <div class="flex items-center justify-between gap-2.5">
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Proof")}
+            </h2>
+            <.link
+              patch={Routes.workflow_path(@workflow.id, "checks")}
+              class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+              data-testid="proof-checks"
+            >
+              {gettext("Checks and evals")}
+            </.link>
+          </div>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <div
+              class={["rounded-xl px-3 py-2.5", suite_class(@suite).bg]}
+              data-testid="proof-evals"
+            >
+              <div class={["text-[10.5px] font-bold", suite_class(@suite).fg]}>
+                {gettext("Eval cases")}
+              </div>
+              <div class={[
+                "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
+                Components.space_font()
+              ]}>
+                {suite_text(@suite)}
+              </div>
+            </div>
+            <div class="rounded-xl bg-[#f2f1fc] px-3 py-2.5" data-testid="proof-step-checks">
+              <div class="text-[10.5px] font-bold text-[#4f4bcc]">{gettext("Checks on steps")}</div>
+              <div class={[
+                "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
+                Components.space_font()
+              ]}>
+                {@check_count}
+              </div>
+            </div>
+          </div>
+        </section>
         <PageParts.part
           :for={part <- @panels}
           part={part}
@@ -369,6 +495,38 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         />
       </div>
     </div>
+    """
+  end
+
+  attr(:item, :map, required: true)
+  attr(:mono, :boolean, default: false)
+
+  defp use_chip(%{item: %{href: href}} = assigns) when is_binary(href) do
+    ~H"""
+    <.link
+      navigate={@item.href}
+      class={[
+        "mk-b2 inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] no-underline",
+        @mono && Components.mono_font()
+      ]}
+      data-testid="uses-chip"
+    >
+      {@item.label}
+    </.link>
+    """
+  end
+
+  defp use_chip(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f]",
+        @mono && Components.mono_font()
+      ]}
+      data-testid="uses-chip"
+    >
+      {@item.label}
+    </span>
     """
   end
 
@@ -410,17 +568,27 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
+  defp budget_text(nil), do: gettext("no model spend")
+
+  defp budget_text(%{used: used, cap: cap}),
+    do: gettext("%{used} of %{cap}", used: Sample.money(used), cap: Sample.money(cap))
+
+  defp suite_text(nil), do: gettext("none")
+
+  defp suite_text(%{passed: passed, total: total}),
+    do: gettext("%{passed} of %{total}", passed: passed, total: total)
+
+  defp suite_class(%{passed: passed, total: total}) when passed < total,
+    do: %{bg: "bg-[#fbeef1]", fg: "text-[#a23a52]"}
+
+  defp suite_class(_suite), do: %{bg: "bg-[#edf7f1]", fg: "text-[#177a53]"}
+
   defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
   defp site_name(_workflow), do: "—"
 
   @doc "The design's kind of a step type (`MishkaAutomationWeb.Design.step_kind/1`)."
   @spec kind(String.t() | nil) :: map()
-  def kind(type) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> Design.step_kind(Plugins.values(module).kind)
-      :error -> Design.step_kind(:auto)
-    end
-  end
+  def kind(type), do: type |> Page.step_kind() |> Design.step_kind()
 
   defp stop_class(:done), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
   defp stop_class(:run), do: "mk-pulse-i border-[#6d69e6] bg-[#6d69e6] text-white"
