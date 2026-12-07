@@ -215,6 +215,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def well(%{well_share: share}) when is_float(share), do: percent(share)
   def well(_workflow), do: gettext("n/a")
 
+  @doc ~s(What one run of the workflow costs, "$0.00" until runs record it, or "n/a" before one finished, as `well/1`.)
+  @spec cost(map()) :: String.t()
+  # TODO: connect the real cost of a run once runs record what their models and tools cost
+  def cost(%{well_share: share}) when is_float(share), do: "$0.00"
+  def cost(_workflow), do: gettext("n/a")
+
   defp percent(share) do
     rounded = Float.round(share * 100, 1)
     shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded

@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   table, drawn as the design's board draws them: a lane row of two lines per workflow (its owner,
   name, project, how it starts, its steps), its level, its state with a dot that pulses while it
   moves, its newest run as step segments and a line, its last 20 results, the share that finished
-  well and four square actions. A ticked row is tinted, a new one glows once, and the pages are
+  well, what a run costs and four square actions. A ticked row is tinted, a new one glows once, and the pages are
   under the rows. With `scope` archived it draws the Archived view instead: who archived each
   workflow, when and why, and Restore.
 
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   rows stay; after 0.2 s six grey rows take their place. A read that fails draws the error block
   with "Try again".
 
-  There is no Cost column: no run records a cost yet.
+  The Cost column shows `WorkflowParts.cost/1`, which reads "$0.00" until runs record their cost.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[22px_minmax(0,1.7fr)_62px_132px_minmax(0,1fr)_122px_52px_134px]"
+  @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_134px]"
   @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_130px]"
   @skeleton [
     {"78%", "70%"},
@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
       >
         <div class="overflow-x-auto">
-          <div class="min-w-[1000px]">
+          <div class="min-w-[1060px]">
             <div class={[
               "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
               @grid
@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
               <span>{gettext("Latest run")}</span>
               <span>{gettext("Last 20 runs")}</span>
               <span class="text-right">{gettext("Well")}</span>
+              <span class="text-right">{gettext("Cost")}</span>
               <span class="text-right">{gettext("Actions")}</span>
             </div>
 
@@ -354,6 +355,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         {Parts.well(@record)}
       </span>
 
+      <span
+        class={[Components.mono_font(), "text-right text-[11px] text-[#5c5a54]"]}
+        data-testid="workflow-cost"
+      >
+        {Parts.cost(@record)}
+      </span>
+
       <span class="relative z-[1] flex justify-end">
         {Shared.render_row_actions(assigns)}
       </span>
@@ -428,6 +436,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       <span class="mk-skel h-[22px] rounded-[20px]"></span>
       <span class="mk-skel h-5 rounded-md" style={"width: #{@b}"}></span>
       <span class="mk-skel h-[18px] rounded-md"></span>
+      <span class="mk-skel h-3.5 rounded-md"></span>
       <span class="mk-skel h-3.5 rounded-md"></span>
       <span class="mk-skel h-7 rounded-lg"></span>
     </div>

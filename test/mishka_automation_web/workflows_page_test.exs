@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert names(view) == ["Newer", "Older"]
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-state]", "Draft")
     assert has_element?(view, "[data-state=healthy] [data-testid=workflow-state]", "Healthy")
+    assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
   end
 
   test "the filters live in the address, as #28 names them", ctx do
