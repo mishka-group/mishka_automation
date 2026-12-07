@@ -38,6 +38,17 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
     {:ok, new_socket}
   end
 
+  # TODO: run the workflow's eval suite once eval suites exist, with its progress live on the tab
+  @impl true
+  def handle_event("run_suite", _params, socket) do
+    MishkaGervaz.Toast.send_toast(
+      :info,
+      gettext("Eval cases are samples for now, so there is nothing to run yet.")
+    )
+
+    {:noreply, socket}
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -112,11 +123,24 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
       </section>
 
       <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
-        <div class="px-5 pt-4 pb-3">
-          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("Its eval suite")}
-          </h2>
-          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">{suite_sub(@suite)}</div>
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+          <div>
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Its eval suite")}
+            </h2>
+            <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="checks-suite-sub">
+              {suite_sub(@suite, @workflow)}
+            </div>
+          </div>
+          <Components.action_button
+            :if={@suite}
+            icon="beaker"
+            phx-click="run_suite"
+            phx-target={@myself}
+            data-testid="checks-run-suite"
+          >
+            {gettext("Run it now")}
+          </Components.action_button>
         </div>
         <div
           :for={item <- (@suite && @suite.cases) || []}
@@ -144,6 +168,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
             {gettext("It has no AI part, so there is nothing to prove with cases.")}
           </div>
         </div>
+        <div :if={@suite} class="border-t border-[#f0efea] px-5 py-3">
+          <.link
+            navigate={Sample.suite_path(@workflow)}
+            class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
+            data-testid="checks-open-suite"
+          >
+            {gettext("Open the suite")}
+          </.link>
+        </div>
       </section>
     </div>
     """
@@ -153,8 +186,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
 
   defp low?(rate), do: rate |> Integer.parse() |> elem(0) < 90
 
-  defp suite_sub(nil), do: gettext("Proof that its AI parts still work.")
+  defp suite_sub(nil, _workflow), do: gettext("Proof that its AI parts still work.")
 
-  defp suite_sub(%{passed: passed, total: total}),
+  defp suite_sub(%{run?: false, total: total}, _workflow),
+    do: gettext("%{total} cases, not run yet.", total: total)
+
+  defp suite_sub(%{passed: passed, total: total}, %{live_version: %{number: number}}),
+    do:
+      gettext("%{passed} of %{total} cases pass. Last run: when v%{n} was published.",
+        passed: passed,
+        total: total,
+        n: number
+      )
+
+  defp suite_sub(%{passed: passed, total: total}, _workflow),
     do: gettext("%{passed} of %{total} cases pass.", passed: passed, total: total)
 end

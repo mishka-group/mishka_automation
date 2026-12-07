@@ -409,6 +409,11 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     end
   end
 
+  @doc "Where a workflow's eval suite opens: for now the builder, where its AI steps are."
+  # TODO: open the suite's own page (its cases, their inputs and the result of each run) once eval suites exist
+  @spec suite_path(map()) :: String.t()
+  def suite_path(workflow), do: Routes.builder_path(workflow.id)
+
   @doc ~s(The count of the "Checks and evals" tab: "9/12" of its eval cases, nil without a suite.)
   @spec suite_count(map(), [map()]) :: String.t() | nil
   def suite_count(workflow, lane) do

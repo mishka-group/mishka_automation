@@ -784,6 +784,33 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  describe "the Checks and evals tab of a workflow with an AI step" do
+    test "its suite says when it last ran, Run it now answers, and Open the suite opens", ctx do
+      draft = put_in(@draft, ["steps", Access.at(0), "id"], "ai_fetch")
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> create_workflow!(ctx.opts)
+        |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      view = open(ctx.conn, workflow, "?tab=checks")
+
+      assert has_element?(
+               view,
+               "[data-testid=checks-suite-sub]",
+               "Last run: when v1 was published."
+             )
+
+      view |> element("[data-testid=checks-run-suite]") |> render_click()
+      assert render(view) =~ "nothing to run yet"
+
+      assert has_element?(
+               view,
+               "[data-testid=checks-open-suite][href='#{@root}/#{workflow.id}/edit']"
+             )
+    end
+  end
+
   describe "the Trust tab" do
     test "its level, what each level may do alone, and the history; Lower it with a reason",
          ctx do
