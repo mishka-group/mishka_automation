@@ -10,8 +10,10 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`). The edit window also removes the
   connection, after asking. One connection's own page (#72) is not built: Open is its place.
 
-  A connection belongs to one site, so on All sites the part asks to choose one. The secret is
-  never drawn: the table says "sealed ••••" and the form's secret field is empty, a new secret
+  A connection belongs to one site. On All sites a master sees every site's connections, each
+  with its site, and picks the site of a new one in the form's Site field; reads and writes go
+  through the master's actions (`:master_read`, `:master_create`, `:master_update`,
+  `:master_destroy`), anyone else's through the site's own. The secret is never drawn: the table says "sealed ••••" and the form's secret field is empty, a new secret
   replacing the saved one.
 
   The page hands the part what it hears (`MishkaAutomationWeb.Settings.Parts`): the table's
@@ -96,10 +98,8 @@ defmodule MishkaAutomationWeb.Settings.Connections do
     ]
 
     remove = fn page_socket ->
-      opts = [actor: context.actor, tenant: context.site_id]
-
-      with {:ok, connection} <- MishkaAutomation.get_connection(id, opts),
-           :ok <- MishkaAutomation.destroy_connection(connection, opts) do
+      with {:ok, connection} <- get(context.actor, id),
+           :ok <- destroy(context.actor, connection) do
         send_update(__MODULE__, id: part_id, heard: :removed)
 
         Toast.push(
@@ -119,25 +119,22 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
 
+  # A master on All sites through the master's actions, anyone else through the site's own.
+  defp get(%{site_id: nil} = actor, id),
+    do: Ash.get(Connection, id, action: :master_get, actor: actor)
+
+  defp get(actor, id),
+    do: MishkaAutomation.get_connection(id, actor: actor, tenant: actor.site_id)
+
+  defp destroy(%{site_id: nil} = actor, connection),
+    do: Ash.destroy(connection, action: :master_destroy, actor: actor)
+
+  defp destroy(actor, connection),
+    do: MishkaAutomation.destroy_connection(connection, actor: actor, tenant: actor.site_id)
+
   defp form_id(round), do: "connection-form-#{round}"
 
   @impl true
-  def render(%{context: %{site_id: nil}} = assigns) do
-    ~H"""
-    <div id={@id}>
-      <Components.card title={gettext("Connections")} icon="key" testid="settings-connections">
-        <Components.list_state
-          status={:empty}
-          title={gettext("Choose one site")}
-          text={
-            gettext("A connection belongs to one site. Choose the site above to see its connections.")
-          }
-        />
-      </Components.card>
-    </div>
-    """
-  end
-
   def render(assigns) do
     assigns = assign(assigns, window: @window, table: @table, form_id: form_id(assigns.round))
 
@@ -148,7 +145,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
         icon="key"
         sub={
           gettext(
-            "Named credentials for this site. A secret is sealed when it is saved and is never shown again."
+            "Named credentials, each of one site. A secret is sealed when it is saved and is never shown again."
           )
         }
         testid="settings-connections"
