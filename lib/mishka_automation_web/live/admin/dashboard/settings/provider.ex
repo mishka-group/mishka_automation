@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
+  @model_drawer "provider-model-drawer"
   @limits "provider-limits"
 
   @impl true
@@ -57,7 +58,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         tab: "overview",
         params: %{},
         round: 0,
-        limits_dirty?: false
+        limits_dirty?: false,
+        model: nil
       )
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
@@ -92,6 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       off?: provider.id in StandIns.providers_off(site_id),
       keys: keys(provider, site_id),
       jobs: StandIns.jobs(site_id),
+      models_off: StandIns.models_off(site_id),
       limits: StandIns.provider_limits(provider.id, site_id)
     )
   end
@@ -160,8 +163,54 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
 
-  def handle_event("use_model", _params, socket),
-    do: {:noreply, push_navigate(socket, to: Routes.settings_path("models"))}
+  def handle_event("use_model", %{"id" => id}, socket) do
+    case id in socket.assigns.models_off do
+      true -> {:noreply, Toast.push(socket, :warn, gettext("Turn the model on first."))}
+      false -> {:noreply, push_navigate(socket, to: Routes.settings_path("models"))}
+    end
+  end
+
+  def handle_event("model", %{"id" => id}, socket) do
+    case find_model(socket.assigns.provider, id) do
+      nil ->
+        {:noreply, socket}
+
+      model ->
+        new_socket =
+          socket
+          |> assign(:model, model)
+          |> Windows.open(@model_drawer, :drawer)
+
+        {:noreply, new_socket}
+    end
+  end
+
+  def handle_event("model_off", %{"id" => id}, socket) do
+    case find_model(socket.assigns.provider, id) do
+      nil ->
+        {:noreply, socket}
+
+      model ->
+        users = Enum.filter(socket.assigns.jobs, &(&1.model == model.id))
+
+        confirm = [
+          title: gettext("Turn %{model} off?", model: model.name),
+          body: model_off_text(users),
+          tone: (users == [] && :warn) || :danger,
+          confirm_label: gettext("Turn it off"),
+          cancel_label: gettext("Cancel")
+        ]
+
+        {:noreply, Ask.ask(socket, confirm, nil, &flip_model(&1, model, false))}
+    end
+  end
+
+  def handle_event("model_on", %{"id" => id}, socket) do
+    case find_model(socket.assigns.provider, id) do
+      nil -> {:noreply, socket}
+      model -> {:noreply, flip_model(socket, model, true)}
+    end
+  end
 
   def handle_event("add_model", _params, socket) do
     # TODO: add a model by its id through the AI plugin, after its conformance test.
@@ -191,6 +240,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp price_text(%{price_in: price_in, price_out: price_out})
+       when price_in in [nil, 0] and price_out in [nil, 0],
+       do: gettext("your own hardware")
+
+  defp price_text(model),
+    do:
+      gettext("$%{in} in · $%{out} out",
+        in: to_string(model.price_in),
+        out: to_string(model.price_out)
+      )
+
+  defp dollars(price) when price in [nil, 0], do: gettext("none")
+  defp dollars(price), do: "$" <> to_string(price)
+
+  defp jobs_of(model, jobs) do
+    case Enum.filter(jobs, &(&1.model == model.id)) do
+      [] -> gettext("none")
+      mine -> Enum.map_join(mine, ", ", & &1.name)
+    end
+  end
+
+  defp model_chips(nil, _off), do: []
+
+  defp model_chips(model, off) do
+    case model.id in off do
+      true -> [{:mute, gettext("Off")}, {:mute, model.good}]
+      false -> [{:ok, gettext("On")}, {:mute, model.good}]
+    end
+  end
+
+  # TODO: read what a model can do from the AI plugin's model facts once the plugin exists.
+  defp model_can do
+    [
+      gettext("Tool calls"),
+      gettext("Typed output"),
+      gettext("Long inputs"),
+      gettext("Thinking set by effort"),
+      gettext("Prompt cache")
+    ]
+  end
+
   defp off_text([]),
     do:
       gettext(
@@ -203,6 +293,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         "These jobs use its models: %{jobs}. Each one uses its fallback until you change it. Its key stays sealed and nothing is deleted.",
         jobs: Enum.map_join(jobs, ", ", & &1.name)
       )
+
+  defp find_model(provider, id), do: Enum.find(provider.models, &(&1.id == id))
+
+  defp model_off_text([]),
+    do: gettext("No job uses it. No step can pick it until you turn it on again.")
+
+  defp model_off_text(jobs),
+    do:
+      gettext(
+        "The job %{jobs} uses it. From the next call it uses its fallback. No step can pick it until you turn it on again.",
+        jobs: Enum.map_join(jobs, " and ", &~s("#{&1.name}"))
+      )
+
+  defp flip_model(socket, model, on?) do
+    %{provider: provider, current_user: user} = socket.assigns
+
+    case StandIns.set_model(user, user.site_id, provider.id, model.id, on?) do
+      {:ok, _off} when on? ->
+        socket
+        |> fresh()
+        |> Toast.push(:ok, gettext("%{model} can be picked again.", model: model.name))
+
+      {:ok, _off} ->
+        socket
+        |> fresh()
+        |> Toast.push(:warn, gettext("%{model} is off.", model: model.name),
+          undo: {:model_on, model.id}
+        )
+
+      {:error, _refused} ->
+        Toast.push(socket, :error, gettext("You may not change the models of this site."))
+    end
+  end
 
   defp switch(socket, on?) do
     %{provider: provider, current_user: user} = socket.assigns
@@ -229,6 +352,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   @impl true
   def handle_info({:toast_undo, :provider_on}, socket), do: {:noreply, switch(socket, true)}
+
+  def handle_info({:toast_undo, {:model_on, id}}, socket) do
+    case find_model(socket.assigns.provider, id) do
+      nil -> {:noreply, socket}
+      model -> {:noreply, flip_model(socket, model, true)}
+    end
+  end
 
   def handle_info({:form_dirty, @limits <> _round, dirty?}, socket),
     do: {:noreply, assign(socket, :limits_dirty?, dirty?)}
@@ -288,6 +418,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         connected?: provider.on? and not off?,
         mine: Enum.filter(assigns.jobs, &(&1.model in model_ids(provider))),
         key_window: @key_window,
+        model_drawer: @model_drawer,
         key_form: "provider-key-form-#{assigns.round}",
         limits_form: "#{@limits}-#{assigns.round}",
         tabs: tabs(assigns)
@@ -497,27 +628,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:tools>
         <div :if={@provider.models != []} class="overflow-x-auto">
           <div class="min-w-[680px]">
-            <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
+            <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px_46px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
               <span>{gettext("Model")}</span>
               <span>{gettext("Used for")}</span>
               <span>{gettext("Price for 1M tokens")}</span>
               <span class="text-right">{gettext("Calls today")}</span>
               <span class="text-right">{gettext("Actions")}</span>
+              <span></span>
             </div>
             <div
               :for={model <- @provider.models}
-              class="mk-row grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]"
+              class={[
+                "mk-row grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px_46px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+                (model.id in @models_off && "bg-[#faf9f6]") || "bg-white"
+              ]}
               data-testid="provider-model"
+              data-off={to_string(model.id in @models_off)}
             >
-              <span class="min-w-0">
-                <span class="block text-[13px] font-bold text-[#17161a]">{model.name}</span>
+              <button
+                type="button"
+                phx-click="model"
+                phx-value-id={model.id}
+                class="block min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
+                data-testid={"provider-model-open-" <> model.id}
+              >
+                <span class={[
+                  "block text-[13px] font-bold",
+                  (model.id in @models_off && "text-[#8a877f]") || "text-[#17161a]"
+                ]}>
+                  {model.name}
+                </span>
                 <span class={["block text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
                   {model.id} · {model.good}
                 </span>
-              </span>
+              </button>
               <span class="text-xs font-medium text-[#6f6d68]">{used_for(model, @jobs)}</span>
               <span class={["text-[11px] text-[#17161a]", Components.mono_font()]}>
-                ${model.price_in} / ${model.price_out}
+                {price_text(model)}
               </span>
               <span class={[
                 "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -528,10 +675,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               <span class="flex justify-end">
                 <Components.action_button
                   phx-click="use_model"
+                  phx-value-id={model.id}
                   class="h-[30px]! px-2.5! text-[11.5px]!"
+                  data-testid={"provider-model-use-" <> model.id}
                 >
                   {gettext("Use it for a job")}
                 </Components.action_button>
+              </span>
+              <span class="flex justify-end">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={to_string(model.id not in @models_off)}
+                  aria-label={
+                    (model.id in @models_off && gettext("Turn on %{model}", model: model.name)) ||
+                      gettext("Turn off %{model}", model: model.name)
+                  }
+                  phx-click={(model.id in @models_off && "model_on") || "model_off"}
+                  phx-value-id={model.id}
+                  class={[
+                    "relative h-[22px] w-[38px] flex-none cursor-pointer rounded-[12px] border-0 p-0 transition-colors",
+                    (model.id in @models_off && "bg-[#d6d3cb]") || "bg-[#1f9d6b]"
+                  ]}
+                  data-testid={"provider-model-switch-" <> model.id}
+                >
+                  <span class={[
+                    "absolute top-0.5 size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left]",
+                    (model.id in @models_off && "left-0.5") || "left-[18px]"
+                  ]}></span>
+                </button>
               </span>
             </div>
           </div>
@@ -663,7 +835,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             {gettext("Changes not saved")}
           </span>
         </:tools>
-        <div class="mt-4">
+        <div class="mt-4 [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={@limits_form}
@@ -672,7 +844,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             submit={:external}
             notify_dirty
             defaults={
-              %{setting: "provider:" <> @provider.id, keys: @limits.keys, values: @limits.values}
+              %{
+                setting: "provider:" <> @provider.id,
+                keys: @limits.keys,
+                values: @limits.values,
+                columns: 3
+              }
             }
           />
         </div>
@@ -727,6 +904,57 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
+
+      <Windows.drawer
+        id={@model_drawer}
+        title={(@model && @model.name) || gettext("A model")}
+        sub={@model && @model.id <> " · " <> @provider.name}
+        icon="spark"
+        tone={(@model && @model.id in @models_off && :mute) || :info}
+        chips={model_chips(@model, @models_off)}
+        ui={UIAdapter}
+      >
+        <div :if={@model} class="flex flex-col gap-[18px]" data-testid="provider-model-drawer">
+          <Components.drawer_section title={gettext("What it can do")}>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                :for={can <- model_can()}
+                class="rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
+              >
+                {can}
+              </span>
+            </div>
+          </Components.drawer_section>
+          <Components.drawer_section title={gettext("On this site")}>
+            <Components.drawer_rows rows={[
+              {gettext("Does the job"), jobs_of(@model, @jobs)},
+              {gettext("Calls today"), Frame.number(@model.calls)},
+              {gettext("Price for 1M tokens in"), dollars(@model.price_in)},
+              {gettext("Price for 1M tokens out"), dollars(@model.price_out)},
+              {gettext("Conformance test"), gettext("Passed on 11 Nov")}
+            ]} />
+          </Components.drawer_section>
+          <Components.drawer_note>
+            {gettext(
+              "The prices here are sample data. They come from the provider plugin and can be corrected."
+            )}
+          </Components.drawer_note>
+        </div>
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button phx-click={Windows.ask_close(@model_drawer)}>
+            {gettext("Close")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@model}
+            variant={:primary}
+            phx-click="use_model"
+            phx-value-id={@model.id}
+          >
+            {gettext("Use it for a job")}
+          </Components.action_button>
+        </:footer>
+      </Windows.drawer>
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

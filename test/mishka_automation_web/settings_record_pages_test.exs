@@ -135,6 +135,53 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=provider-stats]")
     end
 
+    test "its limits are drawn with their notes and saved; one out of range is refused", ctx do
+      {:ok, view, _html} =
+        live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("anthropic", "limits"))
+
+      assert has_element?(view, "[data-testid=provider-limits]", "0 means no cap of its own.")
+
+      html =
+        view
+        |> form("#provider-limits-0-form")
+        |> render_submit(%{"form" => %{"values" => %{"retries" => "9"}}})
+
+      assert html =~ "a whole number between 0 and 5."
+      assert StandIns.provider_limits("anthropic", ctx.site.id).values["retries"] == 2
+
+      view
+      |> form("#provider-limits-0-form")
+      |> render_submit(%{"form" => %{"values" => %{"retries" => "4", "rpm" => "300"}}})
+
+      assert settled(view) =~ "The limits of Anthropic are saved."
+      saved = StandIns.provider_limits("anthropic", ctx.site.id).values
+      assert {saved["retries"], saved["rpm"]} == {4, 300}
+    end
+
+    test "a model opens its drawer, is switched off after asking, and Undo turns it on", ctx do
+      path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+      [model | _rest] = Sample.provider("anthropic").models
+
+      view |> element("[data-testid=provider-model-open-#{model.id}]") |> render_click()
+      assert has_element?(view, "[data-testid=provider-model-drawer]", "Price for 1M tokens in")
+
+      view |> element("[data-testid=provider-model-switch-#{model.id}]") |> render_click()
+      assert settled(view) =~ "Turn #{model.name} off?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert model.id in StandIns.models_off(ctx.site.id)
+      assert has_element?(view, "[data-testid=provider-model][data-off=true]")
+
+      view |> element("[data-testid=provider-model-use-#{model.id}]") |> render_click()
+      assert settled(view) =~ "Turn the model on first."
+
+      send(view.pid, {:toast_undo, {:model_on, model.id}})
+      settled(view)
+      refute model.id in StandIns.models_off(ctx.site.id)
+    end
+
     test "Turn it off asks first, then only this site has it off", ctx do
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("openai"))
 
@@ -166,6 +213,38 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path("nope"))
       refute has_element?(view, "[data-testid=plugin-stats]")
+    end
+
+    test "its settings are shown with their units and saved in their window, in range only",
+         ctx do
+      path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_ai", "settings")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+
+      assert has_element?(view, "[data-testid=plugin-setting]", "8,000 tokens")
+      view |> element("[data-testid=plugin-settings-edit]") |> render_click()
+
+      html =
+        view
+        |> form("#plugin-settings-form-1-form")
+        |> render_submit(%{"form" => %{"values" => %{"out" => "10", "keep" => "400"}}})
+
+      assert html =~ "a whole number between 256 and 64000."
+
+      view
+      |> form("#plugin-settings-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "values" => %{"cache" => "false", "think" => "off", "out" => "4000", "keep" => "90"}
+        }
+      })
+
+      settled(view)
+      plugin = Sample.plugin("mishka_automation_ai")
+
+      assert StandIns.plugin_settings(plugin, ctx.site.id) ==
+               %{"cache" => false, "think" => "off", "out" => 4000, "keep" => 90}
+
+      assert has_element?(view, "[data-testid=plugin-setting]", "4,000 tokens")
     end
 
     test "the engine cannot be turned off", ctx do
