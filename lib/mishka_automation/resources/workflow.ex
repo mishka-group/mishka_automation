@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Workflow do
       # Track E
       MishkaAutomation.Resources.Fragments.WorkflowTriggers,
       # Track F
-      MishkaAutomation.Resources.Fragments.WorkflowTemplate
+      MishkaAutomation.Resources.Fragments.WorkflowTemplate,
+      MishkaAutomation.Resources.Fragments.WorkflowTrust
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -487,7 +488,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     update :lower_level do
-      description "Lowers its autonomy level, never raising it, and keeps why."
+      description "Lowers its autonomy level at once, never raising it, and keeps why."
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 4]
@@ -496,7 +497,7 @@ defmodule MishkaAutomation.Workflow do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
+        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id), kind: :dropped],
         where: [changing(:level)]
     end
 
@@ -512,7 +513,7 @@ defmodule MishkaAutomation.Workflow do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id)],
+        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id), kind: :dropped],
         where: [changing(:level)]
     end
 
@@ -553,6 +554,10 @@ defmodule MishkaAutomation.Workflow do
   end
 
   policies do
+    bypass [action([:engine_read, :drop_level]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
     policy always() do
       authorize_if {AccessPermissions, permissions: @areas}
     end

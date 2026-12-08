@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Wait do
   @moduledoc """
   What a `MishkaAutomation.Run`, or one of its branches (`branch_id`), waits for, between two
-  pieces (ADR 0004): a timer (`until`), a
+  pieces (ADR 0004), or a request to raise a workflow's level (`purpose: :level`, no run,
+  `MishkaAutomation.Resources.Fragments.WaitLevel`): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
@@ -36,7 +37,8 @@ defmodule MishkaAutomation.Wait do
       # Track D
       MishkaAutomation.Resources.Fragments.WaitCard,
       # Track A
-      MishkaAutomation.Resources.Fragments.WaitCards
+      MishkaAutomation.Resources.Fragments.WaitCards,
+      MishkaAutomation.Resources.Fragments.WaitLevel
     ]
 
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -49,6 +51,7 @@ defmodule MishkaAutomation.Wait do
     references do
       reference :site, on_delete: :delete
       reference :run, on_delete: :delete
+      reference :workflow, on_delete: :delete
       reference :branch, on_delete: :delete
       reference :answered_by, on_delete: :nilify
       # Track D
@@ -118,6 +121,15 @@ defmodule MishkaAutomation.Wait do
       accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision, :key]
     end
 
+    create :open_level do
+      description "Opens a level card: a request to raise a workflow one level (`Workflow :ask_level`), with no run."
+      accept [:workflow_id, :decision, :title, :asked, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :level)
+      change set_attribute(:step_id, "level")
+      change set_attribute(:card_class, "level")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -132,7 +144,9 @@ defmodule MishkaAutomation.Wait do
       change relate_actor(:answered_by, allow_nil?: true)
       emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
+      change MishkaAutomation.Resources.Changes.LevelAnswered
     end
 
     update :master_answer do
@@ -151,7 +165,9 @@ defmodule MishkaAutomation.Wait do
       change relate_actor(:answered_by, allow_nil?: true)
       emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
+      change MishkaAutomation.Resources.Changes.LevelAnswered
     end
 
     update :close do
@@ -213,7 +229,7 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open, :expire, :close, :remind]) do
+    policy action([:engine_read, :open_of_gate, :open, :open_level, :expire, :close, :remind]) do
       forbid_if always()
     end
 
@@ -259,8 +275,9 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry]
-      description "`retry`: the backoff before a failed step's next attempt."
+      constraints one_of: [:step, :retry, :level]
+
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run."
     end
 
     attribute :key, :string do
@@ -285,7 +302,13 @@ defmodule MishkaAutomation.Wait do
       public? true
     end
 
-    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :run, MishkaAutomation.Run, public?: true
+
+    belongs_to :workflow, MishkaAutomation.Workflow do
+      public? true
+      description "The workflow a level card asks to raise; nil on a run's wait."
+    end
+
     belongs_to :branch, MishkaAutomation.Branch, public?: true
 
     belongs_to :answered_by, MishkaCmsCore.Accounts.User do

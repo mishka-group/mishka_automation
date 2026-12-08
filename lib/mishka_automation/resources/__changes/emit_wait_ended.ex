@@ -29,8 +29,10 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
     Ash.Changeset.after_action(changeset, fn changeset, wait -> emit(changeset, wait) end)
   end
 
-  # A wait `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes
-  # nothing.
+  # A level card has no run to wake (`MishkaAutomation.Resources.Changes.LevelAnswered`); a wait
+  # `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes nothing.
+  defp emit(_changeset, %{purpose: :level} = wait), do: {:ok, wait}
+
   defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired] do
     {signal, fields} = ended(wait)
 

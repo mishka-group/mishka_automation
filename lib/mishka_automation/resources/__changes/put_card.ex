@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   The end time is the step's own when it set one; else the workflow's `limits.card_hours`, else
   the site's `automation.cards.ends_after` (`MishkaAutomation.Decisions.Settings`), never later
-  than the limit the engine already put on the wait. A timer is left as it is. When the run or its
+  than the limit the engine already put on the wait. A timer is left as it is, and so is a level
+  card, whose request makes its own card (`MishkaAutomation.Resources.Changes.AskLevel`). When the run or its
   definition cannot be read, the card keeps the step's words and is an Outside action, so a
   decision never fails to open.
   """
@@ -23,8 +24,10 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   @impl true
   def change(changeset, _opts, _context) do
-    case Ash.Changeset.get_attribute(changeset, :kind) do
-      :decision -> Ash.Changeset.before_action(changeset, &put/1)
+    case {Ash.Changeset.get_attribute(changeset, :kind),
+          Ash.Changeset.get_attribute(changeset, :purpose)} do
+      {:decision, :level} -> changeset
+      {:decision, _step} -> Ash.Changeset.before_action(changeset, &put/1)
       _timer -> changeset
     end
   end

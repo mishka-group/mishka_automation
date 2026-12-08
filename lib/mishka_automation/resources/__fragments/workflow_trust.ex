@@ -1,0 +1,269 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
+  @moduledoc """
+  A workflow's level as something earned (#37, #56): asking to go up, raising, and the drop when a
+  raise ends, with the evidence each one reads.
+
+  ## Evidence
+
+  `evidence` reads, in one grouped query, what the gate measures since the workflow's last level
+  change (its newest ledger entry that is not a refusal, `MishkaAutomation.LevelChange`): `runs`
+  at this level (sandbox runs never count), `clean` (the succeeded runs newer than its newest
+  failed or cancelled one: the runs in a row that finished well), `days`, `people` and `sources`
+  (the kinds of start) they came from, `failed_week` and `failed_steps_week` (failed runs and
+  failed step records of the last 7 days), and its cards of the last 30 days: `approved`,
+  `changes`, `rejected`, and `streak`, the approvals in a row since the last card sent back or
+  rejected. `MishkaAutomation.Workflow.Trust` turns them into the rule and the gate.
+
+  ## Asking, raising, dropping
+
+    * `:ask_level` (`:master_ask_level`): a publisher of its project asks one person who may
+      raise it (`to_id`) to raise it one level, saying why. It opens a level card on Decisions
+      (`MishkaAutomation.Wait :open_level`, `MishkaAutomation.Resources.Changes.AskLevel`), only
+      while the rule holds (`MishkaAutomation.Workflow.Trust.may_ask/1`) and no request of it is
+      open.
+    * `:raise_level` (`:master_raise_level`): a master or a person holding all of Automation
+      (the site's owner) raises it one level until a day at most three months ahead
+      (`MishkaAutomation.Resources.Changes.RaiseLevel`). Approving a level card does it, as the
+      person who approved.
+    * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every
+      ten minutes (the `:level_ended` trigger), by itself. Only AshOban runs it and its read
+      (the bypass sits first among the resource's own policies, so no other policy hides a row).
+
+  Each one that changes the level emits `:level_changed` (`MishkaAutomation.Engine.Signals`), so
+  the ledger keeps it with who, why and the evidence.
+  """
+
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [AshOban],
+    authorizers: [Ash.Policy.Authorizer]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  oban do
+    triggers do
+      trigger :level_ended do
+        action :drop_level
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(not is_nil(level_until) and level_until <= now() and level > 1)
+        queue(:automation)
+        scheduler_cron("*/10 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.LevelEnded)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.LevelEnded)
+      end
+    end
+  end
+
+  actions do
+    read :engine_read do
+      description "The `:level_ended` trigger's read: every site's workflows when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    update :ask_level do
+      description "Asks a person who may raise it to raise it one level, with why: a card on Decisions."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :to_id, :uuid, allow_nil?: false
+
+      argument :reason, :string,
+        allow_nil?: false,
+        constraints: [min_length: 1, max_length: 500]
+
+      change Changes.AskLevel
+    end
+
+    update :master_ask_level do
+      description "Asks a person who may raise it to raise it one level, with why, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      argument :to_id, :uuid, allow_nil?: false
+
+      argument :reason, :string,
+        allow_nil?: false,
+        constraints: [min_length: 1, max_length: 500]
+
+      change Changes.AskLevel
+    end
+
+    update :raise_level do
+      description "Raises its level one step until a day, with why and the evidence on record."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :level, :integer, allow_nil?: false, constraints: [min: 2, max: 4]
+      argument :until, :utc_datetime_usec, allow_nil?: false
+      argument :reason, :string, constraints: [max_length: 500]
+      argument :evidence, :map, default: %{}
+      change Changes.RaiseLevel
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [
+          from: previous(:level),
+          reason: arg(:reason),
+          by_id: actor(:id),
+          kind: :raised,
+          evidence: arg(:evidence),
+          until: arg(:until)
+        ],
+        where: [changing(:level)]
+    end
+
+    update :master_raise_level do
+      description "Raises its level one step until a day, with why and the evidence on record, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      argument :level, :integer, allow_nil?: false, constraints: [min: 2, max: 4]
+      argument :until, :utc_datetime_usec, allow_nil?: false
+      argument :reason, :string, constraints: [max_length: 500]
+      argument :evidence, :map, default: %{}
+      change Changes.RaiseLevel
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [
+          from: previous(:level),
+          reason: arg(:reason),
+          by_id: actor(:id),
+          kind: :raised,
+          evidence: arg(:evidence),
+          until: arg(:until)
+        ],
+        where: [changing(:level)]
+    end
+
+    update :drop_level do
+      description "Its raise ended: it drops one level by itself."
+      require_atomic? false
+      change Changes.DropLevel
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id, reason: :level_reason],
+        values: [from: previous(:level), kind: :dropped],
+        where: [changing(:level)]
+    end
+  end
+
+  policies do
+    policy action([:engine_read, :drop_level]) do
+      forbid_if always()
+    end
+
+    policy action([:ask_level, :master_ask_level]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :publisher}
+    end
+
+    policy action([:raise_level, :master_raise_level]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+    end
+  end
+
+  attributes do
+    attribute :level_until, :utc_datetime_usec do
+      public? true
+      description "When its raise ends and it drops one level; nil when no raise is running."
+    end
+  end
+
+  relationships do
+    has_many :level_requests, MishkaAutomation.Wait do
+      public? true
+      filter expr(purpose == :level)
+      sort inserted_at: :desc
+      description "Its requests to go up, each a level card of Decisions."
+    end
+  end
+
+  aggregates do
+    first :open_request_id, :level_requests, :id do
+      public? true
+      filter expr(state == :open)
+      multitenancy :bypass
+      authorize? false
+      description "Its open request to go up, nil when none is open."
+    end
+  end
+
+  calculations do
+    calculate :evidence,
+              :map,
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_build_object(
+                     'runs', count(r.id),
+                     'clean', count(r.id) FILTER (WHERE r.state = 'succeeded' AND r.inserted_at > l.bad_at),
+                     'days', count(DISTINCT r.inserted_at::date),
+                     'people', count(DISTINCT r.started_by_id),
+                     'sources', count(DISTINCT r.started_by_kind),
+                     'failed_week', (SELECT count(*) FROM mishka_automation_runs AS f
+                                     WHERE f.workflow_id = ? AND NOT f.sandbox AND f.state = 'failed'
+                                       AND f.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '7 days'),
+                     'failed_steps_week', (SELECT count(*) FROM mishka_automation_step_runs AS sr
+                                           JOIN mishka_automation_runs AS sx ON sx.id = sr.run_id
+                                           WHERE sx.workflow_id = ? AND NOT sx.sandbox AND sr.state = 'failed'
+                                             AND sr.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '7 days'),
+                     'approved', max(c.approved), 'changes', max(c.changes),
+                     'rejected', max(c.rejected), 'streak', max(c.streak))
+                   FROM (SELECT s.since,
+                                COALESCE((SELECT max(b.inserted_at) FROM mishka_automation_runs AS b
+                                          WHERE b.workflow_id = ? AND NOT b.sandbox
+                                            AND b.state IN ('failed', 'cancelled') AND b.inserted_at >= s.since),
+                                         '-infinity'::timestamp) AS bad_at
+                         FROM (SELECT COALESCE((SELECT max(lc.inserted_at) FROM mishka_automation_level_changes AS lc
+                                                WHERE lc.workflow_id = ? AND lc.kind <> 'refused'),
+                                               '-infinity'::timestamp) AS since) AS s) AS l
+                   CROSS JOIN (SELECT
+                       count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS approved,
+                       count(*) FILTER (WHERE w.answer_kind = 'changes' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS changes,
+                       count(*) FILTER (WHERE w.answer_kind = 'rejected' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS rejected,
+                       count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at > COALESCE(
+                         (SELECT max(w2.answered_at) FROM mishka_automation_waits AS w2
+                          JOIN mishka_automation_runs AS r2 ON r2.id = w2.run_id
+                          WHERE r2.workflow_id = ? AND w2.kind = 'decision' AND w2.answer_kind IN ('changes', 'rejected')),
+                         '-infinity'::timestamp)) AS streak
+                     FROM mishka_automation_waits AS w
+                     JOIN mishka_automation_runs AS rw ON rw.id = w.run_id
+                     WHERE rw.workflow_id = ? AND w.kind = 'decision' AND w.state = 'answered') AS c
+                   LEFT JOIN mishka_automation_runs AS r
+                     ON r.workflow_id = ? AND NOT r.sandbox AND r.inserted_at >= l.since
+                        AND r.state IN ('succeeded', 'failed', 'cancelled'))
+                  """,
+                  id,
+                  id,
+                  id,
+                  id,
+                  id,
+                  id,
+                  id
+                )
+              ) do
+      public? true
+
+      description "What the gate measures since its last level change, in one grouped read (see the moduledoc)."
+    end
+  end
+end

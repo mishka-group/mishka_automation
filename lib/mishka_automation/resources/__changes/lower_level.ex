@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Resources.Changes.LowerLevel do
   @moduledoc """
   Lowers a workflow's autonomy level to `:level`, never raising it: a workflow already at or under
-  that level stays as it is. The draft's own level follows, so the next publish keeps it. Raising
-  a level needs its evidence and is answered on Trust and budgets (#37), never here.
+  that level stays as it is. The draft's own level follows, so the next publish keeps it, and a
+  raise that was running ends (`level_until`). Raising a level needs its evidence
+  (`MishkaAutomation.Resources.Changes.RaiseLevel`), never here.
   """
 
   use Ash.Resource.Change
@@ -23,7 +24,8 @@ defmodule MishkaAutomation.Resources.Changes.LowerLevel do
     |> Draft.put(draft)
     |> Changeset.force_change_attributes(%{
       level: level,
-      level_reason: Changeset.get_argument(changeset, :reason)
+      level_reason: Changeset.get_argument(changeset, :reason),
+      level_until: nil
     })
   end
 end

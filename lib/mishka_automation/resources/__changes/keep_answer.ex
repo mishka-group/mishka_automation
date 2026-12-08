@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
       reason_kind: reason(kind, answer),
       answered_where: :admin,
       waited_seconds: max(waited, 0),
-      then_text: then_text(kind, answer)
+      then_text: then_text(changeset.data, kind, answer)
     })
   end
 
@@ -47,6 +47,14 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   defp reason(:rejected, answer), do: Map.get(@reasons, answer["reason_kind"], :other)
   defp reason(_kind, _answer), do: nil
+
+  defp then_text(%{purpose: :level, decision: decision}, :approved, _answer),
+    do: gettext("Raised to level %{n}", n: (decision || %{})["to"])
+
+  defp then_text(%{purpose: :level}, :rejected, _answer),
+    do: gettext("Refused. The level stays and the reason is in the ledger")
+
+  defp then_text(_wait, kind, answer), do: then_text(kind, answer)
 
   defp then_text(:approved, _answer), do: gettext("The run went on")
 

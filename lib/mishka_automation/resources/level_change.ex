@@ -4,13 +4,20 @@
 
 defmodule MishkaAutomation.LevelChange do
   @moduledoc """
-  One entry of a workflow's level history (#56, the Trust tab): the level it was made at, or a
-  change of its level, with why and who. A row is written only as the listener of
-  `:level_changed` (`MishkaAutomation.Engine.Signals`), inline in the workflow's own action, so a level
-  that changes always leaves its row and a row is never written alone: `:record` passes only as
-  that listener, and no person may call it.
+  One entry of the ledger of levels (#37) and of a workflow's level history (#56, the Trust tab):
+  the level it was made at (`created`), a raise a person approved (`raised`), a drop by a person
+  or by itself (`dropped`, with no `by` when nobody did it), or a request to go up that was
+  refused (`refused`: `from` is the level it stays at, `level` the one it asked for). Each keeps
+  why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`).
 
-  It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
+  A row is written only as the listener of `:level_changed` (`MishkaAutomation.Engine.Signals`),
+  inline in the action that changed the level or answered the request, so a level that changes
+  always leaves its row and a row is never written alone: `:record` passes only as that listener,
+  and no person may call it. The ledger is append only: there is no update or destroy action.
+
+  `:ledger` reads one site's entries, `:master_ledger` every site's (a master on All sites), the
+  newest first, kept by `kind` and found by the words of `q` (the workflow's name, the reason,
+  who). It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
   """
 
   use Ash.Resource,
@@ -32,6 +39,7 @@ defmodule MishkaAutomation.LevelChange do
 
     custom_indexes do
       index [:workflow_id, :inserted_at]
+      index [:site_id, :inserted_at]
     end
   end
 
@@ -45,9 +53,27 @@ defmodule MishkaAutomation.LevelChange do
       prepare build(sort: [inserted_at: :desc, id: :desc])
     end
 
+    read :ledger do
+      description "One site's ledger, the newest first, kept by kind and found by words."
+      argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
+      argument :q, :string, constraints: [max_length: 120]
+      prepare MishkaAutomation.Resources.Preparations.LedgerSearch
+      pagination keyset?: true, offset?: true, required?: false, default_limit: 8
+    end
+
+    read :master_ledger do
+      description "Every site's ledger, the newest first, kept by kind and found by words: a master on All sites."
+      multitenancy :bypass
+      argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
+      argument :q, :string, constraints: [max_length: 120]
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.LedgerSearch
+      pagination keyset?: true, offset?: true, required?: false, default_limit: 8
+    end
+
     create :record do
-      description "Keeps one change of a workflow's level; only `:level_changed` writes it."
-      accept [:workflow_id, :level, :from, :reason, :by_id]
+      description "Keeps one entry of the ledger; only `:level_changed` writes it."
+      accept [:workflow_id, :level, :from, :reason, :by_id, :kind, :evidence, :until]
     end
   end
 
@@ -86,6 +112,24 @@ defmodule MishkaAutomation.LevelChange do
     attribute :reason, :string do
       public? true
       constraints max_length: 500
+    end
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      default :created
+      constraints one_of: [:created, :raised, :dropped, :refused]
+    end
+
+    attribute :evidence, :map do
+      public? true
+
+      description "The evidence on record at that moment (`MishkaAutomation.Workflow.Trust.snapshot/2`)."
+    end
+
+    attribute :until, :utc_datetime_usec do
+      public? true
+      description "When a raise ends; nil for every other entry."
     end
 
     create_timestamp :inserted_at, public?: true

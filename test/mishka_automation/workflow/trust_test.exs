@@ -1,0 +1,463 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Workflow.TrustTest do
+  @moduledoc """
+  A workflow's level is earned (#37, #56): the evidence is read from its runs since its last level
+  change, a publisher asks a person who may raise it (a level card on Decisions), the gate's lines
+  a person records are put on record, and the card's answer raises it (with the evidence kept in
+  the ledger) or refuses it. Only a master or the site's owner raises; a raise ends and drops back
+  by itself; a saved draft never moves the level; one site never touches another's.
+  """
+  use MishkaAutomation.Test.Case, async: true
+
+  require Ash.Query
+
+  alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
+  alias MishkaAutomation.Workflow.Trust
+
+  @reader ["admin:dashboard:automation:workflow"]
+  @lines ~w(scope failures silent undo)
+
+  setup do
+    %{site: site, admin: admin, project: project, workflow: workflow} = live_workflow()
+    publisher = create_user_with_permissions!(@reader, site_id: site.id)
+
+    {:ok, _member} =
+      MishkaAutomation.add_member(
+        %{project_id: project.id, user_id: publisher.id, role: :publisher},
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{
+      site: site,
+      admin: admin,
+      project: project,
+      workflow: workflow,
+      publisher: publisher,
+      viewer: create_user_with_permissions!(@reader, site_id: site.id),
+      master: create_user_with_permissions!(["admin:dashboard:*"])
+    }
+  end
+
+  # Runs of `workflow` from now on, oldest first, each a microsecond after the one before, ended as
+  # `line` says (`?g` succeeded, `?r` failed, `?x` cancelled, `?s` a sandbox run that succeeded).
+  defp ran!(workflow, line) do
+    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+    letters = String.to_charlist(line)
+    first = next_number(repo, workflow)
+
+    letters
+    |> Enum.with_index()
+    |> Enum.each(fn {letter, index} ->
+      {state, sandbox} = run_state(letter)
+
+      repo.query!(
+        """
+        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $6),
+                (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $6))
+        """,
+        [
+          Ecto.UUID.dump!(workflow.site_id),
+          Ecto.UUID.dump!(workflow.id),
+          state,
+          sandbox,
+          first + index,
+          index / 1_000_000
+        ]
+      )
+    end)
+
+    workflow
+  end
+
+  defp next_number(repo, workflow) do
+    %{rows: [[number]]} =
+      repo.query!(
+        "SELECT COALESCE(max(number), 0) + 1 FROM mishka_automation_runs WHERE workflow_id = $1",
+        [Ecto.UUID.dump!(workflow.id)]
+      )
+
+    number
+  end
+
+  defp run_state(?g), do: {"succeeded", false}
+  defp run_state(?r), do: {"failed", false}
+  defp run_state(?x), do: {"cancelled", false}
+  defp run_state(?s), do: {"succeeded", true}
+
+  defp loaded(workflow, ctx),
+    do:
+      Ash.load!(workflow, [:evidence, :shown_state, :open_request_id],
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+  # A workflow whose record holds the rule (`Trust.rule/0`, a few runs in tests): its runs at its
+  # level, every one finished well.
+  defp earned(ctx) do
+    ran!(ctx.workflow, String.duplicate("g", Trust.rule().runs))
+  end
+
+  defp ask!(ctx, asker \\ nil) do
+    asker = asker || ctx.publisher
+
+    {:ok, _workflow} =
+      Scope.update(
+        fresh(ctx),
+        :ask_level,
+        %{to_id: ctx.admin.id, reason: "Weeks without a wrong action."},
+        asker
+      )
+
+    request(ctx)
+  end
+
+  defp request(ctx) do
+    Wait
+    |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and purpose == :level)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> List.first()
+  end
+
+  defp fresh(ctx), do: Ash.get!(Workflow, ctx.workflow.id, tenant: ctx.site.id, authorize?: false)
+
+  defp record_all!(card, person) do
+    card =
+      Enum.reduce(@lines, card, fn line, card ->
+        {:ok, put} =
+          Scope.update(card, :put_evidence, %{line: line, text: "Seen on run #12."}, person)
+
+        put
+      end)
+
+    until = DateTime.add(DateTime.utc_now(), 30, :day)
+    {:ok, put} = Scope.update(card, :put_evidence, %{line: "expiry", until: until}, person)
+    put
+  end
+
+  defp ledger(ctx) do
+    LevelChange
+    |> Ash.Query.filter(workflow_id == ^ctx.workflow.id)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  describe "evidence" do
+    test "counts the runs at this level, the clean ones in a row and the failed ones of the week",
+         ctx do
+      ran!(ctx.workflow, "ggrgggsgg")
+
+      numbers = Trust.numbers(loaded(ctx.workflow, ctx).evidence)
+
+      assert numbers.runs == 8
+      assert numbers.clean == 5
+      assert numbers.failed_week == 1
+      assert numbers.failed_steps_week == 0
+    end
+
+    test "starts again after a level change", ctx do
+      ran!(ctx.workflow, "gggg")
+
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Asks first"}, ctx.admin)
+
+      ran!(ctx.workflow, "gx")
+      numbers = Trust.numbers(loaded(fresh(ctx), ctx).evidence)
+
+      assert numbers.runs == 2
+      assert numbers.clean == 0
+    end
+
+    test "reads the evidence of a page of workflows in one query", ctx do
+      earned(ctx)
+
+      {_workflows, tables} =
+        queries(fn ->
+          Workflow
+          |> Ash.Query.load(:evidence)
+          |> Ash.read!(actor: ctx.admin, tenant: ctx.site.id)
+        end)
+
+      assert Enum.count(tables, &(&1 == "mishka_automation_workflows")) == 1
+    end
+  end
+
+  describe "asking to go up" do
+    test "is refused until the rule holds", ctx do
+      ran!(ctx.workflow, String.duplicate("g", Trust.rule().runs - 1))
+
+      assert {:error, error} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Please"},
+                 ctx.publisher
+               )
+
+      assert Exception.message(error) =~ "#{Trust.rule().runs} runs at this level"
+      refute request(ctx)
+    end
+
+    test "opens a level card for the person asked, once", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+
+      assert card.purpose == :level and card.state == :open and is_nil(card.run_id)
+      assert card.card_class == "level"
+      assert card.asked == ["user:" <> ctx.admin.id]
+      assert card.decision["from"] == 2 and card.decision["to"] == 3
+
+      {:ok, waiting} = MishkaAutomation.deck_waiting(actor: ctx.admin, tenant: ctx.site.id)
+      assert Enum.any?(waiting, &(&1.id == card.id))
+
+      assert {:error, error} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Again"},
+                 ctx.publisher
+               )
+
+      assert Exception.message(error) =~ "asked already"
+    end
+
+    test "asks only a person who may raise, and only a publisher asks", ctx do
+      earned(ctx)
+
+      assert {:error, error} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.viewer.id, reason: "Please"},
+                 ctx.publisher
+               )
+
+      assert Exception.message(error) =~ "may raise levels"
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Please"},
+                 ctx.viewer
+               )
+    end
+
+    test "a master asks on any site, with no tenant", ctx do
+      earned(ctx)
+
+      assert {:ok, _workflow} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Please"},
+                 ctx.master
+               )
+
+      assert %{site_id: site_id} = request(ctx)
+      assert site_id == ctx.site.id
+    end
+
+    test "another site's owner cannot ask or raise here", ctx do
+      earned(ctx)
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      assert {:error, _refused} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Please"},
+                 stranger
+               )
+
+      assert {:error, _refused} =
+               Scope.update(
+                 fresh(ctx),
+                 :raise_level,
+                 %{level: 3, until: DateTime.add(DateTime.utc_now(), 5, :day)},
+                 stranger
+               )
+
+      assert fresh(ctx).level == 2
+    end
+  end
+
+  describe "the gate and its answer" do
+    test "a promotion without evidence is refused and names what is missing", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+
+      assert {:error, error} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert Exception.message(error) =~ "A promotion without evidence is refused"
+      assert Exception.message(error) =~ "A tested undo"
+      assert fresh(ctx).level == 2
+      assert request(ctx).state == :open
+    end
+
+    test "with every line on record, approving raises it and the ledger keeps the evidence",
+         ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      assert Trust.missing(loaded(fresh(ctx), ctx).evidence, card.decision["evidence"]) == []
+
+      assert {:ok, answered} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert answered.state == :answered and answered.answer_kind == :approved
+
+      raised = fresh(ctx)
+      assert raised.level == 3
+      assert %DateTime{} = raised.level_until
+
+      assert [%{kind: :raised, from: 2, level: 3} = entry | _rest] = ledger(ctx)
+      assert entry.by_id == ctx.admin.id
+      assert entry.evidence["clean"] == Trust.rule().runs
+      assert entry.evidence["on_record"] == 8
+      assert entry.until
+    end
+
+    test "a publisher puts lines on record but may not approve the raise", ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      assert {:error, _not_theirs} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.publisher)
+
+      {:ok, waiting} =
+        MishkaAutomation.deck_waiting(actor: ctx.publisher, tenant: ctx.site.id)
+
+      refute Enum.any?(waiting, &(&1.id == card.id))
+      assert fresh(ctx).level == 2
+    end
+
+    test "a measured line cannot be put on record by hand, nor an expiry past three months",
+         ctx do
+      earned(ctx)
+      card = ask!(ctx)
+
+      assert {:error, error} =
+               Scope.update(card, :put_evidence, %{line: "runs", text: "Trust me"}, ctx.admin)
+
+      assert Exception.message(error) =~ "measured"
+
+      far = DateTime.add(DateTime.utc_now(), 120, :day)
+
+      assert {:error, error} =
+               Scope.update(card, :put_evidence, %{line: "expiry", until: far}, ctx.admin)
+
+      assert Exception.message(error) =~ "Three months"
+
+      {:ok, put} =
+        Scope.update(card, :put_evidence, %{line: "scope", text: "Own records"}, ctx.admin)
+
+      {:ok, off} = Scope.update(put, :put_evidence, %{line: "scope", off: true}, ctx.admin)
+      refute Map.has_key?(off.decision["evidence"], "scope")
+    end
+
+    test "refusing keeps the reason in the ledger and the level stays", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+      answer = %{"answer" => "rejected", "note" => "No tested undo", "reason_kind" => "other"}
+
+      assert {:ok, _refused} = Scope.update(card, :answer, %{answer: answer}, ctx.admin)
+
+      assert fresh(ctx).level == 2
+
+      assert [%{kind: :refused, from: 2, level: 3, reason: "No tested undo"} | _rest] =
+               ledger(ctx)
+    end
+  end
+
+  describe "raising, lowering and dropping" do
+    test "raising needs the site's owner or a master, one step, until a day ahead", ctx do
+      earned(ctx)
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.publisher)
+
+      assert {:error, error} =
+               Scope.update(fresh(ctx), :raise_level, %{level: 4, until: until}, ctx.admin)
+
+      assert Exception.message(error) =~ "one step at a time"
+
+      assert {:ok, %{level: 3}} =
+               Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.master)
+    end
+
+    test "a raise that ended drops one level by itself", ctx do
+      until = DateTime.add(DateTime.utc_now(), 1, :day)
+
+      {:ok, _raised} =
+        Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.admin)
+
+      repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+
+      repo.query!(
+        "UPDATE mishka_automation_workflows SET level_until = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE id = $1",
+        [Ecto.UUID.dump!(ctx.workflow.id)]
+      )
+
+      AshOban.Test.schedule_and_run_triggers({Workflow, :level_ended}, with_recursion: true)
+
+      dropped = fresh(ctx)
+      assert dropped.level == 2 and is_nil(dropped.level_until)
+      assert [%{kind: :dropped, from: 3, level: 2, by_id: nil} = entry | _rest] = ledger(ctx)
+      assert entry.reason =~ "By itself"
+    end
+
+    test "a saved draft never moves the level", ctx do
+      workflow = fresh(ctx)
+      draft = put_in(workflow.draft, [Access.key("limits", %{}), "level"], 4)
+
+      {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: draft}, ctx.admin)
+
+      assert saved.level == 2
+      assert saved.draft["limits"]["level"] == 2
+    end
+  end
+
+  describe "the ledger" do
+    test "keeps each kind, finds by words, and a site reads only its own", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+      answer = %{"answer" => "rejected", "note" => "Not yet", "reason_kind" => "other"}
+      {:ok, _refused} = Scope.update(card, :answer, %{answer: answer}, ctx.admin)
+
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Quiet"}, ctx.admin)
+
+      read = fn args, opts -> MishkaAutomation.level_ledger!(args, opts) end
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      assert [%{kind: :refused}] = read.(%{kind: :refused}, opts)
+      assert [%{kind: :dropped}] = read.(%{kind: :dropped}, opts)
+      assert [%{reason: "Not yet"}] = read.(%{q: "not yet"}, opts)
+
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      assert [] = read.(%{}, actor: stranger, tenant: other.id)
+
+      all =
+        LevelChange
+        |> Ash.Query.for_read(:master_ledger, %{}, actor: ctx.master)
+        |> Ash.read!(actor: ctx.master)
+
+      assert Enum.any?(all, &(&1.workflow_id == ctx.workflow.id))
+    end
+  end
+end

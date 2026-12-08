@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
   The rule of `MishkaAutomation.Resources.Validations.MayAnswer` as a read filter, so the deck of
   the Decisions page (#30) lists only the cards the person may answer, in the database: a card
   whose `asked` names them (`user:<id>`), a role they hold at least in the run's project
-  (`role:<role>`), or a permission they hold (`permission:<name>`). A master and a person holding
-  all of Automation read every card of the site; nobody signed in reads none. A site user reads only
+  (`role:<role>`), or a permission they hold (`permission:<name>`), but never a level card, which
+  only a person who may raise levels answers. A master and a person holding all of Automation read
+  every card of the site; nobody signed in reads none. A site user reads only
   their own site's cards, whatever tenant the read is given.
 
   A held permission is matched as the core matches it (`AccessPermissions.covers?/2`), with one
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
 
     case AccessPermissions.match?(actor, %{}, permissions: @all) do
       true -> own_site
-      false -> Ash.Query.filter(own_site, ^may_answer(id, held(actor)))
+      false -> Ash.Query.filter(own_site, purpose != :level and ^may_answer(id, held(actor)))
     end
   end
 

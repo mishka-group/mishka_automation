@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
+  @moduledoc """
+  A level card (#37, #56): a request to raise a workflow one level, kept as a decision wait with no
+  run (`purpose: :level`, its `workflow`), so Decisions lists, reminds, gives and answers it as any
+  other card. `MishkaAutomation.Resources.Changes.AskLevel` opens it.
+
+    * `:level_requests` reads one site's open requests, the oldest first (`:master_level_requests`
+      every site's, a master on All sites): the list "Asking to go up" of Trust and budgets. A
+      viewer of the workflow's project reads them, as a run's cards are read.
+    * `:put_evidence` (`:master_put_evidence`) puts one of the gate's lines a person records on
+      the request, or takes it off the record (`off`): what was done or seen, when, by whom and a
+      run or page that shows it, or for the expiry date the day the raise ends
+      (`MishkaAutomation.Resources.Changes.PutEvidence`). A person who may raise levels or a
+      publisher of the workflow's project does it, while the request is open.
+    * Answering it (`:answer`) approves or refuses the raise
+      (`MishkaAutomation.Resources.Changes.LevelAnswered`): only a person who may raise levels
+      may (`MishkaAutomation.Resources.Validations.MayAnswer`).
+  """
+
+  use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+
+  actions do
+    read :level_requests do
+      description "One site's open requests to go up, the oldest first."
+      filter expr(purpose == :level and state == :open)
+      prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
+    read :master_level_requests do
+      description "Every site's open requests to go up, the oldest first: a master on All sites."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      filter expr(purpose == :level and state == :open)
+      prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
+    update :put_evidence do
+      description "Puts one line of a request's gate on record, or takes it off."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :line, :string, allow_nil?: false
+      argument :text, :string, constraints: [max_length: 500]
+      argument :at, :string, constraints: [max_length: 60]
+      argument :by_id, :uuid
+      argument :link, :string, constraints: [max_length: 120]
+      argument :until, :utc_datetime_usec
+      argument :off, :boolean, default: false
+      change MishkaAutomation.Resources.Changes.PutEvidence
+    end
+
+    update :master_put_evidence do
+      description "Puts one line of a request's gate on record, or takes it off, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      argument :line, :string, allow_nil?: false
+      argument :text, :string, constraints: [max_length: 500]
+      argument :at, :string, constraints: [max_length: 60]
+      argument :by_id, :uuid
+      argument :link, :string, constraints: [max_length: 120]
+      argument :until, :utc_datetime_usec
+      argument :off, :boolean, default: false
+      change MishkaAutomation.Resources.Changes.PutEvidence
+    end
+  end
+
+  policies do
+    bypass action(:level_requests) do
+      forbid_unless {AccessPermissions, permissions: @areas}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+
+    policy action([:put_evidence, :master_put_evidence]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
+    end
+  end
+end

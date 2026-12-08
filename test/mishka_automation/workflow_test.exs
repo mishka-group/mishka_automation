@@ -125,15 +125,17 @@ defmodule MishkaAutomation.WorkflowTest do
     assert workflow.draft_problems == []
   end
 
-  test "saving a draft keeps it even when it does not build yet, and reads name and level", ctx do
+  test "saving a draft keeps it even when it does not build yet, reads its name and keeps the level",
+       ctx do
     {:ok, workflow} = create(ctx, %{name: "Digest"})
     broken = Map.put(good_draft("Renamed"), "pipes", [%{"from" => "main", "to" => "ghost"}])
-    broken = Map.put(broken, "limits", %{"level" => 3})
 
-    assert {:ok, saved} = act(ctx, workflow, :save_draft, %{draft: broken})
-    assert saved.draft == broken
+    assert {:ok, saved} =
+             act(ctx, workflow, :save_draft, %{draft: Map.put(broken, "limits", %{"level" => 3})})
+
+    assert saved.draft == Map.put(broken, "limits", %{"level" => workflow.level})
     assert saved.name == "Renamed"
-    assert saved.level == 3
+    assert saved.level == workflow.level
     assert [%{"pipe" => 1, "message" => message}] = saved.draft_problems
     assert message =~ "group"
   end

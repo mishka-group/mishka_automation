@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.AskLevel do
+  @moduledoc """
+  Asks to raise a workflow one level (#56, "Ask to go up"): the workflow must be allowed to ask
+  (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query) and `to_id`
+  must be a person who may raise it (`MishkaAutomation.Workflow.Trust.raisers/1`). Then, in the
+  same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
+  move, why, the measured evidence as the card's proof, and an empty record of the gate's lines a
+  person fills in on Trust and budgets. The card names only that person, so the bell tells them
+  (`MishkaAutomation.Resources.Notifiers.CountCards`).
+
+  The card is the engine's to write, not the asker's: it is opened with no authorization of its
+  own once the workflow's `:ask_level` policy has allowed the asker.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Workflow.Trust
+
+  @impl true
+  def change(changeset, _opts, context) do
+    Changeset.before_action(changeset, fn changeset -> check(changeset, context.actor) end)
+  end
+
+  defp check(changeset, actor) do
+    workflow = read(changeset.data)
+    to_id = Changeset.get_argument(changeset, :to_id)
+
+    with :ok <- may_ask(workflow),
+         {:ok, to} <- raiser(workflow.site_id, to_id) do
+      Changeset.after_action(changeset, fn _changeset, record ->
+        open(record, workflow, to, actor, Changeset.get_argument(changeset, :reason))
+      end)
+    else
+      {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+    end
+  end
+
+  defp read(workflow) do
+    Ash.load!(workflow, [:evidence, :shown_state, :open_request_id, project: [:name]],
+      authorize?: false,
+      tenant: workflow.site_id
+    )
+  end
+
+  defp may_ask(workflow) do
+    case Trust.may_ask(workflow) do
+      :ok -> :ok
+      {:error, why} -> {:error, :level, refusal(why)}
+    end
+  end
+
+  defp raiser(site_id, to_id) do
+    case Enum.find(Trust.raisers(site_id), &(&1.id == to_id)) do
+      nil -> {:error, :to_id, gettext("Choose a person who may raise levels.")}
+      person -> {:ok, person}
+    end
+  end
+
+  defp open(record, workflow, to, actor, reason) do
+    numbers = Trust.numbers(workflow.evidence)
+    now = DateTime.utc_now()
+    to_level = workflow.level + 1
+
+    card = %{
+      "kind" => "approval",
+      "prompt" => reason,
+      "title" =>
+        gettext("Raise \"%{name}\" to level %{n}", name: workflow.name, n: to_level)
+        |> String.slice(0, 160),
+      "subject" => reason,
+      "body" => body(numbers),
+      "chips" => [gettext("Level %{from} › %{to}", from: workflow.level, to: to_level)],
+      "proof" => proof(numbers),
+      "next" => [],
+      "back_to" => [],
+      "may_send_back" => false,
+      "why" =>
+        gettext(
+          "Going up needs a person who may raise levels, and all eight lines of the gate on record."
+        ),
+      "card_class" => "level",
+      "workflow_id" => workflow.id,
+      "workflow_name" => workflow.name,
+      "project_name" => workflow.project && workflow.project.name,
+      "from" => workflow.level,
+      "to" => to_level,
+      "asked_by_id" => actor && actor.id,
+      "asked_by" => actor && MishkaAutomation.People.display(actor.email),
+      "evidence" => %{},
+      "answered_by" => ["user:" <> to.id]
+    }
+
+    MishkaAutomation.Wait
+    |> Changeset.for_create(
+      :open_level,
+      %{
+        workflow_id: workflow.id,
+        decision: card,
+        title: card["title"],
+        asked: card["answered_by"],
+        remind_at: remind_at(now, Settings.get(workflow.site_id))
+      },
+      tenant: workflow.site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _card} -> {:ok, record}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp body(numbers) do
+    gettext(
+      "%{runs} runs at this level, the last %{clean} in a row finished well, %{failed} failed runs and %{steps} failed steps in the last 7 days.",
+      runs: numbers.runs,
+      clean: numbers.clean,
+      failed: numbers.failed_week,
+      steps: numbers.failed_steps_week
+    )
+  end
+
+  defp proof(numbers) do
+    rule = Trust.rule()
+
+    [
+      %{
+        "text" => gettext("Runs at this level"),
+        "value" => to_string(numbers.runs),
+        "tone" => tone(numbers.runs >= rule.runs)
+      },
+      %{
+        "text" => gettext("Finished well in a row"),
+        "value" => to_string(numbers.clean),
+        "tone" => tone(numbers.clean >= rule.in_a_row)
+      },
+      %{
+        "text" => gettext("Failed runs, last 7 days"),
+        "value" => to_string(numbers.failed_week),
+        "tone" => tone(numbers.failed_week == 0)
+      },
+      %{
+        "text" => gettext("Failed steps, last 7 days"),
+        "value" => to_string(numbers.failed_steps_week),
+        "tone" => if(numbers.failed_steps_week == 0, do: "ok", else: "warn")
+      }
+    ]
+  end
+
+  defp tone(true), do: "ok"
+  defp tone(false), do: "bad"
+
+  defp remind_at(_now, %{remind_after: 0}), do: nil
+  defp remind_at(now, %{remind_after: minutes}), do: DateTime.add(now, minutes * 60, :second)
+
+  @doc "The sentence of why a workflow may not ask to go up, for each reason of `Trust.may_ask/1`."
+  @spec refusal(atom()) :: String.t()
+  def refusal(:top), do: gettext("It stands on the highest level already.")
+  def refusal(:draft), do: gettext("A draft has no evidence yet. Publish it first.")
+
+  def refusal(:paused),
+    do: gettext("A paused workflow cannot ask to go up. Turn it on again first.")
+
+  def refusal(:archived), do: gettext("An archived workflow cannot ask to go up.")
+  def refusal(:failing), do: gettext("It cannot ask to go up while its latest run failed.")
+  def refusal(:asked), do: gettext("It asked already. The request waits for an answer.")
+
+  def refusal(why) when why in [:runs, :in_a_row, :failed] do
+    rule = Trust.rule()
+
+    gettext(
+      "To ask for the next level it needs %{runs} runs at this level, the last %{in_a_row} in a row finished well, and no failed run in the last %{days} days.",
+      runs: rule.runs,
+      in_a_row: rule.in_a_row,
+      days: rule.days
+    )
+  end
+end

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.CardClass do
   @moduledoc """
   A kind of decision card (#30): what the Decisions page calls it, the colour of its pill, whether
-  Approve asks first, and which cards it claims. The core's are `ask`, `risk`, `out` and `pub`; an
+  Approve asks first, and which cards it claims. The core's are `ask`, `risk`, `out`, `pub` and `level` (a workflow asking to go up); an
   extension adds its own on `"automation:card_classes"` (`MishkaAutomation.Plugins`), and its
   classes are asked before the core's.
 

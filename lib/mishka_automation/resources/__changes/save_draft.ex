@@ -11,6 +11,10 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   trigger, empty for the site's) sets it there and is kept without it, so the two never differ.
   A draft without the key leaves the limit as it is. A workflow's first draft
   (`MishkaAutomation.Resources.Changes.StartDraft`) is put the same way, with `put/2`.
+
+  A saved draft never changes the workflow's level: its `limits.level` is kept at the level the
+  workflow holds, which only its own recorded actions change (`:raise_level`, `:lower_level` and
+  the drop when a raise ends), each written to the ledger (`MishkaAutomation.LevelChange`).
   """
 
   use Ash.Resource.Change
@@ -19,8 +23,22 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   alias MishkaAutomation.Resources.Changes.Draft
 
   @impl true
-  def change(changeset, _opts, _context),
-    do: put(changeset, Changeset.get_argument(changeset, :draft))
+  def change(changeset, _opts, _context) do
+    changeset
+    |> put(Changeset.get_argument(changeset, :draft))
+    |> keep_level(changeset.data.level)
+  end
+
+  defp keep_level(changeset, level) when is_integer(level) do
+    draft =
+      changeset
+      |> Changeset.get_attribute(:draft)
+      |> put_in([Access.key("limits", %{}), "level"], level)
+
+    Changeset.force_change_attributes(changeset, %{draft: draft, level: level})
+  end
+
+  defp keep_level(changeset, _level), do: changeset
 
   @doc "Puts `draft` on the workflow changeset, its run limit on the workflow (see the moduledoc)."
   @spec put(Changeset.t(), map()) :: Changeset.t()

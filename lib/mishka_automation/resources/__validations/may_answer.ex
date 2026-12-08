@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @moduledoc """
   Who may answer a decision: a person named in its `answered_by` as `user:<id>`, a member of the
   run's project holding at least `role:<role>`, or a holder of `permission:<name>`. A master and a
-  person holding all of Automation may answer any. The membership is read as the actor, through
+  person holding all of Automation may answer any. A level card (a request to raise a workflow's
+  level) only a person who may raise levels answers (`MishkaAutomation.Workflow.Trust.raiser?/1`),
+  whoever it names. The membership is read as the actor, through
   `MishkaAutomation.ProjectMember`'s own policies.
   """
 
@@ -30,6 +32,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   """
   @spec may?(Ash.Changeset.t(), map() | nil) :: boolean()
   def may?(_changeset, %{site_id: nil}), do: true
+
+  def may?(%{data: %{purpose: :level}}, person),
+    do: MishkaAutomation.Workflow.Trust.raiser?(person)
 
   def may?(changeset, %{id: _id} = person) do
     named = get_in(changeset.data.decision || %{}, ["answered_by"]) || []

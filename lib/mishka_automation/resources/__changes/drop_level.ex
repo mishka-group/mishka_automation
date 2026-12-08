@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.DropLevel do
+  @moduledoc """
+  Drops a workflow one level by itself once its raise ended (`level_until`): the draft's level
+  follows, the raise is cleared, and the level's why says the day it ended, which the ledger keeps.
+  A workflow whose raise was lowered or that is already at level 1 stays as it is.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Resources.Changes.Draft
+
+  @impl true
+  def change(
+        %{data: %{level_until: %DateTime{} = until, level: level}} = changeset,
+        _opts,
+        _context
+      )
+      when level > 1 do
+    draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level - 1)
+
+    changeset
+    |> Draft.put(draft)
+    |> Changeset.force_change_attributes(%{
+      level: level - 1,
+      level_until: nil,
+      level_reason:
+        gettext("By itself: the raise ended on %{day}.", day: Calendar.strftime(until, "%-d %b"))
+    })
+  end
+
+  def change(changeset, _opts, _context),
+    do: Changeset.force_change_attribute(changeset, :level_until, nil)
+end

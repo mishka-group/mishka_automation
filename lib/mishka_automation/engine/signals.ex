@@ -34,9 +34,10 @@ defmodule MishkaAutomation.Engine.Signals do
       skipped (`MishkaAutomation.Branch :skip`) and their open step runs too
       (`MishkaAutomation.StepRun :skip`), inline; their open waits close after commit
       (`MishkaAutomation.Wait :close`, `AshOban.Signals`).
-    * `:level_changed`: a `MishkaAutomation.Workflow` was made at a level, or its level was
-      lowered. `MishkaAutomation.LevelChange :record` keeps it as a row of its level history,
-      inline.
+    * `:level_changed`: a `MishkaAutomation.Workflow` was made at a level, its level was raised,
+      lowered or dropped by itself, or a request to raise it was refused (a level card answered
+      with a refusal, `MishkaAutomation.Wait`). `MishkaAutomation.LevelChange :record` keeps it as
+      an entry of the ledger, inline.
 
   The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
   would take them the other way round runs after commit (`delivery: {AshOban.Signals, queue:
@@ -104,12 +105,20 @@ defmodule MishkaAutomation.Engine.Signals do
 
     # Track C
     signal :level_changed do
-      description "A workflow was made at a level, or its level changed; its history keeps it."
+      description "A workflow was made at a level, its level changed, or a raise was refused; its ledger keeps it."
       argument :workflow_id, :uuid, allow_nil?: false
       argument :level, :integer, allow_nil?: false
       argument :from, :integer, description: "The level before; nil when it was made."
       argument :reason, :string
       argument :by_id, :uuid, description: "Who changed it; nil when nobody did."
+
+      argument :kind, :atom,
+        default: :created,
+        constraints: [one_of: [:created, :raised, :dropped, :refused]],
+        description: "What happened: made at a level unless an emitter says otherwise."
+
+      argument :evidence, :map, description: "The evidence on record at that moment."
+      argument :until, :utc_datetime_usec, description: "When a raise ends."
     end
   end
 end

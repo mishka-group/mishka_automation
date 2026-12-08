@@ -60,6 +60,8 @@ defmodule MishkaAutomation do
       define :unarchive_workflow, action: :unarchive
       define :move_workflow, action: :move, args: [:project_id]
       define :lower_workflow_level, action: :lower_level, args: [:level, :reason]
+      define :ask_to_raise_level, action: :ask_level, args: [:to_id, :reason]
+      define :raise_workflow_level, action: :raise_level
       define :destroy_workflow, action: :destroy
       define :update_workflow_settings, action: :update_settings
       define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
@@ -98,6 +100,8 @@ defmodule MishkaAutomation do
       define :deck_expired, action: :deck_expired
       define :give_card, action: :give, args: [:to_id]
       define :take_back_card, action: :take_back
+      define :level_requests, action: :level_requests
+      define :put_level_evidence, action: :put_evidence, args: [:line]
     end
 
     resource MishkaAutomation.Version do
@@ -164,6 +168,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]
+      define :level_ledger, action: :ledger
     end
 
     resource MishkaAutomation.Trigger do

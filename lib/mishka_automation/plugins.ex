@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Plugins do
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
   | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `people` |
-  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub` |
+  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub`, `level` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Plugins do
     card_classes: %{
       event: Events.card_classes(),
       behaviour: CardClass,
-      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub]
+      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub, CardClass.Level]
     },
     connection_kinds: %{
       event: Events.connection_kinds(),

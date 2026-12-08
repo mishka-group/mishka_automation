@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
+  @moduledoc """
+  What answering a level card does (#37), in the answer's own transaction, as the person who
+  answered:
+
+    * approved: the workflow goes up one level until the request's expiry date
+      (`MishkaAutomation.Workflow :raise_level`, its master twin for a master), with the evidence
+      on record kept in the ledger. With a line of the gate not on record the answer is refused:
+      a promotion without evidence is refused;
+    * rejected: the ledger keeps the refusal with its reason (`:level_changed`, kind `refused`),
+      and the workflow stays where it is.
+
+  Asking for changes or answering it as a question is refused. A card of a run is left alone.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Engine.Signals
+  alias MishkaAutomation.Scope
+  alias MishkaAutomation.Workflow.Trust
+
+  @impl true
+  def change(%{data: %{purpose: :level}} = changeset, _opts, context) do
+    Ash.Changeset.after_action(changeset, fn changeset, wait ->
+      decide(changeset, wait, context.actor)
+    end)
+  end
+
+  def change(changeset, _opts, _context), do: changeset
+
+  defp decide(changeset, %{answer_kind: kind} = wait, actor)
+       when kind in [:approved, :rejected] do
+    decision = wait.decision || %{}
+
+    with {:ok, workflow} <- workflow(wait) do
+      snapshot = Trust.snapshot(workflow.evidence, decision["evidence"])
+      done(kind, changeset, wait, workflow, decision, snapshot, actor)
+    end
+  end
+
+  defp decide(_changeset, _wait, _actor),
+    do: refuse(gettext("A request to go up is approved or refused."))
+
+  defp done(:approved, _changeset, wait, workflow, decision, snapshot, actor) do
+    case Trust.missing(workflow.evidence, decision["evidence"]) do
+      [] ->
+        params = %{
+          level: decision["to"],
+          until: Trust.until(decision["evidence"]),
+          reason: decision["prompt"],
+          evidence: snapshot
+        }
+
+        with {:ok, _raised} <- Scope.update(workflow, :raise_level, params, actor),
+             do: {:ok, wait}
+
+      missing ->
+        refuse(
+          gettext("A promotion without evidence is refused. Not on record yet: %{lines}.",
+            lines: Enum.map_join(missing, ", ", &Trust.name/1)
+          )
+        )
+    end
+  end
+
+  defp done(:rejected, changeset, wait, workflow, decision, snapshot, actor) do
+    fields = %{
+      workflow_id: workflow.id,
+      level: decision["to"] || workflow.level + 1,
+      from: workflow.level,
+      reason: (wait.answer || %{})["note"],
+      by_id: actor && actor.id,
+      kind: :refused,
+      evidence: snapshot
+    }
+
+    with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields), do: {:ok, wait}
+  end
+
+  defp workflow(wait) do
+    Ash.get(MishkaAutomation.Workflow, wait.workflow_id,
+      action: :read_any,
+      tenant: wait.site_id,
+      authorize?: false,
+      load: [:evidence]
+    )
+  end
+
+  defp refuse(message),
+    do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :answer, message: message)}
+end
