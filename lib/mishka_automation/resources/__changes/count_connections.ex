@@ -58,6 +58,14 @@ defmodule MishkaAutomation.Resources.Changes.CountConnections do
     connections
   end
 
+  @doc """
+  Every site's connections, counted in one read for `master` on All sites (`:master_read`); not
+  kept, since a create or a remove counts only its own site.
+  """
+  @spec read_all(struct()) :: non_neg_integer()
+  def read_all(master),
+    do: Ash.count!(MishkaAutomation.Connection, action: :master_read, actor: master)
+
   @doc "The kept number of `site_id`, counted once when this node holds none yet."
   @spec read(String.t()) :: non_neg_integer()
   def read(site_id) do

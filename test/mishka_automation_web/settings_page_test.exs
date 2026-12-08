@@ -197,6 +197,34 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(connections, "[data-testid=settings-connections-new]")
     end
 
+    test "a master on All sites has every site's connections counted beside Connections", ctx do
+      shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+      keeper = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
+
+      for {name, actor, site_id} <- [
+            {"Help desk", ctx.admin, ctx.site.id},
+            {"Shop API", keeper, shop.id}
+          ] do
+        MishkaAutomation.create_connection!(
+          %{name: name, kind: "webhook_secret", secret: "wh-7d1e-secret-for-the-count"},
+          actor: actor,
+          tenant: site_id
+        )
+      end
+
+      assert has_element?(
+               open(ctx.conn, @path),
+               "[data-testid=settings-menu-connections-count]",
+               "2"
+             )
+
+      assert has_element?(
+               open(ctx.site_conn, @path),
+               "[data-testid=settings-menu-connections-count]",
+               "1"
+             )
+    end
+
     test "a master picks the site in a combobox of the sites, All sites first", ctx do
       view = open(ctx.conn, @limits)
       picker = "[id^=search-select-settings-site-form][id$=-site_id]"

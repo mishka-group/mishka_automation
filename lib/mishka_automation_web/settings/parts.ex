@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   | 70 | Step pipeline | `MishkaAutomationWeb.Settings.Pipeline` |
   | 80 | Who may use it | `MishkaAutomationWeb.Settings.Roles` |
 
-  A part is a LiveComponent given `id`, `part`, `record` (`%{site_id: id}`, nil on All sites) and
+  A part is a LiveComponent given `id`, `part`, `record` (`%{site_id: id, actor: user}`, the id nil on
+  All sites) and
   `context` (`:actor`, `:site_id`, `:site_name`). The page hands the part it shows every message it
   hears that is not its own (a gervaz form's `{:form_dirty, ...}` and `{:form_saved, ...}`, a
   setting saved elsewhere) as `send_update(component, id: id, heard: message)`, and asks a
@@ -126,12 +127,15 @@ defmodule MishkaAutomationWeb.Settings.Parts do
 
   @doc """
   How many connections the site keeps, read from memory
-  (`MishkaAutomation.Resources.Changes.CountConnections`); none on All sites, where a connection
-  has no place.
+  (`MishkaAutomation.Resources.Changes.CountConnections`). On All sites, where the part lists every
+  site's connections, the master (`:actor` of the record) counts them all in one read.
   """
   @spec connection_count(map()) :: non_neg_integer() | nil
   def connection_count(%{site_id: site_id}) when is_binary(site_id),
     do: CountConnections.read(site_id)
+
+  def connection_count(%{actor: actor}) when not is_nil(actor),
+    do: CountConnections.read_all(actor)
 
   def connection_count(_record), do: nil
 

@@ -71,7 +71,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
     new_socket =
       socket
-      |> assign(page_title: gettext("Settings"), context: context, record: %{site_id: site_id})
+      |> assign(
+        page_title: gettext("Settings"),
+        context: context,
+        record: %{site_id: site_id, actor: user}
+      )
       |> assign(master?: AdminSite.master?(user))
       |> assign(sections: PageParts.all(@page, :section, context), section: nil)
       |> counted()
