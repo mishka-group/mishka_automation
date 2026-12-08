@@ -47,6 +47,18 @@ defmodule MishkaAutomation.People.Roster do
   @covering ["*", "admin:*", "admin:dashboard:*", "admin:api:*"]
   @owners @covering ++ @all
   @fields [:id, :email, :name, :site_id]
+  @numbers [
+    :made,
+    :runs,
+    :answered,
+    :answer_seconds,
+    :last_run,
+    :last_answer,
+    :last_version,
+    :last_level,
+    :removed
+  ]
+  @counted [:made, :runs, :removed]
 
   @doc "The four roles of a project, lowest first."
   @spec roles() :: [atom()]
@@ -55,59 +67,99 @@ defmodule MishkaAutomation.People.Roster do
   ## The people
 
   @doc """
-  The people of `site_id` (nil: every site) as one query of the accounts, each with the numbers
-  the moduledoc lists, sorted by address (a sort on an aggregate is not offered). `now` dates "this
-  month", "the last 7 days" and "the last 30 days".
+  The people of `site_id` (nil: every site) as one query of the accounts, each with the
+  `numbers` asked for (all of those the moduledoc lists unless named), sorted by
+  address (a sort on an aggregate is not offered). `now` dates "this month", "the last 7 days"
+  and "the last 30 days".
   """
-  @spec query(String.t() | nil, DateTime.t()) :: Ash.Query.t()
-  def query(site_id, now \\ DateTime.utc_now()) do
+  @spec query(String.t() | nil, DateTime.t(), [atom()]) :: Ash.Query.t()
+  def query(site_id, now \\ DateTime.utc_now(), numbers \\ @numbers) do
     month = DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00])
-    week = DateTime.add(now, -7, :day)
-    days30 = DateTime.add(now, -30, :day)
+
+    times = %{
+      week: DateTime.add(now, -7, :day),
+      days30: DateTime.add(now, -30, :day),
+      month: month
+    }
 
     User
     |> Ash.Query.select(@fields)
     |> Ash.Query.filter(^scope(site_id))
-    |> count(:made, Workflow, expr(owner_id == parent(id)), site_id)
-    |> count(:runs, Run, expr(started_by_id == parent(id) and inserted_at >= ^month), site_id)
-    |> count(
-      :answered,
-      Wait,
-      expr(answered_by_id == parent(id) and answered_at >= ^week),
-      site_id
-    )
-    |> aggregate(:answer_seconds, :avg, Wait, :waited_seconds,
-      filter: expr(answered_by_id == parent(id) and answered_at >= ^days30),
-      site_id: site_id
-    )
-    |> aggregate(:last_run, :max, Run, :inserted_at,
-      filter: expr(started_by_id == parent(id)),
-      site_id: site_id
-    )
-    |> aggregate(:last_answer, :max, Wait, :answered_at,
-      filter: expr(answered_by_id == parent(id)),
-      site_id: site_id
-    )
-    |> aggregate(:last_version, :max, Version, :published_at,
-      filter: expr(published_by_id == parent(id)),
-      site_id: site_id
-    )
-    |> aggregate(:last_level, :max, LevelChange, :inserted_at,
-      filter: expr(by_id == parent(id)),
-      site_id: site_id
-    )
-    |> exists_in(
-      :removed,
-      Removal,
-      expr(user_id == parent(id) and is_nil(given_back_at)),
-      site_id
-    )
+    |> then(&Enum.reduce(numbers, &1, fn name, query -> number(query, name, times, site_id) end))
     |> Ash.Query.load(permissions: [:name])
     |> Ash.Query.sort(email: :asc, id: :asc)
   end
 
+  defp number(query, :made, _times, site_id),
+    do: count(query, :made, Workflow, expr(owner_id == parent(id)), site_id)
+
+  defp number(query, :runs, %{month: month}, site_id),
+    do:
+      count(
+        query,
+        :runs,
+        Run,
+        expr(started_by_id == parent(id) and inserted_at >= ^month),
+        site_id
+      )
+
+  defp number(query, :answered, %{week: week}, site_id),
+    do:
+      count(
+        query,
+        :answered,
+        Wait,
+        expr(answered_by_id == parent(id) and answered_at >= ^week),
+        site_id
+      )
+
+  defp number(query, :answer_seconds, %{days30: days30}, site_id),
+    do:
+      aggregate(query, :answer_seconds, :avg, Wait, :waited_seconds,
+        filter: expr(answered_by_id == parent(id) and answered_at >= ^days30),
+        site_id: site_id
+      )
+
+  defp number(query, :last_run, _times, site_id),
+    do:
+      aggregate(query, :last_run, :max, Run, :inserted_at,
+        filter: expr(started_by_id == parent(id)),
+        site_id: site_id
+      )
+
+  defp number(query, :last_answer, _times, site_id),
+    do:
+      aggregate(query, :last_answer, :max, Wait, :answered_at,
+        filter: expr(answered_by_id == parent(id)),
+        site_id: site_id
+      )
+
+  defp number(query, :last_version, _times, site_id),
+    do:
+      aggregate(query, :last_version, :max, Version, :published_at,
+        filter: expr(published_by_id == parent(id)),
+        site_id: site_id
+      )
+
+  defp number(query, :last_level, _times, site_id),
+    do:
+      aggregate(query, :last_level, :max, LevelChange, :inserted_at,
+        filter: expr(by_id == parent(id)),
+        site_id: site_id
+      )
+
+  defp number(query, :removed, _times, site_id),
+    do:
+      exists_in(
+        query,
+        :removed,
+        Removal,
+        expr(user_id == parent(id) and is_nil(given_back_at)),
+        site_id
+      )
+
   @doc """
-  Keeps the people of `query/2` that `args` asks for: `q` (words of their name, or of a role they
+  Keeps the people of `query/3` that `args` asks for: `q` (words of their name, or of a role they
   hold), `project` (a role in that project) and `kind` (`"makers"`, who own a workflow;
   `"approvers"`, who may answer a card, `approver/2`).
   """
@@ -172,13 +224,14 @@ defmodule MishkaAutomation.People.Roster do
   end
 
   @doc """
-  Every person of `site_id`, each with their numbers (`query/2`): the blocks of People count and
-  name them. One query, and one for their permissions.
+  Every person of `site_id`, each with the numbers the blocks of People count and name them by:
+  what they made, their runs this month and whether they are removed (`query/3`), the others
+  left out. One query, and one for their permissions.
   """
   @spec everyone(String.t() | nil, DateTime.t()) :: [map()]
   def everyone(site_id, now \\ DateTime.utc_now()) do
     site_id
-    |> query(now)
+    |> query(now, @counted)
     |> Ash.read!(authorize?: false, tenant: nil)
     |> Enum.map(&person/1)
   end

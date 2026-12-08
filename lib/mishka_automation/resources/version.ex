@@ -42,6 +42,10 @@ defmodule MishkaAutomation.Version do
       reference :site, on_delete: :delete
       reference :published_by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:published_by_id]
+    end
   end
 
   guardedstruct do

@@ -158,6 +158,25 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=people-more]")
     end
 
+    test "the first read costs the same queries for many people as for few", ctx do
+      first = fn ->
+        top = Page.top(ctx.admin)
+        {top, Page.projects(ctx.admin), Page.table(ctx.admin, %{kind: "all"}, top, 0)}
+      end
+
+      card!(ctx, ["role:runner"])
+      {{top, _projects, _page}, few} = queries(first)
+
+      for _ <- 1..12, do: person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"])
+      {{many_top, _projects, page}, many} = queries(first)
+
+      assert length(many_top.everyone) == length(top.everyone) + 12
+      assert length(page.rows) == Page.per() and page.more?
+      assert length(many) == length(few)
+      assert length(many) <= 8
+    end
+
     test "with nobody waited on says so", ctx do
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=people-waits-empty]")

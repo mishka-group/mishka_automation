@@ -110,6 +110,7 @@ defmodule MishkaAutomation.Workflow do
     custom_indexes do
       index [:site_id, :state]
       index [:project_id]
+      index [:owner_id]
     end
   end
 

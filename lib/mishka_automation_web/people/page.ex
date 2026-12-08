@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   ## Queries
 
-    * `top/2`: everyone with their numbers (one query, one for their permissions), the roles of the
+    * `top/2`: everyone with the three numbers the blocks count (one query, one for their
+      permissions; the table's page reads the rest for its ten rows), the roles of the
       site's projects (one) and its waiting cards (one): the numbers at the top, the segment counts,
       "Waiting on people" and "What a role allows", and one for who asked a level card when one
       waits. Each person's waiting cards are counted from
