@@ -194,7 +194,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp people(card) do
     for user <- People.may_answer(card) do
-      name = MishkaAutomation.People.display(user.email)
+      name = MishkaAutomation.People.display(user)
       %{id: user.id, name: name}
     end
   end

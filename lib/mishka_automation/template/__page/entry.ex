@@ -128,11 +128,11 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
   defp saved_by(%{saved_by_id: id}, %{id: id}) when not is_nil(id), do: gettext("Saved by you")
 
-  defp saved_by(%{saved_by: %{email: %Ash.CiString{} = email}}, _actor),
-    do: MishkaAutomation.People.display(email)
+  defp saved_by(%{saved_by: %{email: %Ash.CiString{}} = person}, _actor),
+    do: MishkaAutomation.People.display(person)
 
-  defp saved_by(%{saved_by: %{email: email}}, _actor) when is_binary(email),
-    do: MishkaAutomation.People.display(email)
+  defp saved_by(%{saved_by: %{email: email} = person}, _actor) when is_binary(email),
+    do: MishkaAutomation.People.display(person)
 
   defp saved_by(_row, _actor), do: gettext("Saved here")
 

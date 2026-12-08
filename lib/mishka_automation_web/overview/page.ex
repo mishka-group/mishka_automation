@@ -356,7 +356,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     ] ++ lane_people(user)
   end
 
-  defp lane_people(%{site_id: nil}), do: [:site, paused_by: [:email]]
+  defp lane_people(%{site_id: nil}), do: [:site, paused_by: [:email, :name]]
   defp lane_people(_one_site), do: [:paused_by_text]
 
   @doc """

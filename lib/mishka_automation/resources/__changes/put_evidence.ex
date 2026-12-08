@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
   defp stamp(actor) do
     %{
       "put_by_id" => actor && actor.id,
-      "put_by" => actor && MishkaAutomation.People.display(actor.email),
+      "put_by" => actor && MishkaAutomation.People.display(actor),
       "put_at" => DateTime.to_iso8601(DateTime.utc_now())
     }
   end
@@ -126,7 +126,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
 
   defp name(id) do
     case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false, tenant: nil) do
-      {:ok, user} -> MishkaAutomation.People.display(user.email)
+      {:ok, user} -> MishkaAutomation.People.display(user)
       {:error, _gone} -> nil
     end
   end

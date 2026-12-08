@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Projects.People do
     members =
       ProjectMember
       |> Ash.Query.filter(project_id == ^project.id)
-      |> Ash.Query.load([:user_text, user: [:email]])
+      |> Ash.Query.load([:user_text, user: [:email, :name]])
       |> Ash.Query.sort(inserted_at: :asc)
       |> Ash.read!(read_opts(actor, project))
 

@@ -326,10 +326,10 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc "The name of `person` for the reader `user`, as `MishkaAutomation.People` names a master."
   @spec name(map(), map() | nil) :: String.t()
-  def name(%{email: email} = person, user) do
+  def name(%{email: _email} = person, user) do
     case masked?(person, user) do
       true -> gettext("a master")
-      false -> People.display(email)
+      false -> People.display(person)
     end
   end
 

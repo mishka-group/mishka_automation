@@ -121,7 +121,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc ~s(The words of a person: the name `MishkaAutomation.People.by_id/2` gave them, or "someone".)
   @spec person(map() | nil) :: String.t()
   def person(%{name: name}) when is_binary(name), do: name
-  def person(%{email: email}) when not is_nil(email), do: MishkaAutomation.People.display(email)
+
+  def person(%{email: email} = account) when not is_nil(email),
+    do: MishkaAutomation.People.display(account)
+
   def person(_none), do: gettext("someone")
 
   @doc "A duration in words, as the design says how long a run waited: 45 s, 6 min, 2 h, 72 h."

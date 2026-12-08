@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "from" => workflow.level,
       "to" => to_level,
       "asked_by_id" => actor && actor.id,
-      "asked_by" => actor && MishkaAutomation.People.display(actor.email),
+      "asked_by" => actor && MishkaAutomation.People.display(actor),
       "evidence" => %{},
       "answered_by" => ["user:" <> to.id]
     }

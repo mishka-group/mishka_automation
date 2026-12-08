@@ -480,7 +480,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp record_form(user, request, line) do
     people =
       for person <- people(user, request),
-          do: {MishkaAutomation.People.display(person.email), person.id}
+          do: {MishkaAutomation.People.display(person), person.id}
 
     defaults = %{card_id: request.id, line: line, by_id: user.id, people: people}
     {@record, %{id: @record, line: line, request: request, defaults: defaults}}

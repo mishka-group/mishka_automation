@@ -316,7 +316,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     else
       _unknown ->
         case Ash.get(MishkaCmsCore.Accounts.User, user_id, authorize?: false, tenant: nil) do
-          {:ok, user} -> MishkaAutomation.People.display(user.email)
+          {:ok, user} -> MishkaAutomation.People.display(user)
           _missing -> gettext("They")
         end
     end

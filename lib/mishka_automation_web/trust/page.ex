@@ -201,7 +201,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   defp site_load(%{site_id: nil}), do: [:site]
   defp site_load(_user), do: []
 
-  defp person_load(%{site_id: nil}), do: [by: [:email]]
+  defp person_load(%{site_id: nil}), do: [by: [:email, :name]]
   defp person_load(_user), do: [:by_text]
 
   defp named(entries, %{site_id: nil} = user) do

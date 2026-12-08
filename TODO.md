@@ -166,5 +166,5 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Everywhere
 
-- [ ] **Person names** are read from the email address. Real once core's accounts carry a name. `people.ex` `display`
+- [x] **Person names** are the account's own name when it has one (core's `User` `name`), else read from the email address. `people.ex` `display`
 - [x] **A person's page:** a name opens the person's page on People. `routes.ex` `person_path/2`

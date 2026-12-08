@@ -76,8 +76,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :open_request_id,
       site: [:name],
       project: [:name],
-      owner: [:email],
-      paused_by: [:email],
+      owner: [:email, :name],
+      paused_by: [:email, :name],
       live_version: [:number, :published_at, :definition],
       latest_run: [
         :number,
@@ -370,12 +370,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     people =
       MishkaCmsCore.Accounts.User
       |> Ash.Query.filter(id in ^ids)
-      |> Ash.Query.select([:id, :email, :site_id])
+      |> Ash.Query.select([:id, :email, :name, :site_id])
       |> Ash.read!(authorize?: false, tenant: nil)
       |> Map.new(&{&1.id, &1})
 
     masters =
-      for {id, %{site_id: nil, email: email}} <- people, into: %{}, do: {id, to_string(email)}
+      for {id, %{site_id: nil, email: email, name: name}} <- people,
+          into: %{},
+          do: {id, %{email: to_string(email), name: name}}
 
     for id <- ids, Map.has_key?(people, id) do
       person = people[id]

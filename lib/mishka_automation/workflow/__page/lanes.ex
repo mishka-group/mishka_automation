@@ -43,9 +43,9 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       :actor_role,
       :project,
       :site,
-      owner: [:email],
-      paused_by: [:email],
-      archived_by: [:email],
+      owner: [:email, :name],
+      paused_by: [:email, :name],
+      archived_by: [:email, :name],
       latest_run: [:current_step_name],
       recent_runs: [:state, :asked],
       live_version: [:definition]

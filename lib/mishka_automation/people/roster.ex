@@ -46,7 +46,7 @@ defmodule MishkaAutomation.People.Roster do
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @covering ["*", "admin:*", "admin:dashboard:*", "admin:api:*"]
   @owners @covering ++ @all
-  @fields [:id, :email, :site_id]
+  @fields [:id, :email, :name, :site_id]
 
   @doc "The four roles of a project, lowest first."
   @spec roles() :: [atom()]
@@ -132,6 +132,7 @@ defmodule MishkaAutomation.People.Roster do
     Ash.Query.filter(
       query,
       ilike(type(email, :string), ^like) or
+        ilike(type(name, :string), ^like) or
         ilike(fragment("replace(split_part(?, '@', 1), '.', ' ')", type(email, :string)), ^like) or
         ^holds
     )
@@ -207,6 +208,7 @@ defmodule MishkaAutomation.People.Roster do
     %{
       id: user.id,
       email: to_string(user.email),
+      name: user.name,
       site_id: user.site_id,
       user: user,
       made: numbers[:made] || 0,
