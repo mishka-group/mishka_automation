@@ -231,6 +231,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path(plugin.id))
       assert has_element?(view, "[data-testid=plugin-page] h1", plugin.title)
+      refute has_element?(view, "[data-testid=record-tabs-adds-count]")
+      assert has_element?(view, "[data-testid=record-tabs-events-count]")
 
       view |> element("[data-testid=plugin-off]") |> render_click()
       assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"

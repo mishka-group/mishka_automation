@@ -668,7 +668,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     path = Routes.plugin_path(assigns.plugin.id)
 
     [
-      {"adds", gettext("What it adds"), length(assigns.plugin.gives)},
+      {"adds", gettext("What it adds"), nil},
       {"settings", gettext("Settings"), length(assigns.plugin.settings)},
       {"events", gettext("Events and hooks"),
        length(assigns.plugin.events) + length(assigns.hooks)},
