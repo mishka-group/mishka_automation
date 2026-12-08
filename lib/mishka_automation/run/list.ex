@@ -293,6 +293,7 @@ defmodule MishkaAutomation.Run.List do
           failed_workflows: non_neg_integer(),
           well: non_neg_integer(),
           well_share: float() | nil,
+          asked: non_neg_integer(),
           sandbox: non_neg_integer(),
           total: non_neg_integer(),
           workflows: non_neg_integer()
@@ -302,16 +303,15 @@ defmodule MishkaAutomation.Run.List do
   The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
   runs going now (running, or waiting for their own time, as the Workflows list counts them; see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
   failed runs and the workflows they failed in, the runs that finished well and their share of
-  all, the sandbox runs and all runs; and the workflows in view. `opts[:workflow_id]` keeps them to
-  one workflow. Three reads, whatever the number of runs.
+  all, those of them that asked a person, the sandbox runs and all runs; and the workflows in
+  view. `opts[:workflow_id]` keeps them to one workflow. Three reads, whatever the number of runs.
   """
   @spec tiles(map(), keyword()) :: tiles()
   def tiles(user, opts \\ []) do
     range = range(opts[:range])
-    since = since(range, DateTime.utc_now(), zone(user.site_id))
     workflow_id = opts[:workflow_id]
 
-    runs = runs(user, since, workflow_id)
+    runs = run_counts(user, range, workflow_id)
     cards = cards(user, workflow_id)
     total = runs.total
 
@@ -319,7 +319,6 @@ defmodule MishkaAutomation.Run.List do
       runs
       |> Map.merge(cards)
       |> Map.put(:workflows, workflows(user, workflow_id))
-      |> Map.put(:well_share, if(total > 0, do: runs.well / total))
 
     :telemetry.execute(
       @tiles_event,
@@ -330,7 +329,18 @@ defmodule MishkaAutomation.Run.List do
     tiles
   end
 
-  defp runs(user, since, workflow_id) do
+  @doc """
+  The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
+  in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
+  the range), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
+  as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
+  `:asked`), `:sandbox`, and `:well_share` (`:well` of `:total`, nil with none). One aggregate
+  read; the Overview reads its band from it.
+  """
+  @spec run_counts(map(), String.t(), String.t() | nil) ::
+          %{atom() => non_neg_integer() | float() | nil}
+  def run_counts(user, range, workflow_id \\ nil) do
+    since = since(range(range), DateTime.utc_now(), zone(user.site_id))
     in_range = Run |> Ash.Query.filter(inserted_at >= ^since) |> workflow(workflow_id)
     failed = Ash.Query.filter(in_range, state == :failed)
 
@@ -341,6 +351,8 @@ defmodule MishkaAutomation.Run.List do
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
       {:well, :count, query: Ash.Query.filter(in_range, state == :succeeded and not sandbox)},
+      {:asked, :count,
+       query: Ash.Query.filter(in_range, state == :succeeded and asked and not sandbox)},
       {:sandbox, :count, query: Ash.Query.filter(in_range, state == :succeeded and sandbox)}
     ]
 
@@ -351,7 +363,8 @@ defmodule MishkaAutomation.Run.List do
       |> Ash.aggregate(aggregates, reader(user))
       |> counted()
 
-    Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
+    runs = Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
+    Map.put(runs, :well_share, if(runs.total > 0, do: runs.well / runs.total))
   end
 
   defp cards(user, workflow_id) do
