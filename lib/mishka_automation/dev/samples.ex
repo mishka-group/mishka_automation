@@ -59,11 +59,18 @@ defmodule MishkaAutomation.Dev.Samples do
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
   and `:history`, the most older runs one workflow gets (all of its pattern by default; a workflow
   of Trust and budgets keeps all of its runs, the ones its level is earned by).
+
+  ## The design's scale
+
+  `scale: :design` makes the site look as the design's Overview board counts it: the samples above
+  (with no generated ones unless `:many` says so), then `MishkaAutomation.Dev.DesignSamples` fills
+  the site up to the board's numbers, 1,040 workflows and a day of about 8,500 runs, with `:days`
+  days of runs written in bulk (7 by default). `clear/2` with `scale: :design` removes those too.
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.Dev.SampleWorkflows
+  alias MishkaAutomation.Dev.{DesignSamples, SampleWorkflows}
 
   alias MishkaAutomation.Connection.Calls
 
@@ -112,7 +119,7 @@ defmodule MishkaAutomation.Dev.Samples do
     there = names(site_id)
 
     made =
-      for spec <- SampleWorkflows.all(people, Keyword.get(opts, :many, 36)),
+      for spec <- SampleWorkflows.all(people, many(opts)),
           not MapSet.member?(there, spec.name) do
         spec
         |> cut(Keyword.get(opts, :history))
@@ -124,19 +131,31 @@ defmodule MishkaAutomation.Dev.Samples do
     connections(site_id, master)
     connection_calls(site_id, master)
     signals(site_id, made)
+    filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
-    %{workflows: made}
+    %{workflows: made ++ filled}
   end
+
+  defp many(opts) do
+    default = if opts[:scale] == :design, do: 0, else: 36
+    Keyword.get(opts, :many, default)
+  end
+
+  defp design(:design, site_id, master, given, opts),
+    do: DesignSamples.fill(site_id, master, given, opts)
+
+  defp design(_small, _site_id, _master, _given, _opts), do: []
 
   @doc """
   Removes the sample workflows of `site_id`, the ones `seed/3` makes (by name, with the same
-  `:many`), and with them their versions, runs, cards and journal, whose rows go with their
-  workflow in the database. The site's people, projects and any other workflow stay. A seed after
-  it makes them again, so a changed sample shows. Answers how many workflows went.
+  `:many` and `:scale`), and with them their versions, runs, cards and journal, whose rows go
+  with their workflow in the database. The site's people, projects and any other workflow stay.
+  A seed after it makes them again, so a changed sample shows. Answers how many workflows went.
   """
   @spec clear(String.t(), keyword()) :: non_neg_integer()
   def clear(site_id, opts \\ []) do
-    names = %{} |> SampleWorkflows.all(Keyword.get(opts, :many, 36)) |> Enum.map(& &1.name)
+    names = %{} |> SampleWorkflows.all(many(opts)) |> Enum.map(& &1.name)
+    names = if opts[:scale] == :design, do: names ++ DesignSamples.names(), else: names
     repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
 
     %{num_rows: removed} =
@@ -170,6 +189,10 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Enum.zip(SampleWorkflows.people())
     |> Map.new(fn {user, key} -> {key, user} end)
   end
+
+  @doc "The Automation areas every sample person holds, besides the site owner's all of Automation."
+  @spec areas() :: [String.t()]
+  def areas, do: @permissions
 
   # Alex Brandt is the site's owner: all of Automation, so Alex may raise levels.
   defp permissions(:alex), do: ["admin:dashboard:automation:*" | @permissions]
@@ -575,9 +598,13 @@ defmodule MishkaAutomation.Dev.Samples do
   # A reminder is sent at noon of today, outside any quiet hours.
   defp noon, do: %{DateTime.utc_now() | hour: 12, minute: 0, second: 0, microsecond: {0, 6}}
 
-  # The engine's jobs are run here; a job another node of the same database took is waited for,
-  # by reading the run again, until the run stops moving (or after about ten seconds).
-  defp settled(run, site_id, tries \\ @tries) do
+  @doc """
+  Runs the engine's queued jobs and reads `run` again until it stops moving (or after about ten
+  seconds), since a job another node of the same database took is waited for; answers the run as
+  it is then.
+  """
+  @spec settled(Run.t(), String.t(), non_neg_integer()) :: Run.t()
+  def settled(run, site_id, tries \\ @tries) do
     :ok = Engine.drain()
     now = Ash.get!(Run, run.id, tenant: site_id, authorize?: false)
 
@@ -764,6 +791,7 @@ defmodule MishkaAutomation.Dev.Samples do
   # Each workflow made in this seed that starts on a webhook, a CMS event or a signal hears one,
   # through the trigger's own `:fire` (the engine's), so the Triggers part's log reads every kind.
   # A schedule's signals come from the engine's scheduler, and a second seed fires nothing.
+  # The runs they start are left settled, so what comes after reads each workflow's state.
   defp signals(site_id, made) do
     triggers =
       Trigger
@@ -784,7 +812,12 @@ defmodule MishkaAutomation.Dev.Samples do
         )
     end)
 
-    Engine.drain()
+    :ok = Engine.drain()
+
+    Run
+    |> Ash.Query.filter(state in ^@moving and workflow.name in ^made)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Enum.each(&settled(&1, site_id))
   end
 
   ## The dates

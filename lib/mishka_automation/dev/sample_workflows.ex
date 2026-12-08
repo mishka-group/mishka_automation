@@ -1391,6 +1391,43 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     |> then(&Map.put(&1, :draft, draft(&1)))
   end
 
+  @doc """
+  A workflow of the design's scale (`MishkaAutomation.Dev.DesignSamples`), from `given`:
+  `%{name:, thing:, project:, owner:, kind:, level:, index:}`, owned by `owner` (a person's key),
+  at `level` (1 or 2, the levels a workflow is made at), shaped as a generated workflow of `kind`
+  (`:healthy`, `:asks`, `:failing`, `:running`, `:paused` or `:draft`; `:asks` is the shape of a
+  waiting one, a step that asks a person). Its `history` and `now` say which inputs its runs take;
+  the design scale writes most of its runs itself. A schedule among its starts runs once a day at
+  most (a running one once a week), so a site of a thousand workflows stays quiet between them
+  and a running workflow keeps waiting for its batch.
+  """
+  @spec design(map(), map()) :: map()
+  def design(given, people) do
+    shape = if given.kind == :asks, do: :waiting, else: given.kind
+
+    given.name
+    |> spec(describe_design(given), given.project, given.owner, %{level: given.level})
+    |> Map.merge(kind(shape, 2, people[given.owner], given.index, given.thing))
+    |> Map.update!(:draft_parts, fn {groups, pipes, triggers} ->
+      {groups, pipes, design_triggers(shape, given.index, triggers)}
+    end)
+    |> then(&Map.put(&1, :draft, draft(&1)))
+  end
+
+  defp design_triggers(:running, _index, _triggers), do: schedule("30 7 * * 1")
+
+  defp design_triggers(_shape, index, [%{"type" => "schedule"}]),
+    do: schedule(Enum.at(["0 6 * * *", "0 2 * * *", "30 7 * * 1"], rem(div(index, 6), 3)))
+
+  defp design_triggers(_shape, _index, triggers), do: triggers
+
+  defp describe_design(%{name: name, thing: thing}) do
+    case String.split(name, " #{thing}", parts: 2) do
+      [verb, _scope] -> describe(verb, thing)
+      [_name] -> "Works through the #{thing} of the site and reports what it did."
+    end
+  end
+
   ## The workflows of Trust and budgets
 
   @all_lines ~w(scope failures silent undo expiry)
@@ -1478,6 +1515,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp verb_s("Index"), do: "Indexes"
   defp verb_s("Archive"), do: "Archives"
+  defp verb_s("Clean up"), do: "Cleans up"
+  defp verb_s("Notify about"), do: "Notifies about"
   defp verb_s(verb), do: verb <> "s"
 
   defp trigger_of(index) do
