@@ -94,6 +94,11 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
     assert has_element?(view, "[data-testid=test-channel]", "Telegram")
     assert has_element?(view, "[data-testid=test-channel]", "GitHub")
 
+    assert has_element?(
+             view,
+             "[data-testid=run-row] span.sticky.end-0:has([data-testid=run-row-action])"
+           )
+
     [first | _rest] = ctx.runs
 
     view

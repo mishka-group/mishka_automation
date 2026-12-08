@@ -90,7 +90,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <div class="overflow-x-auto">
         <div class="min-w-[860px]">
           <div
-            class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]"
+            class={[
+              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              @parts.row_action == [] && "pe-5"
+            ]}
             style={"grid-template-columns: #{@grid}"}
           >
             <span>{gettext("Run")}</span>
@@ -103,7 +106,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
             <span :for={part <- @parts.column} data-testid="runs-column-head">
               {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
             </span>
-            <span :if={@parts.row_action != []}></span>
+            <span :if={@parts.row_action != []} class={Components.pinned_actions(:header)}></span>
           </div>
 
           <div :if={@loading?} class="mk-late" data-testid="runs-skeleton">
@@ -163,7 +166,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       role="row"
       data-testid="run-row"
       data-state={@record.shown_state}
-      class="mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]"
+      class={[
+        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
+        @parts.row_action == [] && "pe-5"
+      ]}
       style={"grid-template-columns: #{@grid}"}
     >
       <.link
@@ -196,7 +202,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
         <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
       </span>
-      <span :if={@parts.row_action != []} class="relative z-[1] flex justify-end gap-1.5">
+      <span :if={@parts.row_action != []} class={[Components.pinned_actions(:tight), "gap-1.5"]}>
         <button
           :for={part <- @parts.row_action}
           type="button"
@@ -272,7 +278,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         <div class="overflow-x-auto">
           <div class="min-w-[1000px]">
             <div
-              class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]"
+              class={[
+                "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+                @parts.row_action == [] && "pe-5"
+              ]}
               style={"grid-template-columns: #{@grid}"}
             >
               <span>{gettext("Run")}</span>
@@ -286,7 +295,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
               <span :for={part <- @parts.column} data-testid="runs-column-head">
                 {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
               </span>
-              <span :if={@parts.row_action != []}></span>
+              <span :if={@parts.row_action != []} class={Components.pinned_actions(:header)}></span>
             </div>
 
             <div :if={@loading?} class="mk-late" data-testid="runs-skeleton">
@@ -409,7 +418,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       data-testid="run-row"
       data-state={@shown}
       class={[
-        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
+        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
+        @parts.row_action == [] && "pe-5",
         @new? && "mk-new"
       ]}
       style={"grid-template-columns: #{@grid}"}
@@ -467,7 +477,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
         <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
       </span>
-      <span :if={@parts.row_action != []} class="relative z-[1] flex justify-end gap-1.5">
+      <span :if={@parts.row_action != []} class={[Components.pinned_actions(:tight), "gap-1.5"]}>
         <button
           :for={part <- @parts.row_action}
           type="button"
