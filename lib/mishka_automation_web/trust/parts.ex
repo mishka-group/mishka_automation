@@ -138,10 +138,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("The ladder")}</h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext(
-              "%{workflows} workflows and %{bots} bots, by the level they hold today. Press a level to see its workflows.",
+              "%{workflows} workflows and %{bots} sample bots, by the level they hold today. Press a level to see its workflows.",
               workflows: @total,
               bots: @bot_total
             )}
+            <Components.sample_chip
+              title={bots_note()}
+              class="ml-1"
+              testid="trust-ladder-sample"
+            />
           </div>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -217,7 +222,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
               {@ladder[level]}
             </span>
             <span class={["text-[11.5px] font-semibold", step(level).dim]}>
-              {words_text(@ladder[level])} · {bots_text(@bots[level])}
+              {words_text(@ladder[level])} ·
+              <span title={bots_note()} class="border-b border-dotted border-current">
+                {bots_text(@bots[level])}
+              </span>
             </span>
           </span>
         </.link>
@@ -232,7 +240,11 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   defp bar_class(level, bar) when bar <= level, do: "bg-[#5b57d6]"
   defp bar_class(_level, _bar), do: "bg-[#dcdbf5]"
 
-  defp bots_text(count), do: ngettext("1 bot", "%{count} bots", count)
+  defp bots_text(count), do: ngettext("1 sample bot", "%{count} sample bots", count)
+
+  defp bots_note,
+    do: gettext("Automation has no bots yet. These counts are samples until it does.")
+
   defp words_text(count), do: ngettext("workflow", "workflows", count)
 
   ## What runs alone
@@ -248,8 +260,16 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       data-testid="trust-matrix"
     >
       <div class="px-5 pt-[18px] pb-3.5">
-        <h2 class={[title_class(), Components.space_font()]}>
+        <h2 class={[title_class(), "flex flex-wrap items-center gap-2", Components.space_font()]}>
           {gettext("What runs alone, and what waits")}
+          <Components.sample_chip
+            title={
+              gettext(
+                "The kinds of step, their calls and the risk classes are samples until steps carry a risk class."
+              )
+            }
+            testid="trust-matrix-sample"
+          />
         </h2>
         <div class={["mt-[3px]", muted()]}>
           {gettext(
@@ -610,7 +630,17 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     <section id="trust-budgets" class={[card(), "scroll-mt-20 p-5"]} data-testid="trust-budgets">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 class={[title_class(), Components.space_font()]}>{gettext("Budgets")}</h2>
+          <h2 class={[title_class(), "flex flex-wrap items-center gap-2", Components.space_font()]}>
+            {gettext("Budgets")}
+            <Components.sample_chip
+              title={
+                gettext(
+                  "Budgets and spend come with the AI steps. Every number here is a sample until then."
+                )
+              }
+              testid="trust-budgets-sample"
+            />
+          </h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext(
               "Checked before every model call. A run that would pass its budget stops before it spends."
@@ -1049,7 +1079,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 {entry.at}
               </span>
             </span>
-            <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+            <span
+              class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]"
+              data-testid="trust-ledger-why"
+            >
               <Components.site_label
                 :if={@all_sites and entry.site}
                 name={entry.site}
@@ -1075,13 +1108,25 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[#5c5a54]">
           <Components.glyph name="search" size={17} />
         </span>
-        <div class="text-[13px] font-bold text-[#17161a]">
+        <div :if={@kind || @q} class="text-[13px] font-bold text-[#17161a]">
           {gettext("Nothing in the ledger matches")}
         </div>
-        <div class={muted()}>{gettext("Try another word, or show every entry.")}</div>
-        <.link patch={Routes.trust_path() <> "#ledger"} class={[b2(), "mt-1.5"]}>
+        <div :if={@kind || @q} class={muted()}>
+          {gettext("Try another word, or show every entry.")}
+        </div>
+        <.link
+          :if={@kind || @q}
+          patch={Routes.trust_path() <> "#ledger"}
+          class={[b2(), "mt-1.5"]}
+        >
           {gettext("Show everything")}
         </.link>
+        <div :if={!(@kind || @q)} class="text-[13px] font-bold text-[#17161a]">
+          {gettext("Nothing in the ledger yet")}
+        </div>
+        <div :if={!(@kind || @q)} class={muted()}>
+          {gettext("Every raise, drop and refusal is written here, with who and why.")}
+        </div>
       </div>
       <div :if={@shown > 0} class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="trust-ledger-foot">
@@ -1129,9 +1174,17 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       class="scroll-mt-20 rounded-[18px] bg-[#17161a] px-5 py-[18px] text-white"
       data-testid="trust-blocked"
     >
-      <div class="flex items-center gap-2 text-[13px] font-bold">
+      <div class="flex flex-wrap items-center gap-2 text-[13px] font-bold">
         <Components.glyph name="shield" size={15} />
         {gettext("Blocked at run time, at every level")}
+        <Components.sample_chip
+          title={
+            gettext(
+              "The engine does not record what it refused yet. These rules and their hits are samples."
+            )
+          }
+          testid="trust-blocked-sample"
+        />
       </div>
       <div class="mt-2.5 flex flex-col gap-1.5">
         <button
@@ -1271,7 +1324,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         ]} />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Why")}>
-        <p class={text_class()}>{@entry.why}</p>
+        <p class={text_class()} data-testid="trust-drawer-entry-why">{@entry.reason}</p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Evidence at that time")}>
         <p class={text_class()}>{@entry.evidence}</p>
@@ -1351,10 +1404,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   defp entry_kind(%{kind: :raised}), do: gettext("Raised")
   defp entry_kind(%{kind: :refused}), do: gettext("Refused")
-
-  defp entry_kind(%{by: by}),
-    do:
-      if(by == gettext("The engine"), do: gettext("Dropped by itself"), else: gettext("Dropped"))
+  defp entry_kind(%{kind: :undone}), do: gettext("Taken back")
+  defp entry_kind(%{alone?: true}), do: gettext("Dropped by itself")
+  defp entry_kind(_dropped), do: gettext("Dropped")
 
   @doc "The drawer's head for what was pressed: `%{title, sub, icon, tone, chips}`."
   @spec head(map()) :: map()
@@ -1364,7 +1416,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("A kind of step · %{eg}", eg: kind.eg),
       icon: kind.icon,
       tone: kind_tone(kind.tone),
-      chips: []
+      chips: [sample()]
     }
 
   def head(%{what: :risk, risk: risk}),
@@ -1373,7 +1425,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("A risk class: it waits for a person at every level"),
       icon: "key",
       tone: :danger,
-      chips: [{:danger, gettext("Always a person")}]
+      chips: [{:danger, gettext("Always a person")}, sample()]
     }
 
   def head(%{what: :line, line: line, request: request}),
@@ -1407,7 +1459,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("Blocked at run time, at every level"),
       icon: "shield",
       tone: :danger,
-      chips: [{(rule.last == [] && :mute) || :danger, rule.hits}]
+      chips: [{(rule.last == [] && :mute) || :danger, rule.hits}, sample()]
     }
 
   def head(%{what: :model, model: model}),
@@ -1416,10 +1468,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("Spend this month on this site"),
       icon: "spark",
       tone: :info,
-      chips: []
+      chips: [sample()]
     }
 
   def head(_nothing), do: %{title: nil, sub: nil, icon: nil, tone: :info, chips: []}
+
+  defp sample, do: {:warn, gettext("Sample")}
 
   defp kind_tone(:bad), do: :danger
   defp kind_tone(:warn), do: :warn
@@ -1427,5 +1481,6 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   defp entry_icon(:raised), do: "trend"
   defp entry_icon(:dropped), do: "warn"
+  defp entry_icon(:undone), do: "undo"
   defp entry_icon(_refused), do: "x"
 end

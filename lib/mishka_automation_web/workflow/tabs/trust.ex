@@ -16,8 +16,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   `MishkaAutomationWeb.Workflow.Sample`.
 
   What it may do alone (`rows/0`, `cell_word/1`) and the words of a level history entry
-  (`entry_title/1`, `entry_note/1`, `entry_dot/1`) are shared with the builder's Level drawer
-  (`MishkaAutomationWeb.Builder.RunLog.Level`).
+  (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are shared with the builder's Level drawer
+  (`MishkaAutomationWeb.Builder.RunLog.Level`) and with Trust and budgets' ledger. An entry the
+  reader made says "By you", as Decisions says "You".
   """
 
   use Phoenix.LiveComponent
@@ -59,7 +60,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
         rows: rows(),
-        lane: Page.lane(assigns.workflow)
+        lane: Page.lane(assigns.workflow),
+        me: assigns.context.actor && assigns.context.actor.id
       )
 
     assigns =
@@ -197,8 +199,19 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
           data-testid="trust-budget"
         >
           <div class="flex items-center justify-between gap-3">
-            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            <h2 class={[
+              "m-0 flex items-center gap-2 text-base font-semibold text-[#17161a]",
+              Components.space_font()
+            ]}>
               {gettext("Budget")}
+              <Components.sample_chip
+                title={
+                  gettext(
+                    "Budgets and spend come with the AI steps. These numbers are samples until then."
+                  )
+                }
+                testid="trust-budget-sample"
+              />
             </h2>
             <Components.action_button
               :if={@may?}
@@ -254,7 +267,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
                 <span class="min-w-0 flex-auto">
                   <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
-                  <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry)}</span>
+                  <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry, @me)}</span>
                 </span>
                 <span class={[
                   "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
@@ -320,11 +333,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp who(_entry), do: gettext("someone")
 
   @doc """
-  The dot of a level history entry: grey when made, green when raised, amber when a raise was
-  refused, rose when lowered or dropped.
+  The dot of a level history entry: grey when made or when an answer was taken back, green when
+  raised, amber when a raise was refused, rose when lowered or dropped.
   """
   @spec entry_dot(map()) :: String.t()
   def entry_dot(%{kind: :refused}), do: "bg-[#e0a23a]"
+  def entry_dot(%{kind: :undone}), do: "bg-[#a8a5a0]"
   def entry_dot(%{from: nil}), do: "bg-[#a8a5a0]"
   def entry_dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
   def entry_dot(_lowered), do: "bg-[#c8546d]"
@@ -333,6 +347,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   @spec entry_title(map()) :: String.t()
   def entry_title(%{kind: :refused, level: level}),
     do: gettext("Asked for level %{n}, refused", n: level)
+
+  def entry_title(%{kind: :undone, from: level, level: level}),
+    do: gettext("The refusal was taken back")
+
+  def entry_title(%{kind: :undone, from: from}),
+    do: gettext("The raise to level %{n} was taken back", n: from)
 
   def entry_title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
 
@@ -343,21 +363,28 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     do: gettext("Dropped from level %{from} to level %{to}", from: from, to: level)
 
   @doc """
-  Why and by whom, under a level history entry (its `by_text` loaded): "By Omid Rahimi" when it
-  was made, "Approved by Alex Brandt after 34 clean runs" when raised, who refused and why, the
-  reason and who when lowered, and the reason alone when it dropped by itself.
+  Why and by whom, under a level history entry (its `by_text` loaded), for the reader `me` (their
+  id, or nil): "By Omid Rahimi" when it was made, "Approved by Alex Brandt after 34 clean runs"
+  when raised, who refused and why, the reason and who when lowered, the reason alone when it
+  dropped by itself, and who took an answer back. An entry `me` made says "By you…" instead of
+  their name: "By you: No tested undo", "By you, after 34 clean runs".
   """
-  @spec entry_note(map()) :: String.t()
-  def entry_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
+  @spec entry_note(map(), String.t() | nil) :: String.t()
+  def entry_note(entry, me \\ nil)
+  def entry_note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
+  def entry_note(entry, _me), do: note(entry)
 
-  def entry_note(%{kind: :refused} = entry) do
+  defp note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
+  defp note(%{kind: :undone} = entry), do: gettext("Taken back by %{who}", who: who(entry))
+
+  defp note(%{kind: :refused} = entry) do
     case entry.reason do
       reason when reason in [nil, ""] -> gettext("Refused by %{who}", who: who(entry))
       reason -> gettext("Refused by %{who}: %{reason}", who: who(entry), reason: reason)
     end
   end
 
-  def entry_note(%{from: from, level: level} = entry) when level > from do
+  defp note(%{from: from, level: level} = entry) when level > from do
     approved = approved(entry, Map.get(entry, :evidence))
 
     case entry.reason do
@@ -366,15 +393,41 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     end
   end
 
-  def entry_note(%{by_id: nil, reason: reason}) when is_binary(reason) and reason != "",
+  defp note(%{by_id: nil, reason: reason}) when is_binary(reason) and reason != "",
     do: reason
 
-  def entry_note(entry) do
+  defp note(entry) do
     who = who(entry)
 
     case entry.reason do
       reason when reason in [nil, ""] -> gettext("By %{who}", who: who)
       reason -> gettext("%{reason} · %{who}", reason: reason, who: who)
+    end
+  end
+
+  defp your_note(%{from: nil}), do: gettext("By you")
+  defp your_note(%{kind: :undone}), do: gettext("Taken back by you")
+
+  defp your_note(%{kind: :raised} = entry) do
+    after_runs =
+      case Map.get(entry, :evidence) do
+        %{"clean" => clean} when is_integer(clean) ->
+          gettext("By you, after %{n} clean runs", n: clean)
+
+        _none ->
+          gettext("By you")
+      end
+
+    case entry.reason do
+      reason when reason in [nil, ""] -> after_runs
+      reason -> gettext("%{approved}. %{reason}", approved: after_runs, reason: reason)
+    end
+  end
+
+  defp your_note(entry) do
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("By you")
+      reason -> gettext("By you: %{reason}", reason: reason)
     end
   end
 

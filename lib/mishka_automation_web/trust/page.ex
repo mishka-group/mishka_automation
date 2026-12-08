@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   @doc """
   `limit` entries of the ledger `user` reads (a page, `per/0`, by default) from `offset`:
   `%{entries: [...], more?: true}`, kept by `kind` and found by the words of `q`, each turned into
-  what the page draws (`entry/2`).
+  what the page draws (`entry/3`).
   """
   @spec ledger(map(), map(), non_neg_integer(), pos_integer()) ::
           %{entries: [map()], more?: boolean()}
@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     |> Ash.read(opts ++ [page: [limit: limit, offset: offset]])
     |> case do
       {:ok, %{results: entries, more?: more?}} ->
-        %{entries: entries |> named(user) |> Enum.map(&entry(&1, now)), more?: more?}
+        %{entries: entries |> named(user) |> Enum.map(&entry(&1, user, now)), more?: more?}
 
       {:error, _error} ->
         %{entries: [], more?: false}
@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     |> Ash.Query.load([workflow: [:name]] ++ person_load(user) ++ site_load(user))
     |> Ash.read_one(opts)
     |> case do
-      {:ok, %{} = found} -> [found] |> named(user) |> hd() |> entry()
+      {:ok, %{} = found} -> [found] |> named(user) |> hd() |> entry(user)
       _none -> nil
     end
   end
@@ -326,23 +326,28 @@ defmodule MishkaAutomationWeb.Trust.Page do
   ## The ledger
 
   @doc """
-  What the page draws of one ledger entry: the circle (the level it went to, or "no"), its tone,
-  what happened, why and by whom (`MishkaAutomationWeb.Workflow.Tabs.Trust.entry_note/1`), when,
-  and the evidence kept with it.
+  What the page draws of one ledger entry for its reader `user`: the circle (the level it went to,
+  or "no"), its tone, what happened, why and by whom for its row
+  (`MishkaAutomationWeb.Workflow.Tabs.Trust.entry_note/2`), who alone (`by`) and the reason alone
+  (`reason`) for its drawer, when, and the evidence kept with it. An entry `user` made is "You",
+  "By you…".
   """
-  @spec entry(map(), DateTime.t()) :: map()
-  def entry(entry, now \\ DateTime.utc_now()) do
+  @spec entry(map(), map(), DateTime.t()) :: map()
+  def entry(entry, user, now \\ DateTime.utc_now()) do
     name = (entry.workflow && entry.workflow.name) || gettext("A workflow")
+    me = user && user.id
 
     %{
       id: entry.id,
       workflow_id: entry.workflow_id,
       kind: entry.kind,
+      alone?: entry.kind == :dropped and is_nil(entry.by_id),
       to: if(entry.kind == :refused, do: gettext("no"), else: to_string(entry.level)),
       tone: entry_tone(entry.kind),
       what: what(entry, name),
-      why: why(entry),
-      by: by(entry),
+      why: why(entry, me),
+      by: by(entry, me),
+      reason: reason(entry),
       at: at(entry.inserted_at, now),
       site: site_name(entry),
       evidence: kept(entry.evidence)
@@ -356,20 +361,52 @@ defmodule MishkaAutomationWeb.Trust.Page do
   defp what(%{kind: :refused, level: level}, name),
     do: gettext("%{name} asked for %{n}, refused", name: name, n: level)
 
+  defp what(%{kind: :undone, from: level, level: level}, name),
+    do: gettext("%{name}: the refusal was taken back", name: name)
+
+  defp what(%{kind: :undone, from: from}, name),
+    do: gettext("%{name}: the raise to %{n} was taken back", name: name, n: from)
+
   defp what(%{kind: :raised, from: from, level: level}, name),
     do: gettext("%{name} raised %{from} to %{to}", name: name, from: from, to: level)
 
   defp what(%{from: from, level: level}, name),
     do: gettext("%{name} dropped %{from} to %{to}", name: name, from: from, to: level)
 
-  defp why(%{kind: :dropped, by_id: nil, reason: reason}) when reason in [nil, ""],
+  defp why(%{kind: :dropped, by_id: nil, reason: reason}, _me) when reason in [nil, ""],
     do: gettext("By itself.")
 
-  defp why(entry), do: TrustTab.entry_note(entry)
+  defp why(entry, me), do: TrustTab.entry_note(entry, me)
 
-  defp by(%{by_id: nil}), do: gettext("The engine")
-  defp by(%{by_text: text}) when is_binary(text), do: text
-  defp by(_entry), do: gettext("someone")
+  defp by(%{by_id: nil}, _me), do: gettext("The engine")
+  defp by(%{by_id: id}, id), do: gettext("You")
+  defp by(%{by_text: text}, _me) when is_binary(text), do: text
+  defp by(_entry, _me), do: gettext("someone")
+
+  defp reason(%{kind: :undone}),
+    do: gettext("The answer was taken back right after it was given.")
+
+  defp reason(%{kind: :raised, reason: reason} = entry) do
+    approved =
+      case entry.evidence do
+        %{"clean" => clean} when is_integer(clean) ->
+          gettext("Approved after %{n} clean runs.", n: clean)
+
+        _none ->
+          gettext("Approved with the gate on record.")
+      end
+
+    case reason do
+      reason when reason in [nil, ""] -> approved
+      reason -> gettext("%{approved} %{reason}", approved: approved, reason: reason)
+    end
+  end
+
+  defp reason(%{kind: :dropped, by_id: nil, reason: reason}) when reason in [nil, ""],
+    do: gettext("By itself.")
+
+  defp reason(%{reason: reason}) when reason in [nil, ""], do: gettext("No reason was given.")
+  defp reason(%{reason: reason}), do: reason
 
   defp at(at, now) do
     case Date.compare(DateTime.to_date(at), DateTime.to_date(now)) do

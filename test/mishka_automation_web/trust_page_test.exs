@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   Trust and budgets (#37): the ladder counts the workflows of each level, the requests to go up
   are listed with their gate, a line is put on record from its drawer, Raise approves a request
   whose gate is full (and says what is missing otherwise), Refuse keeps the reason in the ledger,
-  and the ledger is kept by kind and found by words. A site admin reads only their site; a master
+  Undo on either toast takes the answer back for the person who gave it, a moment after, and the
+  ledger is kept by kind and found by words, the reader's own entries saying "You". A site admin reads only their site; a master
   on All sites reads every site, each row with its site.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
@@ -17,7 +18,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{LevelChange, Repo, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, People, Repo, Scope, Wait, Workflow}
   alias MishkaAutomation.Workflow.Trust
 
   @path "/admin/dashboard/automation/trust"
@@ -113,6 +114,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert has_element?(view, "[data-testid=trust-level-1-count]", "0")
     assert has_element?(view, "[data-testid=trust-gate-empty]", "Every request is answered")
     assert has_element?(view, "[data-testid=trust-asks-empty]")
+    assert has_element?(view, "[data-testid=trust-ledger-empty]", "Nothing in the ledger yet")
 
     {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
     view = open(as(ctx.admin))
@@ -243,7 +245,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert entry =~ "Not yet"
 
     view = open(as(ctx.admin), @path <> "?q=nothing-like-this")
-    assert has_element?(view, "[data-testid=trust-ledger-empty]")
+    assert has_element?(view, "[data-testid=trust-ledger-empty]", "Nothing in the ledger matches")
   end
 
   test "a site admin reads only their site; a master on All sites reads every site with its name",
@@ -297,5 +299,109 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert has_element?(view, "[data-testid=trust-budget-today]")
     view |> element("[data-testid=trust-new-budget]") |> render_click()
     assert render(view) =~ "Budgets come with the AI steps."
+  end
+
+  defp refuse!(card, person) do
+    answer = %{"answer" => "rejected", "note" => "Not yet", "reason_kind" => "other"}
+    {:ok, refused} = Scope.update(card, :answer, %{answer: answer}, person)
+    refused
+  end
+
+  defp raiser!(site),
+    do: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+
+  test "the reader's own entries say You; another person reads the name", ctx do
+    ctx.workflow |> earned!() |> ask!(ctx.admin) |> refuse!(ctx.admin)
+    name = People.display(ctx.admin.email)
+
+    view = open(as(ctx.admin))
+    assert texts(view, "[data-testid=trust-ledger-why]") == ["By you: Not yet"]
+    view |> element("[data-testid=trust-ledger-entry]") |> render_click()
+    assert has_element?(view, "[data-testid=trust-drawer-entry]", "You")
+    assert texts(view, "[data-testid=trust-drawer-entry-why]") == ["Not yet"]
+
+    view = open(as(raiser!(ctx.site)))
+    assert texts(view, "[data-testid=trust-ledger-why]") == ["Refused by #{name}: Not yet"]
+    view |> element("[data-testid=trust-ledger-entry]") |> render_click()
+    assert has_element?(view, "[data-testid=trust-drawer-entry]", name)
+    refute has_element?(view, "[data-testid=trust-drawer-entry]", "You")
+    assert texts(view, "[data-testid=trust-drawer-entry-why]") == ["Not yet"]
+
+    tab = "/admin/dashboard/automation/workflows/#{ctx.workflow.id}?tab=trust"
+    view = open(as(ctx.admin), tab)
+    assert has_element?(view, "[data-testid=trust-history-entry]", "By you: Not yet")
+
+    view = open(as(raiser!(ctx.site)), tab)
+    assert has_element?(view, "[data-testid=trust-history-entry]", "Refused by #{name}: Not yet")
+  end
+
+  test "Undo on the raise's toast puts the level back and opens the request with its evidence",
+       ctx do
+    ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
+    view = open(as(ctx.admin))
+
+    view |> element("[data-testid=trust-raise]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+    assert level(ctx.workflow) == 3
+
+    ref = watch_telemetry([[:mishka_cms, :automation_card, :undone]])
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    assert_receive {_event, ^ref, %{count: 1}, %{kind: "approved"}}
+
+    assert render(view) =~ "is at level 2 again, and its request is open."
+    assert level(ctx.workflow) == 2
+    assert request(ctx.workflow).state == :open
+
+    assert [%{kind: :undone, from: 3, level: 2} = undo, %{kind: :raised} = raised] =
+             ledger(ctx.workflow)
+
+    assert undo.by_id == ctx.admin.id
+    assert undo.evidence["undoes"] == raised.id
+    assert has_element?(view, "[data-testid=trust-gate-count]", "8 of 8 on record")
+    assert has_element?(view, "[data-testid=trust-raise][data-ready=true]")
+    assert has_element?(view, "[data-testid=trust-ledger-why]", "Taken back by you")
+  end
+
+  test "Undo on the refusal's toast opens the request again and the level stays", ctx do
+    ctx.workflow |> earned!() |> ask!(ctx.admin)
+    view = open(as(ctx.admin))
+
+    view |> element("[data-testid=trust-refuse]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Not yet"})
+    assert request(ctx.workflow).state == :answered
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+
+    assert render(view) =~ "is open again."
+    assert request(ctx.workflow).state == :open
+    assert level(ctx.workflow) == 2
+    assert [%{kind: :undone, from: 2, level: 2}, %{kind: :refused}] = ledger(ctx.workflow)
+    assert has_element?(view, "[data-testid=trust-ask]")
+  end
+
+  test "only the person who answered takes it back, and only a moment after", ctx do
+    card = ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
+    {:ok, done} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+    assert {:error, error} = Scope.update(done, :undo_level_answer, %{}, raiser!(ctx.site))
+    assert Exception.message(error) =~ "Only the person who answered it"
+
+    publisher =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert {:error, _refused} = Scope.update(done, :undo_level_answer, %{}, publisher)
+
+    Repo.query!(
+      "UPDATE mishka_automation_waits SET answered_at = answered_at - interval '1 hour' WHERE id = $1",
+      [Ecto.UUID.dump!(done.id)]
+    )
+
+    late = Ash.get!(Wait, done.id, tenant: ctx.site.id, authorize?: false)
+    assert {:error, error} = Scope.update(late, :undo_level_answer, %{}, ctx.admin)
+    assert Exception.message(error) =~ "too late"
+
+    assert level(ctx.workflow) == 3
+    assert request(ctx.workflow).state == :answered
+    assert [%{kind: :raised}] = ledger(ctx.workflow)
   end
 end

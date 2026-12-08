@@ -9,7 +9,9 @@ defmodule MishkaAutomationWeb.Trust.Sample do
   level, what each kind of step does at each level and the risk classes, the budgets and their
   spend, and the rules blocked at run time. Each function says what makes it real; the page reads
   everything else (the levels, the requests to go up and the ledger) from
-  `MishkaAutomationWeb.Trust.Page`.
+  `MishkaAutomationWeb.Trust.Page`, and marks every block drawn from here with the "Sample" chip
+  (`MishkaAutomationWeb.Components.sample_chip/1`). The days they name are counted from today, so
+  a sample never shows a stale date.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -139,10 +141,10 @@ defmodule MishkaAutomationWeb.Trust.Sample do
     ]
   end
 
-  @doc "The rules blocked at run time at every level: the rule, its hits, why, and who tried."
+  @doc "The rules blocked at run time at every level: the rule, its hits, why, and who tried, on days before `today`."
   # TODO: read the blocked rules and their refusals from the engine's blocklist once it records them
-  @spec blocked() :: [map()]
-  def blocked do
+  @spec blocked(Date.t()) :: [map()]
+  def blocked(today \\ Date.utc_today()) do
     [
       %{
         key: "deploy",
@@ -154,9 +156,9 @@ defmodule MishkaAutomationWeb.Trust.Sample do
           ),
         last: [
           {gettext("Release watcher asked to deploy mishka_cms 0.0.5"),
-           gettext("Release crew · 9 Nov 16:20")},
+           gettext("Release crew · %{day} 16:20", day: ago(today, 3))},
           {gettext("Fix an issue asked to restart the server"),
-           gettext("run #48,031 · 3 Nov 11:02")}
+           gettext("run #48,031 · %{day} 11:02", day: ago(today, 9))}
         ]
       },
       %{
@@ -171,7 +173,7 @@ defmodule MishkaAutomationWeb.Trust.Sample do
           {gettext("Refund helper asked to refund $240.00 for order 20418"),
            gettext("run #48,190 · today 13:12 · it is a card now")},
           {gettext("Refund helper asked to refund $131.50 for order 20377"),
-           gettext("run #48,122 · 8 Nov")}
+           gettext("run #48,122 · %{day}", day: ago(today, 4))}
         ]
       },
       %{
@@ -191,65 +193,71 @@ defmodule MishkaAutomationWeb.Trust.Sample do
           ),
         last: [
           {gettext("Claude Code asked to force-push agent/fix-398"),
-           gettext("run #47,902 · 30 Oct")}
+           gettext("run #47,902 · %{day}", day: ago(today, 13))}
         ]
       }
     ]
   end
 
   @doc """
-  The site's spend this month: what was spent, the site budget, the forecast, the daily limit and
-  the 30 days' bars (`%{h: px, tone: :past | :over | :today | :ahead, tip: ...}`).
+  The site's spend this month, the month of `today`: what was spent, the site budget, the
+  forecast, the daily limit and one bar a day (`%{h: px, tone: :past | :over | :today | :ahead,
+  tip: ...}`).
   """
   # TODO: read the spend from the usage rows of the AI steps plugin and the site budget from its settings
-  @spec month() :: map()
-  def month do
+  @spec month(Date.t()) :: map()
+  def month(today \\ Date.utc_today()) do
+    first = Date.beginning_of_month(today)
+    last = Date.end_of_month(today)
+
     %{
       used: 412.60,
       cap: 600,
-      forecast: gettext("On track for $571 by 30 Nov"),
+      forecast: gettext("On track for $571 by %{day}", day: day(last)),
       limit: gettext("daily limit $20"),
-      start: gettext("1 Nov"),
-      today: gettext("today, 12 Nov"),
-      end: gettext("30 Nov"),
-      days: days()
+      start: day(first),
+      today: gettext("today, %{day}", day: day(today)),
+      end: day(last),
+      days: days(first, today.day - 1, Date.days_in_month(today))
     }
   end
 
-  defp days do
+  defp days(first, today, count) do
     {days, _seed} =
-      Enum.map_reduce(0..29, 7, fn index, seed ->
+      Enum.map_reduce(0..(count - 1), 7, fn index, seed ->
         seed = rem(seed * 48_271, 2_147_483_647)
-        value = day_value(index, 22 + rem(seed, 40))
-        {day(index, value), seed}
+        value = day_value(index, today, 22 + rem(seed, 40))
+        {bar(Date.add(first, index), index, today, value), seed}
       end)
 
     days
   end
 
-  defp day_value(8, _value), do: 78
-  defp day_value(11, _value), do: 48
-  defp day_value(_index, value), do: value
+  defp day_value(index, today, _value) when index == today - 3, do: 78
+  defp day_value(today, today, _value), do: 48
+  defp day_value(_index, _today, value), do: value
 
-  defp day(index, value) when index < 11 do
-    over = index == 8
+  defp bar(date, index, today, value) when index < today do
+    over = index == today - 3
 
     tip =
       if over,
         do:
-          gettext("%{day} Nov: $%{spent}, over the daily limit",
-            day: index + 1,
-            spent: spent(value)
-          ),
-        else: gettext("%{day} Nov: $%{spent}", day: index + 1, spent: spent(value))
+          gettext("%{day}: $%{spent}, over the daily limit", day: day(date), spent: spent(value)),
+        else: gettext("%{day}: $%{spent}", day: day(date), spent: spent(value))
 
     %{h: value, tone: if(over, do: :over, else: :past), tip: tip}
   end
 
-  defp day(11, value), do: %{h: value, tone: :today, tip: gettext("Today, so far")}
-  defp day(index, _value), do: %{h: 6, tone: :ahead, tip: gettext("%{day} Nov", day: index + 1)}
+  defp bar(_date, today, today, value),
+    do: %{h: value, tone: :today, tip: gettext("Today, so far")}
+
+  defp bar(date, _index, _today, _value), do: %{h: 6, tone: :ahead, tip: day(date)}
 
   defp spent(value), do: :erlang.float_to_binary(value / 3.9, decimals: 2)
+
+  defp day(date), do: Calendar.strftime(date, "%-d %b")
+  defp ago(today, days), do: today |> Date.add(-days) |> day()
 
   @doc """
   The budgets, each `%{key, kind, name, icon, tone, used, cap, warn, link}`: a workflow's, a
@@ -298,10 +306,10 @@ defmodule MishkaAutomationWeb.Trust.Sample do
       warn: 80
     }
 
-  @doc "Today so far: the spend, the daily limit, the note under it and the 24 hours' bars."
+  @doc "Today so far, up to the hour of `now`: the spend, the daily limit, the note under it and the 24 hours' bars."
   # TODO: read today's spend by the hour from the usage rows of the AI steps plugin
-  @spec today() :: map()
-  def today do
+  @spec today(DateTime.t()) :: map()
+  def today(now \\ DateTime.utc_now()) do
     hours = [
       0.08,
       0.05,
@@ -320,15 +328,17 @@ defmodule MishkaAutomationWeb.Trust.Sample do
       1.85
     ]
 
-    last = length(hours) - 1
+    last = now.hour
 
     bars =
       for index <- 0..23 do
-        case Enum.at(hours, index) do
-          nil ->
+        case index <= last do
+          false ->
             %{h: 5, tone: :ahead, tip: hour(index)}
 
-          value ->
+          true ->
+            value = Enum.at(hours, rem(index, length(hours)))
+
             %{
               h: max(4, round(value * 24)),
               tone: if(index == last, do: :today, else: :past),
@@ -340,7 +350,12 @@ defmodule MishkaAutomationWeb.Trust.Sample do
     %{
       used: 14.20,
       cap: 20,
-      note: gettext("71% of the daily limit, with 9 hours to go"),
+      note:
+        ngettext(
+          "71% of the daily limit, with 1 hour to go",
+          "71% of the daily limit, with %{count} hours to go",
+          24 - last
+        ),
       hours: bars,
       spenders: [
         %{
