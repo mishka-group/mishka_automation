@@ -574,7 +574,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         box_label: box_label(graph, socket.assigns.filters.box),
         vitals: vitals(data, socket.assigns),
         picks: picks(graph, focus, socket.assigns),
-        head: head(data, graph, socket.assigns)
+        head: head_words(data, graph, socket.assigns)
       }
     )
   end
@@ -607,21 +607,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     end
   end
 
-  defp head(data, graph, assigns) do
+  defp head_words(data, graph, assigns) do
     where =
       case assigns do
         %{all_sites: true} -> gettext("every site")
         _one_site -> site_name(assigns.current_user.site_id)
       end
 
-    gettext(
-      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map.",
+    %{
       where: where,
       workflows:
         ngettext("1 workflow", "%{count} workflows", length(data.workflows),
           count: OverviewParts.number(length(data.workflows))
         ),
       boxes: length(graph.nodes)
+    }
+  end
+
+  @doc false
+  def head(words, nil, _window) do
+    gettext(
+      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map.",
+      words
+    )
+  end
+
+  def head(words, log, window) do
+    events =
+      ngettext("1 event", "%{count} events", log.counts.total,
+        count: OverviewParts.number(log.counts.total)
+      )
+
+    gettext(
+      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map, %{events} in %{window}.",
+      Map.merge(words, %{events: events, window: window_words(window)})
     )
   end
 

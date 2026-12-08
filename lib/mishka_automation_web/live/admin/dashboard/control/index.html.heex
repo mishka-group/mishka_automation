@@ -22,7 +22,7 @@ SPDX-License-Identifier: Apache-2.0
       <:sub>
         <span data-testid="control-head-sub">
           {if @view,
-            do: @view.head,
+            do: head(@view.head, @log, @filters.window),
             else: gettext("Everything that happens, on one map and in one log.")}
         </span>
       </:sub>

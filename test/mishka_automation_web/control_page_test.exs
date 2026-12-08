@@ -194,6 +194,9 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert text(view, "[data-testid=control-source-run] [data-role=count]") ==
                to_string(counts.sources.run)
+
+      assert text(view, "[data-testid=control-head-sub]") =~
+               "boxes on the map, #{counts.total} events in the last 60 minutes."
     end
 
     @tag :capture_log
