@@ -694,6 +694,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
         data-sample="true"
       >
         {num((@tool.off? && 0) || @use.calls)}
+        <span class="hidden text-xs font-semibold text-[#6f6d68] max-[980px]:inline">
+          {gettext("calls today")}
+        </span>
       </span>
     </div>
     """
