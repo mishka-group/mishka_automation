@@ -9,7 +9,8 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
     * `used_by/2`: its workflows that hold a step of the type (`Workflow.step_types`, archived
       ones left out), one count, which the page reads with the record for its tab;
     * `read/2`, the step runs of the type in one query: `runs_today` (steps that started today,
-      UTC), `usual_ms` (the median time of one step that ended well in the last 7 days, or nil)
+      UTC), `usual_ms` (the median time of one step that ended well in the last 7 days, over
+      the steps with a time of their own, or nil)
       and `failed_share` (the share of its steps that failed in the last 7 days, or nil before any
       ended).
 
@@ -84,7 +85,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
        field: :run_ms,
        type: :float,
        implementation: {MishkaAutomation.StepType.Page.Numbers.Median, field: :run_ms},
-       query: Ash.Query.filter(of_week, state == :succeeded and not is_nil(run_ms))}
+       query: Ash.Query.filter(of_week, state == :succeeded and run_ms > 0)}
     ]
 
     StepRun

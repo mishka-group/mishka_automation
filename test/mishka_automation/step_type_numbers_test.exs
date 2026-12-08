@@ -81,7 +81,8 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
 
     for {state, ms, n} <-
-          [succeeded: 100, succeeded: 300, succeeded: 200, failed: 50] |> with_n() do
+          [succeeded: 100, succeeded: 300, succeeded: 200, succeeded: 0, failed: 50]
+          |> with_n() do
       Ash.Seed.seed!(StepRun, %{
         site_id: ctx.site.id,
         run_id: run.id,
@@ -97,16 +98,49 @@ defmodule MishkaAutomation.StepTypeNumbersTest do
     ref = watch_telemetry([Numbers.event()])
 
     assert {:ok, numbers} = Numbers.read("probe.kind", ctx.site.id)
-    assert numbers.runs_today == 4
+    assert numbers.runs_today == 5
     assert numbers.usual_ms == 200
-    assert numbers.failed_share == 0.25
-    assert_receive {_event, ^ref, %{runs_today: 4}, %{key: "probe.kind"}}
+    assert numbers.failed_share == 0.2
+    assert_receive {_event, ^ref, %{runs_today: 5}, %{key: "probe.kind"}}
 
     assert {:ok, %{runs_today: 0, usual_ms: nil, failed_share: nil}} =
              Numbers.read("probe.kind", ctx.other.id)
 
     assert {:ok, %{runs_today: 0, usual_ms: nil, failed_share: nil}} =
              Numbers.read("never.ran", ctx.site.id)
+  end
+
+  test "a settled step keeps the time its calls ran, each piece adding its own", ctx do
+    workflow =
+      %{project_id: ctx.project.id, draft: draft([delay("wait")])}
+      |> published_workflow!(opts(ctx))
+
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+
+    step_run =
+      Ash.Seed.seed!(StepRun, %{
+        site_id: ctx.site.id,
+        run_id: run.id,
+        step_id: "probe",
+        type: "probe.kind",
+        key: "timed",
+        execution_id: "timed",
+        state: :running
+      })
+
+    settle = fn step_run, params ->
+      step_run
+      |> Ash.Changeset.for_update(:settle, params, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!(authorize?: false)
+    end
+
+    waited = settle.(step_run, %{state: :waiting, ran_ms: 40})
+    assert waited.run_ms == 40
+
+    done = settle.(waited, %{state: :succeeded, ran_ms: 25})
+    assert done.run_ms == 65
+
+    assert settle.(done, %{state: :succeeded}).run_ms == 65
   end
 
   defp with_n(list),

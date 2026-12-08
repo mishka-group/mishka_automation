@@ -189,6 +189,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
     render_async(view)
     assert length(runs(view)) == 12
+    assert has_element?(view, "[data-testid=step-type-run-took]", "—")
 
     view |> element("[data-testid=step-type-runs-more]") |> render_click()
     render_async(view)

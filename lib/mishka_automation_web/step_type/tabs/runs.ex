@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
   alias MishkaAutomation.StepRun
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: Words
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
 
   @per 12
   @cols "grid-cols-[90px_minmax(0,1.5fr)_minmax(0,170px)_90px_110px]"
@@ -83,7 +84,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
     StepRun
     |> Ash.Query.filter(type == ^key)
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.select([:id, :step_id, :state, :run_ms, :inserted_at, :run_id])
+    |> Ash.Query.select([:id, :step_id, :state, :run_ms, :inserted_at, :finished_at, :run_id])
     |> Ash.Query.load(run: [:number, :sandbox, workflow: [:name]])
     |> Ash.Query.limit(@per + 1)
     |> Ash.Query.offset(offset)
@@ -133,8 +134,11 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
         testid="step-type-runs-empty"
       />
       <div :if={@shown > 0} class="overflow-x-auto">
-        <div class="min-w-[620px]" role="table">
-          <Components.list_head cols={@cols}>
+        <div
+          class={["min-w-[620px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}
+          role="table"
+        >
+          <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
             <span>{gettext("Run")}</span>
             <span>{gettext("Workflow")}</span>
             <span>{gettext("How it ended")}</span>
@@ -147,25 +151,50 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
               id={dom_id}
               cols={@cols}
               navigate={Routes.run_path(step.run_id)}
+              class={Components.card_mode(:row)}
               data-testid="step-type-run"
               data-state={step.state}
             >
-              <span class={["text-xs font-semibold text-[#17161a]", Components.mono_font()]}>
+              <span class={[
+                "text-xs font-semibold text-[#17161a]",
+                Components.mono_font(),
+                Components.card_mode(:cell)
+              ]}>
+                <Components.card_label>{gettext("Run")}</Components.card_label>
                 #{step.run && step.run.number}
               </span>
-              <span class="min-w-0">
-                <span class="block truncate text-[12.5px] font-semibold text-[#17161a]">
+              <span class={["min-w-0", Components.card_mode(:cell)]}>
+                <Components.card_label>{gettext("Workflow")}</Components.card_label>
+                <span class="block max-w-full truncate text-[12.5px] font-semibold text-[#17161a]">
                   {step.run && step.run.workflow && step.run.workflow.name}
                 </span>
-                <span class={["block truncate text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+                <span class={[
+                  "block max-w-full truncate text-[11px] text-[#6f6d68]",
+                  Components.mono_font()
+                ]}>
                   {step.step_id}
                 </span>
               </span>
-              <span><Components.pill entry={state(step)} testid="step-type-run-state" /></span>
-              <span class={["text-xs text-[#5c5a54]", Components.mono_font()]}>
-                {(step.run_ms && "#{step.run_ms} ms") || "—"}
+              <span class={Components.card_mode(:cell)}>
+                <Components.card_label>{gettext("How it ended")}</Components.card_label>
+                <Components.pill entry={state(step)} testid="step-type-run-state" />
               </span>
-              <span class="text-right text-xs font-medium text-[#6f6d68]">
+              <span
+                class={[
+                  "text-xs text-[#5c5a54]",
+                  Components.mono_font(),
+                  Components.card_mode(:cell)
+                ]}
+                data-testid="step-type-run-took"
+              >
+                <Components.card_label>{gettext("Took")}</Components.card_label>
+                {RunPage.took(step) || "—"}
+              </span>
+              <span class={[
+                "text-right text-xs font-medium text-[#6f6d68]",
+                Components.card_mode(:cell)
+              ]}>
+                <Components.card_label>{gettext("When")}</Components.card_label>
                 {Words.ago(step.inserted_at)}
               </span>
             </Components.list_row>

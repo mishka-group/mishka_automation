@@ -304,14 +304,14 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp answered({:wait, %{until: until}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting})
+    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
     wait = open_wait!(state, piece, %{kind: :timer, until: until})
     Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
     wait(state)
   end
 
   defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting})
+    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
 
     wait =
       open_wait!(state, piece, %{
@@ -326,7 +326,9 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
-    step_run = settle!(state, step_run, %{state: :failed, error: message})
+    step_run =
+      settle!(state, step_run, %{state: :failed, error: message, ran_ms: ran_ms(piece)})
+
     :ok = Hooks.on_error(state.run, piece.step, step_run, message)
     retry = piece.step["retry"]
 
@@ -345,7 +347,8 @@ defmodule MishkaAutomation.Engine.Walk do
         state: :succeeded,
         outcome: outcome,
         output: output,
-        recorded: recorded?
+        recorded: recorded?,
+        ran_ms: ran_ms(piece)
       })
 
     Lines.step_done(state.run, piece.step, settled, outcome, recorded?, Map.get(piece, :ran_ms))
@@ -597,6 +600,9 @@ defmodule MishkaAutomation.Engine.Walk do
     )
     |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
   end
+
+  # The time the piece's last call ran; nothing for a piece stopped before it ran.
+  defp ran_ms(piece), do: Map.get(piece, :ran_ms, 0)
 
   defp settle!(state, step_run, attributes) do
     step_run

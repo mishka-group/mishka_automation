@@ -198,8 +198,10 @@ defmodule MishkaAutomation.StepRun do
     end
 
     update :settle do
-      description "The engine writes how the piece ended."
+      description "The engine writes how the piece ended, and adds the time its last call ran."
       accept [:state, :outcome, :output, :error, :finished_at, :recorded]
+      argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
+      change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
   end
 
