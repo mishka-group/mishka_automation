@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Trust.Gate
 
   @refused ["rejected", "timed_out"]
 
@@ -593,6 +594,8 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp record!(state, piece, place) do
+    facts = Gate.of(piece.step)
+
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(
       :record,
@@ -605,7 +608,9 @@ defmodule MishkaAutomation.Engine.Walk do
         attempt: piece.attempt,
         key: Piece.key(piece.scope, piece.step["id"], piece.visit),
         execution_id: Piece.execution_id(piece),
-        input: Map.get(piece, :input)
+        input: Map.get(piece, :input),
+        risk_kind: Gate.kind(facts),
+        risk_class: facts.risk_class
       },
       state.opts
     )

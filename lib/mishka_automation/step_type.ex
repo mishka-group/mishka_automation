@@ -49,6 +49,9 @@ defmodule MishkaAutomation.StepType do
       for-each one branch per item, never in the chunk lane. `false` when not given.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
       card before it is a Public change (`MishkaAutomation.CardClass`). `false` when not given.
+    * `:risk_class`: the key of the `MishkaAutomation.RiskClass` a run of it falls in (a payment,
+      a removal for good), so it waits for a person at every level whatever the workflow's level
+      (`MishkaAutomation.Trust.Gate`). `nil` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -117,6 +120,11 @@ defmodule MishkaAutomation.StepType do
       default: false,
       derives: "validate(boolean)",
       doc: "Whether a run of it makes something public (a post, a page)."
+
+    field :risk_class, String.t(),
+      derives:
+        "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
+      doc: "The key of the `MishkaAutomation.RiskClass` a run of it falls in, or nil."
 
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,

@@ -1681,8 +1681,19 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "retry" => %{"max_attempts" => 1}
     }
 
+  # A condition standing in for a step type Automation has no type of yet says what it does
+  # through the step's own, stricter effect (`MishkaAutomation.Trust.Gate.facts/2`).
+  @stand_in_effects %{
+    "a public change" => %{"effect" => "undoable", "publishes" => true},
+    "a risky action" => %{"effect" => "permanent"},
+    "an outside action" => %{"effect" => "outside"},
+    "a change" => %{"effect" => "undoable"}
+  }
+
   defp noted(step, nil), do: step
-  defp noted(step, note), do: Map.put(step, "note", note)
+
+  defp noted(step, note),
+    do: step |> Map.put("note", note) |> Map.merge(Map.get(@stand_in_effects, note, %{}))
 
   defp delay(id, name, seconds),
     do: %{"id" => id, "type" => "delay", "name" => name, "settings" => %{"seconds" => seconds}}

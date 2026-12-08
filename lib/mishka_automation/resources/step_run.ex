@@ -9,6 +9,10 @@ defmodule MishkaAutomation.StepRun do
   next visit is a new row. A step run made inside a branch of a group carries its `branch_id`.
   Only the engine writes them; reading follows the run's project role.
 
+  Each keeps the kind of step it was and its risk class (`risk_kind`, `risk_class`,
+  `MishkaAutomation.Trust.Gate`), as its step and step type said when it ran, so Trust counts the
+  calls of each kind from them.
+
   ## The gate
 
   The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
@@ -54,7 +58,21 @@ defmodule MishkaAutomation.StepRun do
 
     create :record do
       description "The engine records a piece before it runs; running it again finds the same row."
-      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id, :input]
+
+      accept [
+        :run_id,
+        :branch_id,
+        :step_id,
+        :type,
+        :visit,
+        :attempt,
+        :key,
+        :execution_id,
+        :input,
+        :risk_kind,
+        :risk_class
+      ]
+
       upsert? true
       upsert_identity :one_per_execution
       upsert_fields []
@@ -352,6 +370,20 @@ defmodule MishkaAutomation.StepRun do
       constraints: [one_of: [:succeeded, :failed, :cancelled]]
 
     attribute :closed_at, :utc_datetime_usec, public?: true
+
+    attribute :risk_kind, :string do
+      public? true
+      constraints max_length: 20
+
+      description "The kind of step it was (`MishkaAutomation.Trust.Gate.kind/1`: read, undo, outside, permanent); nil for a step that only steers the run."
+    end
+
+    attribute :risk_class, :string do
+      public? true
+      constraints max_length: 80
+      description "The key of its risk class (`MishkaAutomation.RiskClass`), or nil."
+    end
+
     create_timestamp :inserted_at, public?: true
   end
 
