@@ -138,6 +138,17 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
 - [ ] **May raise a workflow up to** (the design's role window): not offered. Raising a level stays the right of the owner of the site and the masters (`workflow/trust.ex` `raiser?/1`); a per-person ceiling comes when Trust keeps one. `people/access_form.ex`
 
+## Overview
+
+The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes, the Trust ladder and its notes read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
+
+- [ ] **Spend this month** (the band's last tile): a sample month built on Trust's sample budget. Real once the AI steps plugin keeps usage rows and the site budget is stored. `overview/sample.ex` `month/1`
+- [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1`
+- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1`
+- [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above.
+- [ ] **Control room** (page head): opens the Runs list of running runs until the Control room has its page. `live/admin/dashboard/home/index.html.heex`
+- [ ] **Dropped after failed checks** (the Trust ladder's note): says only the drops of today when a raise ended, the drops Trust records now. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
+
 ## Everywhere
 
 - [ ] **Person names** are read from the email address. Real once core's accounts carry a name. `people.ex` `display`
