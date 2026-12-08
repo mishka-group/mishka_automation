@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Engine.SchedulersTest do
   use MishkaAutomation.Test.Case, async: false
 
+  import Ecto.Query, only: [where: 3]
+
   alias MishkaAutomation.{Run, Wait}
 
   @delay %{
@@ -55,6 +57,49 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
     Enum.filter(waits, &(&1.run_id == run.id))
   end
 
+  defp card_run!(%{site: site, admin: admin, workflow: workflow}) do
+    draft = %{
+      "meta" => %{"name" => "Cards"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => %{"prompt" => "Go?", "answered_by" => ["user:#{admin.id}"]}
+        }
+      ]
+    }
+
+    cards =
+      %{project_id: workflow.project_id, draft: draft}
+      |> published_workflow!(actor: admin, tenant: site.id)
+
+    run = start_run!(%{workflow_id: cards.id}, actor: admin, tenant: site.id)
+    drain()
+    run
+  end
+
+  defp expire_jobs(%Wait{id: id}) do
+    worker = inspect(MishkaAutomation.Engine.Workers.Expire)
+
+    Oban.Job
+    |> where(
+      [job],
+      job.worker == ^worker and fragment("?->'primary_key'->>'id' = ?", job.args, ^id)
+    )
+    |> MishkaAutomation.Repo.all()
+  end
+
+  defp move_until!(%Wait{id: id}, until) do
+    MishkaAutomation.Repo.query!("UPDATE mishka_automation_waits SET until = $2 WHERE id = $1", [
+      Ecto.UUID.dump!(id),
+      until
+    ])
+  end
+
   defp due_wait!(%{site: site}, run) do
     Wait
     |> Ash.Changeset.for_create(
@@ -90,6 +135,19 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
       assert reload(site, later).state == :open
       assert reload(site, run).state == :succeeded
     end
+  end
+
+  test "a card whose end moved before its queued job's time is ended by the next sweep",
+       %{sites: [site | _]} do
+    run = card_run!(site)
+    [card] = waits(site, run)
+    assert card.kind == :decision and card.state == :open
+    assert [%Oban.Job{state: "scheduled"}] = expire_jobs(card)
+
+    move_until!(card, DateTime.add(DateTime.utc_now(), -60, :second))
+    AshOban.Test.schedule_and_run_triggers({Wait, :expire}, with_recursion: true)
+
+    assert reload(site, card).state == :expired
   end
 
   test "the :advance scheduler queues every site's orphaned run again and leaves the rest", ctx do

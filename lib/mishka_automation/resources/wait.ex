@@ -22,7 +22,10 @@ defmodule MishkaAutomation.Wait do
   (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
   job that runs again opens no second wait (identity `:one_per_key`); every minute the `:expire` trigger's scheduler also ends
   the open waits whose time has come, of every site in one query (`:engine_read`, the tenant
-  taken from each wait for its job), through a partial index on open waits' `until`. Reading follows the run's project role.
+  taken from each wait for its job), through a partial index on open waits' `until`. A wait's job
+  queued for a later time never holds that sweep back: the trigger's jobs are one per wait only
+  among those due or running, so a wait whose `until` moved earlier ends at its next look, and the
+  later job finds it closed and cancels itself. Reading follows the run's project role.
   """
 
   use Ash.Resource,
@@ -88,6 +91,15 @@ defmodule MishkaAutomation.Wait do
         max_attempts(5)
         timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         actor_persister(MishkaAutomation.Engine.Actor)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
         worker_module_name(MishkaAutomation.Engine.Workers.Expire)
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)
       end
