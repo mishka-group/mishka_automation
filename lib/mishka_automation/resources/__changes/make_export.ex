@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   In `:build` the job makes the file as the person who asked (read again with their permissions,
   `MishkaAutomation.Engine.Actor`) and tells them in the bell, "Your export is ready", with its
   link marked a download (`MishkaCmsCore.Notify.download?/1`), so the bell saves the file and the
-  page that was open keeps its live socket.
+  page that was open keeps its live socket. When no run matches it keeps no file: the request ends
+  `failed` with a count of 0, and the bell says "There were no runs in those 30 days, so there is
+  no file." with no link.
   """
 
   use Ash.Resource.Change
@@ -81,6 +83,9 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
     )
   end
 
+  defp kept(changeset, _export, _body, 0),
+    do: Ash.Changeset.force_change_attributes(changeset, body: nil, count: 0, state: :failed)
+
   defp kept(changeset, export, body, count) do
     :telemetry.execute(@made, %{runs: count, bytes: byte_size(body)}, %{
       range: export.range,
@@ -105,6 +110,20 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
         icon: "download",
         link: MishkaAutomationWeb.Routes.export_path(export.id),
         metadata: %{"download" => true},
+        source: "mishka_automation"
+      },
+      user: export.user_id,
+      site_id: export.site_id
+    )
+  end
+
+  defp tell(%{state: :failed, count: 0} = export) do
+    MishkaCmsCore.Notify.deliver(
+      %{
+        type: "automation:runs:export_empty",
+        title: gettext("Your export has no runs"),
+        body: gettext("There were no runs in those 30 days, so there is no file."),
+        icon: "hero-information-circle",
         source: "mishka_automation"
       },
       user: export.user_id,

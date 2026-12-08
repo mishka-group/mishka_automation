@@ -10,7 +10,8 @@ defmodule MishkaAutomation.RunExport do
   Today and the last 7 days are made at once, in `:make`, and the browser downloads the file. The
   last 30 days are made in the background: `:make` keeps the request (`making`) and queues the
   `:build` job (AshOban trigger, queue `automation`), which makes the file as the person who asked
-  and tells them in the bell, "Your export is ready", with the link (`MishkaCmsCore.Notify`).
+  and tells them in the bell, "Your export is ready", with the link (`MishkaCmsCore.Notify`). With
+  no run in those 30 days it keeps no file (`failed`, a count of 0) and the bell says so.
 
   A file is kept 7 days: every hour the `:sweep` trigger deletes the ones that are older. Only the
   person who asked reads it (the core's `MishkaCmsCoreWeb.DownloadController` serves it, `MishkaAutomation.Run.Export.file/1`), with the runs
