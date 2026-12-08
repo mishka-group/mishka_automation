@@ -408,8 +408,10 @@ defmodule MishkaAutomation.Settings.Sample do
 
   @doc """
   The plugins Automation is built from: `id` (its package), `title`, `adds`, the `events` it
-  uses, `icon`, `tone`, `used` (workflows that use what it adds), `core?` (always on), `off?`
-  (off unless a site turns it on), what it `gives` (`{kind, what}`), its `settings` (the keys of
+  uses, `icon`, `tone`, `used` (workflows that use what it adds: `:all`, a number, or
+  `{number, unit}` when it counts something else, such as `{12, :bots}`), `core?` (always on),
+  `off?` (off unless a site turns it on), its `version` (`"0.0.1"` for one still to come), what
+  it `gives` (`{kind, what}`), its `settings` (the keys of
   a gervaz `:key_map`, kept in `MishkaAutomation.Settings.StandIns`), the `hooks` it adds and the
   `page` where it shows. The engine is Automation itself; the rest are the plugins still to come.
   """
@@ -695,7 +697,7 @@ defmodule MishkaAutomation.Settings.Sample do
         events: ["automation:run:before_start"],
         icon: "bot",
         tone: :a,
-        used: 12,
+        used: {12, :bots},
         page: :people,
         gives: [
           {gettext("Hooks"), gettext("Wake limits and holds (before a run starts)")},
@@ -890,6 +892,7 @@ defmodule MishkaAutomation.Settings.Sample do
       used: Keyword.fetch!(opts, :used),
       core?: Keyword.get(opts, :core?, false),
       off?: Keyword.get(opts, :off?, false),
+      version: Keyword.get(opts, :version, "0.0.1"),
       page: Keyword.fetch!(opts, :page),
       gives: Keyword.fetch!(opts, :gives),
       settings: Keyword.fetch!(opts, :settings)
@@ -904,9 +907,12 @@ defmodule MishkaAutomation.Settings.Sample do
 
   @doc """
   The hooks plugins add around a step, by place (`:before`, `:after`, `:error`): `key`, `name`,
-  `by` (the plugin), `on?` as it ships and `lock?` (an `engine.` one is the engine's and cannot be
-  switched off). The engine's own acts come from `MishkaAutomation.Engine.Hooks`; these are the
-  plugins' still to come.
+  `by` (the plugin), `on?` as it ships, `lock?` (false: a plugin's hook can be switched off) and
+  the `priority` it ships at, the design's, among the engine's own acts
+  (`MishkaAutomation.Engine.Hooks`). These are the plugins' still to come: undoing the finished
+  steps and asking a person when a step fails are not done by the engine around a step (a group's
+  "ask" fallback is a choice of the workflow, `MishkaAutomation.Fallback.Ask`), so they are
+  samples too.
   """
   # TODO: drop each hook here once its plugin registers on the step events; MishkaAutomation.Settings.Pipeline lists it from mishka_installer then
   @spec hooks() :: %{atom() => [map()]}
@@ -916,28 +922,39 @@ defmodule MishkaAutomation.Settings.Sample do
         hook(
           "trust.level_gate",
           gettext("Level gate: may it run alone?"),
-          gettext("trust plugin")
+          gettext("trust plugin"),
+          10
         ),
-        hook("ai.budget_gate", gettext("Budget gate"), gettext("ai plugin")),
-        hook("knowledge.notes", gettext("Add notes and lessons"), gettext("knowledge plugin")),
-        hook("ai.prompt", gettext("Build the prompt"), gettext("ai plugin"))
+        hook("ai.budget_gate", gettext("Budget gate"), gettext("ai plugin"), 20),
+        hook(
+          "knowledge.notes",
+          gettext("Add notes and lessons"),
+          gettext("knowledge plugin"),
+          30
+        ),
+        hook("ai.prompt", gettext("Build the prompt"), gettext("ai plugin"), 40)
       ],
       after: [
-        hook("checks.run", gettext("Run the checks"), gettext("checks plugin")),
-        hook("ai.cost", gettext("Post the cost"), gettext("ai plugin")),
-        hook("knowledge.memory", gettext("Write memory"), gettext("knowledge plugin")),
-        hook("channels.tell", gettext("Tell the channel"), gettext("channels plugin"), false)
+        hook("checks.run", gettext("Run the checks"), gettext("checks plugin"), 10),
+        hook("ai.cost", gettext("Post the cost"), gettext("ai plugin"), 30),
+        hook("knowledge.memory", gettext("Write memory"), gettext("knowledge plugin"), 40),
+        hook("channels.tell", gettext("Tell the channel"), gettext("channels plugin"), 50, false)
       ],
       error: [
-        hook("ai.fallback", gettext("Use the fallback model"), gettext("ai plugin")),
-        hook("engine.undo", gettext("Undo the finished steps"), gettext("the engine")),
-        hook("engine.ask", gettext("Ask a person"), gettext("the engine"))
+        hook("ai.fallback", gettext("Use the fallback model"), gettext("ai plugin"), 20),
+        hook(
+          "recovery.undo",
+          gettext("Undo the finished steps"),
+          gettext("a plugin still to come"),
+          30
+        ),
+        hook("recovery.ask", gettext("Ask a person"), gettext("a plugin still to come"), 40)
       ]
     }
   end
 
-  defp hook(key, name, by, on? \\ true),
-    do: %{key: key, name: name, by: by, on?: on?, lock?: String.starts_with?(key, "engine.")}
+  defp hook(key, name, by, priority, on? \\ true),
+    do: %{key: key, name: name, by: by, priority: priority, on?: on?, lock?: false}
 
   ## A connection
 

@@ -8,15 +8,16 @@ defmodule MishkaAutomation.Settings.Pipeline do
   `:after`, `:error`), as the Settings page's Step pipeline part (#31) draws them and as the engine
   calls them (`MishkaAutomation.Engine.Hooks`).
 
-  Each place lists, in the site's order:
+  Each place lists, in the site's order, else by each hook's `priority` (a tie keeps this order):
 
-    * the engine's own acts (`MishkaAutomation.Engine.Hooks`), `lock?` and always on; the first
-      one before a step ("Permission and site") is `pin?` and always runs first;
+    * the engine's own acts (`MishkaAutomation.Engine.Hooks`, each with the priority it declares),
+      `lock?` and always on; the first one before a step ("Permission and site") is `pin?` and
+      always runs first;
     * every hook the installer holds on the place's event (`automation:step:before_run`,
       `automation:step:after_run`, `automation:step:on_error`), read from the installer's own
-      registry, its priority order first;
-    * the hooks of the plugins still to come (`MishkaAutomation.Settings.Sample.hooks/0`),
-      `sample?`, which nothing runs yet.
+      registry, at its installer priority;
+    * the hooks of the plugins still to come (`MishkaAutomation.Settings.Sample.hooks/0`, at the
+      design's priorities), `sample?`, which nothing runs yet.
 
   A site saves its order and the hooks it switched off under `automation.pipeline`
   (`%{"before" => [%{"key", "on"}], …}`; a master on All sites every site's default), through
@@ -51,8 +52,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
     "ai." => "mishka_automation_ai",
     "knowledge." => "mishka_automation_knowledge",
     "checks." => "mishka_automation_checks",
-    "channels." => "mishka_automation_channels",
-    "engine." => "mishka_automation"
+    "channels." => "mishka_automation_channels"
   }
 
   @doc "The settings key a site's order is kept under."
@@ -87,9 +87,12 @@ defmodule MishkaAutomation.Settings.Pipeline do
     installed = installed_hooks()
 
     Map.new(@places, fn place ->
-      {place,
-       Map.get(engine, place, []) ++
-         Map.get(installed, place, []) ++ Enum.map(sample[place], &sample_hook/1)}
+      hooks =
+        (Map.get(engine, place, []) ++
+           Map.get(installed, place, []) ++ Enum.map(sample[place], &sample_hook/1))
+        |> Enum.sort_by(& &1.priority)
+
+      {place, hooks}
     end)
   end
 
@@ -101,6 +104,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
           name: engine_name(act.key, act.label),
           by: gettext("the engine"),
           plugin: Installed.core(),
+          priority: act.priority,
           on?: true,
           lock?: true,
           pin?: act.key == "automation.act_as",
@@ -130,6 +134,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
               name: Installed.hook_name(plugin.name),
               by: to_string(plugin.extension),
               plugin: to_string(plugin.extension),
+              priority: plugin.priority,
               on?: true,
               lock?: false,
               pin?: false,

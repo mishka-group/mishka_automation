@@ -370,20 +370,22 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
           </span>
           <span class="min-w-0 flex-auto">
             <span class={[
-              "flex items-center gap-1.5 text-xs font-bold",
+              "block break-words text-xs font-bold leading-snug",
               (row.hook.on? && "text-[#17161a]") || "text-[#8a877f]"
             ]}>
-              <span class="truncate">{row.hook.name}</span>
+              {row.hook.name}
+            </span>
+            <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span class={[
+                "min-w-0 break-words text-[10px] text-[#6f6d68]",
+                Components.mono_font()
+              ]}>
+                {row.hook.by}
+              </span>
               <Components.sample_chip
                 :if={row.hook[:sample?]}
                 title={gettext("This hook comes with a plugin still to come; nothing runs it yet.")}
               />
-            </span>
-            <span class={[
-              "block truncate text-[10px] text-[#6f6d68]",
-              Components.mono_font()
-            ]}>
-              {row.hook.by}
             </span>
           </span>
           <button

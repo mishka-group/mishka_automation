@@ -49,7 +49,10 @@ defmodule MishkaAutomation.Engine.Hooks do
   shows it (#63): for each event, the engine's own acts first, then every plugin mishka_installer
   holds on it, in priority order, with its status, read from the installer's own registry
   (`MishkaInstaller.Event.Event.get(:event, …)`), never a copy. The engine's acts are not plugins
-  and cannot be stopped: they are listed so a page shows the whole order a step goes through.
+  and cannot be stopped: they are listed so a page shows the whole order a step goes through. Each
+  carries the priority it shows at in a site's step pipeline (`MishkaAutomation.Settings.Pipeline`):
+  "act as" 0 and "sandbox" 5 before the step, "retry" 10 if it fails, "save the output" 20 after
+  it, so a check at 10 is drawn before the output is saved.
 
       Hooks.of_event("automation:step:before_run")
       # => [%{key: "automation.act_as", own?: true, priority: 0, label: "Acts as the person who started the run, …", …},
@@ -269,19 +272,26 @@ defmodule MishkaAutomation.Engine.Hooks do
       own_act(
         @before_run,
         "automation.act_as",
-        gettext("Acts as the person who started the run, on the run's site only")
+        gettext("Acts as the person who started the run, on the run's site only"),
+        0
       ),
       own_act(
         @before_run,
         "automation.sandbox",
-        gettext("In a sandbox run, writes down an outside action instead of doing it")
+        gettext("In a sandbox run, writes down an outside action instead of doing it"),
+        5
       )
     ]
   end
 
   defp own(@after_run),
     do: [
-      own_act(@after_run, "automation.save_output", gettext("Saves the step's output and log"))
+      own_act(
+        @after_run,
+        "automation.save_output",
+        gettext("Saves the step's output and log"),
+        20
+      )
     ]
 
   defp own(@on_error) do
@@ -289,15 +299,24 @@ defmodule MishkaAutomation.Engine.Hooks do
       own_act(
         @on_error,
         "automation.retry",
-        gettext("Tries the step again by its retry rule, then follows its error path")
+        gettext("Tries the step again by its retry rule, then follows its error path"),
+        10
       )
     ]
   end
 
   defp own(_event), do: []
 
-  defp own_act(event, key, label),
-    do: %{event: event, key: key, label: label, priority: 0, own?: true, status: nil, module: nil}
+  defp own_act(event, key, label, priority),
+    do: %{
+      event: event,
+      key: key,
+      label: label,
+      priority: priority,
+      own?: true,
+      status: nil,
+      module: nil
+    }
 
   defp raised, do: gettext("A plugin of this step failed, so the step did not go on.")
 end
