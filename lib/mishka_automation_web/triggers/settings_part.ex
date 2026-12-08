@@ -14,9 +14,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
       form (`MishkaAutomation.Triggers.DefaultsForm`).
     * **Signals, as they arrive**: the site's stored signals (`MishkaAutomation.Signal :log`),
-      newest on top, live on `automation:signal:<site>:created`, with the count of today; All,
+      the newest 11 on top, live on `automation:signal:<site>:created`, with the count of today; All,
       Started something, Started nothing; Hold stops the log and counts what arrives, Follow again
-      reads it once more. A line opens a drawer with where it came from, when, its id, the
+      reads it once more. A line reads where it came from, its trigger and its workflow
+      ("webhook · A signed webhook · Check invoices"), the read loading the two names. A line opens a drawer with where it came from, when, its id, the
       trigger, the result, the note, what arrived and "Open the workflow".
 
   On All sites the log asks for a site, since signals belong to one.
@@ -31,11 +32,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.DefaultsForm
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Triggers.Words
   alias MishkaCmsCore.Localized
   alias MishkaGervaz.Toast
 
   @shown %{"all" => :all, "started" => :started, "nothing" => :nothing}
+  @line_load [workflow: [:name], trigger: [:title]]
+  @lines 11
 
   @impl true
   def mount(socket) do
@@ -151,7 +155,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         actor = socket.assigns.context.actor
 
         assign(socket,
-          signals: log(site_id, actor, socket.assigns.shown, nil, 30),
+          signals: log(site_id, actor, socket.assigns.shown, nil, @lines),
           today: today(site_id, actor),
           held?: false,
           held: 0
@@ -162,6 +166,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp log(site_id, actor, shown, kind, limit) do
     Signal
     |> Ash.Query.for_read(:log, %{shown: shown, kind: kind})
+    |> Ash.Query.load(@line_load)
     |> Ash.Query.limit(limit)
     |> Ash.read!(actor: actor, tenant: site_id, page: false)
   end
@@ -183,9 +188,18 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     socket = assign(socket, :today, socket.assigns.today + 1)
 
     case {socket.assigns.held?, shown?(signal, socket.assigns.shown)} do
-      {true, _shown} -> assign(socket, :held, socket.assigns.held + 1)
-      {false, true} -> assign(socket, :signals, Enum.take([signal | socket.assigns.signals], 30))
-      {false, false} -> socket
+      {true, _shown} ->
+        assign(socket, :held, socket.assigns.held + 1)
+
+      {false, true} ->
+        assign(
+          socket,
+          :signals,
+          Enum.take([line(socket, signal) | socket.assigns.signals], @lines)
+        )
+
+      {false, false} ->
+        socket
     end
   end
 
@@ -197,6 +211,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp heard(socket, {:form_cancelled, DefaultsForm}), do: assign(socket, defaults?: false)
   defp heard(socket, {:settings_changed, "automation.triggers." <> _}), do: socket
   defp heard(socket, _message), do: socket
+
+  defp line(socket, signal) do
+    case Ash.load(signal, @line_load, actor: socket.assigns.context.actor, tenant: signal.site_id) do
+      {:ok, loaded} -> loaded
+      {:error, _gone} -> signal
+    end
+  end
 
   defp shown?(_signal, :all), do: true
   defp shown?(%{outcome: :started}, :started), do: true
@@ -268,8 +289,22 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   defp time(%DateTime{} = at), do: Calendar.strftime(at, "%H:%M:%S")
 
-  defp line_text(signal),
-    do: Enum.join(Enum.reject([signal.source, signal.kind, signal.event_id], &is_nil/1), " · ")
+  defp line_text(signal) do
+    [signal.source, title(signal.trigger) || what(signal.payload), name(signal.workflow)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
+  end
+
+  defp title(%{title: title}) when is_binary(title), do: title
+  defp title(_trigger), do: nil
+
+  defp name(%{name: name}) when is_binary(name), do: name
+  defp name(_workflow), do: nil
+
+  defp what(%{"event" => event}) when is_binary(event), do: event
+  defp what(%{"name" => name}) when is_binary(name), do: name
+  defp what(%{"from" => from}) when is_binary(from), do: from
+  defp what(_payload), do: nil
 
   defp defaults_values(site_id) do
     values = Defaults.all(site_id)
@@ -290,12 +325,11 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     ~H"""
     <div id={@id} class="flex flex-col gap-4" data-testid="settings-triggers">
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Components.card
+        <Frame.part
           title={gettext("Triggers")}
-          icon="bolt"
           sub={
             gettext(
-              "What may start a run. Before any start: permission, level and budget are checked; over the workflow's parallel runs, a run waits its turn."
+              "What may start a run. Before any start: permission, level, budget and \"already running\" are checked."
             )
           }
           testid="settings-triggers-kinds"
@@ -304,12 +338,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             <Components.action_button
               phx-click="defaults"
               phx-target={@myself}
+              icon="sliders"
+              icon_size={13}
               data-testid="settings-triggers-defaults"
             >
               {gettext("Defaults")}
             </Components.action_button>
           </:tools>
-          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div class="mt-[13px] grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <button
               :for={kind <- @kinds || []}
               type="button"
@@ -320,9 +356,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               data-testid={"settings-trigger-kind-" <> kind.key}
             >
               <span class="flex items-center justify-between">
-                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[9px] bg-[#f2f1fc] text-[#4f4bcc]">
-                  <Components.glyph name={kind.icon} size={16} />
-                </span>
+                <Frame.tile tone={Words.kind_tone(kind.key)} icon={kind.icon} size={32} />
                 <span class={[
                   "text-lg font-semibold tracking-[-0.02em] text-[#17161a]",
                   Components.space_font()
@@ -330,10 +364,12 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
                   {kind.count}
                 </span>
               </span>
-              <span class="mt-2 block text-[13px] font-bold text-[#17161a]">{kind.label}</span>
-              <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">{kind.summary}</span>
+              <span class="mt-[9px] block text-[13px] font-bold text-[#17161a]">{kind.label}</span>
+              <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
+                {Words.settings_text(kind)}
+              </span>
               <span class={[
-                "mt-1.5 block truncate text-[10px] text-[#4f4bcc]",
+                "mt-[7px] block truncate text-[10px] text-[#4f4bcc]",
                 Components.mono_font()
               ]}>
                 {kind.example}
@@ -346,7 +382,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               count: total(@kinds || [])
             )}
           </div>
-        </Components.card>
+        </Frame.part>
 
         <section
           class="flex flex-col rounded-[18px] bg-[#17161a] px-5 py-[18px] text-white"
@@ -390,7 +426,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               </button>
             </span>
           </div>
-          <div class="mt-1 text-xs font-medium leading-normal text-[#b3b0a8]">
+          <div class="mt-[5px] text-xs font-medium leading-normal text-[#b3b0a8]">
             {gettext(
               "Every incoming event is stored as one signal. A trigger filters on it. A repeated id starts nothing. Press a line to see it."
             )}
@@ -431,7 +467,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               phx-click="line"
               phx-value-id={signal.id}
               phx-target={@myself}
-              class="flex w-full cursor-pointer gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left hover:bg-[rgba(255,255,255,0.06)]"
+              class="flex w-full cursor-pointer gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left leading-[normal] hover:bg-[rgba(255,255,255,0.06)]"
               data-testid="settings-signal-line"
             >
               <span class="flex-none text-[#8a877f]">{time(signal.inserted_at)}</span>
@@ -495,7 +531,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       </Components.card>
 
       <.aside :if={@kind} myself={@myself} title={@kind.label} testid="settings-trigger-kind-drawer">
-        <p class="m-0 text-[13px] font-medium text-[#3a382f]">{@kind.summary}</p>
+        <p class="m-0 text-[13px] font-medium text-[#3a382f]">{Words.settings_text(@kind)}</p>
         <div class={[
           "mt-3 rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2 text-[11.5px] text-[#4f4bcc]",
           Components.mono_font()

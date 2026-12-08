@@ -23,6 +23,40 @@ defmodule MishkaAutomationWeb.Triggers.Words do
         do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
 
+  @doc "The colour of a trigger kind's tile on the Settings page (`MishkaAutomationWeb.Settings.Frame.tile/1`)."
+  @spec kind_tone(String.t()) :: atom()
+  def kind_tone("manual"), do: :l
+  def kind_tone("schedule"), do: :g
+  def kind_tone("webhook"), do: :b
+  def kind_tone("event"), do: :a
+  def kind_tone("chat"), do: :g
+  def kind_tone(_signal_or_other), do: :l
+
+  @doc """
+  What a trigger kind is, as the Settings page's Triggers part says it: a longer sentence than the
+  kind's own `summary` for Automation's kinds, the summary for a kind another plugin adds.
+  """
+  @spec settings_text(map()) :: String.t()
+  def settings_text(%{key: "manual"}),
+    do: gettext("A button in the admin: anyone who may run the workflow presses Run now.")
+
+  def settings_text(%{key: "schedule"}),
+    do: gettext("A cron line for each workflow, kept by the job queue.")
+
+  def settings_text(%{key: "webhook"}),
+    do:
+      gettext(
+        "Another service calls an address of this site. The signature is checked on the raw body."
+      )
+
+  def settings_text(%{key: "event"}),
+    do: gettext("Any \"after\" event of the CMS or of an extension.")
+
+  def settings_text(%{key: "signal"}),
+    do: gettext("Another workflow or an extension reports something, like a label on an issue.")
+
+  def settings_text(%{summary: summary}), do: summary
+
   @doc "The type module of a trigger, the manual one when its type is not installed any more."
   @spec module(String.t()) :: module()
   def module(key) do
