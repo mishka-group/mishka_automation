@@ -132,8 +132,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def waited(seconds), do: gettext("%{n} h", n: div(seconds, 3600))
 
   @doc """
-  How long ago `at` was, in the design's words: "12 min ago" and "3 h ago" within a day, "2 days
-  ago" within a week, and the day ("9 Nov") before that.
+  How long ago `at` was, in the design's words: "just now" within a minute, "12 min ago" and "3 h
+  ago" within a day, "2 days ago" within a week, and the day ("9 Nov") before that.
   """
   @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
   def ago(at, now \\ DateTime.utc_now())
@@ -141,6 +141,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def ago(at, now) do
     case max(DateTime.diff(now, at), 0) do
+      seconds when seconds < 60 ->
+        gettext("just now")
+
       seconds when seconds < 86_400 ->
         gettext("%{time} ago", time: waited(seconds))
 
