@@ -9,6 +9,13 @@ defmodule MishkaAutomation.ProjectMember do
   publishes, pauses, archives and moves them, and manages the members). A person has one role in
   a project.
 
+  `may_answer` says whether the project's decision cards reach the person through their role: a
+  card that asks for a role (`role:<role>`) is the person's to answer only while it is on
+  (`MishkaAutomation.Resources.Validations.MayAnswer`,
+  `MishkaAutomation.Resources.Preparations.MayAnswer`, `MishkaAutomation.Decisions.People`). A
+  card that names them (`user:<id>`), or a permission they hold, still reaches them. It is on for a
+  project's first publisher and for a member given a role without saying.
+
   Adding, changing and removing members is the project's publisher's, with the project area. A
   person never adds themselves; the first publisher is written by `MishkaAutomation.Project`'s
   create (`:first`, only through that relationship). The person must belong to the project's site.
@@ -77,7 +84,7 @@ defmodule MishkaAutomation.ProjectMember do
     create :add do
       description "Gives a person of the site a role in one of its projects."
       primary? true
-      accept [:project_id, :user_id, :role]
+      accept [:project_id, :user_id, :role, :may_answer]
       validate {TenantContext, require_master: false}
 
       validate {TenantIsolation,
@@ -95,7 +102,7 @@ defmodule MishkaAutomation.ProjectMember do
 
     create :master_add do
       description "Gives a person a role in a project of the site `site_id` (the project's): a master."
-      accept [:site_id, :project_id, :user_id, :role]
+      accept [:site_id, :project_id, :user_id, :role, :may_answer]
       multitenancy :allow_global
       validate present(:site_id)
       validate {TenantContext, require_master: true}
@@ -115,15 +122,15 @@ defmodule MishkaAutomation.ProjectMember do
     end
 
     update :change_role do
-      description "Gives the member another role, on the person's own site."
-      accept [:role]
+      description "Gives the member another role, and says whether the project's cards reach them, on the person's own site."
+      accept [:role, :may_answer]
       validate {TenantContext, require_master: false}
     end
 
     update :master_change_role do
       description "Gives a member of any site another role: a master."
       require_atomic? false
-      accept [:role]
+      accept [:role, :may_answer]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -192,6 +199,13 @@ defmodule MishkaAutomation.ProjectMember do
       public? true
       default :viewer
       constraints one_of: [:viewer, :runner, :editor, :publisher]
+    end
+
+    attribute :may_answer, :boolean do
+      allow_nil? false
+      public? true
+      default true
+      description "Whether the project's decision cards that ask for a role reach the person."
     end
 
     create_timestamp :inserted_at, public?: true

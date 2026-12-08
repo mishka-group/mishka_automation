@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Decisions.People do
   may answer this kind of card are listed."), and the names its page shows.
 
   The candidates are the users of the card's site who hold the decision or the workflow area of
-  Automation, and the members of the run's project (a level card has no run, so no members); each
-  is asked the card's own rule
+  Automation, and the members of the run's project the project's cards reach (`may_answer`; a
+  level card has no run, so no members); each is asked the card's own rule
   (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`). Read with no actor: who may answer
   is the card's rule, not the reader's.
   """
@@ -47,7 +47,9 @@ defmodule MishkaAutomation.Decisions.People do
     run_id = wait.run_id
 
     MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(exists(project.workflows, exists(runs, id == ^run_id)))
+    |> Ash.Query.filter(
+      may_answer == true and exists(project.workflows, exists(runs, id == ^run_id))
+    )
     |> Ash.Query.select([:user_id])
     |> Ash.read!(tenant: wait.site_id, authorize?: false)
     |> Enum.map(& &1.user_id)
