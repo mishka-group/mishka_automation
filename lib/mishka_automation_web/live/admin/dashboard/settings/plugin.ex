@@ -92,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   end
 
   defp used_count(%{used: :all}, count), do: count
+  defp used_count(%{used: {count, _unit}}, _workflows), do: count
   defp used_count(%{used: count}, _workflows), do: count
 
   @doc "The plugin's hooks in the site's step pipeline, each with its place and its priority."
@@ -706,6 +707,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
 
   defp used_note(%{used: :all}), do: gettext("workflows, all of them")
+  defp used_note(%{used: {_count, :bots}}), do: gettext("bots")
   defp used_note(%{used: 0}), do: gettext("no workflow yet")
   defp used_note(_plugin), do: gettext("workflows")
 

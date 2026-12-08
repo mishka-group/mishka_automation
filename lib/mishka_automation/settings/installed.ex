@@ -68,7 +68,13 @@ defmodule MishkaAutomation.Settings.Installed do
       for plugin <- Sample.plugins(),
           not plugin.core?,
           not MapSet.member?(ids, plugin.id),
-          do: Map.merge(plugin, %{sample?: true, installer_off?: false, hooks: [], version: nil})
+          do:
+            Map.merge(plugin, %{
+              sample?: true,
+              installer_off?: false,
+              hooks: [],
+              version: plugin[:version]
+            })
 
     [engine(site_id) | installed] ++ samples
   end

@@ -73,10 +73,13 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   def workflow_count(site_id),
     do: Ash.count!(MishkaAutomation.Workflow, tenant: site_id, authorize?: false)
 
-  @doc "Who uses a plugin, in words: every workflow, a number of them, or nothing yet."
+  @doc "Who uses a plugin, in words: every workflow, a number of them (or of what it counts, such as bots), or nothing yet."
   @spec used(map(), non_neg_integer()) :: String.t()
   def used(%{used: :all}, workflows),
     do: gettext("all %{count} workflows", count: Frame.number(workflows))
+
+  def used(%{used: {count, :bots}}, _workflows),
+    do: ngettext("1 bot", "%{count} bots", count, count: Frame.number(count))
 
   def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
   def used(%{used: nil}, _workflows), do: gettext("no workflow yet")
@@ -282,7 +285,10 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
                 >
                   {plugin.title}
                 </.link>
-                <span class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}>
+                <span
+                  :if={version(plugin) != ""}
+                  class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}
+                >
                   {version(plugin)}
                 </span>
                 <Components.sample_chip
@@ -344,7 +350,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp shown(plugins, "off"), do: Enum.reject(plugins, & &1.on?)
   defp shown(plugins, _all), do: plugins
 
-  @doc "A plugin's version: `core` for the engine, else the package's (none for one still to come)."
+  @doc "A plugin's version: `core` for the engine, else the package's; empty when it has none."
   @spec version(map()) :: String.t()
   def version(%{core?: true}), do: gettext("core")
   def version(%{version: version}) when is_binary(version), do: version
