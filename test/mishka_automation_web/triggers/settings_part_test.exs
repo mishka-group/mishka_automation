@@ -59,8 +59,17 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(
              view,
              "[data-testid=settings-trigger-kind-drawer]",
-             "Over its parallel runs, the run waits its turn."
+             "Is the same event already being handled?"
            )
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-trigger-kind-drawer]",
+             "None in the last minutes"
+           )
+
+    view |> element("[data-testid=settings-trigger-kind-defaults]") |> render_click()
+    assert has_element?(view, "#trigger-defaults-1-form")
   end
 
   test "a signal arrives live; Hold keeps it back and Follow again shows it", ctx do
@@ -86,8 +95,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
 
     view |> element("[data-testid=settings-signal-line]") |> render_click()
-    assert has_element?(view, "[data-testid=settings-signal-drawer]", "Nightly check")
-    assert has_element?(view, "[data-testid=settings-signal-open-workflow]")
+    assert has_element?(view, "[data-testid=settings-signal-drawer]", "started a run")
+    assert has_element?(view, "#settings-signal-title", "Nightly check")
+    assert has_element?(view, "[data-testid=settings-signal-open-workflow]", "Nightly check")
   end
 
   test "the defaults are saved; a signed site takes Nothing away from the trigger form", ctx do

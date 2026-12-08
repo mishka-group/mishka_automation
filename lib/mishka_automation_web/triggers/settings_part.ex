@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
       "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
-      form (`MishkaAutomation.Triggers.DefaultsForm`).
+      form (`MishkaAutomation.Triggers.DefaultsForm`) in a window.
     * **Signals, as they arrive**: the site's stored signals (`MishkaAutomation.Signal :log`),
       the newest 11 on top, live on `automation:signal:<site>:created`, with the count of today; All,
       Started something, Started nothing; Hold stops the log and counts what arrives, Follow again
@@ -20,7 +20,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       ("webhook · A signed webhook · Check invoices"), the read loading the two names. A line opens a drawer with where it came from, when, its id, the
       trigger, the result, the note, what arrived and "Open the workflow".
 
-  On All sites the log asks for a site, since signals belong to one.
+  On All sites the log asks for a site, since signals belong to one. The drawers and the window
+  are the Settings page's (`{:settings_window, :open | :close, id}`), so its Escape, backdrop and
+  "Discard your changes?" apply.
   """
 
   use Phoenix.LiveComponent
@@ -31,13 +33,16 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   alias MishkaAutomation.{Plugins, Signal, Topics, Trigger}
   alias MishkaAutomation.Triggers.Defaults
   alias MishkaAutomation.Triggers.DefaultsForm
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Triggers.Words
-  alias MishkaCmsCore.Localized
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
   @shown %{"all" => :all, "started" => :started, "nothing" => :nothing}
+  @kind_drawer "settings-trigger-kind"
+  @line_drawer "settings-signal"
+  @defaults_window "settings-trigger-defaults"
   @line_load [workflow: [:name], trigger: [:title]]
   @lines 11
 
@@ -54,7 +59,6 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
        kind: nil,
        kind_signals: [],
        line: nil,
-       defaults?: false,
        round: 0,
        followed: nil
      )}
@@ -205,10 +209,15 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   defp heard(socket, {:form_saved, :create, %DefaultsForm{}}) do
     Toast.send_toast(:ok, gettext("The defaults for triggers are saved."))
-    assign(socket, defaults?: false)
+    send(self(), {:settings_window, :close, @defaults_window})
+    socket
   end
 
-  defp heard(socket, {:form_cancelled, DefaultsForm}), do: assign(socket, defaults?: false)
+  defp heard(socket, {:form_cancelled, DefaultsForm}) do
+    send(self(), {:settings_window, :close, @defaults_window})
+    socket
+  end
+
   defp heard(socket, {:settings_changed, "automation.triggers." <> _}), do: socket
   defp heard(socket, _message), do: socket
 
@@ -248,7 +257,8 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         site_id -> log(site_id, socket.assigns.context.actor, :all, key, 5)
       end
 
-    {:noreply, assign(socket, kind: kind, kind_signals: kind_signals, line: nil)}
+    send(self(), {:settings_window, :open, @kind_drawer, :drawer})
+    {:noreply, assign(socket, kind: kind, kind_signals: kind_signals)}
   end
 
   def handle_event("line", %{"id" => id}, socket) do
@@ -262,18 +272,15 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         _gone -> nil
       end
 
-    {:noreply, assign(socket, line: line, kind: nil)}
+    send(self(), {:settings_window, :open, @line_drawer, :drawer})
+    {:noreply, assign(socket, :line, line)}
   end
 
-  def handle_event("close", _params, socket), do: {:noreply, assign(socket, kind: nil, line: nil)}
-
-  def handle_event("defaults", _params, socket),
-    do:
-      {:noreply,
-       assign(socket, defaults?: true, kind: nil, line: nil, round: socket.assigns.round + 1)}
-
-  def handle_event("close_defaults", _params, socket),
-    do: {:noreply, assign(socket, defaults?: false)}
+  def handle_event("defaults", _params, socket) do
+    send(self(), {:settings_window, :close, @kind_drawer})
+    send(self(), {:settings_window, :open, @defaults_window})
+    {:noreply, assign(socket, :round, socket.assigns.round + 1)}
+  end
 
   ## Drawing
 
@@ -322,6 +329,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(assigns,
+        kind_drawer: @kind_drawer,
+        line_drawer: @line_drawer,
+        defaults_window: @defaults_window
+      )
+
     ~H"""
     <div id={@id} class="flex flex-col gap-4" data-testid="settings-triggers">
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -492,29 +506,34 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         </section>
       </div>
 
-      <Components.card
-        :if={@defaults?}
+      <UIAdapter.window
+        id={@defaults_window}
+        icon="sliders"
         title={gettext("Defaults for triggers")}
-        icon="shield"
         sub={
           gettext(
-            "What a new trigger starts with on this site. A workflow can change these for itself."
+            "What a new trigger starts with on this site. A workflow can change them for itself."
           )
         }
-        testid="settings-triggers-defaults-form"
+        request_close={Windows.ask_close(@defaults_window)}
+        class="sm:w-[min(680px,calc(100vw-48px))]"
       >
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={"trigger-defaults-#{@round}"}
-          resource={DefaultsForm}
-          current_user={@context.actor}
-          submit={:external}
-          defaults={defaults_values(@context[:site_id])}
-        />
-        <div class="mt-4 flex justify-end gap-2 border-t border-[#f0efea] pt-4">
+        <div data-testid="settings-triggers-defaults-form">
+          <.live_component
+            :if={@round > 0}
+            module={MishkaGervaz.Form.Web.Live}
+            id={"trigger-defaults-#{@round}"}
+            resource={DefaultsForm}
+            current_user={@context.actor}
+            submit={:external}
+            notify_dirty
+            defaults={defaults_values(@context[:site_id])}
+          />
+        </div>
+        <:footer>
+          <span class="flex-auto"></span>
           <Components.action_button
-            phx-click="close_defaults"
-            phx-target={@myself}
+            phx-click={Windows.ask_close(@defaults_window)}
             data-testid="settings-triggers-defaults-cancel"
           >
             {gettext("Cancel")}
@@ -527,126 +546,186 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
           >
             {gettext("Save the defaults")}
           </Components.action_button>
-        </div>
-      </Components.card>
+        </:footer>
+      </UIAdapter.window>
 
-      <.aside :if={@kind} myself={@myself} title={@kind.label} testid="settings-trigger-kind-drawer">
-        <p class="m-0 text-[13px] font-medium text-[#3a382f]">{Words.settings_text(@kind)}</p>
-        <div class={[
-          "mt-3 rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2 text-[11.5px] text-[#4f4bcc]",
-          Components.mono_font()
-        ]}>
-          {@kind.example}
+      <Windows.drawer
+        id={@kind_drawer}
+        title={(@kind && @kind.label) || gettext("A kind of trigger")}
+        sub={@kind && kind_sub(@kind)}
+        icon={(@kind && @kind.icon) || "bolt"}
+        tone={:info}
+        chips={(@kind && [{:info, workflows(@kind.count)}]) || []}
+        ui={UIAdapter}
+      >
+        <div
+          :if={@kind}
+          class="flex flex-col gap-[18px]"
+          data-testid="settings-trigger-kind-drawer"
+        >
+          <Components.drawer_section title={gettext("What it is")}>
+            <p class="m-0 text-[12.5px] leading-[1.6] font-medium text-[#3a382f]">
+              {Words.settings_text(@kind)}
+            </p>
+          </Components.drawer_section>
+          <Components.drawer_section :if={@kind[:example]} title={gettext("An example")}>
+            <Components.drawer_code
+              id={"settings-trigger-kind-copy-#{@kind.key}"}
+              code={@kind.example}
+            />
+          </Components.drawer_section>
+          <Components.drawer_section title={gettext("Checked before every start")}>
+            <Components.drawer_list items={checks()} />
+          </Components.drawer_section>
+          <Components.drawer_section title={gettext("The latest ones")}>
+            <Components.drawer_list items={latest(@kind_signals)} />
+          </Components.drawer_section>
         </div>
-        <h3 class="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("Before any start")}
-        </h3>
-        <ul class="m-0 pl-4 text-[12.5px] font-medium text-[#3a382f]">
-          <li>{gettext("The person it runs as may run the workflow.")}</li>
-          <li>{gettext("Its level allows it.")}</li>
-          <li>{gettext("Its budget is not used up.")}</li>
-          <li>{gettext("Over its parallel runs, the run waits its turn.")}</li>
-        </ul>
-        <h3 class="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("The latest signals")}
-        </h3>
-        <p :if={@kind_signals == []} class="m-0 text-xs font-medium text-[#6f6d68]">
-          {gettext("No signal of this kind in the last minutes.")}
-        </p>
-        <div :for={signal <- @kind_signals} class="flex gap-2 text-[11.5px]">
-          <span class={["text-[#6f6d68]", Components.mono_font()]}>{time(signal.inserted_at)}</span>
-          <span class="flex-auto">{Words.outcome(signal.outcome)}</span>
-        </div>
-        <:actions>
-          <Components.action_button phx-click="defaults" phx-target={@myself}>{gettext("Defaults")}</Components.action_button>
+        <:footer>
+          <span class="flex-auto"></span>
           <Components.action_button
-            variant={:primary}
-            navigate="/admin/dashboard/automation/workflows"
+            phx-click="defaults"
+            phx-target={@myself}
+            data-testid="settings-trigger-kind-defaults"
           >
+            {gettext("Defaults")}
+          </Components.action_button>
+          <Components.action_button variant={:primary} navigate={Routes.workflows_path()}>
             {gettext("Open Workflows")}
           </Components.action_button>
-        </:actions>
-      </.aside>
+        </:footer>
+      </Windows.drawer>
 
-      <.aside
-        :if={@line}
-        myself={@myself}
-        title={Words.outcome(@line.outcome)}
-        testid="settings-signal-drawer"
+      <Windows.drawer
+        id={@line_drawer}
+        title={(@line && line_text(@line)) || gettext("A signal")}
+        sub={@line && gettext("A signal · %{at}", at: time(@line.inserted_at))}
+        icon={line_icon(@line, @kinds)}
+        tone={line_tone(@line)}
+        chips={line_chips(@line, @kinds)}
+        ui={UIAdapter}
       >
-        <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
-          <dt class="font-semibold text-[#6f6d68]">{gettext("From")}</dt>
-          <dd class="m-0">{@line.source}</dd>
-          <dt class="font-semibold text-[#6f6d68]">{gettext("When")}</dt>
-          <dd class="m-0">{Localized.ago(@line.inserted_at)}</dd>
-          <dt class="font-semibold text-[#6f6d68]">{gettext("Its id")}</dt>
-          <dd class={["m-0 break-all", Components.mono_font()]}>{@line.event_id || "—"}</dd>
-          <dt class="font-semibold text-[#6f6d68]">{gettext("Trigger")}</dt>
-          <dd class="m-0">{(@line.trigger && @line.trigger.title) || "—"}</dd>
-          <dt class="font-semibold text-[#6f6d68]">{gettext("Workflow")}</dt>
-          <dd class="m-0">{(@line.workflow && @line.workflow.name) || "—"}</dd>
-          <dt :if={@line.note} class="font-semibold text-[#6f6d68]">{gettext("Note")}</dt>
-          <dd :if={@line.note} class="m-0">{@line.note}</dd>
-        </dl>
-        <h3 class="mt-4 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("What arrived")}
-        </h3>
-        <pre class={[
-          "m-0 max-h-60 overflow-auto rounded-[10px] bg-[#faf9f6] p-3 text-[11px]",
-          Components.mono_font()
-        ]}>{Jason.encode!(@line.payload, pretty: true)}</pre>
-        <:actions>
+        <div :if={@line} class="flex flex-col gap-[18px]" data-testid="settings-signal-drawer">
+          <Components.drawer_section title={gettext("The signal")}>
+            <Components.drawer_rows
+              mono={[gettext("Its id")]}
+              rows={[
+                {gettext("Came from"), @line.source},
+                {gettext("Arrived"), time(@line.inserted_at)},
+                {gettext("Its id"), @line.event_id || "—"},
+                {gettext("Trigger that looked at it"), title(@line.trigger) || "—"},
+                {gettext("Result"), Words.outcome(@line.outcome)}
+              ]}
+            />
+          </Components.drawer_section>
+          <Components.drawer_note tone={line_tone(@line)}>
+            {@line.note || line_note(@line.outcome)}
+          </Components.drawer_note>
+          <Components.drawer_section title={gettext("What arrived")}>
+            <Components.drawer_code
+              id="settings-signal-copy"
+              code={Jason.encode!(@line.payload, pretty: true)}
+            />
+          </Components.drawer_section>
+        </div>
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button phx-click={Windows.ask_close(@line_drawer)}>
+            {gettext("Close")}
+          </Components.action_button>
           <Components.action_button
-            :if={@line.workflow_id}
+            :if={@line && @line.workflow_id}
             variant={:primary}
             navigate={Routes.workflow_path(@line.workflow_id)}
             data-testid="settings-signal-open-workflow"
           >
-            {gettext("Open the workflow")}
+            {gettext("Open \"%{name}\"", name: name(@line.workflow) || gettext("the workflow"))}
           </Components.action_button>
-        </:actions>
-      </.aside>
+        </:footer>
+      </Windows.drawer>
     </div>
     """
   end
 
-  attr(:myself, :any, required: true)
-  attr(:title, :string, required: true)
-  attr(:testid, :string, required: true)
-  slot(:inner_block, required: true)
-  slot(:actions)
+  defp kind_sub(kind),
+    do:
+      gettext("A kind of trigger · %{workflows} start this way", workflows: workflows(kind.count))
 
-  defp aside(assigns) do
-    ~H"""
-    <div
-      class="fixed inset-0 z-50 flex justify-end"
-      phx-window-keydown="close"
-      phx-key="Escape"
-      phx-target={@myself}
-      role="dialog"
-      aria-modal="true"
-      data-testid={@testid}
-    >
-      <div class="fixed inset-0 bg-[rgba(23,22,26,0.3)]" phx-click="close" phx-target={@myself}></div>
-      <aside class="relative flex h-full w-full max-w-[440px] flex-col bg-white shadow-[0_0_40px_rgba(30,28,24,0.2)]">
-        <div class="flex items-center gap-3 border-b border-[#f0efea] px-5 py-4">
-          <h2 class={["m-0 flex-1 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-            {@title}
-          </h2>
-          <Components.action_button
-            variant={:icon}
-            icon="x"
-            label={gettext("Close")}
-            phx-click="close"
-            phx-target={@myself}
-          />
-        </div>
-        <div class="flex-1 overflow-y-auto px-5 py-4">{render_slot(@inner_block)}</div>
-        <div :if={@actions != []} class="flex justify-end gap-2 border-t border-[#f0efea] px-5 py-3">
-          {render_slot(@actions)}
-        </div>
-      </aside>
-    </div>
-    """
+  defp workflows(count), do: ngettext("1 workflow", "%{count} workflows", count || 0)
+
+  defp checks do
+    [
+      %{
+        title: gettext("Permission"),
+        note: gettext("May this person, bot or service start this workflow on this site?"),
+        tone: :ok
+      },
+      %{
+        title: gettext("Level"),
+        note: gettext("What may the workflow do alone, and what must ask?"),
+        tone: :ok
+      },
+      %{
+        title: gettext("Budget"),
+        note: gettext("Is money left for the workflow, its project and the site?"),
+        tone: :ok
+      },
+      %{
+        title: gettext("Already running"),
+        note: gettext("Is the same event already being handled?"),
+        tone: :ok
+      }
+    ]
   end
+
+  defp latest([]), do: [%{title: gettext("None in the last minutes"), tone: :mute}]
+
+  defp latest(signals) do
+    for signal <- signals do
+      %{
+        title: line_text(signal),
+        note: time(signal.inserted_at) <> " · " <> Words.outcome(signal.outcome),
+        tone: line_tone(signal)
+      }
+    end
+  end
+
+  defp line_tone(%{outcome: outcome}) when outcome in [:started, :queued], do: :ok
+  defp line_tone(%{outcome: outcome}) when outcome in [:refused, :failed], do: :danger
+  defp line_tone(%{outcome: :skipped}), do: :warn
+  defp line_tone(_line), do: :mute
+
+  defp line_kind(%{kind: key}, kinds) when is_list(kinds), do: Enum.find(kinds, &(&1.key == key))
+  defp line_kind(_line, _kinds), do: nil
+
+  defp line_icon(line, kinds) do
+    case line_kind(line, kinds) do
+      %{icon: icon} when is_binary(icon) -> icon
+      _none -> "pulse"
+    end
+  end
+
+  defp line_chips(nil, _kinds), do: []
+
+  defp line_chips(line, kinds) do
+    kind = line_kind(line, kinds)
+
+    [{line_tone(line), Words.outcome(line.outcome)}] ++
+      if(kind, do: [{:mute, kind.label}], else: [])
+  end
+
+  defp line_note(outcome) when outcome in [:started, :queued],
+    do:
+      gettext(
+        "It passed the four checks before a start: permission, level, budget and \"already running\"."
+      )
+
+  defp line_note(outcome) when outcome in [:refused, :failed],
+    do:
+      gettext(
+        "It was refused before anything read it. A wrong signature never reaches a workflow."
+      )
+
+  defp line_note(_outcome),
+    do: gettext("It started nothing. The signal is kept, so you can see why.")
 end

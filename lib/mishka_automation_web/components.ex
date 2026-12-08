@@ -701,6 +701,155 @@ defmodule MishkaAutomationWeb.Components do
 
   defp on?(option, value), do: to_string(option.value) == to_string(value)
 
+  ## The body of a drawer
+
+  @drawer_tones %{
+    ok: {"bg-[#edf7f1] text-[#177a53]", "bg-[#1f9d6b]"},
+    warn: {"bg-[#fdf3dc] text-[#8a5a00]", "bg-[#e0a23a]"},
+    danger: {"bg-[#fbeef1] text-[#a23a52]", "bg-[#c8546d]"},
+    info: {"bg-[#f2f1fc] text-[#4f4bcc]", "bg-[#6d69e6]"},
+    mute: {"bg-[#f2f1ec] text-[#5c5a54]", "bg-[#a8a5a0]"}
+  }
+
+  @doc """
+  One part of a drawer's body under its small upper-case title, as the design lays a drawer out:
+  rows (`drawer_rows/1`), a list (`drawer_list/1`), a code block (`drawer_code/1`) or words.
+  """
+  attr(:title, :string, required: true)
+  attr(:testid, :string, default: nil)
+  slot(:inner_block, required: true)
+
+  def drawer_section(assigns) do
+    ~H"""
+    <section data-testid={@testid}>
+      <h3 class="m-0 mb-2 text-[10.5px] font-bold uppercase leading-[1.45] tracking-[0.1em] text-[#5c5a54]">
+        {@title}
+      </h3>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  @doc """
+  Facts in a bordered box, one `{key, value}` or `{key, value, testid}` a row, the value bold on
+  the right; the keys in `mono` have their value in the mono type.
+  """
+  attr(:rows, :list, required: true)
+  attr(:mono, :list, default: [])
+
+  def drawer_rows(assigns) do
+    ~H"""
+    <div class="overflow-hidden rounded-xl border border-[#ecebe6]">
+      <div
+        :for={row <- @rows}
+        class="flex items-baseline justify-between gap-3.5 border-b border-[#f4f3ef] px-3 py-[9px] text-[12.5px] leading-[1.45]"
+      >
+        <span class="flex-none font-semibold text-[#6f6d68]">{elem(row, 0)}</span>
+        <span
+          class={[
+            "min-w-0 text-right font-bold text-[#17161a] [overflow-wrap:anywhere]",
+            elem(row, 0) in @mono && mono_font()
+          ]}
+          data-testid={tuple_size(row) == 3 && elem(row, 2)}
+        >
+          {elem(row, 1)}
+        </span>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  Cards with a coloured dot, one per `%{title: "Permission", note: "May this person…", tone: :ok}`
+  (`:note` and `:tone` may be left out; tones as `drawer_note/1`).
+  """
+  attr(:items, :list, required: true)
+
+  def drawer_list(assigns) do
+    items =
+      for item <- assigns.items,
+          do: Map.put(item, :dot, elem(Map.fetch!(@drawer_tones, item[:tone] || :mute), 1))
+
+    assigns = assign(assigns, :items, items)
+
+    ~H"""
+    <div class="flex flex-col gap-1.5">
+      <div
+        :for={item <- @items}
+        class="flex items-start gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+      >
+        <span class={["mt-[5px] size-2 flex-none rounded-full", item.dot]}></span>
+        <span class="min-w-0 flex-auto">
+          <span class="block text-[12.5px] leading-[1.45] font-bold text-[#17161a]">
+            {item.title}
+          </span>
+          <span
+            :if={item[:note] not in [nil, ""]}
+            class="block text-[11.5px] leading-[1.45] font-medium text-[#6f6d68]"
+          >
+            {item.note}
+          </span>
+        </span>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  Code on the dark block, with a Copy button (the `CopyToClipboard` hook) when it has an `id`.
+  """
+  attr(:code, :string, required: true)
+  attr(:id, :string, default: nil)
+  attr(:title, :string, default: nil)
+
+  def drawer_code(assigns) do
+    ~H"""
+    <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+      <div :if={@id} class="mb-1.5 flex items-center justify-between gap-2">
+        <span class="text-[10.5px] leading-[1.45] font-bold text-[#a5a1ff]">{@title}</span>
+        <button
+          id={@id}
+          type="button"
+          phx-hook="CopyToClipboard"
+          data-copy={@code}
+          data-testid={@id}
+          class="group h-[22px] cursor-pointer rounded-md border border-[#3a3840] bg-transparent px-2 text-[10.5px] font-bold text-[#c9c7d1] hover:text-white"
+        >
+          <span class="group-data-[copied]:hidden">{gettext("Copy")}</span>
+          <span class="hidden group-data-[copied]:inline">{gettext("Copied")}</span>
+        </button>
+      </div>
+      <div
+        class={[mono_font(), "text-[11.5px] leading-[1.6] whitespace-pre-wrap text-[#e8e6f0]"]}
+        phx-no-format
+      >{@code}</div>
+    </div>
+    """
+  end
+
+  @doc "A tinted note in a drawer: `:mute` (the default), `:ok`, `:warn`, `:danger` or `:info`."
+  attr(:tone, :atom, default: :mute, values: [:ok, :warn, :danger, :info, :mute])
+  attr(:class, :any, default: nil)
+  attr(:testid, :string, default: nil)
+  slot(:inner_block, required: true)
+
+  def drawer_note(assigns) do
+    assigns = assign(assigns, :classes, elem(Map.fetch!(@drawer_tones, assigns.tone), 0))
+
+    ~H"""
+    <div
+      class={[
+        "rounded-[11px] px-3 py-2.5 text-[12px] leading-[1.55] font-semibold",
+        @classes,
+        @class
+      ]}
+      data-testid={@testid}
+    >
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   ## Banners and the states of a list
 
   @doc """

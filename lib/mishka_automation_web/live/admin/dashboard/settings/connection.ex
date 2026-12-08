@@ -516,31 +516,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <Windows.drawer
         id={@call_drawer}
-        title={(@call && call_part(@call, :what)) || gettext("A call")}
+        title={(@call && elem(@call, 1)) || gettext("A call")}
         sub={@call && @name <> " · " <> elem(@call, 0)}
-        icon="hero-signal"
+        icon="pulse"
+        tone={call_tone(@call)}
+        chips={(@call && [{call_tone(@call), elem(@call, 2)}]) || []}
+        ui={UIAdapter}
       >
-        <div :if={@call} class="flex flex-col gap-4" data-testid="connection-call">
-          <section>
-            <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("The call")}</h3>
-            <Frame.facts rows={[
+        <div :if={@call} class="flex flex-col gap-[18px]" data-testid="connection-call">
+          <Components.drawer_section title={gettext("The call")}>
+            <Components.drawer_rows rows={[
               {gettext("When"), elem(@call, 0)},
               {gettext("Who"), call_part(@call, :who)},
               {gettext("What"), call_part(@call, :what)},
               {gettext("Result"), elem(@call, 2)}
             ]} />
-          </section>
-          <p class="m-0 text-[12px] font-medium text-[#6f6d68]">
+          </Components.drawer_section>
+          <Components.drawer_note>
             {gettext(
               "The secret is added to the request on its way out and is never written down, so it is not in this record."
             )}
-          </p>
+          </Components.drawer_note>
         </div>
-        <:actions>
+        <:footer>
+          <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@call_drawer)}>
             {gettext("Close")}
           </Components.action_button>
-        </:actions>
+        </:footer>
       </Windows.drawer>
 
       <Ask.window question={@question} />
@@ -970,6 +973,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       {_one, _part} -> text
     end
   end
+
+  defp call_tone({_at, _text, _out, :ok}), do: :ok
+  defp call_tone({_at, _text, _out, :bad}), do: :danger
+  defp call_tone({_at, _text, _out, :warn}), do: :warn
+  defp call_tone(_call), do: :mute
 
   defp log_tone(:ok), do: "text-[#4fd39f]"
   defp log_tone(:bad), do: "text-[#f08aa0]"

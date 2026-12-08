@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   require Ash.Query
 
   alias MishkaAutomation.Settings.Sample
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -141,25 +141,26 @@ defmodule MishkaAutomationWeb.Settings.Channels do
         id={@missing}
         title={gettext("X direct messages")}
         sub={gettext("A chat platform that is not installed")}
-        icon="hero-chat-bubble-left"
+        icon="chat"
+        tone={:mute}
+        chips={[{:mute, gettext("Not installed")}]}
+        ui={UIAdapter}
       >
-        <div class="flex flex-col gap-4">
-          <section>
-            <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What is missing")}</h3>
-            <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">
+        <div class="flex flex-col gap-[18px]" data-testid="settings-channel-missing-drawer">
+          <Components.drawer_section title={gettext("What is missing")}>
+            <p class="m-0 text-[12.5px] leading-[1.6] font-medium text-[#3a382f]">
               {gettext(
                 ~s(There is no channel plugin for X yet. A platform is one plugin that registers on the event automation:channels. When it is installed it shows here with a "Connect" button, like the others.)
               )}
             </p>
-          </section>
-          <section>
-            <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What exists today")}</h3>
-            <Frame.facts rows={[
-              {"Telegram", gettext("A webhook with a secret header")},
-              {"Slack", gettext("The Events API with a signature")},
-              {"Discord", gettext("Commands and buttons over HTTPS")}
+          </Components.drawer_section>
+          <Components.drawer_section title={gettext("What exists today")}>
+            <Components.drawer_list items={[
+              %{title: "Telegram", note: gettext("A webhook with a secret header"), tone: :ok},
+              %{title: "Slack", note: gettext("The Events API with a signature"), tone: :ok},
+              %{title: "Discord", note: gettext("Commands and buttons over HTTPS"), tone: :ok}
             ]} />
-          </section>
+          </Components.drawer_section>
         </div>
         <:actions>
           <Components.action_button phx-click={Windows.ask_close(@missing)}>

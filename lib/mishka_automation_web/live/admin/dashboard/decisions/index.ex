@@ -797,11 +797,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           phx-no-format
         >{@look["code"]}</div>
       </div>
-      <.drawer_note>
+      <Components.drawer_note>
         {gettext(
           "This is exactly what the run will use. Nothing changes between this view and the action."
         )}
-      </.drawer_note>
+      </Components.drawer_note>
     </div>
     """
   end
@@ -811,7 +811,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
-      <.drawer_section title={gettext("What happened")}>
+      <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext(
             "Nobody answered in time: it ended %{ago}, after %{waited}. The run was stopped. An ended card is never approved, so nothing it asked for was done.",
@@ -819,13 +819,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>
-      </.drawer_section>
-      <.drawer_section title={gettext("Who was asked")}>
-        <.drawer_rows rows={[
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("Who was asked")}>
+        <Components.drawer_rows rows={[
           {gettext("People"), People.who(@card), nil},
           {gettext("Reminders sent"), @card.reminders_sent, "drawer-reminders"}
         ]} />
-      </.drawer_section>
+      </Components.drawer_section>
     </div>
     """
   end
@@ -835,15 +835,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-answer">
-      <.drawer_section title={gettext("The answer")}>
-        <.drawer_rows rows={[
+      <Components.drawer_section title={gettext("The answer")}>
+        <Components.drawer_rows rows={[
           {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
           {gettext("By"), by_name(@card, @me), nil},
           {gettext("Where"), via(@card), nil},
           {gettext("The run waited"), Parts.waited(@card.waited_seconds), nil}
         ]} />
-      </.drawer_section>
-      <.drawer_section
+      </Components.drawer_section>
+      <Components.drawer_section
         :if={(@card.answer || %{})["note"] not in [nil, ""]}
         title={
           if @card.answer_kind == :rejected, do: gettext("The reason"), else: gettext("The words")
@@ -858,60 +858,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]" data-testid="drawer-note">
           {@card.answer["note"]}
         </p>
-      </.drawer_section>
-      <.drawer_section title={gettext("What happened next")}>
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("What happened next")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">{@card.then_text}.</p>
-      </.drawer_section>
-      <.drawer_note>
+      </Components.drawer_section>
+      <Components.drawer_note>
         {gettext(
           "An answer is never changed afterwards. To undo its effect, start a new run or change the thing by hand."
         )}
-      </.drawer_note>
+      </Components.drawer_note>
     </div>
     """
   end
 
   defp drawer_body(assigns), do: ~H""
-
-  attr(:title, :string, required: true)
-  slot(:inner_block, required: true)
-
-  defp drawer_section(assigns) do
-    ~H"""
-    <section>
-      <h3 class="m-0 mb-2 text-[10.5px] font-bold uppercase leading-[1.45] tracking-[0.1em] text-[#5c5a54]">
-        {@title}
-      </h3>
-      {render_slot(@inner_block)}
-    </section>
-    """
-  end
-
-  attr(:rows, :list, required: true)
-
-  defp drawer_rows(assigns) do
-    ~H"""
-    <div class="overflow-hidden rounded-xl border border-[#ecebe6]">
-      <div
-        :for={{key, value, testid} <- @rows}
-        class="flex justify-between gap-3.5 border-b border-[#f4f3ef] px-3 py-[9px] text-[12.5px] leading-[1.45]"
-      >
-        <span class="font-semibold text-[#6f6d68]">{key}</span>
-        <span class="text-right font-bold text-[#17161a]" data-testid={testid}>{value}</span>
-      </div>
-    </div>
-    """
-  end
-
-  slot(:inner_block, required: true)
-
-  defp drawer_note(assigns) do
-    ~H"""
-    <div class="rounded-[11px] bg-[#f2f1ec] px-3 py-2.5 text-[12px] font-semibold leading-[1.55] text-[#5c5a54]">
-      {render_slot(@inner_block)}
-    </div>
-    """
-  end
 
   attr(:cards, :list, required: true)
   attr(:chosen, :map, default: nil)

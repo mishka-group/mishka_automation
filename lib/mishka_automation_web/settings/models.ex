@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Settings.{JobsForm, Sample, StandIns}
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -258,7 +258,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
         sub={
           gettext("Its key becomes a connection of this site. Models show up after the first check.")
         }
-        icon="hero-sparkles"
+        icon="spark"
+        ui={UIAdapter}
       >
         <div class="flex flex-col gap-2" data-testid="settings-provider-drawer">
           <.link
@@ -280,9 +281,9 @@ defmodule MishkaAutomationWeb.Settings.Models do
           <p :if={@missing == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
             {gettext("Every provider Automation knows is connected.")}
           </p>
-          <p class="m-0 mt-1 rounded-xl bg-[#f2f1ec] px-3 py-2.5 text-xs font-medium text-[#5c5a54]">
+          <Components.drawer_note class="mt-1">
             {gettext("The key is sealed when it is saved. A step gets it only while it runs.")}
-          </p>
+          </Components.drawer_note>
         </div>
         <:actions>
           <Components.action_button phx-click={Windows.ask_close(@add)}>
@@ -295,17 +296,16 @@ defmodule MishkaAutomationWeb.Settings.Models do
         id={@fact_id}
         title={(@fact && @fact.title) || gettext("Models and providers")}
         sub={gettext("Models and providers")}
-        icon="hero-sparkles"
+        icon="spark"
+        ui={UIAdapter}
       >
-        <div :if={@fact} class="flex flex-col gap-4" data-testid="settings-model-fact-drawer">
-          <section>
-            <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What it means")}</h3>
-            <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">{@fact.text}</p>
-          </section>
-          <section>
-            <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("Now")}</h3>
-            <Frame.facts rows={@fact.rows} />
-          </section>
+        <div :if={@fact} class="flex flex-col gap-[18px]" data-testid="settings-model-fact-drawer">
+          <Components.drawer_section title={gettext("What it means")}>
+            <p class="m-0 text-[12.5px] leading-[1.6] font-medium text-[#3a382f]">{@fact.text}</p>
+          </Components.drawer_section>
+          <Components.drawer_section title={gettext("Now")}>
+            <Components.drawer_rows rows={@fact.rows} />
+          </Components.drawer_section>
         </div>
         <:actions>
           <Components.action_button phx-click={Windows.ask_close(@fact_id)}>
