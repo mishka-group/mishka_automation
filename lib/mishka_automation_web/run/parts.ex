@@ -212,10 +212,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :held} tone={:mute} icon="clock">
         <:title>{gettext("Waits its turn")}</:title>
-        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-held-text">
-          {gettext(
-            "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
-          )}
+        <p
+          class="m-0 mt-1 text-[12.5px] font-medium"
+          data-testid="run-held-text"
+          data-held-for={@run.held_for}
+        >
+          {held_text(@run)}
         </p>
       </.panel_box>
 
@@ -315,6 +317,24 @@ defmodule MishkaAutomationWeb.Run.Parts do
       asked: asked
     )
   end
+
+  @doc """
+  Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
+  workflow's own runs at once (`held_for`).
+  """
+  @spec held_text(map()) :: String.t()
+  def held_text(%{held_for: :site, site_id: site_id}),
+    do:
+      gettext(
+        "This site runs at most %{count} at once (Settings, Limits). This run starts by itself when one of them ends, oldest first.",
+        count: MishkaAutomation.Settings.Defaults.at_once(site_id)
+      )
+
+  def held_text(_run),
+    do:
+      gettext(
+        "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
+      )
 
   @doc "Why a stopped run stopped, as the panel says it."
   @spec stopped_why(map(), map()) :: String.t()

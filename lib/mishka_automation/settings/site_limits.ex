@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
-  | Runs at once on this site | `automation.runs.at_once` | runs | the job queue, still to come |
+  | Runs at once on this site | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
@@ -71,8 +71,6 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @agent_rounds "automation.ai.max_rounds"
   # TODO: the checks plugin hands a failed check to a person after this many fix rounds once it exists
   @fix_rounds "automation.checks.fix_rounds"
-  # TODO: the engine's job queue takes this many runs of the site at once (today the queue's own limit holds)
-  @at_once "automation.runs.at_once"
   # TODO: the checks plugin trims its eval results and removed cases after these once it exists
   @eval_days "automation.evals.keep_days"
   @case_days "automation.evals.case_keep_days"
@@ -227,14 +225,14 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       },
       %Row{
         name: "at_once",
-        key: @at_once,
+        key: keys.at_once,
         type: :integer,
         label: gettext_noop("Runs at once on this site"),
         note: gettext_noop("the automation job queue"),
         unit: gettext_noop("runs"),
         min: 1,
         max: 200,
-        default: 20,
+        default: shipped.runs.at_once,
         order: 50
       },
       %Row{

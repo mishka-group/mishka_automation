@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Settings.Defaults do
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
-        runs: [max_seconds: 86_400, count_waiting: false]
+        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   A site's limits sit between the app config and the event: the values the Settings page keeps
   for the site, or for every site (`MishkaAutomation.Settings.SiteLimits`), win over the config when they
   were set. They are `automation.runs.max_seconds` (how long a run may take),
+  `automation.runs.at_once` (how many runs of the site go at once, sandbox runs aside; a run over
+  it waits its turn, `MishkaAutomation.Resources.Actions.Fire.hold/1`),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
   published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
@@ -62,11 +64,12 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_starts: 20
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
-  @runs %{max_seconds: 86_400, count_waiting: false}
+  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
     count_waiting: "automation.runs.count_waiting",
+    at_once: "automation.runs.at_once",
     max_items: "automation.groups.max_items",
     max_starts: "automation.groups.max_starts"
   }
@@ -96,6 +99,7 @@ defmodule MishkaAutomation.Settings.Defaults do
         |> configured(@runs)
         |> put_set(:max_seconds, set(:max_seconds, site_id))
         |> put_set(:count_waiting, set(:count_waiting, site_id))
+        |> put_set(:at_once, set(:at_once, site_id))
     }
 
     @event
@@ -117,7 +121,7 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
-  `:max_items` and `:max_starts`.
+  `:at_once`, `:max_items` and `:max_starts`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -157,6 +161,13 @@ defmodule MishkaAutomation.Settings.Defaults do
     %{groups: %{max_starts: max}, ceilings: %{max_starts: hard}} = get(site_id)
     min(max, hard)
   end
+
+  @doc """
+  How many runs `site_id` keeps going at once (queued, running or waiting, sandbox runs aside):
+  the site's `runs.at_once`, at least 1.
+  """
+  @spec at_once(String.t() | nil) :: pos_integer()
+  def at_once(site_id), do: max(get(site_id).runs.at_once, 1)
 
   @doc """
   How long a run may take, in seconds, `nil` for no limit: the workflow's own `max_run_seconds`

@@ -5,17 +5,22 @@
 defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   @moduledoc """
   `MishkaAutomation.Run`'s `:release_held` (a run ended, `:run_ended`) and `:release_all_held`
-  (every five minutes, for each workflow of the site with held runs): the oldest held runs of a
-  workflow start, as many as it has free slots
-  (`MishkaAutomation.Resources.Actions.Fire.free_slots/1`), under the start lock every fire takes
-  (`Fire.locked/2`). Each starts with `:release`: queued, its time limit counted from now, its job
-  run as the person who started it. Held runs of a workflow that is no longer live are cancelled
-  with a sentence.
+  (every five minutes, for each site): the oldest held runs of the site start, one after the
+  other, while their workflow has a free slot (`max_parallel_runs`) and the site has one ("Runs
+  at once on this site", `MishkaAutomation.Resources.Actions.Fire.site_free_slots/1`), under the
+  start lock every fire takes (`Fire.locked/2`). Each starts with `:release`: queued, its time
+  limit counted from now, its job run as the person who started it. Held runs of a workflow that
+  is no longer live are cancelled with a sentence.
+
+  One release reads the site's free slots (one count), its held runs, oldest first, with their
+  workflows (two reads), and the runs going of those workflows (one read), then writes each run it
+  starts or cancels. It looks at no more held runs than the site has free slots, and at most 500.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_run, :released]` (`released_event/0`) for each held run that starts,
-  with the measurement `:waited_ms` and the metadata `:site_id`, `:workflow_id` and `:run_id`.
+  with the measurement `:waited_ms` and the metadata `:site_id`, `:workflow_id`, `:run_id` and
+  `:held_for` (the limit that held it).
   """
 
   use Ash.Resource.Actions.Implementation
@@ -28,62 +33,84 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   alias MishkaAutomation.Settings.Defaults
 
   @released [:mishka_cms, :automation_run, :released]
+  @going [:queued, :running, :waiting]
+  @most 500
 
   @doc "Attach to it to hear a held run start (see the moduledoc)."
   @spec released_event() :: [atom()]
   def released_event, do: @released
 
   @impl Ash.Resource.Actions.Implementation
-  def run(%{action: %{name: :release_held}, arguments: %{signal: signal}} = input, _opts, _ctx),
-    do: release(signal.workflow_id, input.tenant)
+  def run(%{action: %{name: name}, tenant: site_id}, _opts, _context)
+      when name in [:release_held, :release_all_held] and is_binary(site_id),
+      do: release(site_id)
 
-  def run(%{action: %{name: :release_all_held}} = input, _opts, _context) do
-    Run
-    |> Ash.Query.filter(state == :held)
-    |> Ash.Query.distinct(:workflow_id)
-    |> Ash.Query.select([:workflow_id])
-    |> Ash.read!(tenant: input.tenant, authorize?: false)
-    |> Enum.reduce_while(:ok, fn run, :ok ->
-      case release(run.workflow_id, input.tenant) do
-        :ok -> {:cont, :ok}
-        {:error, _error} = error -> {:halt, error}
-      end
-    end)
-  end
+  def run(_input, _opts, _context), do: :ok
 
-  defp release(workflow_id, tenant) do
-    case Ash.get(MishkaAutomation.Workflow, workflow_id, tenant: tenant, authorize?: false) do
-      {:ok, workflow} -> Fire.locked(workflow, fn -> held(workflow) end)
-      {:error, _gone} -> :ok
+  @doc "Starts the oldest held runs of `site_id` while they have free slots (see the moduledoc)."
+  @spec release(String.t()) :: :ok | {:error, term()}
+  def release(site_id) do
+    case Fire.locked(%{site_id: site_id}, fn -> held(site_id) end) do
+      {:error, _error} = error -> error
+      _done -> :ok
     end
   end
 
-  defp held(%{state: :active} = workflow) do
-    workflow
-    |> oldest(Fire.free_slots(workflow))
-    |> Enum.each(&start(&1, workflow))
-  end
+  defp held(site_id) do
+    free = Fire.site_free_slots(site_id)
+    runs = oldest(site_id, free)
+    going = going(site_id, runs)
 
-  defp held(workflow) do
-    reason = gettext("The workflow stopped being live before this run's turn came.")
-
-    workflow
-    |> oldest(nil)
-    |> Enum.each(fn run ->
-      run
-      |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
-      |> Ash.update!()
+    Enum.reduce(runs, {free, going}, fn run, {free, going} ->
+      next(run, run.workflow, free, going)
     end)
   end
 
-  defp oldest(_workflow, 0), do: []
+  # A held run of a workflow that is no longer live is cancelled, whatever the slots.
+  defp next(run, %{state: state}, free, going) when state != :active do
+    reason = gettext("The workflow stopped being live before this run's turn came.")
 
-  defp oldest(workflow, limit) do
+    run
+    |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
+    |> Ash.update!()
+
+    {free, going}
+  end
+
+  defp next(run, workflow, free, going) do
+    taken = Map.get(going, workflow.id, 0)
+
+    case free > 0 and taken < workflow.max_parallel_runs do
+      true ->
+        start(run, workflow)
+        {free - 1, Map.put(going, workflow.id, taken + 1)}
+
+      false ->
+        {free, going}
+    end
+  end
+
+  # Every held run of a workflow that is no longer live, and the oldest others up to the site's
+  # free slots (a run whose workflow is full is passed over, so a few more are read).
+  defp oldest(site_id, free) do
     Run
-    |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)
+    |> Ash.Query.filter(state == :held)
     |> Ash.Query.sort(id: :asc)
-    |> then(&if(limit, do: Ash.Query.limit(&1, limit), else: &1))
-    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+    |> Ash.Query.limit(min(max(free * 4, 20), @most))
+    |> Ash.Query.load(:workflow)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+  end
+
+  defp going(_site_id, []), do: %{}
+
+  defp going(site_id, runs) do
+    ids = runs |> Enum.map(& &1.workflow_id) |> Enum.uniq()
+
+    Run
+    |> Ash.Query.filter(workflow_id in ^ids and sandbox == false and state in ^@going)
+    |> Ash.Query.select([:workflow_id])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.frequencies_by(& &1.workflow_id)
   end
 
   defp start(run, workflow) do
@@ -99,7 +126,12 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     :telemetry.execute(
       @released,
       %{waited_ms: DateTime.diff(released.updated_at, run.inserted_at, :millisecond)},
-      %{site_id: run.site_id, workflow_id: run.workflow_id, run_id: run.id}
+      %{
+        site_id: run.site_id,
+        workflow_id: run.workflow_id,
+        run_id: run.id,
+        held_for: run.held_for
+      }
     )
   end
 

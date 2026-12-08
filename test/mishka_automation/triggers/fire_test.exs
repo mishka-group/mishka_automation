@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   alias MishkaAutomation.Resources.Actions.{Fire, ReleaseHeld}
   alias MishkaAutomation.Resources.Changes.StoreSignal
-  alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Settings
@@ -293,6 +293,53 @@ defmodule MishkaAutomation.Triggers.FireTest do
       second_id = second.id
       assert_received {[:mishka_cms, :automation_run, :released], ^ref, _, %{run_id: ^second_id}}
       assert %{held: 1, cancelled: 1} = Map.take(states(ctx), [:held, :cancelled])
+    end
+
+    test "over the site's runs at once a run of another workflow is held for the site, and starts as a run ends",
+         ctx do
+      Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+
+      other =
+        live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin).workflow
+
+      first = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx))
+      second = MishkaAutomation.start_run!(%{workflow_id: other.id}, opts(ctx))
+      [fired] = at_once(ctx.row, ~w(a))
+
+      assert first.state == :queued
+      assert {second.state, second.held_for} == {:held, :site}
+      assert fired.outcome == :queued and fired.note =~ "at most 1 at once"
+      second_id = second.id
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{held_for: :site}}
+
+      assert MishkaAutomationWeb.Run.Words.progress(%{shown_state: :held, held_for: :site}) =~
+               "the site runs its most"
+
+      assert MishkaAutomationWeb.Run.Parts.held_text(second) =~ "at most 1 at once"
+
+      MishkaAutomation.cancel_run!(first, opts(ctx))
+      Engine.drain()
+
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _,
+                       %{run_id: ^second_id, held_for: :site}}
+
+      released = MishkaAutomation.get_run!(second.id, opts(ctx))
+      assert released.held_for == nil
+      assert Enum.find(runs(ctx), &(&1.id == fired.run_id)).state == :held
+    end
+
+    test "a higher runs at once lets the held runs start", ctx do
+      Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
+
+      assert [%{outcome: :started}, %{outcome: :queued}] =
+               Enum.map(~w(a b), &hd(at_once(ctx.row, [&1])))
+
+      Settings.put(Defaults.setting_keys().at_once, 5, site_id: ctx.site.id)
+      AshOban.schedule(Run, :release_all_held)
+      Engine.drain()
+
+      refute Enum.any?(runs(ctx), &(&1.state == :held))
     end
 
     test "held runs of a workflow that is no longer live are cancelled", ctx do

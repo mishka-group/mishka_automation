@@ -23,11 +23,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   steps of that start's line (`MishkaAutomation.Workflow.Definition.line/2`). A start the
   definition does not have is refused.
 
-  A run a person starts outside the sandbox takes the workflow's start lock
+  A run a person starts outside the sandbox takes the site's start lock
   (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
-  turn (`held`, `Fire.hold?/1`) when older runs wait or no slot is free, as a trigger's fire does,
-  emitting `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same
-  lock by its fire.
+  turn (`held`, with `held_for` saying which limit, `Fire.hold/1`) when older runs of the workflow
+  wait, or the workflow or the site has no free slot, as a trigger's fire does, emitting
+  `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same lock by
+  its fire.
   """
 
   use Ash.Resource.Change
@@ -85,9 +86,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp held(changeset, workflow, false) do
     :ok = Fire.lock!(workflow)
 
-    case Fire.hold?(workflow) do
-      true -> Changeset.force_change_attribute(changeset, :state, :held)
-      false -> changeset
+    case Fire.hold(workflow) do
+      nil -> changeset
+      why -> Changeset.force_change_attributes(changeset, %{state: :held, held_for: why})
     end
   end
 
@@ -97,7 +98,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         site_id: run.site_id,
         workflow_id: run.workflow_id,
         run_id: run.id,
-        trigger_id: nil
+        trigger_id: nil,
+        held_for: run.held_for
       })
     end
 

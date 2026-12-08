@@ -39,11 +39,16 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   @doc """
   The line under a run's progress (#29): "ran to the end", `at "Fetch"`, `waits at "Ask"`,
-  `stopped at "Fetch"` or `failed at "Fetch"`. Takes `shown_state` and `current_step_name`.
+  `stopped at "Fetch"`, `failed at "Fetch"`, "waits its turn", or, held by the site's runs at
+  once, "waits its turn: the site runs its most at once". Takes `shown_state`, `held_for` and
+  `current_step_name`.
   """
   @spec progress(map()) :: String.t()
   def progress(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
     do: gettext("ran to the end")
+
+  def progress(%{shown_state: :held, held_for: :site}),
+    do: gettext("waits its turn: the site runs its most at once")
 
   def progress(%{shown_state: state, current_step_name: step}) when is_binary(step),
     do: at(state, step)

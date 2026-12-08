@@ -18,12 +18,15 @@ defmodule MishkaAutomation.Run do
   ## Held runs
 
   Every trigger fire is its own run (`MishkaAutomation.Resources.Actions.Fire`). A workflow runs
-  at most `max_parallel_runs` at once (queued, running or waiting; sandbox runs do not count); a
-  fire or a run by hand over that, or while older held runs wait, is made `held`. When a run ends it emits
-  `:run_ended`, and `:release_held` starts the oldest held runs of its workflow while slots are
-  free (`:release`), under the same lock the fire takes
-  (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every five minutes `:release_all_held` does
-  the same for every workflow of a site with held runs, so a lost signal only delays them. Held
+  at most `max_parallel_runs` at once, and its site at most its "Runs at once on this site"
+  (`MishkaAutomation.Settings.Defaults.at_once/1`), both counting runs queued, running or
+  waiting (sandbox runs do not count); a fire or a run by hand over either, or while older held
+  runs of the workflow wait, is made `held`, and `held_for` says which limit holds it
+  (`:workflow` or `:site`). When a run ends it emits `:run_ended`, and `:release_held` starts the
+  oldest held runs of its site while their workflow and the site have free slots (`:release`),
+  under the same lock the fire takes (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every
+  five minutes `:release_all_held` does the same for every site, so a lost signal only delays
+  them. Held
   runs of a workflow that is no longer live are cancelled. A run a person starts outside the
   sandbox waits its turn the same way (`MishkaAutomation.Resources.Changes.StartRun`).
 
@@ -256,22 +259,23 @@ defmodule MishkaAutomation.Run do
     end
 
     update :release do
-      description "A slot of its workflow is free: the held run is queued, with its time limit from now."
+      description "A slot of its workflow and of its site is free: the held run is queued, with its time limit from now."
       require_atomic? false
       accept [:deadline_at]
       change filter(expr(state == :held))
       change set_attribute(:state, :queued)
+      change set_attribute(:held_for, nil)
       change Changes.EnqueueAdvance
     end
 
     action :release_held do
-      description "A run ended (`:run_ended`): the oldest held runs of its workflow start while it has free slots."
+      description "A run ended (`:run_ended`): the oldest held runs of its site start while their workflow and the site have free slots."
       argument :signal, MishkaAutomation.Engine.Signals.RunEnded, allow_nil?: false
       run MishkaAutomation.Resources.Actions.ReleaseHeld
     end
 
     action :release_all_held do
-      description "The safety net, every five minutes: held runs of every workflow of the site start while it has free slots."
+      description "The safety net, every five minutes: the oldest held runs of the site start while their workflow and the site have free slots."
       run MishkaAutomation.Resources.Actions.ReleaseHeld
     end
 
@@ -494,6 +498,14 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :reason, :string, public?: true, description: "Why, as the person wrote it."
+
+    attribute :held_for, :atom do
+      public? true
+      constraints one_of: [:workflow, :site]
+
+      description "Which limit holds a held run: its workflow's runs at once, or its site's; nil once it starts."
+    end
+
     attribute :input, :map, allow_nil?: false, default: %{}, public?: true
 
     attribute :data, :map do
