@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
               else: gettext("%{n} runs in all. The newest are first.", n: @workflow.run_count)}
           </div>
         </div>
-        <Panel.panel :let={counts} async={@counts} key={:counts} rows={1}>
+        <Panel.panel :let={counts} async={@counts} key={:counts} rows={1} class="max-w-full">
           <Components.segmented
             options={options(counts)}
             value={@result}

@@ -500,6 +500,30 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
+  The "Sample" chip: marks a block or a number drawn from sample values until what it shows is
+  recorded, so it never reads as the site's own data. `title` says what makes it real.
+  """
+  attr(:title, :string, required: true)
+  attr(:class, :any, default: nil)
+  attr(:testid, :string, default: "sample-chip")
+
+  def sample_chip(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex flex-none items-center gap-1 whitespace-nowrap rounded-[7px] border border-dashed border-[#e8c674] bg-[#fdf8ec] px-[7px] py-px align-middle text-[10.5px] font-bold tracking-normal text-[#8a5a00]",
+        @class
+      ]}
+      title={@title}
+      data-testid={@testid}
+      data-role="sample"
+    >
+      {gettext("Sample")}
+    </span>
+    """
+  end
+
+  @doc """
   The site a row belongs to, for a master reading every site: a small muted server mark and the
   site's name in plain muted text, with no pill, as the core's Site cell
   (`MishkaCmsCore.CoreComponents.site_cell/1`) draws it, sized for a row's second line.
@@ -651,7 +675,8 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   The segmented control: a few views of the same list, the current one white and raised, each
-  with an optional count. Each option is `%{value: "running", label: "Running", count: 37}`.
+  with an optional count. It never runs past its row: on a narrow phone it scrolls sideways, with
+  no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`.
   A press sends `event` with `phx-value-<param>` set to the option's value.
   """
   attr(:options, :list, required: true)
@@ -667,7 +692,7 @@ defmodule MishkaAutomationWeb.Components do
     <div
       role="group"
       aria-label={@label}
-      class="flex w-fit gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+      class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       data-testid={@testid}
     >
       <button
@@ -679,7 +704,7 @@ defmodule MishkaAutomationWeb.Components do
         aria-pressed={to_string(on?(option, @value))}
         data-testid={"#{@testid}-#{option.value}"}
         class={[
-          "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold transition-[background] duration-150",
+          "flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold transition-[background] duration-150 max-[420px]:gap-1 max-[420px]:px-[7px]",
           on?(option, @value) && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
           !on?(option, @value) && "bg-transparent text-[#5c5a54]"
         ]}
