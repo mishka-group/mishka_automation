@@ -260,6 +260,30 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
   end
 
+  describe "who may use it" do
+    test "the three permission cards are under the roles, each with its way on", ctx do
+      view = open(ctx.site_conn, @path <> "?section=who")
+
+      for id <- ~w(open api bots),
+          do: assert(has_element?(view, "[data-testid=settings-permission-#{id}]"))
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-permission-bots]",
+               "Bots, as service accounts"
+             )
+
+      assert has_element?(
+               view,
+               ~s([data-testid=settings-permission-bots-open][href="#{MishkaAutomationWeb.Routes.people_path()}"])
+             )
+
+      view |> element("[data-testid=settings-permission-api-change]") |> render_click()
+      assert has_element?(view, "#stand-in-1-form")
+      assert has_element?(view, "#settings-role-window", "Use the API and the hub")
+    end
+  end
+
   describe "the limits" do
     test "a value out of range is refused under the field and nothing is saved", ctx do
       view = open(ctx.site_conn, @limits)
