@@ -276,6 +276,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp draft(%{draft_parts: {groups, pipes, triggers}} = spec) do
     %{
       "meta" => %{"name" => spec.name, "description" => spec.description},
+      "limits" => %{"level" => spec.level},
       "triggers" => triggers,
       "groups" => Enum.map(groups, &elem(&1, 0)),
       "steps" => Enum.flat_map(groups, &elem(&1, 1)),

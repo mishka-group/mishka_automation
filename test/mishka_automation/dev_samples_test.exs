@@ -81,13 +81,15 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              "Index failed payments",
              "Summarize newsletter signups",
              "Draft new products",
-             "Refund small orders"
+             "Refund small orders",
+             "Tag new comments"
            ]) == %{
              "Translate search terms" => 3,
              "Index failed payments" => 4,
              "Summarize newsletter signups" => 2,
              "Draft new products" => 1,
-             "Refund small orders" => 2
+             "Refund small orders" => 2,
+             "Tag new comments" => 1
            }
 
     kinds =
