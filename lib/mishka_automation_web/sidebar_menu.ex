@@ -9,12 +9,12 @@ defmodule MishkaAutomationWeb.SidebarMenu do
 
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
   purpose are entries under it (#75): Workflows (`automation.workflows`) with Runs and Templates
-  under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`) and
-  Settings, last. Each is gated by its own area and, but for Settings, the workflow area too; One
-  workflow, One run and One step type are `nav: false` pages that keep Workflows, Runs and
-  Workflows marked, and a Connection, a Model provider and a Plugin keep Settings marked. The core
-  never names
-  this extension, so removing it removes the entry and nothing in `MishkaCmsCore.Sidebar` changes.
+  under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
+  and budgets, Projects and Settings, last. Each is gated by its own area and, but for Settings,
+  the workflow area too; One workflow, One run and One step type are `nav: false` pages that keep
+  Workflows, Runs and Workflows marked, and a Connection, a Model provider and a Plugin keep
+  Settings marked. The core never names this extension, so removing it removes the entry and
+  nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
   written down. The workflow builder (`automation.workflows.builder`) is mishka_cms_builder's page,
   gated by that page and by the kind's own permissions (`MishkaAutomationWeb.Builder.WorkflowKind`),
@@ -123,6 +123,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              order: 30,
              count_label: gettext_noop("Cards waiting for a person"),
              permissions: @decision_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.trust",
+             label: gettext_noop("Trust and budgets"),
+             icon: "hero-shield-check",
+             path: "/admin/dashboard/automation/trust",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index,
+             parent: "automation",
+             order: 40,
+             permissions: @workflow_area
            },
            %{
              extension: :mishka_automation,

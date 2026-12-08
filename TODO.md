@@ -71,6 +71,22 @@ grep -rn "# TODO" lib
 - [x] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
 
+## Trust and budgets
+
+The ladder's workflow counts, the requests to go up with their gate, Raise, Refuse and the ledger read real data. The rest of the page is drawn from samples:
+
+- [ ] **Bots on each level** (the ladder's second count): sample counts. Real once Automation has bots. `trust/sample.ex` `bots/0`
+- [ ] **What each level may do** (the kinds of step by level, their calls this month and their drawers): sample kinds and numbers. Real once the engine's level gate reads them and step records carry a risk class. `trust/sample.ex` `kinds/0`
+- [ ] **Risk classes** (the chips under the matrix, their drawers, "asked N times"): sample classes. Real once the plugins that bring tools name their risk class and the cards count the asks. `trust/sample.ex` `risks/0`
+- [ ] **Never allowed** (the blocked rules, their refusals and last hits): sample rules. Real once the engine keeps a blocklist and records what it refused. `trust/sample.ex` `blocked/0`
+- [ ] **This month** (the site's spend, cap, forecast and the 30 days): sample numbers. Real once the AI steps plugin keeps usage rows and the site budget lives in its settings. `trust/sample.ex` `month/0`
+- [ ] **Budgets** (the rows per workflow, person, team and model, and their drawers): sample rows. Real once budgets are stored and checked before every model call. `trust/sample.ex` `budgets/0`
+- [ ] **Today** (spend by the hour and who spent it): sample numbers. Real with the usage rows. `trust/sample.ex` `today/0`
+- [ ] **By model** (spend by model and its drawer): sample numbers. Real with the usage rows and the providers' prices. `trust/sample.ex` `models/0`
+- [ ] **New budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/trust/index.ex` `handle_event("budget", ...)`
+- [ ] **Export the ledger**: a toast. Real once the ledger is exported as a CSV file, as a runs export is made. `live/admin/dashboard/trust/index.ex` `handle_event("export", ...)`
+- [ ] **Coding agents** (the link under By model): opens Settings, Models and providers. Real once Automation has a Coding agents page. `trust/parts.ex`
+
 ## Settings
 
 - [ ] **Model providers and their models** (Models and providers part, the Provider page, Add a provider): four sample providers with their models, addresses and keys. Real once the AI plugin offers its providers on an `automation:models` event. `settings/sample.ex` `providers/0`

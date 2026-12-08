@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/templates", MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index,
        :index},
+      {:live, "/automation/trust", MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, :index},
       {:live, "/automation/library/steps/:key",
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
