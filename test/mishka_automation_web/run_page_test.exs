@@ -245,6 +245,15 @@ defmodule MishkaAutomationWeb.RunPageTest do
              "[data-testid=run-log-line]",
              Trace.clock(first.at, "Asia/Kolkata")
            )
+
+    {:ok, started} = DateTime.shift_zone(run.inserted_at, "Asia/Kolkata")
+    sub = view |> element("[data-testid=run-sub]") |> render()
+    assert sub =~ "at " <> Calendar.strftime(started, "%H:%M")
+    refute sub =~ "at " <> Calendar.strftime(run.inserted_at, "%H:%M")
+
+    days = MishkaAutomation.Settings.SiteLimits.journal_days(ctx.site.id)
+    {:ok, until} = DateTime.shift_zone(DateTime.add(run.inserted_at, days, :day), "Asia/Kolkata")
+    assert render(view) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
   end
 
   defp step_run_id(ctx, run, step_id) do

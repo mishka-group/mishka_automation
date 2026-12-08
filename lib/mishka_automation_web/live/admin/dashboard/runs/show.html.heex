@@ -34,7 +34,7 @@
         {gettext("follows the newest run")}
       </Components.chip>
     </:pill>
-    <:sub><span data-testid="run-sub">{sub(@run)}</span></:sub>
+    <:sub><span data-testid="run-sub">{sub(@run, @zone)}</span></:sub>
     <:actions>
       <LivePage.live_toggle held={@live_held} />
       <Components.action_button
@@ -138,7 +138,7 @@
 
         <div class="flex min-w-0 flex-col gap-4">
           <Parts.facts
-            facts={facts_of(@run, @current_user)}
+            facts={facts_of(@run, @current_user, @zone)}
             budget={MishkaAutomationWeb.Workflow.Sample.run_budget(@lane)}
             links={fact_links(@run)}
           >

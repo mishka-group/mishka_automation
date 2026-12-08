@@ -551,9 +551,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   ## What it draws
 
   @doc false
-  def facts_of(run, user) do
+  def facts_of(run, user, zone) do
     days = MishkaAutomation.Settings.SiteLimits.journal_days(run.site_id)
-    until = DateTime.add(run.inserted_at, days * 86_400, :second)
+    until = Words.local(DateTime.add(run.inserted_at, days * 86_400, :second), zone)
 
     [
       %{key: "run", label: gettext("Run"), value: Words.number(run)},
@@ -645,7 +645,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def builder(_run, _step), do: nil
 
   @doc false
-  def sub(run) do
+  def sub(run, zone) do
     version =
       case run.version do
         %{number: number} -> gettext("version %{n}", n: number)
@@ -654,7 +654,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
     gettext("%{workflow} · started %{when} by %{who} · %{version} · level %{level} at the start",
       workflow: run.workflow.name,
-      when: Words.day_at(run.inserted_at),
+      when: Words.day_at(run.inserted_at, DateTime.utc_now(), zone),
       who: Words.started_by(run),
       version: version,
       level: run.level_at_start

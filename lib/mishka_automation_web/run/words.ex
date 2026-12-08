@@ -71,15 +71,31 @@ defmodule MishkaAutomationWeb.Run.Words do
     end
   end
 
-  @doc ~s(A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".)
-  @spec day_at(DateTime.t(), DateTime.t()) :: String.t()
-  def day_at(%DateTime{} = at, now \\ DateTime.utc_now()) do
+  @doc """
+  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".
+
+  `zone` is the time zone the words are said in (the site's, `MishkaAutomation.Run.List.zone/1`);
+  both `at` and `now` move into it, so "today" is the site's today. It is UTC when not given.
+  """
+  @spec day_at(DateTime.t(), DateTime.t(), String.t()) :: String.t()
+  def day_at(%DateTime{} = at, now \\ DateTime.utc_now(), zone \\ "Etc/UTC") do
+    at = local(at, zone)
+    now = local(now, zone)
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> gettext("today at %{time}", time: time)
       1 -> gettext("yesterday at %{time}", time: time)
       _older -> gettext("%{date} at %{time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+    end
+  end
+
+  @doc ~s(`at` in `zone`, or `at` as it is when the zone is unknown.)
+  @spec local(DateTime.t(), String.t()) :: DateTime.t()
+  def local(%DateTime{} = at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> local
+      {:error, _zone} -> at
     end
   end
 
