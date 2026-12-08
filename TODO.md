@@ -64,7 +64,7 @@ grep -rn "# TODO" lib
 ## Decisions
 
 - [ ] **Card words** (title, subject, body, chips, "Look at it" text or code, proof): the sample runs carry them in their input under `"card"`. Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
-- [ ] **Card kind** (Outside action, Public change, Risky action): read from a stand-in effect on the samples' condition steps. Real once tool and publish step types say their own effect; then re-seed. `decisions/card.ex` `stand_in/2`
+- [ ] **Card kind** (Outside action, Public change, Risky action): read from a stand-in effect on the samples' condition steps, or named by the sample run's input card (`"card_class"`, the post's Public change). Real once tool and publish step types say their own effect; then re-seed. `decisions/card.ex` `stand_in/2`, `from_input/1`
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
 - [ ] **Who answers what:** opens the Projects page, whose members and roles say who answers. Real once a People page exists. `routes.ex` `people_path/0`
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
