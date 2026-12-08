@@ -33,12 +33,12 @@ defmodule MishkaAutomation.Wait do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban],
     fragments: [
+      MishkaAutomation.Resources.Fragments.WaitLevel,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D
       MishkaAutomation.Resources.Fragments.WaitCard,
       # Track A
-      MishkaAutomation.Resources.Fragments.WaitCards,
-      MishkaAutomation.Resources.Fragments.WaitLevel
+      MishkaAutomation.Resources.Fragments.WaitCards
     ]
 
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -306,6 +306,7 @@ defmodule MishkaAutomation.Wait do
 
     belongs_to :workflow, MishkaAutomation.Workflow do
       public? true
+      read_action :read_any
       description "The workflow a level card asks to raise; nil on a run's wait."
     end
 

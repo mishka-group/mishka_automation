@@ -194,6 +194,28 @@ defmodule MishkaAutomation.Workflow.Trust do
     |> Enum.sort_by(&{is_nil(&1.site_id), to_string(&1.email)})
   end
 
+  @doc """
+  The open request `id` as `actor` reads it on Trust and budgets: through the Wait's
+  `:level_requests` (`:master_level_requests` for a master on All sites), so a request of a
+  project the person may not see, or one answered already, is not found.
+  """
+  @spec request(String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
+  def request(id, actor) when is_binary(id) and is_map(actor) do
+    opts = [actor: actor, tenant: actor.site_id]
+
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(MishkaAutomation.Scope.action(actor, :level_requests), %{}, opts)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, %{} = card} -> {:ok, card}
+      _gone -> {:error, %{message: gettext("This request is answered already.")}}
+    end
+  end
+
+  def request(_id, _actor),
+    do: {:error, %{message: gettext("This request is answered already.")}}
+
   @doc "Whether `person` may raise a level: a master or a holder of all of Automation."
   @spec raiser?(map() | nil) :: boolean()
   def raiser?(%{site_id: nil, id: id}) when is_binary(id), do: true

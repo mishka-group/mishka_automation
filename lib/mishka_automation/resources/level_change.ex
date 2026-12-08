@@ -15,9 +15,11 @@ defmodule MishkaAutomation.LevelChange do
   always leaves its row and a row is never written alone: `:record` passes only as that listener,
   and no person may call it. The ledger is append only: there is no update or destroy action.
 
-  `:ledger` reads one site's entries, `:master_ledger` every site's (a master on All sites), the
-  newest first, kept by `kind` and found by the words of `q` (the workflow's name, the reason,
-  who). It reads as its workflow does (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`).
+  `:ledger` reads one site's raises, drops and refusals (not the level a workflow was made at),
+  `:master_ledger` every site's (a master on All sites), the newest first, kept by `kind` and found
+  by the words of `q` (the workflow's name, the reason, who). It reads as its workflow does
+  (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`), and its workflow is read with
+  `:read_any`, so a master on All sites reads each entry's workflow too.
   """
 
   use Ash.Resource,
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.LevelChange do
       description "One site's ledger, the newest first, kept by kind and found by words."
       argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
       argument :q, :string, constraints: [max_length: 120]
+      filter expr(kind != :created)
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
       pagination keyset?: true, offset?: true, required?: false, default_limit: 8
     end
@@ -67,6 +70,7 @@ defmodule MishkaAutomation.LevelChange do
       argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
       argument :q, :string, constraints: [max_length: 120]
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      filter expr(kind != :created)
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
       pagination keyset?: true, offset?: true, required?: false, default_limit: 8
     end
@@ -146,6 +150,7 @@ defmodule MishkaAutomation.LevelChange do
     belongs_to :workflow, MishkaAutomation.Workflow do
       allow_nil? false
       public? true
+      read_action :read_any
     end
 
     belongs_to :by, MishkaCmsCore.Accounts.User do

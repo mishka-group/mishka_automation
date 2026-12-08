@@ -161,6 +161,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Workflow.Page.SettingsForm
     resource MishkaAutomation.Workflow.Page.LowerForm
     resource MishkaAutomation.Workflow.Page.AskForm
+    resource MishkaAutomation.Trust.RecordForm
+    resource MishkaAutomation.Trust.ExpiryForm
+    resource MishkaAutomation.Trust.LedgerSearch
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm
 

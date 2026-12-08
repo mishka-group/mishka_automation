@@ -19,6 +19,10 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     * Answering it (`:answer`) approves or refuses the raise
       (`MishkaAutomation.Resources.Changes.LevelAnswered`): only a person who may raise levels
       may (`MishkaAutomation.Resources.Validations.MayAnswer`).
+
+  It is the first of `MishkaAutomation.Wait`'s fragments, so its bypass for `:level_requests` is
+  read before `MishkaAutomation.Resources.Fragments.RunRecordPolicies`, whose project check goes
+  through a run a level card does not have.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
