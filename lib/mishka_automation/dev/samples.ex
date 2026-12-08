@@ -52,7 +52,8 @@ defmodule MishkaAutomation.Dev.Samples do
   samples again, `clear/2` first.
 
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
-  and `:history`, the most older runs one workflow gets (all of its pattern by default).
+  and `:history`, the most older runs one workflow gets (all of its pattern by default; a workflow
+  of Trust and budgets keeps all of its runs, the ones its level is earned by).
   """
 
   require Ash.Query
@@ -143,18 +144,25 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   defp cut(spec, nil), do: spec
+  defp cut(%{trust: [_step | _steps]} = spec, _most), do: spec
   defp cut(spec, most), do: %{spec | history: Enum.take(spec.history, -most)}
 
   ## People and projects
 
   defp people(site_id) do
-    roles = for key <- SampleWorkflows.people(), do: {SampleWorkflows.account(key), @permissions}
+    roles =
+      for key <- SampleWorkflows.people(),
+          do: {SampleWorkflows.account(key), permissions(key)}
 
     site_id
     |> Seeds.seed_role_accounts(roles)
     |> Enum.zip(SampleWorkflows.people())
     |> Map.new(fn {user, key} -> {key, user} end)
   end
+
+  # Alex Brandt is the site's owner: all of Automation, so Alex may raise levels.
+  defp permissions(:alex), do: ["admin:dashboard:automation:*" | @permissions]
+  defp permissions(_key), do: @permissions
 
   defp projects(site_id, master, people) do
     for {name, members} <- SampleWorkflows.projects(), into: %{} do
@@ -226,6 +234,12 @@ defmodule MishkaAutomation.Dev.Samples do
     Enum.each(spec.now, &act(&1, workflow, who))
     Enum.reduce(spec.after, workflow, &after_runs(&1, &2, who))
     backdate(workflow, old, site_id)
+
+    spec.trust
+    |> Enum.with_index()
+    |> Enum.each(fn {step, index} ->
+      trust(step, workflow.id, who, length(spec.trust) - index)
+    end)
   end
 
   defp publish(workflow, %{versions: []}, _owner), do: workflow
@@ -293,6 +307,121 @@ defmodule MishkaAutomation.Dev.Samples do
   defp after_runs({:archive, reason}, workflow, who) do
     {:ok, archived} = Scope.update(workflow, :archive, %{reason: reason}, who.master)
     archived
+  end
+
+  ## Its level
+
+  # What happens to a trust sample's level, each step through the actions as the person who does
+  # it: its owner asks Alex (the site's owner), puts the gate's lines on record, Alex approves or
+  # refuses, the master lowers it; `:expire` ends a raise as the engine's `:level_ended` trigger
+  # does. Each entry it writes is then moved back `hours` hours, so the ledger reads as days
+  # did, the newest last.
+  defp trust({:ask, asker, lines}, id, who, hours) do
+    card = ask(id, asker, lines, who)
+    age_level(id, card, hours)
+  end
+
+  defp trust({:raise, asker, lines}, id, who, hours) do
+    card = ask(id, asker, lines, who)
+    approved = %{"answer" => "approved"}
+    {:ok, _raised} = Scope.update(card, :answer, %{answer: approved}, who.people[:alex])
+    age_level(id, card, hours)
+  end
+
+  defp trust({:refuse, asker, why}, id, who, hours) do
+    card = ask(id, asker, [], who)
+    refused = %{"answer" => "rejected", "note" => why, "reason_kind" => "other"}
+    {:ok, _refused} = Scope.update(card, :answer, %{answer: refused}, who.people[:alex])
+    age_level(id, card, hours)
+  end
+
+  defp trust({:lower, level, why}, id, who, hours) do
+    {:ok, _lowered} =
+      Scope.update(
+        workflow(id, who),
+        :lower_level,
+        %{level: level, reason: why},
+        who.people[:alex]
+      )
+
+    age_level(id, nil, hours)
+  end
+
+  defp trust(:expire, id, who, hours) do
+    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+
+    repo.query!(
+      "UPDATE mishka_automation_workflows SET level_until = now() AT TIME ZONE 'UTC' - interval '1 minute' WHERE id = $1",
+      [Ecto.UUID.dump!(id)]
+    )
+
+    id
+    |> workflow(who)
+    |> Ash.Changeset.for_update(:drop_level, %{}, tenant: who.site_id, authorize?: false)
+    |> Ash.update!(authorize?: false)
+
+    age_level(id, nil, hours)
+  end
+
+  defp trust({:runs, count}, id, who, _hours) do
+    workflow = workflow(id, who)
+    for _run <- 1..count//1, do: start(workflow, %{input: %{"item" => "0"}}, who)
+    :ok
+  end
+
+  defp ask(id, asker, lines, who) do
+    person = who.people[asker]
+    why = "It ran for weeks without a wrong action, and every card it asked was approved."
+    params = %{to_id: who.people[:alex].id, reason: why}
+    {:ok, workflow} = Scope.update(workflow(id, who), :ask_level, params, person)
+
+    [card] =
+      Wait
+      |> Ash.Query.filter(workflow_id == ^workflow.id and purpose == :level and state == :open)
+      |> Ash.read!(tenant: who.site_id, authorize?: false)
+
+    Enum.reduce(lines, card, &record(&2, &1, person))
+  end
+
+  defp record(card, "expiry", person) do
+    %{until_days: days} = SampleWorkflows.evidence_line("expiry")
+    until = DateTime.add(DateTime.utc_now(), days, :day)
+    params = %{line: "expiry", until: until}
+    {:ok, put} = Scope.update(card, :put_evidence, params, person)
+    put
+  end
+
+  defp record(card, line, person) do
+    given = SampleWorkflows.evidence_line(line)
+    params = Map.merge(%{line: line, at: "today", by_id: person.id}, given)
+    {:ok, put} = Scope.update(card, :put_evidence, params, person)
+    put
+  end
+
+  defp workflow(id, who), do: Ash.get!(Workflow, id, tenant: who.site_id, authorize?: false)
+
+  # The newest ledger entry of the workflow, and the request it answered, moved `hours` back.
+  defp age_level(id, card, hours) do
+    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+    seconds = hours * 3 * 3600 / 1
+
+    repo.query!(
+      """
+      UPDATE mishka_automation_level_changes SET inserted_at = inserted_at - make_interval(secs => $2)
+      WHERE id = (SELECT id FROM mishka_automation_level_changes WHERE workflow_id = $1
+                  ORDER BY inserted_at DESC LIMIT 1) AND "from" IS NOT NULL
+      """,
+      [Ecto.UUID.dump!(id), seconds]
+    )
+
+    if card do
+      repo.query!(
+        "UPDATE mishka_automation_waits SET inserted_at = inserted_at - make_interval(secs => $2), answered_at = answered_at - make_interval(secs => $2) WHERE id = $1",
+        [Ecto.UUID.dump!(card.id), seconds + 86_400]
+      )
+    end
+
+    :ok
   end
 
   # A workflow that starts by itself is started by the master in the seed, one started by hand by

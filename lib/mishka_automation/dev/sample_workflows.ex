@@ -40,6 +40,23 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   (`title`, `subject`, `body`, `chips`, `look`, `proof`), read once by
   `MishkaAutomation.Decisions.Card` when the card opens.
 
+  ## The workflows of Trust and budgets
+
+  Each has run enough at its level to ask to go up, and its `trust` says what happened to its level
+  then (`MishkaAutomation.Dev.Samples`):
+
+  | workflow | project | its level |
+  | --- | --- | --- |
+  | Translate search terms | Content | Lena asked, Alex raised it from 2 to 3 with 8 of 8 lines on record |
+  | Index failed payments | Commerce | raised from 2 to 3, ran the rule's runs again, then raised to 4 |
+  | Summarize newsletter signups | Marketing | raised from 2 to 3; the raise ended, so it dropped back to 2 by itself |
+  | Draft new products | Commerce | lowered from 2 to 1 by Alex: a check started to fail |
+  | Refund small orders | Commerce | asked for 3; Alex refused: no tested undo for a refund |
+  | Publish product pages | Content | asks for 3 with 6 of 8 lines on record |
+  | Weekly link check | Marketing | asks for 3 with 8 of 8 lines on record |
+  | Tag new comments | Content | asks for 2 from level 1 with 5 of 8 lines on record |
+  | Sort support tickets | Support | may ask for 3: its record holds, nobody asked yet |
+
   Besides them, `all/2` makes `many` more from a list of verbs and things, as the design's list
   does: most healthy, some failing, waiting, running, paused or drafts, in every project and of
   every owner.
@@ -50,8 +67,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   by_hand?:}`: `versions` are the change notes of its published versions, oldest first (none for a
   draft); `history` and `now` are its runs, oldest first, `history` dated back over two weeks and
   `now` left at today; `after` is what happens once they ran (`{:lower, level, why}`,
-  `{:pause, why}`, `{:archive, why}`); `by_hand?` says whether its owner starts its runs (a
-  workflow that starts by itself is started by the seed's master).
+  `{:pause, why}`, `{:archive, why}`); `trust` is what happens to its level after that
+  (`{:ask, asker, lines}`, `{:raise, asker, lines}`, `{:refuse, asker, why}`, `:expire`,
+  `{:runs, count}`, each a person's key or an action of the engine); `by_hand?` says whether its
+  owner starts its runs (a workflow that starts by itself is started by the seed's master).
 
   A run is `{:run, input}`, `{:run, input, answers}`, `{:sandbox, input}` or `{:again, input}` (it
   fails, then it is started again from the step it failed at). Its answers are done to its open
@@ -213,7 +232,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   """
   @spec all(map(), non_neg_integer()) :: [map()]
   def all(people, many),
-    do: named(people) ++ decisions(people) ++ Enum.map(0..(many - 1)//1, &generated(&1, people))
+    do:
+      named(people) ++
+        decisions(people) ++ trusted(people) ++ Enum.map(0..(many - 1)//1, &generated(&1, people))
 
   defp named(people) do
     [
@@ -244,6 +265,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         history: [],
         now: [],
         after: [],
+        trust: [],
         by_hand?: true
       },
       fields
@@ -1266,6 +1288,88 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     |> Map.merge(kind(kind, runs, people[owner], index, thing))
     |> then(&Map.put(&1, :draft, draft(&1)))
   end
+
+  ## The workflows of Trust and budgets
+
+  @all_lines ~w(scope failures silent undo expiry)
+
+  defp trusted(people) do
+    [
+      trusted(people, "Translate search terms", "Content", :lena, 2, "search terms", [
+        {:raise, :lena, @all_lines}
+      ]),
+      trusted(people, "Index failed payments", "Commerce", :sara, 2, "failed payments", [
+        {:raise, :sara, @all_lines},
+        {:runs, MishkaAutomation.Workflow.Trust.rule().runs + 1},
+        {:raise, :sara, @all_lines}
+      ]),
+      trusted(people, "Summarize newsletter signups", "Marketing", :jonas, 2, "signups", [
+        {:raise, :jonas, @all_lines},
+        :expire
+      ]),
+      trusted(people, "Draft new products", "Commerce", :sara, 2, "products", [
+        {:lower, 1, "A check started to fail."}
+      ]),
+      trusted(people, "Refund small orders", "Commerce", :sara, 2, "small orders", [
+        {:refuse, :sara, "No tested undo for a refund. It stays at level 2."}
+      ]),
+      trusted(people, "Publish product pages", "Content", :lena, 2, "product pages", [
+        {:ask, :lena, ~w(scope failures silent)}
+      ]),
+      trusted(people, "Weekly link check", "Marketing", :jonas, 2, "links", [
+        {:ask, :jonas, @all_lines}
+      ]),
+      trusted(people, "Tag new comments", "Content", :mina, 1, "comments", [
+        {:ask, :mina, ~w(scope failures)}
+      ]),
+      trusted(people, "Sort support tickets", "Support", :tara, 2, "tickets", [])
+    ]
+  end
+
+  # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
+  # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
+  # one `now` starts); the others ran a few times.
+  defp trusted(people, name, project, owner, level, thing, trust) do
+    spec(
+      name,
+      "Works through the #{thing} of the site and reports what it did.",
+      project,
+      owner,
+      %{
+        level: level,
+        trust: trust
+      }
+    )
+    |> Map.merge(kind(:healthy, trusted_runs(trust), people[owner], 0, thing))
+    |> then(&Map.put(&1, :draft, draft(&1)))
+  end
+
+  defp trusted_runs([{step, _who, _lines} | _steps]) when step in [:ask, :raise, :refuse],
+    do: MishkaAutomation.Workflow.Trust.rule().runs - 1
+
+  defp trusted_runs(_trust), do: 2
+
+  @doc "What a person puts on record for each line of the gate a person records, as the seed does."
+  @spec evidence_line(String.t()) :: map()
+  def evidence_line("scope"),
+    do: %{text: "It reads and changes its own records only. Pages, payments and people stay out."}
+
+  def evidence_line("failures"),
+    do: %{
+      text:
+        "3 listed: a wrong match, a missing record, a timeout. Each stops the run and tells the owner."
+    }
+
+  def evidence_line("silent"),
+    do: %{text: "No. A missing proof counts as unknown and stops the run."}
+
+  def evidence_line("undo"),
+    do: %{
+      text: "Restored the last version of a changed record. It was back in 4 seconds.",
+      link: "its newest run"
+    }
+
+  def evidence_line("expiry"), do: %{until_days: 60}
 
   defp describe(verb, thing),
     do: "#{verb_s(verb)} the #{thing} of the site and reports what it did."

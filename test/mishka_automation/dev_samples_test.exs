@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
     assert Enum.take(ctx.made.workflows, 12) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 19
+    assert length(ctx.made.workflows) == 28
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -69,6 +69,48 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert Map.new(workflows(ctx), fn {name, w} -> {name, w.run_count} end) == counts
     assert connections(ctx) == healths
     assert Ash.count!(MishkaAutomation.Signal, tenant: ctx.site.id, authorize?: false) == signals
+  end
+
+  @tag :capture_log
+  test "the levels of Trust and budgets: raised, refused, dropped by itself, lowered and asked",
+       ctx do
+    levels = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.level} end)
+
+    assert Map.take(levels, [
+             "Translate search terms",
+             "Index failed payments",
+             "Summarize newsletter signups",
+             "Draft new products",
+             "Refund small orders"
+           ]) == %{
+             "Translate search terms" => 3,
+             "Index failed payments" => 4,
+             "Summarize newsletter signups" => 2,
+             "Draft new products" => 1,
+             "Refund small orders" => 2
+           }
+
+    kinds =
+      MishkaAutomation.LevelChange
+      |> Ash.Query.load(:workflow)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.reject(&(&1.kind == :created))
+      |> Enum.map(&{&1.workflow.name, &1.kind, &1.by_id == nil})
+
+    assert {"Summarize newsletter signups", :dropped, true} in kinds
+    assert {"Refund small orders", :refused, false} in kinds
+    assert {"Draft new products", :dropped, false} in kinds
+    assert Enum.count(kinds, &match?({"Index failed payments", :raised, false}, &1)) == 2
+
+    asking =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(purpose == :level and state == :open)
+      |> Ash.Query.load(:workflow)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.workflow.name)
+      |> Enum.sort()
+
+    assert asking == ["Publish product pages", "Tag new comments", "Weekly link check"]
   end
 
   @tag :capture_log
@@ -105,11 +147,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     cards = fn -> Ash.count!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) end
     before = %{workflows: map_size(workflows(ctx)), cards: cards.()}
 
-    assert Samples.clear(ctx.site.id, @small) == 19
+    assert Samples.clear(ctx.site.id, @small) == 28
     assert Map.keys(workflows(ctx)) == ["Not a sample"]
     assert cards.() == 0
 
-    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 19
+    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 28
     assert map_size(workflows(ctx)) == before.workflows
     assert cards.() == before.cards
     assert workflows(ctx)["Not a sample"].id == other.id
