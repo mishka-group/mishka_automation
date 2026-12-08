@@ -128,7 +128,9 @@ defmodule MishkaAutomation.Tools do
     text = Atom.to_string(name)
 
     cond do
-      String.contains?(text, ["destroy", "delete"]) -> :person
+      String.contains?(text, ["destroy", "delete"]) ->
+        :person
+
       String.contains?(text, ["publish", "schedule"]) and not String.starts_with?(text, "un") ->
         :outside
 
@@ -188,7 +190,10 @@ defmodule MishkaAutomation.Tools do
       for name <- Map.get(action, :accept, []) || [],
           attribute = Ash.Resource.Info.attribute(resource, name),
           attribute && attribute.public?,
-          do: %{name: to_string(name), needed?: !attribute.allow_nil? and is_nil(attribute.default)}
+          do: %{
+            name: to_string(name),
+            needed?: !attribute.allow_nil? and is_nil(attribute.default)
+          }
 
     arguments =
       for argument <- Map.get(action, :arguments, []) || [],
@@ -220,7 +225,8 @@ defmodule MishkaAutomation.Tools do
   defp undo(_operation, _names), do: nil
 
   defp missing_summary,
-    do: gettext("No installed extension brings this tool. It is not in the list of this site yet.")
+    do:
+      gettext("No installed extension brings this tool. It is not in the list of this site yet.")
 
   @doc "The risk class of a tool in words, as the Library's pill says it."
   @spec risk_label(atom() | nil) :: String.t()
