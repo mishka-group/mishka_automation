@@ -6,17 +6,18 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   @moduledoc """
   Makes the file of a `MishkaAutomation.RunExport` (`MishkaAutomation.Run.Export.make/2`).
 
-  In `:make` a site user may ask only in their own site. Today and the last 7 days are made there
-  and then, as the person who asks, and refused with "There is nothing to export." when no run
-  matches, so no file is kept. The last 30 days are left `making`, and once the request is
-  written its `:build` job is queued (`AshOban.run_trigger/3`).
+  In `:make` a site user may ask only in their own site. Today is made there and then, as the
+  person who asks, and refused with "There is nothing to export." when no run matches, so no file
+  is kept; once it is written the bell says "Your export is ready" too, as the ledger's and the
+  log's exports do. The last 7 and 30 days are left `making`, and once the request is written its
+  `:build` job is queued (`AshOban.run_trigger/3`), so a long file is never made inside the page.
 
   In `:build` the job makes the file as the person who asked (read again with their permissions,
   `MishkaAutomation.Engine.Actor`) and tells them in the bell, "Your export is ready", with its
   link marked a download (`MishkaCmsCore.Notify.download?/1`), so the bell saves the file and the
   page that was open keeps its live socket. When no run matches it keeps no file: the request ends
   `failed` with a count of 0, and the bell says "There were no runs in those 30 days, so there is
-  no file." with no link.
+  no file." (or 7) with no link.
   """
 
   use Ash.Resource.Change
@@ -25,6 +26,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   alias MishkaAutomation.Run.Export
 
   @made [:mishka_cms, :automation_export, :made]
+  @later [:week, :month]
 
   @doc "The telemetry event of a file made, see `MishkaAutomation.RunExport`."
   @spec made_event() :: [atom()]
@@ -41,14 +43,19 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
           message: gettext("You can export only the runs of your own site.")
         )
 
-      Ash.Changeset.get_attribute(changeset, :range) == :month ->
+      Ash.Changeset.get_attribute(changeset, :range) in @later ->
         Ash.Changeset.after_action(changeset, fn _changeset, export ->
           AshOban.run_trigger(export, :build, tenant: export.site_id)
           {:ok, export}
         end)
 
       true ->
-        Ash.Changeset.before_action(changeset, &made(&1, actor))
+        changeset
+        |> Ash.Changeset.before_action(&made(&1, actor))
+        |> Ash.Changeset.after_action(fn _changeset, export ->
+          tell(export)
+          {:ok, export}
+        end)
     end
   end
 
@@ -122,7 +129,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
       %{
         type: "automation:runs:export_empty",
         title: gettext("Your export has no runs"),
-        body: gettext("There were no runs in those 30 days, so there is no file."),
+        body: empty_text(export.range),
         icon: "hero-information-circle",
         source: "mishka_automation"
       },
@@ -132,4 +139,9 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   end
 
   defp tell(_export), do: :ok
+
+  defp empty_text(:week), do: gettext("There were no runs in those 7 days, so there is no file.")
+
+  defp empty_text(_month),
+    do: gettext("There were no runs in those 30 days, so there is no file.")
 end

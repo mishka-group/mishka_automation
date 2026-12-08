@@ -41,7 +41,8 @@ defmodule MishkaAutomation.Run.Export do
       end
 
   `values` is called with each run and answers one value for each of its `columns`; `loads` is
-  what the runs load for it.
+  what the runs load for it. A run comes with its own columns but `definition`, `input`, `data`
+  and `error`, which a group names in its `loads` when it shows them.
 
   A spreadsheet runs a cell that starts with `=`, `+`, `-` or `@` as a formula, so such a cell of
   the CSV is written with a `'` before it.
@@ -52,13 +53,14 @@ defmodule MishkaAutomation.Run.Export do
   require Ash.Query
 
   alias MishkaAutomation.Resources.Calculations.StartedByText
-  alias MishkaAutomation.Run
+  alias MishkaAutomation.{Project, Run, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Run.Words
 
   @event MishkaAutomation.Events.export_columns()
   @kept_days 7
-  @batch 500
+  @batch 1_000
+  @heavy [:definition, :input, :data, :error]
 
   defmodule Group do
     @moduledoc """
@@ -180,29 +182,43 @@ defmodule MishkaAutomation.Run.Export do
 
   @doc """
   The file of `export` for `actor` (its maker): `{body, count}`. The runs are read as the maker:
-  a site user's through `:list` on their site, a master's through `:master_list`, kept to the
-  export's site, or every site's for an export made on All sites.
+  a site user's through `:export` on their site, a master's through `:master_export`, kept to the
+  export's site, or every site's for an export made on All sites. They come a thousand at a
+  time, each page with what the file shows and nothing else: the run's own columns (its heavy
+  `definition`, `input`, `data` and `error` only when a group names them in its `loads`), its
+  workflow with its project, its step and who started it. So a page is four queries, whatever
+  its size.
   """
   @spec make(MishkaAutomation.RunExport.t(), map()) :: {binary(), non_neg_integer()}
   def make(export, actor) do
     groups = Enum.filter(groups(), &(&1.key in export.columns))
     header = own_columns() ++ Enum.flat_map(groups, & &1.columns)
-    loads = Enum.flat_map(groups, & &1.loads)
 
     lines =
       Run
       |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-      |> Ash.Query.for_read(RunList.read(actor, :list), %{range: to_string(export.range)},
+      |> Ash.Query.for_read(RunList.read(actor, :export), %{range: to_string(export.range)},
         actor: actor,
         tenant: actor.site_id
       )
       |> on_site(actor, export.site_id)
-      |> Ash.Query.load(loads)
-      |> Ash.stream!(batch_size: @batch, stream_with: :offset, allow_stream_with: :offset)
+      |> Ash.Query.deselect(@heavy)
+      |> Ash.Query.load(loads(actor) ++ Enum.flat_map(groups, & &1.loads))
+      |> Ash.stream!(batch_size: @batch)
       |> Enum.map(&(own(&1) ++ Enum.flat_map(groups, fn group -> values(group, &1) end)))
 
     body = encode(export.format, header, lines)
     {body, length(lines)}
+  end
+
+  defp loads(actor) do
+    workflow =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, actor: actor)
+      |> Ash.Query.select([:id, :name, :project_id, :site_id])
+      |> Ash.Query.load(project: Ash.Query.select(Project, [:id, :name]))
+
+    [:shown_state, :current_step_name, started_by: [:email, :name], workflow: workflow]
   end
 
   # A master reads through the master's read of every site, kept to the export's site when it was

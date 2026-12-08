@@ -418,6 +418,7 @@ defmodule MishkaAutomation.Run.List do
   @doc "The read of `resource`'s list for `user`: `own` on one site, its master read on every site."
   @spec read(map(), atom()) :: atom()
   def read(%{site_id: nil}, :list), do: :master_list
+  def read(%{site_id: nil}, :export), do: :master_export
   def read(%{site_id: nil}, :lanes), do: :master_read
   def read(_user, own), do: own
 

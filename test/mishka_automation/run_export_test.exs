@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.RunExportTest do
   @moduledoc """
   The runs export (#29): a file with one line per run and the chosen columns, made at once for
-  today and 7 days and in the background for 30, with "Your export is ready" in the bell; a site's
+  today and in the background for 7 and 30 days, with "Your export is ready" in the bell; a site's
   admin never exports another site's run; it is swept after 7 days; and another extension adds a
   column group.
   """
@@ -91,7 +91,7 @@ defmodule MishkaAutomation.RunExportTest do
   end
 
   test "JSON lines hold one object per run", ctx do
-    export = MishkaAutomation.make_run_export!(%{range: :week, format: :jsonl}, ctx.opts)
+    export = MishkaAutomation.make_run_export!(%{range: :today, format: :jsonl}, ctx.opts)
     objects = export.body |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
 
     assert [%{"workflow" => "Weekly digest", "steps_total" => _}, _second] = objects
@@ -109,19 +109,8 @@ defmodule MishkaAutomation.RunExportTest do
              )
   end
 
-  test "30 days are made in the background and the bell says the export is ready", ctx do
-    ref =
-      watch_telemetry([
-        MishkaAutomation.Resources.Changes.MakeExport.made_event()
-      ])
-
-    export = MishkaAutomation.make_run_export!(%{range: :month}, ctx.opts)
-    assert %{state: :making, body: nil} = export
-
-    assert %{success: 1} = Oban.drain_queue(queue: :automation)
-    assert_received {[:mishka_cms, :automation_export, :made], ^ref, %{runs: 2}, %{range: :month}}
-
-    assert %{state: :ready, count: 2} = Ash.get!(RunExport, export.id, ctx.opts)
+  test "today's file tells the bell too, with its link", ctx do
+    export = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
 
     assert [%{title: "Your export is ready", link: link} = notice] =
              Notification
@@ -129,37 +118,90 @@ defmodule MishkaAutomation.RunExportTest do
              |> Ash.read!(authorize?: false, tenant: ctx.site.id)
 
     assert link == MishkaAutomationWeb.Routes.export_path(export.id)
-    assert MishkaCmsCore.Notify.download?(notice), "the bell's link is not a file download"
+    assert MishkaCmsCore.Notify.download?(notice)
   end
 
-  test "30 days with no run keep no file, and the bell says there were no runs", ctx do
-    ref = watch_telemetry([MishkaAutomation.Resources.Changes.MakeExport.made_event()])
+  test "today's file reads the same few queries for many runs as for few", ctx do
+    {%{count: 2}, few} =
+      queries(fn ->
+        MishkaAutomation.make_run_export!(
+          %{range: :today, columns: ["steps", "started_by"]},
+          ctx.opts
+        )
+      end)
 
-    MishkaAutomation.Run
-    |> Ash.read!(ctx.opts)
-    |> Enum.each(
-      &Ash.Seed.update!(&1, %{inserted_at: DateTime.add(DateTime.utc_now(), -40, :day)})
-    )
+    workflow_id = hd(ctx.runs).workflow_id
+    for _ <- 1..6, do: start_run!(%{workflow_id: workflow_id}, ctx.opts)
 
-    export = MishkaAutomation.make_run_export!(%{range: :month}, ctx.opts)
+    {%{count: 8}, many} =
+      queries(fn ->
+        MishkaAutomation.make_run_export!(
+          %{range: :today, columns: ["steps", "started_by"]},
+          ctx.opts
+        )
+      end)
 
-    AshOban.Test.schedule_and_run_triggers({RunExport, :build}, with_recursion: true)
+    assert length(many) == length(few)
+    assert length(many) <= 12
+  end
 
-    assert %{state: :failed, count: 0, body: nil} =
-             kept = Ash.get!(RunExport, export.id, ctx.opts)
+  for {range, days} <- [week: 7, month: 30] do
+    test "#{days} days are made in the background and the bell says the export is ready", ctx do
+      ref =
+        watch_telemetry([
+          MishkaAutomation.Resources.Changes.MakeExport.made_event()
+        ])
 
-    assert MishkaAutomation.Run.Export.file(kept) == :error
-    refute_received {[:mishka_cms, :automation_export, :made], ^ref, _measurements, _meta}
+      export = MishkaAutomation.make_run_export!(%{range: unquote(range)}, ctx.opts)
+      assert %{state: :making, body: nil} = export
 
-    assert [%{title: "Your export has no runs", body: body, link: nil}] =
-             Notification
-             |> Ash.Query.filter(user_id == ^ctx.admin.id)
-             |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+      assert %{success: 1} = Oban.drain_queue(queue: :automation)
 
-    assert body == "There were no runs in those 30 days, so there is no file."
+      assert_received {[:mishka_cms, :automation_export, :made], ^ref, %{runs: 2},
+                       %{range: unquote(range)}}
 
-    AshOban.Test.schedule_and_run_triggers({RunExport, :build}, with_recursion: true)
-    assert [_one] = Ash.read!(Notification, authorize?: false, tenant: ctx.site.id)
+      assert %{state: :ready, count: 2} = Ash.get!(RunExport, export.id, ctx.opts)
+
+      assert [%{title: "Your export is ready", link: link} = notice] =
+               Notification
+               |> Ash.Query.filter(user_id == ^ctx.admin.id)
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert link == MishkaAutomationWeb.Routes.export_path(export.id)
+      assert MishkaCmsCore.Notify.download?(notice), "the bell's link is not a file download"
+    end
+  end
+
+  for {range, days} <- [week: 7, month: 30] do
+    test "#{days} days with no run keep no file, and the bell says there were no runs", ctx do
+      ref = watch_telemetry([MishkaAutomation.Resources.Changes.MakeExport.made_event()])
+
+      MishkaAutomation.Run
+      |> Ash.read!(ctx.opts)
+      |> Enum.each(
+        &Ash.Seed.update!(&1, %{inserted_at: DateTime.add(DateTime.utc_now(), -40, :day)})
+      )
+
+      export = MishkaAutomation.make_run_export!(%{range: unquote(range)}, ctx.opts)
+
+      AshOban.Test.schedule_and_run_triggers({RunExport, :build}, with_recursion: true)
+
+      assert %{state: :failed, count: 0, body: nil} =
+               kept = Ash.get!(RunExport, export.id, ctx.opts)
+
+      assert MishkaAutomation.Run.Export.file(kept) == :error
+      refute_received {[:mishka_cms, :automation_export, :made], ^ref, _measurements, _meta}
+
+      assert [%{title: "Your export has no runs", body: body, link: nil}] =
+               Notification
+               |> Ash.Query.filter(user_id == ^ctx.admin.id)
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert body == "There were no runs in those #{unquote(days)} days, so there is no file."
+
+      AshOban.Test.schedule_and_run_triggers({RunExport, :build}, with_recursion: true)
+      assert [_one] = Ash.read!(Notification, authorize?: false, tenant: ctx.site.id)
+    end
   end
 
   test "only a made export gives its file, named for its range and day", ctx do

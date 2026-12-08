@@ -26,9 +26,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   ## Export
 
-  "Export" opens the export form (`MishkaAutomation.RunExport`). Today and the last 7 days are made
-  at once and the page downloads the file in a hidden frame; the last 30 days are made in the
-  background and the bell says when the file is ready.
+  "Export" opens the export form (`MishkaAutomation.RunExport`). Today is made at once and the page
+  downloads the file in a hidden frame; the last 7 and 30 days are made in the background and the
+  bell says when the file is ready.
 
   ## What other extensions add
 

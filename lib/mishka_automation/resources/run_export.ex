@@ -7,11 +7,12 @@ defmodule MishkaAutomation.RunExport do
   A file of runs a person asked for on the Runs page (#29): one line for each run of a time range,
   as CSV or JSON lines, with the column groups they chose (`MishkaAutomation.Run.Export`).
 
-  Today and the last 7 days are made at once, in `:make`, and the browser downloads the file. The
-  last 30 days are made in the background: `:make` keeps the request (`making`) and queues the
-  `:build` job (AshOban trigger, queue `automation`), which makes the file as the person who asked
-  and tells them in the bell, "Your export is ready", with the link (`MishkaCmsCore.Notify`). With
-  no run in those 30 days it keeps no file (`failed`, a count of 0) and the bell says so.
+  Today is made at once, in `:make`: the browser downloads the file and the bell keeps its link.
+  The last 7 and 30 days, tens of thousands of runs on a busy site, are made in the background:
+  `:make` keeps the request (`making`) and queues the `:build` job (AshOban trigger, queue
+  `automation`), which makes the file as the person who asked and tells them in the bell, "Your
+  export is ready", with the link (`MishkaCmsCore.Notify`). With no run in those days it keeps no
+  file (`failed`, a count of 0) and the bell says so.
 
   A file is kept 7 days: every hour the `:sweep` trigger deletes the ones that are older. Only the
   person who asked reads it (the core's `MishkaCmsCoreWeb.DownloadController` serves it, `MishkaAutomation.Run.Export.file/1`), with the runs
@@ -105,19 +106,19 @@ defmodule MishkaAutomation.RunExport do
       end
 
       layout do
-        notice :month do
+        notice :later do
           position {:after_group, :file}
           type :warning
 
           content fn ->
             dgettext(
               "mishka_gervaz",
-              "A month is about 118,000 runs. The file is made in the background and a link is sent to you when it is ready."
+              "The file is made in the background and a link is sent to you when it is ready."
             )
           end
 
           show_when fn state ->
-            MishkaAutomationWeb.FormState.value(state, :range, "today") == "month"
+            MishkaAutomationWeb.FormState.value(state, :range, "today") in ["week", "month"]
           end
         end
       end
@@ -188,7 +189,7 @@ defmodule MishkaAutomation.RunExport do
     end
 
     create :make do
-      description "Asks for a file of runs: made at once for today and 7 days, in the background for 30."
+      description "Asks for a file of runs: made at once for today, in the background for 7 and 30 days."
       primary? true
       accept [:range, :format, :columns]
       change relate_actor(:user)
@@ -197,7 +198,7 @@ defmodule MishkaAutomation.RunExport do
     end
 
     update :build do
-      description "The background job makes the file of a 30-day export and tells its maker."
+      description "The background job makes the file of a 7- or 30-day export and tells its maker."
       require_atomic? false
       transaction? false
       change Changes.MakeExport
