@@ -91,7 +91,13 @@ SPDX-License-Identifier: Apache-2.0
       sources={sources(@log && @log.counts, @filters[:source] || [])}
       events_label={@view && @view.box_label}
     />
-    <Parts.log_bars :if={@log} bars={@log.bars} zone={@zone} held={@live_held} />
+    <Parts.log_bars
+      :if={@log}
+      bars={@log.bars}
+      zone={@zone}
+      held={@live_held}
+      filtered?={filtered?(@args)}
+    />
 
     <Parts.trace :if={@trace} trace={@trace} only?={@filters.only?} />
 

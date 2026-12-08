@@ -329,7 +329,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert value(view, "waiting") == "0"
     assert lines(view) == []
     assert has_element?(view, "[data-testid=control-log-empty]", "No event matches")
-    assert has_element?(view, "[data-testid=control-bars-quiet]")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "Nothing happened")
 
     refute Enum.any?(
              all(view, "[data-testid=control-node]", "data-id"),
@@ -337,6 +337,23 @@ defmodule MishkaAutomationWeb.ControlPageTest do
            )
 
     assert has_element?(view, "[data-testid=control-focus-all] [data-role=count]")
+  end
+
+  test "quiet bars say nothing happened, or with a filter on that nothing passes it", ctx do
+    ran!(ctx, workflow!(ctx, "Restock shelves"))
+
+    view = open(ctx.admin)
+    refute has_element?(view, "[data-testid=control-bars-quiet]")
+
+    view = open(ctx.admin, @path <> "?q=no-such-words")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
+    refute has_element?(view, "[data-testid=control-bars-quiet]", "Nothing happened")
+
+    view = open(ctx.admin, @path <> "?level=error")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
+
+    view = open(ctx.admin, @path <> "?source=check")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
   end
 
   describe "a run as a trace" do

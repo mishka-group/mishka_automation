@@ -387,6 +387,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   @doc false
+  def filtered?(%{level: level}) when level in ["warn", "error"], do: true
+  def filtered?(args), do: map_size(Map.drop(args, [:window, :level])) > 0
+
+  @doc false
   def matched(%{levels: levels}, args),
     do: Map.get(levels, Log.level_atom(args[:level] || "debug"), 0)
 

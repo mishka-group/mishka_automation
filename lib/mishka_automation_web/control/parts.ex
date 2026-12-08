@@ -1059,10 +1059,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
     """
   end
 
-  @doc "The bars over the log: the lines of each two seconds of the last two minutes, by level."
+  @doc """
+  The bars over the log: the lines of each two seconds of the last two minutes, by level. With no
+  line in them they say so: that nothing happened, or (`filtered?`, a filter is on) that nothing
+  passes the filters.
+  """
   attr(:bars, :list, required: true)
   attr(:zone, :string, required: true)
   attr(:held, :any, default: nil)
+  attr(:filtered?, :boolean, default: false)
 
   def log_bars(assigns) do
     top = assigns.bars |> Enum.map(&(&1.info + &1.warn + &1.error)) |> Enum.max(fn -> 0 end)
@@ -1090,7 +1095,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
           class="absolute inset-x-0 bottom-2 text-center text-[11px] text-[#6f6d68]"
           data-testid="control-bars-quiet"
         >
-          {gettext("Nothing happened in the last two minutes.")}
+          {if @filtered?,
+            do: gettext("No event of the last two minutes passes these filters."),
+            else: gettext("Nothing happened in the last two minutes.")}
         </span>
         <span
           :for={{bar, index} <- Enum.with_index(@bars)}
