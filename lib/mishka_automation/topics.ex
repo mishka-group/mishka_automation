@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Topics do
   | `members` | `members/1` | `automation:project_member:<site>:changed` |
   | `removals` | `removals/1` | `automation:removal:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
+  | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
 
@@ -91,6 +92,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The saved and featured templates a site's gallery shows: made, changed or removed."
   @spec templates(String.t()) :: [String.t()]
   def templates(site_id), do: ["automation:template:#{site_id}:changed"]
+
+  @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
+  @spec alerts(String.t()) :: [String.t()]
+  def alerts(site_id), do: ["automation:alert:#{site_id}:changed"]
 
   @doc "The connections of a site: updated and destroyed. `nil` is every site's."
   @spec connections(String.t() | nil) :: [String.t()]
