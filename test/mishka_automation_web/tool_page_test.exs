@@ -16,7 +16,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Test.Installer
 
@@ -74,7 +77,20 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     # Undo is a message the toast sends to the page; the next render follows it.
     render(view)
-    assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
+    assert StandIns.tool_policies(ctx.site.id) == %{}
+    assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))
+  end
+
+  test "a policy set in another tab shows here at once, one read for the burst", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+    ref = watch_telemetry([LivePage.settled_event()])
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
+
+    assert_receive {_event, ^ref, %{reads: 1}, %{page: Tool}}
+    assert has_element?(view, ~s([data-testid=tool-policy-ask][aria-pressed=true]))
+    assert has_element?(view, "[data-testid=tool-state]", "Turned off")
   end
 
   test "turning it off asks, says so on the page, and Turn it on brings it back", ctx do
@@ -101,9 +117,40 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, "[data-testid=tool-locked]")
     assert has_element?(view, "[data-testid=tool-risk]", "Always a person")
 
-    view |> element("[data-testid=tool-policy-alone]") |> render_click()
+    for choice <- ~w(alone ask),
+        do: assert(has_element?(view, ~s([data-testid=tool-policy-#{choice}][disabled])))
+
+    refute has_element?(view, "[data-testid=tool-policy-never][disabled]")
+
+    render_click(view, "policy", %{"policy" => "alone"})
     assert render(view) =~ "This tool is locked to &quot;Never&quot;."
     assert StandIns.tool_policies(ctx.site.id) == %{}
+  end
+
+  test "its sample numbers keep the rules: nothing on a site with no workflow, no call to a Never tool",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+    assert tile(view, "calls") =~ "nobody called it today"
+    assert tile(view, "used") =~ "0 steps"
+    assert has_element?(view, "[data-testid=tool-stat-calls-sample]")
+
+    create_workflow!(%{project_id: ctx.project.id}, actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy))
+    assert tile(view, "calls") =~ "it may never be called"
+    assert tile(view, "refused") =~ ~r/[1-9]/
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "calls"))
+    assert has_element?(view, "[data-testid=tool-call-line]", "Refused")
+    refute has_element?(view, "[data-testid=tool-call-line]", "Answered")
+  end
+
+  defp tile(view, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=tool-stat-#{name}]")
+    |> LazyHTML.text()
   end
 
   test "a name no extension declares opens as a missing tool, with no buttons", ctx do
@@ -133,6 +180,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "the calls are samples, each opening in a drawer, and Try it says what it waits on", ctx do
+    create_workflow!(%{project_id: ctx.project.id}, actor: ctx.admin, tenant: ctx.site.id)
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
 
     [line | _rest] =

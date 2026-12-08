@@ -253,11 +253,31 @@ defmodule MishkaAutomationWeb.Library.Sample do
 
   @doc """
   How much the tool `name` is used: `%{steps:, bots:, calls:, asked:, refused:, usual_ms:, bars:}`,
-  made from its name. A turned-off tool has no calls today.
+  made from its name, as the rules would make it: a tool that may never be called (`:never`) has
+  no call, and every call to it is refused; a site with no workflow (`workflows?` false) uses no
+  tool at all. A turned-off tool has no calls today; the page says so.
   """
   # TODO: count the AI steps and bots that may call each tool, and its calls, from the MCP hub's call log once AI steps, bots and the hub exist
-  @spec tool_use(String.t(), atom()) :: map()
-  def tool_use(name, policy \\ :alone) do
+  @spec tool_use(String.t(), atom(), boolean()) :: map()
+  def tool_use(name, policy \\ :alone, workflows? \\ true)
+
+  def tool_use(_name, _policy, false),
+    do: %{
+      steps: 0,
+      bots: 0,
+      calls: 0,
+      asked: 0,
+      refused: 0,
+      usual_ms: 0,
+      bars: List.duplicate(0, 24)
+    }
+
+  def tool_use(name, :never, true) do
+    use = tool_use(name, :alone, true)
+    %{use | calls: 0, asked: 0, refused: use.calls, bars: List.duplicate(0, 24)}
+  end
+
+  def tool_use(name, policy, true) do
     seed = :erlang.phash2(name, 997)
     calls = rem(seed * 7, 1400) + 4
 
@@ -272,10 +292,17 @@ defmodule MishkaAutomationWeb.Library.Sample do
     }
   end
 
-  @doc "The latest calls of a tool: each `%{at:, caller:, acts_as:, result:, ms:, sent:, back:}`."
+  @doc """
+  The latest calls of a tool: each `%{at:, caller:, acts_as:, result:, ms:, sent:, back:}`. A tool
+  that may never be called has only refused ones, and a site with no workflow none.
+  """
   # TODO: read a tool's calls from the MCP hub's call log once AI steps, bots and the hub call tools
-  @spec tool_calls(String.t()) :: [map()]
-  def tool_calls(name) do
+  @spec tool_calls(String.t(), atom(), boolean()) :: [map()]
+  def tool_calls(name, policy \\ :alone, workflows? \\ true)
+
+  def tool_calls(_name, _policy, false), do: []
+
+  def tool_calls(name, policy, true) do
     now = DateTime.utc_now()
 
     [
@@ -288,6 +315,8 @@ defmodule MishkaAutomationWeb.Library.Sample do
     ]
     |> Enum.with_index()
     |> Enum.map(fn {{minutes, caller, result, ms}, index} ->
+      {result, ms} = if policy == :never, do: {:refused, 2 + rem(index, 3)}, else: {result, ms}
+
       %{
         id: "#{name}-#{index}",
         at: DateTime.add(now, -minutes * 60, :second),
@@ -296,30 +325,38 @@ defmodule MishkaAutomationWeb.Library.Sample do
         result: result,
         ms: ms,
         sent: ~s({"id": "#{1200 + index}"}),
-        back: ~s({"ok": true})
+        back: if(result == :refused, do: ~s({"refused": "never"}), else: ~s({"ok": true}))
       }
     end)
   end
 
-  @doc "Where a tool is used: each `%{name:, where:, kind:, calls:, there:}`."
+  @doc """
+  Where a tool is used: each `%{name:, where:, kind:, calls:, there:}`. Nothing on a site with no
+  workflow; no call where it may never be called.
+  """
   # TODO: list the AI steps and bots that may call a tool once they exist
-  @spec tool_used_by(String.t(), atom()) :: [map()]
-  def tool_used_by(name, policy) do
+  @spec tool_used_by(String.t(), atom(), boolean()) :: [map()]
+  def tool_used_by(name, policy, workflows? \\ true)
+
+  def tool_used_by(_name, _policy, false), do: []
+
+  def tool_used_by(name, policy, true) do
     seed = :erlang.phash2(name, 97)
+    calls = fn count -> if policy == :never, do: 0, else: count end
 
     [
       %{
         name: gettext("Draft the post"),
         where: gettext("Publish a post"),
         kind: gettext("AI step"),
-        calls: 20 + rem(seed, 40),
+        calls: calls.(20 + rem(seed, 40)),
         there: policy
       },
       %{
         name: gettext("Editor bot"),
         where: gettext("Content team"),
         kind: gettext("Bot"),
-        calls: 4 + rem(seed, 9),
+        calls: calls.(4 + rem(seed, 9)),
         there: stricter(policy)
       }
     ]

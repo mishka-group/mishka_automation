@@ -24,7 +24,12 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   Each write goes through `MishkaCmsCore.Settings.put_as/4` with the person as the actor, so a
   person without the settings area is refused; a setting saved here is announced as any other
-  (`setting:<site_id>:updated`), so an open Settings page follows it.
+  (`setting:<site_id>:updated`), so an open Settings page follows it, and again as
+  `{:automation_settings, site_id, key}` on the site's own topic (`topics/1`), which the Library
+  and a tool's page follow.
+
+  The two tool keys are read key by key: a site's own value for a tool wins, and All sites' value
+  holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`).
 
   ## Telemetry
 
@@ -576,54 +581,111 @@ defmodule MishkaAutomation.Settings.StandIns do
     end
   end
 
-  ## Reading and writing
-
   ## Tools
 
   @doc """
-  What each tool may do alone on `site_id`, as a site set it: `%{name => :alone | :ask | :never}`.
-  A tool no site set keeps its default (`MishkaAutomation.Tools`).
+  What each tool may do alone on `site_id`, as set: `%{name => :alone | :ask | :never}`. The
+  default of every site (set by a master on All sites) comes first, and a site's own value wins for
+  its tool, so a site that set one tool still follows All sites for the others. A tool set
+  nowhere keeps its default (`MishkaAutomation.Tools`).
   """
   # TODO: let the AI steps, the bots and the MCP hub obey these once they call tools
   @spec tool_policies(String.t() | nil) :: %{String.t() => atom()}
   def tool_policies(site_id) do
-    for {name, policy} <- map(@tool_policy, site_id), policy in @policies, into: %{} do
+    for {name, policy} <- merged(@tool_policy, site_id), policy in @policies, into: %{} do
       {name, String.to_existing_atom(policy)}
     end
   end
 
-  @doc "The tools turned off on `site_id`, by name."
+  @doc """
+  What `site_id` itself set for the tool `name`, or nil when it follows All sites (or, for All
+  sites, the tool's default): the value an Undo puts back.
+  """
+  @spec own_tool_policy(String.t() | nil, String.t()) :: atom() | nil
+  def own_tool_policy(site_id, name) do
+    case Map.get(own(@tool_policy, site_id), name) do
+      policy when policy in @policies -> String.to_existing_atom(policy)
+      _unset -> nil
+    end
+  end
+
+  @doc "The tools turned off on `site_id`, by name: All sites' switches, then the site's own."
   @spec tools_off(String.t() | nil) :: MapSet.t()
   def tools_off(site_id) do
-    for {name, true} <- map(@tools_off, site_id), into: MapSet.new(), do: name
+    for {name, true} <- merged(@tools_off, site_id), into: MapSet.new(), do: name
+  end
+
+  @doc """
+  Whether `site_id` itself turned the tool `name` off (`true`) or on (`false`), or nil when it
+  follows All sites: the value an Undo puts back.
+  """
+  @spec own_tool_off(String.t() | nil, String.t()) :: boolean() | nil
+  def own_tool_off(site_id, name) do
+    case Map.get(own(@tools_off, site_id), name) do
+      off when is_boolean(off) -> off
+      _unset -> nil
+    end
   end
 
   @doc """
   Sets what the tool `tool` (a `MishkaAutomation.Tools` entry) may do alone on `site_id`, as
-  `actor`. A locked tool stays as it is.
+  `actor`; nil takes the site's own value away, so it follows All sites again. A locked tool
+  stays as it is.
   """
-  @spec set_tool_policy(map(), String.t() | nil, map(), atom()) ::
+  @spec set_tool_policy(map(), String.t() | nil, map(), atom() | nil) ::
           {:ok, map()} | {:error, term()}
   def set_tool_policy(_actor, _site_id, %{locked?: true}, _policy), do: {:error, :locked}
 
   def set_tool_policy(actor, site_id, %{name: name, missing?: false}, policy)
-      when policy in [:alone, :ask, :never],
-      do:
-        put(
-          actor,
-          site_id,
-          @tool_policy,
-          Map.put(map(@tool_policy, site_id), name, Atom.to_string(policy))
-        )
+      when policy in [:alone, :ask, :never, nil],
+      do: put_own(actor, site_id, @tool_policy, name, policy && Atom.to_string(policy))
 
   def set_tool_policy(_actor, _site_id, _tool, _policy), do: {:error, :refused}
 
-  @doc "Turns the tool `tool` off or on for `site_id`, as `actor`."
-  @spec set_tool(map(), String.t() | nil, map(), boolean()) :: {:ok, map()} | {:error, term()}
-  def set_tool(actor, site_id, %{name: name, missing?: false}, on?),
-    do: put(actor, site_id, @tools_off, Map.put(map(@tools_off, site_id), name, not on?))
+  @doc """
+  Turns the tool `tool` off (`false`) or on (`true`) for `site_id`, as `actor`; nil takes the
+  site's own switch away, so it follows All sites again.
+  """
+  @spec set_tool(map(), String.t() | nil, map(), boolean() | nil) ::
+          {:ok, map()} | {:error, term()}
+  def set_tool(actor, site_id, %{name: name, missing?: false}, on?) when is_boolean(on?),
+    do: put_own(actor, site_id, @tools_off, name, not on?)
+
+  def set_tool(actor, site_id, %{name: name, missing?: false}, nil),
+    do: put_own(actor, site_id, @tools_off, name, nil)
 
   def set_tool(_actor, _site_id, _tool, _on?), do: {:error, :refused}
+
+  defp put_own(actor, site_id, key, name, nil),
+    do: put(actor, site_id, key, Map.delete(own(key, site_id), name))
+
+  defp put_own(actor, site_id, key, name, value),
+    do: put(actor, site_id, key, Map.put(own(key, site_id), name, value))
+
+  # All sites' map with the site's own on top, key by key.
+  defp merged(key, nil), do: own(key, nil)
+  defp merged(key, site_id), do: Map.merge(own(key, nil), own(key, site_id))
+
+  defp own(key, site_id) do
+    case Settings.get_own(key, nil, site_id) do
+      %{} = value -> value
+      _unset -> %{}
+    end
+  end
+
+  @doc """
+  The topics a page of `site_id` follows to hear what is saved here: the site's own, and All
+  sites', whose values every site reads under its own. `put/4` broadcasts
+  `{:automation_settings, site_id, key}` on the topic of the site it saved for.
+  """
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(nil), do: [topic(nil)]
+  def topics(site_id), do: [topic(site_id), topic(nil)]
+
+  defp topic(nil), do: "automation:settings:all"
+  defp topic(site_id), do: "automation:settings:" <> site_id
+
+  ## Reading and writing
 
   defp map(key, site_id) do
     case Settings.get(key, nil, site_id) do
@@ -641,6 +703,14 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   defp put(actor, site_id, key, value) do
     outcome = Settings.put_as(actor, key, value, site_id: site_id, category: "automation")
+
+    if match?({:ok, _value}, outcome),
+      do:
+        Phoenix.PubSub.broadcast(
+          MishkaCmsCore.PubSub,
+          topic(site_id),
+          {:automation_settings, site_id, key}
+        )
 
     :telemetry.execute(@saved, %{count: 1}, %{
       key: key,

@@ -231,12 +231,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
     plugins =
       assigns.library.types |> Enum.reject(& &1.missing?) |> Enum.map(& &1.shelf) |> Enum.uniq()
 
+    held = MapSet.new(assigns.library.types, &Atom.to_string(&1.risk))
+
     assigns =
       assign(assigns,
         shelves: shelves,
         all: all,
         shown: shown,
-        families: length(plugins)
+        families: length(plugins),
+        risks: Enum.filter(Page.risks(), &chip?(&1, held, assigns.risk))
       )
 
     ~H"""
@@ -259,7 +262,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         </div>
         <div class="flex flex-wrap gap-1.5" data-testid="library-risk">
           <button
-            :for={{value, label} <- Page.risks()}
+            :for={{value, label} <- @risks}
             type="button"
             phx-click="risk"
             phx-value-risk={value}
@@ -350,6 +353,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
     </section>
     """
   end
+
+  # "Always a person" is a chip only while a step type of that class is installed (or picked): the
+  # other classes cannot reach one, and none of the shipped step types is one.
+  defp chip?({"person", _label}, held, risk),
+    do: risk == "person" or MapSet.member?(held, "person")
+
+  defp chip?(_risk, _held, _picked), do: true
 
   defp no_steps_text(nil, _risk), do: gettext("No step type has this risk class.")
   defp no_steps_text(q, "all"), do: gettext(~s(Nothing fits "%{q}".), q: q)
@@ -483,8 +493,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
     ~H"""
     <section id="tools" class={[card(), "scroll-mt-20 overflow-hidden"]} data-testid="library-tools">
-      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
-        <div>
+      <div class="flex flex-col items-start gap-2.5 px-5 pt-[18px] pb-3">
+        <div class="min-w-0">
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
             {ngettext(
@@ -494,9 +504,14 @@ defmodule MishkaAutomationWeb.Library.Parts do
               sources: @sources,
               site: @site
             )}
+            <Components.sample_chip
+              title={use_note()}
+              class="ml-1 py-0! leading-[14px]!"
+              testid="library-tools-sample"
+            />
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex max-w-full flex-wrap items-center gap-2">
           <Components.segmented
             options={[
               %{value: "all", label: gettext("All"), count: length(@tools)},
@@ -559,7 +574,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="library-tools-foot">
           <%= if @total > 0 do %>
             {gettext(
-              "Showing %{first} to %{last} of %{total}. Payments, sign-in, settings, production and delete stay with a person, at every level.",
+              "Showing %{first} to %{last} of %{total}. A tool that deletes stays with a person, at every level.",
               first: @first,
               last: @last,
               total: @total
@@ -612,9 +627,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:tool, :map, required: true)
 
   defp tool_row(assigns) do
-    use = Sample.tool_use(assigns.tool.name, assigns.tool.policy)
     {risk, risk_class} = Page.risk_pill(assigns.tool.risk)
-    assigns = assign(assigns, use: use, risk: risk, risk_class: risk_class)
+    assigns = assign(assigns, use: assigns.tool.use, risk: risk, risk_class: risk_class)
 
     ~H"""
     <div
@@ -672,9 +686,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
           phx-click="policy"
           phx-value-name={@tool.name}
           phx-value-policy={policy}
+          disabled={@tool.locked? and @tool.policy != policy}
+          aria-disabled={to_string(@tool.locked? and @tool.policy != policy)}
           aria-pressed={to_string(@tool.policy == policy)}
           class={[
-            "h-[26px] flex-[1_1_0] cursor-pointer whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
+            "h-[26px] flex-[1_1_0] whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
+            (@tool.locked? && "cursor-not-allowed") || "cursor-pointer",
             @tool.policy == policy && Page.policy_on(policy),
             @tool.policy != policy && "bg-transparent text-[#6f6d68]"
           ]}
@@ -701,6 +718,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
     </div>
     """
   end
+
+  # TODO: count a tool's steps, bots and calls from the MCP hub's call log once AI steps, bots and the hub exist
+  defp use_note,
+    do:
+      gettext(
+        "AI steps, bots and the MCP hub do not call tools yet. Who uses a tool and its calls are samples until they do."
+      )
 
   @doc "Who uses a tool, in words: its steps and bots."
   @spec used_text(map()) :: String.t()

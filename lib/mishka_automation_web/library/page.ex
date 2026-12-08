@@ -18,8 +18,10 @@ defmodule MishkaAutomationWeb.Library.Page do
 
     * `step_types/1`: one read of the workflows' `step_types` (archived ones left out) and one of
       the site's step type switches; the registry and the families are no query.
-    * `tools/1`: the registry (no query) and the site's two tool settings, read from the core's
-      settings.
+    * `tools/2`: the registry (no query) and the site's two tool settings, read from the core's
+      settings;
+    * `any_workflow?/1`: one query, for a tool's own page, whose sample numbers are nothing on a
+      site with no workflow.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -28,6 +30,7 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomationWeb.Library.Sample
 
   @per 10
   @top 6
@@ -52,12 +55,15 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   @doc """
   The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
-  top: [step_type], missing: [step_type]}`. A shelf is `%{key:, label:, tone:, count:}`; `top`
-  the six held by the most workflows; `missing` the keys workflows hold that no plugin brings.
+  top: [step_type], missing: [step_type], workflows: count}`. A shelf is
+  `%{key:, label:, tone:, count:}`; `top` the six held by the most workflows; `missing` the keys
+  workflows hold that no plugin brings; `workflows` how many workflows were read (archived ones
+  left out).
   """
   @spec step_types(String.t() | nil) :: map()
   def step_types(site_id) do
-    used = used(site_id)
+    held = workflows(site_id)
+    used = held |> Enum.flat_map(& &1.step_types) |> Enum.frequencies()
     off = off(site_id)
     families = families()
 
@@ -101,7 +107,8 @@ defmodule MishkaAutomationWeb.Library.Page do
       types: types,
       shelves: shelves(families, types),
       top: types |> Enum.filter(&(&1.used > 0)) |> Enum.sort_by(&(-&1.used)) |> Enum.take(@top),
-      missing: missing
+      missing: missing,
+      workflows: length(held)
     }
   end
 
@@ -136,23 +143,25 @@ defmodule MishkaAutomationWeb.Library.Page do
   defp risk(%{kind: :check}), do: :read
   defp risk(_info), do: :flow
 
-  # How many workflows hold each step type key, archived ones left out: one read of their keys.
-  defp used(site_id) do
-    site_id
-    |> workflows()
-    |> Enum.flat_map(& &1.step_types)
-    |> Enum.frequencies()
-  end
-
+  # The step type keys of each workflow, archived ones left out: one read.
   defp workflows(site_id) do
-    Workflow
-    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
-    |> on_site(site_id)
-    |> Ash.Query.filter(state != :archived)
+    site_id
+    |> held()
     |> Ash.Query.select([:step_types])
     |> Ash.Query.unset([:load])
     |> Ash.read!(authorize?: false, page: false)
   end
+
+  defp held(site_id) do
+    Workflow
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+    |> on_site(site_id)
+    |> Ash.Query.filter(state != :archived)
+  end
+
+  @doc "Whether `site_id` (nil: any site) holds a workflow that is not archived: one query."
+  @spec any_workflow?(String.t() | nil) :: boolean()
+  def any_workflow?(site_id), do: site_id |> held() |> Ash.exists?(authorize?: false)
 
   defp on_site(query, nil), do: query
   defp on_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
@@ -222,21 +231,25 @@ defmodule MishkaAutomationWeb.Library.Page do
   ## Tools
 
   @doc """
-  The tools of `site_id`, each with what it may do there (`policy`) and whether it is `off?`:
-  the registry's tools with the site's own choices.
+  The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?` and how
+  much it is used (`use`, `MishkaAutomationWeb.Library.Sample.tool_use/3`, nothing on a site
+  with no workflow, `workflows?` false): the registry's tools with the site's own choices.
   """
-  @spec tools(String.t() | nil) :: [map()]
-  def tools(site_id) do
+  @spec tools(String.t() | nil, boolean()) :: [map()]
+  def tools(site_id, workflows? \\ true) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
 
     for tool <- Tools.all() do
+      policy = policy(tool, policies)
+
       tool
       |> Map.from_struct()
       |> Map.merge(%{
         tool: tool,
-        policy: policy(tool, policies),
-        off?: MapSet.member?(off, tool.name)
+        policy: policy,
+        off?: MapSet.member?(off, tool.name),
+        use: Sample.tool_use(tool.name, policy, workflows?)
       })
     end
   end

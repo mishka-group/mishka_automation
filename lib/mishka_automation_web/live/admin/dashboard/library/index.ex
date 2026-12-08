@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> read_tools()
       |> Ask.attach()
       |> Toast.attach()
-      |> LivePage.follow(&Topics.workflows/1)
+      |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1)))
 
     {:ok, new_socket}
   end
@@ -125,7 +125,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   ## Reading
 
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
-  defp read_tools(socket), do: assign(socket, :tools, Page.tools(socket.assigns.site_id))
+
+  defp read_tools(socket) do
+    %{site_id: site_id, library: library} = socket.assigns
+    assign(socket, :tools, Page.tools(site_id, library.workflows > 0))
+  end
 
   ## What the person presses
 
@@ -233,7 +237,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         socket,
         :warn,
         gettext(
-          ~s("%{name}" is locked to "Never". Sign-in, settings, delete and production changes cannot be opened to bots.),
+          ~s("%{name}" is locked to "Never". A tool that deletes stays with a person and cannot be opened to bots.),
           name: tool.name
         ),
         ms: 6000
@@ -241,7 +245,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   defp ask_policy(socket, tool, policy) do
     looser? = rank(policy) < rank(tool.policy)
-    use = Sample.tool_use(tool.name, tool.policy)
+    use = tool.use
 
     lead =
       if looser?,
@@ -281,17 +285,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   defp set_policy(socket, tool, policy, undo?) do
     %{current_user: user, site_id: site_id, site: site} = socket.assigns
+    before = StandIns.own_tool_policy(site_id, tool.name)
 
     case StandIns.set_tool_policy(user, site_id, tool.tool, policy) do
       {:ok, _value} ->
         text =
           gettext(~s("%{name}" is set to "%{policy}" on %{site}.),
             name: tool.name,
-            policy: Tools.default_label(policy),
+            policy: Tools.default_label(Page.policy(tool.tool, StandIns.tool_policies(site_id))),
             site: site
           )
 
-        opts = if undo?, do: [undo: {:tool_policy, tool.name, tool.policy}], else: []
+        opts = if undo?, do: [undo: {:tool_policy, tool.name, before}], else: []
 
         socket
         |> read_tools()
@@ -310,8 +315,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   end
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{}, socket),
-    do: {:noreply, LivePage.soon(socket, &read_library/1)}
+  def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
+    new_socket =
+      socket
+      |> LivePage.soon(&read_library/1)
+      |> LivePage.soon(&read_tools/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &read_tools/1)}
 
   def handle_info({:library_q, text}, socket) do
     new_socket =

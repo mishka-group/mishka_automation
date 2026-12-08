@@ -20,8 +20,10 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @path "/admin/dashboard/automation/library"
   @create "automation_test:project:create"
@@ -251,7 +253,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       # Undo is a message the toast sends to the page; the next render follows it.
       render(view)
-      assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
+      assert StandIns.tool_policies(ctx.site.id) == %{}
 
       assert has_element?(
                view,
@@ -265,9 +267,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     test "a locked tool stays with a person and nothing is kept", ctx do
       {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
 
-      view
-      |> element(~s([data-name="#{@destroy}"] [data-testid=library-tool-policy-alone]))
-      |> render_click()
+      for choice <- ~w(alone ask) do
+        assert has_element?(
+                 view,
+                 ~s([data-name="#{@destroy}"] [data-testid=library-tool-policy-#{choice}][disabled][aria-disabled=true])
+               )
+      end
+
+      render_click(view, "policy", %{"name" => @destroy, "policy" => "alone"})
 
       assert render(view) =~ "is locked to &quot;Never&quot;"
       assert StandIns.tool_policies(ctx.site.id) == %{}
@@ -326,6 +333,30 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert render(view) =~ "on every site."
       assert StandIns.tool_policies(nil) == %{@create => :ask}
       assert StandIns.tool_policies(ctx.other.id) == %{@create => :ask}
+    end
+
+    test "a default set on All sites reaches an open page of a site that set another tool",
+         ctx do
+      {:ok, _set} =
+        StandIns.set_tool_policy(
+          ctx.admin,
+          ctx.site.id,
+          Tools.of("automation_test:project:read"),
+          :ask
+        )
+
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      ref = watch_telemetry([LivePage.settled_event()])
+
+      {:ok, _set} = StandIns.set_tool_policy(ctx.master, nil, Tools.of(@create), :never)
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+
+      for {name, policy} <- [{@create, "never"}, {"automation_test:project:read", "ask"}] do
+        assert has_element?(
+                 view,
+                 ~s([data-testid=library-tool][data-name="#{name}"][data-policy=#{policy}])
+               )
+      end
     end
 
     test "on a picked site counts that site alone and keeps the choice there", ctx do
