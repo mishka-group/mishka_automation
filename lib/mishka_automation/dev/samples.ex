@@ -413,7 +413,8 @@ defmodule MishkaAutomation.Dev.Samples do
   # Each sample connection is saved by the master through the site's action twin, unless one of its
   # name is there. Then its state is set as the engine and a person would: paused through
   # `:update`, a last use or a refusal through the engine's `:used`; only the times are moved back
-  # (the last use, the refusal, the end date), as the runs' dates are.
+  # (the last use, the refusal, the end date), as the runs' dates are. They are saved last first, so
+  # the list, newest first, reads them in their order.
   defp connections(site_id, master) do
     there =
       Connection
@@ -421,7 +422,8 @@ defmodule MishkaAutomation.Dev.Samples do
       |> Ash.read!(tenant: site_id, authorize?: false, page: false)
       |> MapSet.new(&to_string(&1.name))
 
-    for spec <- SampleWorkflows.connections(), not MapSet.member?(there, spec.name) do
+    for spec <- Enum.reverse(SampleWorkflows.connections()),
+        not MapSet.member?(there, spec.name) do
       params = %{
         name: spec.name,
         description: spec.description,

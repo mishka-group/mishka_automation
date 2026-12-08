@@ -203,12 +203,14 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   def render_item(assigns) do
     record = assigns.record
     look = ConnectionCells.look_of(record)
+    service = ConnectionCells.service(record)
 
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(record))
       |> assign(:path, MishkaAutomationWeb.Routes.connection_path(record.id))
       |> assign(:look, look)
+      |> assign(:service, service.label)
       |> assign(:site, SiteCell.shown?(assigns.state) && SiteCell.name(record))
       |> assign(:used, Sample.connection_use(to_string(record.name)).used)
       |> assign(:health, ConnectionCells.health_entry(record))
@@ -241,8 +243,11 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
         />
       </span>
       <span>
-        <span class="inline-flex items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold whitespace-nowrap text-[#3a382f]">
-          {ConnectionCells.kind_label(@record.kind)}
+        <span
+          class="inline-flex items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold whitespace-nowrap text-[#3a382f]"
+          data-testid="connection-service"
+        >
+          {@service}
         </span>
       </span>
       <span class="text-xs font-semibold text-[#5c5a54]" data-testid="connection-used">

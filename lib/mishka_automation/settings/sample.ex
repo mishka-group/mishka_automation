@@ -339,7 +339,8 @@ defmodule MishkaAutomation.Settings.Sample do
 
   @doc """
   The chat platforms of a site: `letter`, `name`, `sub`, what it `hears`, `tone`, `plugin` (its
-  Plugin page), `connection` (its account), and `installed?`.
+  Plugin page), `connection` (its account), `service` (what that account is: `:chat` for a chat
+  bot, `:oauth_app` for an app a person signed in to) and `installed?`.
   """
   # TODO: read the platforms from the channels plugin's `automation:channels` event once it exists
   @spec channels() :: [map()]
@@ -353,6 +354,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :b,
         plugin: "mishka_automation_telegram",
         connection: "Telegram bot",
+        service: :chat,
         installed?: true
       },
       %{
@@ -363,6 +365,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :l,
         plugin: "mishka_automation_discord",
         connection: "Discord application",
+        service: :chat,
         installed?: true
       },
       %{
@@ -373,6 +376,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :g,
         plugin: "mishka_automation_slack",
         connection: "Slack workspace",
+        service: :chat,
         installed?: true
       },
       %{
@@ -383,6 +387,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :n,
         plugin: nil,
         connection: "GitHub · mishka-group",
+        service: :oauth_app,
         installed?: true
       },
       %{
@@ -393,6 +398,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :n,
         plugin: nil,
         connection: nil,
+        service: nil,
         installed?: false
       }
     ]

@@ -134,6 +134,44 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     assert has_element?(view, "[data-testid=connection-#{billing.id}]")
   end
 
+  test "a row says what its connection is for, whatever way it signs in", ctx do
+    made =
+      for {name, kind} <- [
+            {"Anthropic key", "api_key"},
+            {"Telegram bot", "bearer"},
+            {"GitHub · mishka-group", "bearer"},
+            {"Help desk", "webhook_secret"},
+            {"Warehouse API", "api_key"}
+          ],
+          do:
+            MishkaAutomation.create_connection!(
+              %{
+                name: name,
+                kind: kind,
+                secret: @secret,
+                options: %{"header" => "X-Api-Key"},
+                base_url: "https://a.example"
+              },
+              ctx.opts
+            )
+
+    {:ok, view, _html} = live(ctx.site_conn, @path)
+    render_async(view)
+
+    said =
+      for connection <- made,
+          label <- ["Model provider", "Chat channel", "OAuth app", "Webhook secret", "HTTP key"],
+          has_element?(
+            view,
+            "[data-testid=connection-row]:has([data-testid=connection-#{connection.id}]) [data-testid=connection-service]",
+            label
+          ),
+          do: label
+
+    assert said ==
+             ["Model provider", "Chat channel", "OAuth app", "Webhook secret", "HTTP key"]
+  end
+
   test "a connection saved, renamed or removed elsewhere reaches the open table without a reload",
        ctx do
     {:ok, view, _html} = live(ctx.site_conn, @path)
