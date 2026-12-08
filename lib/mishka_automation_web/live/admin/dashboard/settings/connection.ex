@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Connection
-  alias MishkaAutomation.Settings.Sample
+  alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -298,7 +298,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_info({:form_saved, :update, %Connection{name: name}}, socket) do
     new_socket =
       socket
-      |> Windows.close(@secret)
       |> update(:round, &(&1 + 1))
       |> assign(:dirty_inline, MapSet.new())
       |> reload()
@@ -307,7 +306,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_cancelled, Connection}, socket),
+  def handle_info({:form_saved, :create, %SecretForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@secret)
+      |> update(:round, &(&1 + 1))
+      |> reload()
+      |> Toast.push(
+        :ok,
+        gettext(~s(The new secret of "%{name}" is sealed.),
+          name: to_string(socket.assigns.connection.name)
+        )
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, SecretForm}, socket),
     do: {:noreply, Windows.close(socket, @secret)}
 
   def handle_info(
@@ -497,11 +512,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@secret_form}
-          resource={Connection}
+          resource={SecretForm}
           current_user={@current_user}
-          record_id={@connection.id}
           submit={:external}
           notify_dirty
+          defaults={%{connection_id: @connection.id}}
         />
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">

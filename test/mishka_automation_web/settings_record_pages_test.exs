@@ -70,6 +70,31 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert kept.sealed_secret == ctx.connection.sealed_secret
     end
 
+    test "Replace the secret needs a secret, seals only it and leaves the settings as they are",
+         ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      html =
+        view
+        |> form("#connection-secret-form-1-form")
+        |> render_submit(%{"form" => %{"secret" => ""}})
+
+      refute html =~ "are saved."
+      refute settled(view) =~ "is sealed."
+      kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert kept.sealed_secret == ctx.connection.sealed_secret
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{"form" => %{"secret" => "wh-new-secret-for-the-page"}})
+
+      assert settled(view) =~ "The new secret of &quot;Help desk&quot; is sealed."
+      sealed = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      refute sealed.sealed_secret == ctx.connection.sealed_secret
+      assert {sealed.name, sealed.kind} == {ctx.connection.name, ctx.connection.kind}
+    end
+
     test "Pause asks first, and Undo turns it on again", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
 
