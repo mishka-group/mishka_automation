@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Engine.Signals do
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
       run's open waits with `:close`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
       open gates as cancelled after commit (`AshOban.Signals`), which skips their branches.
-    * `:run_ended`: a `MishkaAutomation.Run` finished, failed or was cancelled. The oldest held
+    * `:run_ended`: a `MishkaAutomation.Run` finished, failed, was cancelled or now waits (a
+      waiting run holds no place in its site's "Runs at once"). The oldest held
       runs of its site start while their workflow and the site have free slots
       (`MishkaAutomation.Run :release_held`), after commit (`AshOban.Signals`), under the site's
       start lock.
@@ -66,7 +67,7 @@ defmodule MishkaAutomation.Engine.Signals do
     end
 
     signal :run_ended do
-      description "A run finished, failed or was cancelled; a held run of its site may start."
+      description "A run finished, failed, was cancelled or now waits; a held run of its site may start."
       argument :run_id, :uuid, allow_nil?: false
       argument :workflow_id, :uuid, allow_nil?: false
     end

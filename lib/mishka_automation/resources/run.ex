@@ -18,11 +18,12 @@ defmodule MishkaAutomation.Run do
   ## Held runs
 
   Every trigger fire is its own run (`MishkaAutomation.Resources.Actions.Fire`). A workflow runs
-  at most `max_parallel_runs` at once, and its site at most its "Runs at once on this site"
-  (`MishkaAutomation.Settings.Defaults.at_once/1`), both counting runs queued, running or
-  waiting (sandbox runs do not count); a fire or a run by hand over either, or while older held
-  runs of the workflow wait, is made `held`, and `held_for` says which limit holds it
-  (`:workflow` or `:site`). When a run ends it emits `:run_ended`, and `:release_held` starts the
+  at most `max_parallel_runs` at once, counting runs queued, running or waiting, and its site at
+  most its "Runs at once on this site" (`MishkaAutomation.Settings.Defaults.at_once/1`), counting
+  runs queued or running, since a waiting run holds no job (sandbox runs count for neither); a
+  fire or a run by hand over either, or while older held runs of the workflow wait, is made
+  `held`, and `held_for` says which limit holds it (`:workflow` or `:site`). When a run ends or
+  starts to wait it emits `:run_ended`, and `:release_held` starts the
   oldest held runs of its site while their workflow and the site have free slots (`:release`),
   under the same lock the fire takes (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every
   five minutes `:release_all_held` does the same for every site, so a lost signal only delays

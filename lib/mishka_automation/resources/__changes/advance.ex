@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   as it can go, then this action writes where it stopped. When the run opened a group, its ready
   branches' jobs are queued after that write, so a branch that ends at once finds its run waiting;
   a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
-  that ended here emits `:run_ended` (`MishkaAutomation.Engine.Signals`), so a held run of its
-  workflow may start.
+  that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
+  run holds no place in its site's "Runs at once", so a held run of the site may start.
   """
 
   use Ash.Resource.Change
@@ -46,7 +46,8 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
     end)
   end
 
-  defp ended(changeset, %{state: state} = run) when state in [:succeeded, :failed, :cancelled] do
+  defp ended(changeset, %{state: state} = run)
+       when state in [:waiting, :succeeded, :failed, :cancelled] do
     with :ok <-
            Ash.Signals.emit(changeset, MishkaAutomation.Engine.Signals, :run_ended, %{
              run_id: run.id,

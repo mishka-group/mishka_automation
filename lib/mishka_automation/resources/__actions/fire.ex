@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @unmatched [:mishka_cms, :automation_trigger, :unmatched]
   @held [:mishka_cms, :automation_run, :held]
   @going [:queued, :running, :waiting]
+  @busy [:queued, :running]
   @lock_space 0x4D41_7472
 
   @doc "Attach to it to hear every signal stored, with its outcome (see the moduledoc)."
@@ -267,14 +268,15 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   @doc """
   How many more runs the site `site_id` may start now: its "Runs at once on this site"
-  (`MishkaAutomation.Settings.Defaults.at_once/1`) less its runs going, sandbox runs aside,
-  never below 0. Ask it under `locked/2`.
+  (`MishkaAutomation.Settings.Defaults.at_once/1`) less its runs queued or running, sandbox runs
+  aside, never below 0. A run that waits holds no job, so it frees its place (a card may wait a
+  day); its workflow's own limit (`free_slots/1`) still counts it. Ask it under `locked/2`.
   """
   @spec site_free_slots(String.t()) :: non_neg_integer()
   def site_free_slots(site_id) do
     going =
       Run
-      |> Ash.Query.filter(sandbox == false and state in ^@going)
+      |> Ash.Query.filter(sandbox == false and state in ^@busy)
       |> Ash.count!(tenant: site_id, authorize?: false)
 
     max(Defaults.at_once(site_id) - going, 0)

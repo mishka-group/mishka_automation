@@ -295,7 +295,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
       assert %{held: 1, cancelled: 1} = Map.take(states(ctx), [:held, :cancelled])
     end
 
-    test "over the site's runs at once a run of another workflow is held for the site, and starts as a run ends",
+    test "over the site's runs at once a run of another workflow is held for the site, and starts in turn",
          ctx do
       Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
       ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
@@ -326,7 +326,29 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
       released = MishkaAutomation.get_run!(second.id, opts(ctx))
       assert released.held_for == nil
-      assert Enum.find(runs(ctx), &(&1.id == fired.run_id)).state == :held
+      assert Enum.find(runs(ctx), &(&1.id == fired.run_id)).state == :waiting
+    end
+
+    test "a run that starts to wait frees its place on the site, not in its workflow", ctx do
+      Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
+      parallel(ctx, 1)
+      ref = watch_telemetry([ReleaseHeld.released_event()])
+
+      other =
+        live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin).workflow
+
+      first = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx))
+      second = MishkaAutomation.start_run!(%{workflow_id: other.id}, opts(ctx))
+      third = MishkaAutomation.start_run!(%{workflow_id: ctx.workflow.id}, opts(ctx))
+      assert {second.held_for, third.held_for} == {:site, :workflow}
+
+      Engine.drain()
+
+      second_id = second.id
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _, %{run_id: ^second_id}}
+      assert MishkaAutomation.get_run!(first.id, opts(ctx)).state == :waiting
+      assert MishkaAutomation.get_run!(second.id, opts(ctx)).state == :waiting
+      assert MishkaAutomation.get_run!(third.id, opts(ctx)).state == :held
     end
 
     test "a higher runs at once lets the held runs start", ctx do

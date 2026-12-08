@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   A site's limits sit between the app config and the event: the values the Settings page keeps
   for the site, or for every site (`MishkaAutomation.Settings.SiteLimits`), win over the config when they
   were set. They are `automation.runs.max_seconds` (how long a run may take),
-  `automation.runs.at_once` (how many runs of the site go at once, sandbox runs aside; a run over
+  `automation.runs.at_once` (how many runs of the site are queued or running at once, sandbox
+  runs and waiting runs aside; a run over
   it waits its turn, `MishkaAutomation.Resources.Actions.Fire.hold/1`),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
@@ -163,7 +164,7 @@ defmodule MishkaAutomation.Settings.Defaults do
   end
 
   @doc """
-  How many runs `site_id` keeps going at once (queued, running or waiting, sandbox runs aside):
+  How many runs `site_id` keeps queued or running at once (sandbox and waiting runs aside):
   the site's `runs.at_once`, at least 1.
   """
   @spec at_once(String.t() | nil) :: pos_integer()
