@@ -11,8 +11,10 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   The rows are drawn two to a line (`MishkaAutomationWeb.FieldTypes.LimitRows`); a changed row has
   the amber edge, and while the form holds changes the head says "Changes not saved"; Discard
   starts it over, Save the limits saves every row at once ("Nothing changed." when nothing did),
-  and "Back to the defaults" asks first, then clears every row so the values the engine ships with
-  hold again. When another admin saves the same limits meanwhile, the card says so instead of
+  and "Back to the defaults" asks first, then removes the site's own values so it reads every
+  site's limits again (on All sites, every site's values, so the ones Automation ships with hold;
+  `MishkaAutomation.Settings.SiteLimits.reset/3`). On All sites the save says the limits hold for
+  every site that has not set its own. When another admin saves the same limits meanwhile, the card says so instead of
   overwriting what is being typed; with nothing typed it shows theirs at once.
   """
 
@@ -60,7 +62,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   defp heard(socket, {:form_dirty, _form, dirty?}), do: assign(socket, :dirty?, dirty?)
 
   defp heard(socket, {:form_saved, _mode, %LimitsForm{}}) do
-    Toast.send_toast(:ok, gettext("The limits are saved. They apply from now on."))
+    Toast.send_toast(:ok, saved_text(socket.assigns.context[:site_id]))
     again(socket)
   end
 
@@ -95,11 +97,7 @@ defmodule MishkaAutomationWeb.Settings.Limits do
 
     confirm = [
       title: gettext("Put every limit back to its default?"),
-      body:
-        gettext(
-          "All %{count} limits go back to the values Automation ships with. A run that is going keeps the time limit it started with.",
-          count: length(rows)
-        ),
+      body: defaults_text(context.site_id, length(rows)),
       tone: :warn,
       confirm_label: gettext("Use the defaults"),
       cancel_label: gettext("Cancel")
@@ -119,6 +117,28 @@ defmodule MishkaAutomationWeb.Settings.Limits do
     send(self(), {:settings_ask, confirm, back})
     {:noreply, socket}
   end
+
+  defp saved_text(nil),
+    do:
+      gettext(
+        "The limits are saved for every site that has not set its own. They apply from now on."
+      )
+
+  defp saved_text(_site_id), do: gettext("The limits are saved. They apply from now on.")
+
+  defp defaults_text(nil, count),
+    do:
+      gettext(
+        "All %{count} limits go back to the values Automation ships with. A run that is going keeps the time limit it started with.",
+        count: count
+      )
+
+  defp defaults_text(_site_id, count),
+    do:
+      gettext(
+        "All %{count} limits of this site go back to every site's limits. A run that is going keeps the time limit it started with.",
+        count: count
+      )
 
   defp form_id(assigns), do: "site-limits-#{assigns.round}"
 

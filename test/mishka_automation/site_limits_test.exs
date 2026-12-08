@@ -34,11 +34,18 @@ defmodule MishkaAutomation.SiteLimitsTest do
   alias MishkaAutomation.Settings.Defaults
 
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaCmsCore.Settings
 
   setup :automation_site
 
   setup do
-    %{other: create_site!()}
+    other = create_site!()
+
+    %{
+      other: other,
+      admin_of_other:
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+    }
   end
 
   defp draft(groups \\ nil) do
@@ -109,6 +116,84 @@ defmodule MishkaAutomation.SiteLimitsTest do
 
       assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
       assert %{runs: %{max_seconds: 86_400, count_waiting: false}} = Defaults.get(ctx.site.id)
+      assert SiteLimits.journal_days(ctx.site.id) == 90
+    end
+
+    test "back to the defaults removes the site's own values, so it reads every site's again",
+         ctx do
+      forget_settings([Defaults.setting_keys().at_once, "automation.hub.calls_per_minute"])
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      rows = SiteLimits.rows(ctx.site.id)
+      ref = watch_telemetry([SiteLimits.saved_event()])
+
+      assert {:ok, _all} =
+               SiteLimits.save(master, nil, SiteLimits.rows(nil), %{
+                 "at_once" => 7,
+                 "hub_calls" => 300
+               })
+
+      assert {:ok, _own} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"at_once" => 3, "hub_calls" => 50})
+
+      assert {:ok, _other} =
+               SiteLimits.save(ctx.admin_of_other, ctx.other.id, SiteLimits.rows(ctx.other.id), %{
+                 "at_once" => 4
+               })
+
+      assert Defaults.at_once(ctx.site.id) == 3
+
+      assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
+      assert_receive {_event, ^ref, %{rows: 2}, %{outcome: :reset, site_id: site_id}}
+      assert site_id == ctx.site.id
+
+      assert Defaults.at_once(ctx.site.id) == 7
+      assert %{"at_once" => 7, "hub_calls" => 300} = SiteLimits.values(rows, ctx.site.id)
+      assert Settings.get_own(Defaults.setting_keys().at_once, :none, ctx.site.id) == :none
+      assert Defaults.at_once(ctx.other.id) == 4
+
+      assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
+      assert_receive {_event, ^ref, %{rows: 0}, %{outcome: :reset}}
+    end
+
+    test "on All sites a master's reset removes every site's values, and a site's own stays",
+         ctx do
+      forget_settings([Defaults.setting_keys().at_once])
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      every = SiteLimits.rows(nil)
+
+      assert {:ok, _all} = SiteLimits.save(master, nil, every, %{"at_once" => 7})
+
+      assert {:ok, _own} =
+               SiteLimits.save(ctx.admin, ctx.site.id, SiteLimits.rows(ctx.site.id), %{
+                 "at_once" => 3
+               })
+
+      assert {:error, _refused} = SiteLimits.reset(ctx.admin, nil, every)
+      assert Defaults.at_once(ctx.other.id) == 7
+
+      assert :ok = SiteLimits.reset(master, nil, every)
+      assert Defaults.at_once(ctx.other.id) == Defaults.shipped().runs.at_once
+      assert Defaults.at_once(ctx.site.id) == 3
+    end
+
+    test "a row that names this site says each site on All sites", ctx do
+      label = fn rows -> Enum.find(rows, &(&1.name == "at_once")).label end
+
+      assert label.(SiteLimits.rows(ctx.site.id)) == "Runs at once on this site"
+      assert label.(SiteLimits.rows(nil)) == "Runs at once on each site"
+    end
+
+    test "the form refuses a number left empty under its row, and saves nothing", ctx do
+      typed = %{"journal_days" => "40", "count_waiting" => "true"}
+
+      assert {:error, %Ash.Error.Invalid{errors: errors}} =
+               MishkaAutomation.Settings.LimitsForm
+               |> Ash.Changeset.for_create(:save, %{limits: typed}, actor: ctx.admin)
+               |> Ash.create()
+
+      refused = Map.new(errors, &{&1.field, &1.message})
+      assert refused["loop_items"] == "A whole number is needed."
+      refute Map.has_key?(refused, "journal_days")
       assert SiteLimits.journal_days(ctx.site.id) == 90
     end
 

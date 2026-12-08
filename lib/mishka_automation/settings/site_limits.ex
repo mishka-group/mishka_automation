@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
-  | Runs at once on this site | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
+  | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
@@ -58,9 +58,12 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaCmsCore.Runtime.Setting
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Settings
 
   @event MishkaAutomation.Events.settings_limits()
@@ -142,7 +145,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         _nothing -> []
       end
 
-    (own() ++ Enum.flat_map(added, &built/1))
+    (own(site_id) ++ Enum.flat_map(added, &built/1))
     |> Enum.uniq_by(& &1.name)
     |> Enum.sort_by(&{&1.order, &1.name})
   end
@@ -169,7 +172,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     []
   end
 
-  defp own do
+  defp own(site_id) do
     shipped = Defaults.shipped()
     keys = Defaults.setting_keys()
 
@@ -227,7 +230,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         name: "at_once",
         key: keys.at_once,
         type: :integer,
-        label: gettext_noop("Runs at once on this site"),
+        label: at_once_label(site_id),
         note: gettext_noop("the automation job queue"),
         unit: gettext_noop("runs"),
         min: 1,
@@ -322,6 +325,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       }
     ]
   end
+
+  defp at_once_label(nil), do: gettext_noop("Runs at once on each site")
+  defp at_once_label(_site_id), do: gettext_noop("Runs at once on this site")
 
   @doc "What each row holds for `site_id`, by name, in its unit: the set value, else its default."
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}
@@ -429,15 +435,61 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   end
 
   @doc """
-  Puts every row of `site_id` back to what the engine ships with, as `actor`: each one's value is
-  cleared, so the app config holds again.
+  Puts every row of `site_id` back to its default, as `actor`: the site's own values of `rows` are
+  removed, so the site reads every site's limits again; on All sites (nil) every site's values
+  are removed, so what the engine ships with holds. A value nobody set is left alone.
+
+  The rows are destroyed one by one with the core's `MishkaCmsCore.Runtime.Setting` actions
+  (`:destroy` for a site, `:master_destroy` for every site's, the actor and its policies on; its
+  setting check reads each row, so they are not destroyed in bulk), then each key is read again
+  into the core's settings cache (`SettingsState.refresh_key/2`) before it answers, so the next
+  read never sees a removed value. One read, then one delete and one cache read per value set.
   """
   @spec reset(map(), String.t() | nil, [Row.t()]) :: :ok | {:error, term()}
   def reset(actor, site_id, rows) do
-    written = Enum.map(rows, &{&1, nil})
-    outcome = write(actor, site_id, written)
-    announce(site_id, actor, written, outcome(outcome, :reset))
+    keys = Enum.map(rows, & &1.key)
+
+    {outcome, removed} =
+      case forget(actor, site_id, keys) do
+        {:ok, removed} -> {:ok, removed}
+        {:error, _error} = error -> {error, []}
+      end
+
+    announce(site_id, actor, removed, outcome(outcome, :reset))
     outcome
+  end
+
+  defp forget(actor, site_id, keys) do
+    {action, tenant} = destroy_action(site_id)
+
+    Setting
+    |> Ash.Query.filter(key in ^keys)
+    |> own_rows(site_id)
+    |> Ash.read(actor: actor, tenant: tenant)
+    |> case do
+      {:ok, []} -> {:ok, []}
+      {:ok, found} -> destroy(found, action, actor, tenant)
+      {:error, _error} = error -> error
+    end
+  end
+
+  defp destroy_action(nil), do: {:master_destroy, nil}
+  defp destroy_action(site_id), do: {:destroy, site_id}
+
+  defp own_rows(query, nil), do: Ash.Query.filter(query, is_nil(site_id))
+  defp own_rows(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp destroy(found, action, actor, tenant) do
+    result =
+      Enum.reduce_while(found, {:ok, []}, fn setting, {:ok, removed} ->
+        case Ash.destroy(setting, action: action, actor: actor, tenant: tenant) do
+          :ok -> {:cont, {:ok, [setting | removed]}}
+          {:error, _error} = error -> {:halt, error}
+        end
+      end)
+
+    Enum.each(found, &SettingsState.refresh_key(&1.site_id, &1.key))
+    result
   end
 
   defp stored(%Row{type: :boolean}, value), do: value

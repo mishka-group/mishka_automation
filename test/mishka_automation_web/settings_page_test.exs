@@ -391,6 +391,58 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert %{max_seconds: 86_400, count_waiting: false} = Defaults.get(ctx.site.id).runs
     end
 
+    test "a number left empty is refused under its row, says nothing was saved and keeps the value",
+         ctx do
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"loop_items" => "", "journal_days" => "40"}}}
+
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-limit-loop_items] [role=alert]",
+               "A whole number is needed."
+             )
+
+      refute settled(view) =~ "The limits are saved."
+      assert Defaults.get(ctx.site.id).groups.max_items == 1000
+      assert SiteLimits.journal_days(ctx.site.id) == 90
+    end
+
+    test "back to the defaults on a site says it reads every site's limits again", ctx do
+      view = open(ctx.site_conn, @limits)
+
+      view |> element("[data-testid=settings-limits-defaults]") |> render_click()
+      assert render(view) =~ "go back to every site&#39;s limits"
+    end
+
+    test "a master on All sites sets each site's runs at once, for every site without its own",
+         ctx do
+      forget_settings(["automation.journal.days"])
+      view = open(ctx.conn, @limits)
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-limit-at_once]",
+               "Runs at once on each site"
+             )
+
+      typed = %{"form" => %{"limits" => %{"journal_days" => "45"}}}
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert settled(view) =~ "for every site that has not set its own"
+      assert SiteLimits.journal_days(ctx.site.id) == 45
+
+      view |> element("[data-testid=settings-limits-defaults]") |> render_click()
+      assert render(view) =~ "the values Automation ships with"
+      render_submit(view, "question_confirm", %{})
+
+      assert settled(view) =~ "The limits are back to their defaults."
+      assert SiteLimits.journal_days(ctx.site.id) == 90
+    end
+
     test "a save in another window is announced, not written over what is typed", ctx do
       view = open(ctx.site_conn, @limits)
       limits_form(view) |> render_change(%{"form" => %{"limits" => %{"journal_days" => "40"}}})

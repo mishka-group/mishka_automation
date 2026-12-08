@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Settings.LimitsForm do
 
   The form is opened with `rows` (the rows to draw) and `limits` (what each holds now, by name) in
   its `defaults`. Saving it saves every row at once for the actor's site, or for every site when a
-  master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range
-  refuses the save with one sentence under that row, and nothing is saved.
+  master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range,
+  or a number row left empty, refuses the save with one sentence under that row, and nothing is
+  saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -89,8 +90,10 @@ end
 defmodule MishkaAutomation.Settings.LimitsForm.Save do
   @moduledoc """
   Saves the limits form (`MishkaAutomation.Settings.LimitsForm`) for the actor's site. A switch
-  left off is not posted by the form, so every switch it does not name is saved as off; a number
-  left empty keeps what it holds.
+  left off is not posted by the form, so every switch it does not name is saved as off. A number
+  left empty is dropped by gervaz's `:key_map` before it gets here, so every number row the form
+  does not name is checked as empty: it is refused with "A whole number is needed." under that
+  row, and nothing is saved.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -103,9 +106,9 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
     rows = SiteLimits.rows(site_id)
     typed = Ash.Changeset.get_attribute(changeset, :limits) || %{}
 
-    switches = for %{type: :boolean, name: name} <- rows, into: %{}, do: {name, false}
+    left = for %{type: type, name: name} <- rows, into: %{}, do: {name, left_value(type)}
 
-    case SiteLimits.save(actor, site_id, rows, Map.merge(switches, typed)) do
+    case SiteLimits.save(actor, site_id, rows, Map.merge(left, typed)) do
       {:ok, values} ->
         {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), limits: values})}
 
@@ -119,6 +122,9 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
 
   def create(_changeset, _opts, _context),
     do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp left_value(:boolean), do: false
+  defp left_value(_number), do: ""
 
   defp said(rows, refused) do
     for %{name: name} <- rows, message = refused[name], message != nil do
