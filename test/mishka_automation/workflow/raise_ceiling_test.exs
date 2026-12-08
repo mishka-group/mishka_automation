@@ -143,6 +143,9 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
       {:ok, _kept} = save(ctx, ctx.asker, %{may_answer: false})
       assert member(ctx, ctx.raiser).raise_to == 3
 
+      {:ok, _kept} = save(ctx, ctx.asker, %{raise_to: 0})
+      assert member(ctx, ctx.raiser).raise_to == 3
+
       {:ok, _lowered} = save(ctx, ctx.asker, %{role: :editor})
       assert member(ctx, ctx.raiser).raise_to == nil
     end

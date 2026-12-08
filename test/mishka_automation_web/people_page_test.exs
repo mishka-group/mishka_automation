@@ -508,6 +508,22 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert %{role: :runner} = member(ctx, holder)
     end
 
+    test "a role's Edit draws \"May raise a workflow up to\" with no empty choice", ctx do
+      holder = person!(ctx, :publisher, true)
+      view = open(as(ctx.admin), @path <> "/" <> holder.id)
+
+      view |> element("[data-testid=person-role-edit]") |> render_click()
+
+      choices =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("select[name$='[raise_to]'] option")
+        |> Enum.map(&(&1 |> LazyHTML.attribute("value") |> List.first()))
+
+      assert choices == ["0", "2", "3", "4"]
+    end
+
     test "Activity reads the same 30 days its counts do, each entry with a readable reference",
          ctx do
       runner = person!(ctx, :runner, true)

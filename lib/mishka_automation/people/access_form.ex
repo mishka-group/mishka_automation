@@ -156,6 +156,7 @@ defmodule MishkaAutomation.People.AccessForm do
         end
 
         field :raise_to, :select do
+          default "0"
           options &__MODULE__.ceiling_options/0
           visible &__MODULE__.offers_ceiling?/1
 
@@ -298,7 +299,8 @@ defmodule MishkaAutomation.People.AccessForm do
     Writes the one role: `:add` (`:master_add`) when the person holds none in the project,
     `:change_role` (`:master_change_role`) when they do, as the person on the page. A person whose
     removal is open gets nothing. A ceiling the form did not ask (`raise_to` nil) is kept, `0`
-    takes it away.
+    takes it away. The form never offers the ceiling to someone who may not raise a level, so a
+    `0` from them is only the field's default and keeps the ceiling too.
     """
     use Ash.Resource.ManualCreate
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -307,6 +309,7 @@ defmodule MishkaAutomation.People.AccessForm do
 
     alias Ash.Changeset
     alias MishkaAutomation.{ProjectMember, Removal, Scope}
+    alias MishkaAutomation.Workflow.Trust
 
     @impl true
     def create(changeset, _opts, context) do
@@ -353,14 +356,16 @@ defmodule MishkaAutomation.People.AccessForm do
       |> case do
         {:ok, nil} ->
           params =
-            values |> Map.take([:project_id, :user_id, :role, :may_answer]) |> ceiling(values)
+            values
+            |> Map.take([:project_id, :user_id, :role, :may_answer])
+            |> ceiling(values, actor)
 
           with {:ok, member} <- Scope.create(ProjectMember, :add, params, actor, site_id) do
             {:ok, %{member_id: member.id, created?: true}}
           end
 
         {:ok, member} ->
-          params = values |> Map.take([:role, :may_answer]) |> ceiling(values)
+          params = values |> Map.take([:role, :may_answer]) |> ceiling(values, actor)
 
           with {:ok, _changed} <- Scope.update(member, :change_role, params, actor) do
             {:ok,
@@ -378,8 +383,15 @@ defmodule MishkaAutomation.People.AccessForm do
       end
     end
 
-    defp ceiling(params, %{raise_to: nil}), do: params
-    defp ceiling(params, %{raise_to: 0}), do: Map.put(params, :raise_to, nil)
-    defp ceiling(params, %{raise_to: to}), do: Map.put(params, :raise_to, to)
+    defp ceiling(params, %{raise_to: nil}, _actor), do: params
+
+    defp ceiling(params, %{raise_to: 0}, actor) do
+      case Trust.raiser?(actor) do
+        true -> Map.put(params, :raise_to, nil)
+        false -> params
+      end
+    end
+
+    defp ceiling(params, %{raise_to: to}, _actor), do: Map.put(params, :raise_to, to)
   end
 end
