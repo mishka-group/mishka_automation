@@ -163,7 +163,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **A trace's tokens and cost**: the trace shows steps, tries, waits, held time and calls; tokens and cost come with the AI steps plugin. `control/trace.ex`
 - [x] **Export the log**: a CSV of the log as its filters keep it, its link in the bell for 7 days (`MishkaAutomation.LogExport`). The design's form (which events, JSON lines and OpenTelemetry, levels, leave out prompt text) is not built: the file is the filtered log as CSV.
 - [ ] **New alert** and the alerts under the log: left out until Automation has alerts. `live/admin/dashboard/control/index.html.heex`
-- [ ] **The log's search and selects** are the page's own controls: a gervaz filter bar belongs to a gervaz table, and the log is not one because a line's key is `seq`, not `id`. Move both to gervaz once its tables take another key. `control/parts.ex` `log_filters/1`
+- [x] **The log's search and selects** are gervaz filters of `MishkaAutomation.RunEvent`'s table, drawn by gervaz's `FilterBar` in the look of `MishkaAutomationWeb.Templates.EventLog`; the page keeps its own stream (keyed by `seq`), keyset paging and pause.
 
 ## Everywhere
 

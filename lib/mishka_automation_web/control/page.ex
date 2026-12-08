@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @spans 12
   @span 10
@@ -322,6 +323,18 @@ defmodule MishkaAutomationWeb.Control.Page do
       {:ok, lines} -> lines
       {:error, _error} -> []
     end
+  end
+
+  @doc """
+  The sites a master on All sites picks the log's lines of, by name: `{name, id}`, read from the
+  core's cache of active sites (no query). The log's `site` filter
+  (`MishkaAutomation.Resources.Fragments.RunEventLog`).
+  """
+  @spec site_options() :: [{String.t(), String.t()}]
+  def site_options do
+    SiteState.get_active_sites()
+    |> Enum.map(&{&1.name, &1.id})
+    |> Enum.sort_by(&elem(&1, 0))
   end
 
   @doc "What a row of the log loads beside the line itself."

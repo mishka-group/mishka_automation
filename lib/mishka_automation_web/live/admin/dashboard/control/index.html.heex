@@ -94,11 +94,14 @@ SPDX-License-Identifier: Apache-2.0
       level={@filters[:level] || "info"}
       held={@live_held}
     />
-    <Parts.log_filters
-      q={@filters[:q] || ""}
-      by={@filters[:by] || ""}
-      site={@filters[:site] || ""}
-      sites={@sites}
+    <.live_component
+      module={MishkaGervaz.Table.Web.FilterBar}
+      id="control-log-filters"
+      resource={MishkaAutomation.RunEvent}
+      current_user={@current_user}
+      values={filter_values(@filters)}
+    />
+    <Parts.log_sources
       sources={sources(@log && @log.counts, @filters[:source] || [])}
       events_label={@view && @view.box_label}
     />

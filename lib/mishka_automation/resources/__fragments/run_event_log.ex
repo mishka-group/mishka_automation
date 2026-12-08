@@ -17,9 +17,18 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
       started again;
     * `run_number`, `workflow_id`, `workflow_name`, `project_id`, `started_by_kind` and `step_id`,
       from its run, the run's workflow and its step run, so a row names them without another read.
+
+  ## The filters
+
+  The log's search, "Done by" and (a master on All sites) site are the gervaz filters of its
+  table, drawn by `MishkaGervaz.Table.Web.FilterBar` in the look of
+  `MishkaAutomationWeb.Templates.EventLog`: the page lists the lines itself (a stream keyed by
+  `seq`, paged by keyset), so the table is never drawn. Each filter sets the read's argument of its
+  name, as the page's own read does.
   """
 
-  use Spark.Dsl.Fragment, of: Ash.Resource
+  use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Run.Log
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -64,6 +73,55 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
       validate {TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.EventLog
       pagination keyset?: true, required?: false, default_limit: 40
+    end
+  end
+
+  mishka_gervaz do
+    table do
+      identity do
+        name :control_log
+        route "/admin/dashboard/automation/control"
+        stream_name :control_log
+      end
+
+      source do
+        actions do
+          read {:master_log, :log}
+          get {:master_log, :log}
+        end
+      end
+
+      columns do
+        column :message
+      end
+
+      filters do
+        filter :q, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :q, value) end
+        end
+
+        filter :by, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "The engine"), "engine"},
+              {dgettext("mishka_gervaz", "A person"), "person"}
+            ]
+          end
+
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
+        end
+
+        filter :site, :select do
+          restricted true
+          options &MishkaAutomationWeb.Control.Page.site_options/0
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :site_id, value) end
+        end
+      end
+
+      presentation do
+        template MishkaAutomationWeb.Templates.EventLog
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
     end
   end
 

@@ -438,6 +438,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:gervaz_filter, "control-log-filters", values}, socket) do
+    q = String.slice(String.trim(values[:q] || ""), 0, 120)
+    patch(socket, %{"q" => q, "by" => values[:by], "site" => values[:site]})
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # One read for every part a burst changed: the vital signs and the map, the lines newer than the
@@ -513,16 +518,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       end
 
     patch(socket, %{"source" => Enum.join(sources, ",")})
-  end
-
-  def handle_event("filters", params, socket) do
-    q = String.slice(String.trim(params["q"] || ""), 0, 120)
-
-    patch(socket, %{
-      "q" => q,
-      "by" => params["by"],
-      "site" => params["site"]
-    })
   end
 
   def handle_event("clear_filters", _params, socket) do
@@ -909,6 +904,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         on?: source in picked
       }
     end
+  end
+
+  @doc false
+  def filter_values(filters) do
+    filters
+    |> Map.take([:q, :by, :site])
+    |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
   end
 
   @doc false

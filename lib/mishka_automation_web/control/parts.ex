@@ -968,70 +968,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   @doc """
-  The log's search, its "Done by" and (a master on All sites) site selects, the source chips
-  (`sources`, `%{value:, label:, icon:, count:, on?:}`) and the chip of the box whose events it
-  shows (`events_label`).
+  The log's source chips (`sources`, `%{value:, label:, icon:, count:, on?:}`) and the chip of the
+  box whose events it shows (`events_label`). The search and the selects above them are the gervaz
+  filters of the log (`MishkaAutomationWeb.Templates.EventLog`).
   """
-  attr(:q, :string, default: "")
-  attr(:by, :string, default: "")
-  attr(:site, :string, default: "")
-  attr(:sites, :list, default: nil)
   attr(:sources, :list, required: true)
   attr(:events_label, :string, default: nil)
 
-  # TODO: a gervaz filter bar once gervaz tables take a key other than `id` (the log's is `seq`)
-  def log_filters(assigns) do
+  def log_sources(assigns) do
     ~H"""
-    <form
-      id="control-filters"
-      phx-change="filters"
-      phx-submit="filters"
-      class="flex flex-wrap items-center gap-2 px-5 pt-3.5 max-[640px]:hidden"
-      data-testid="control-filters"
-    >
-      <div class="relative min-w-[200px] flex-[1_1_260px]">
-        <input
-          type="text"
-          name="q"
-          value={@q}
-          maxlength="120"
-          phx-debounce="300"
-          autocomplete="off"
-          placeholder={gettext("Search a message, a workflow, a run number or a trace id…")}
-          aria-label={gettext("Search the events")}
-          class={[
-            "mk-field box-border h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[11.5px] font-medium text-[#3a382f] outline-none",
-            Components.mono_font()
-          ]}
-          data-testid="control-search"
-        />
-        <span class="absolute top-[10px] left-[11px] text-[#6f6d68]">
-          <Components.glyph name="search" size={15} />
-        </span>
-      </div>
-      <select
-        name="by"
-        aria-label={gettext("Who did it")}
-        class="mk-field h-9 cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-2.5 text-xs font-semibold text-[#3a382f] outline-none"
-        data-testid="control-by"
-      >
-        <option value="" selected={@by == ""}>{gettext("Done by anyone")}</option>
-        <option value="engine" selected={@by == "engine"}>{gettext("The engine")}</option>
-        <option value="person" selected={@by == "person"}>{gettext("A person")}</option>
-      </select>
-      <select
-        :if={@sites}
-        name="site"
-        aria-label={gettext("Site of the event")}
-        class="mk-field h-9 cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-2.5 text-xs font-semibold text-[#3a382f] outline-none"
-        data-testid="control-event-site"
-      >
-        <option value="" selected={@site == ""}>
-          {gettext("All %{count} sites", count: length(@sites))}
-        </option>
-        <option :for={site <- @sites} value={site.id} selected={@site == site.id}>{site.name}</option>
-      </select>
-    </form>
     <div
       class="flex flex-wrap items-center gap-1.5 px-5 pt-2.5 max-[640px]:hidden"
       data-testid="control-sources"
