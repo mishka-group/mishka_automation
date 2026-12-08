@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Decisions.ChangesForm do
   @moduledoc """
   "Ask for changes" on the Decisions page (#30): one gervaz form over a resource with no table,
-  what should change and the earlier step of the run to send it back to.
+  what should change, the earlier step of the run to send it back to, and whether the words are
+  kept as a lesson (`"lesson"` on the answer, on by default).
 
   The page opens it with `card_id`, `steps` (the card's steps it may go back to, each
   `%{"id", "name"}`) and `back_to` (the first of them) in its `defaults`. Saving reads the card again as the person
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
         field :card_id, :hidden
 
         field :note, :textarea do
+          required true
           max_length 2000
 
           ui do
@@ -60,7 +62,21 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A workflow allows a few rounds of changes. After that it asks you to decide."
+                "A workflow allows at most %{n} rounds of changes. After that it asks you to decide.",
+                n: MishkaAutomation.Settings.Defaults.get().loops.default
+              )
+            end
+          end
+        end
+
+        field :keep_lesson, :toggle do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Keep this as a lesson") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It is proposed in Checks and learning, and a person approves it before it is used."
               )
             end
           end
@@ -77,7 +93,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
     defaults [:read]
 
     create :save do
-      accept [:card_id, :note, :back_to]
+      accept [:card_id, :note, :back_to, :keep_lesson]
       manual MishkaAutomation.Decisions.ChangesForm.Save
     end
   end
@@ -87,6 +103,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
     attribute :card_id, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
     attribute :back_to, :string, public?: true
+    attribute :keep_lesson, :boolean, public?: true, default: true
     attribute :run_id, :uuid, public?: true
   end
 
@@ -114,7 +131,8 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
     answer = %{
       "answer" => "changes",
       "back_to" => Ash.Changeset.get_attribute(changeset, :back_to),
-      "note" => Ash.Changeset.get_attribute(changeset, :note) || ""
+      "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
+      "lesson" => Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
     }
 
     with {:ok, card} <- CardForm.card(card_id, actor),

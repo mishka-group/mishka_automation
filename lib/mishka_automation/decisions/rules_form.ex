@@ -88,6 +88,8 @@ defmodule MishkaAutomation.Decisions.RulesForm do
         end
 
         field :channels, :multi_select do
+          required true
+
           options fn ->
             [
               {dgettext("mishka_gervaz", "The admin"), "admin"},
@@ -106,7 +108,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
             span 2
             label fn -> dgettext("mishka_gervaz", "Quiet hours") end
 
-            description fn ->
+            note fn ->
               dgettext(
                 "mishka_gervaz",
                 "Between 22:00 and 07:00 no reminder is sent. The end time keeps counting."

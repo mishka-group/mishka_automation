@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Decisions.RejectForm do
   @moduledoc """
   "Reject this card" on the Decisions page (#30): one gervaz form over a resource with no table,
-  why (a card per kind of reason, `MishkaAutomationWeb.Decisions.Parts.reasons/0`) and the words.
+  why (a card per kind of reason, `MishkaAutomationWeb.Decisions.Parts.reasons/0`), the words and
+  whether the refusal is kept as a lesson (`"lesson"` on the answer, on by default).
 
   The page opens it with `card_id` in its `defaults`. Saving reads the card again as the person
   (`MishkaAutomation.Decisions.CardForm.card/2`) and answers it `rejected` through the wait's
@@ -39,10 +40,12 @@ defmodule MishkaAutomation.Decisions.RejectForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Why") end
+            class "grid grid-cols-1 gap-[9px] sm:grid-cols-2"
           end
         end
 
         field :note, :textarea do
+          required true
           max_length 2000
 
           ui do
@@ -53,6 +56,19 @@ defmodule MishkaAutomation.Decisions.RejectForm do
               dgettext(
                 "mishka_gervaz",
                 "The refund is right, but the customer already got a replacement."
+              )
+            end
+          end
+        end
+
+        field :keep_lesson, :toggle do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Keep this as a lesson") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It is proposed in Checks and learning, and a person approves it before it is used."
               )
             end
           end
@@ -69,7 +85,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
     defaults [:read]
 
     create :save do
-      accept [:card_id, :reason_kind, :note]
+      accept [:card_id, :reason_kind, :note, :keep_lesson]
       manual MishkaAutomation.Decisions.RejectForm.Save
     end
   end
@@ -79,6 +95,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
     attribute :card_id, :string, public?: true
     attribute :reason_kind, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
+    attribute :keep_lesson, :boolean, public?: true, default: true
     attribute :run_id, :uuid, public?: true
   end
 
@@ -106,7 +123,8 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
     answer = %{
       "answer" => "rejected",
       "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
-      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong"
+      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
+      "lesson" => Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
     }
 
     with {:ok, card} <- CardForm.card(card_id, actor),

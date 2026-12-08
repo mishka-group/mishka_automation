@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   @moduledoc """
   Keeps how a card was answered (#30) on its wait's `:answer`: the kind of answer (`approved`,
   `rejected` or `answered`), the kind of reason of a refusal, where it was answered (`admin`
-  unless the answer says), how long the run waited, and one sentence of what the run does next.
+  unless the answer says), how long the run waited, and one sentence of what the run does next (a
+  refusal kept as a lesson, `"lesson"` on the answer, says so).
   The answer itself stays the map the step is handed.
   """
 
@@ -31,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
       reason_kind: reason(kind, answer),
       answered_where: :admin,
       waited_seconds: max(waited, 0),
-      then_text: then_text(kind)
+      then_text: then_text(kind, answer)
     })
   end
 
@@ -47,8 +48,12 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp reason(:rejected, answer), do: Map.get(@reasons, answer["reason_kind"], :other)
   defp reason(_kind, _answer), do: nil
 
-  defp then_text(:approved), do: gettext("The run went on")
-  defp then_text(:rejected), do: gettext("Stopped. The reason was kept")
-  defp then_text(:answered), do: gettext("The run went on with the answer")
-  defp then_text(:changes), do: gettext("Went back with the words")
+  defp then_text(:approved, _answer), do: gettext("The run went on")
+
+  defp then_text(:rejected, %{"lesson" => true}),
+    do: gettext("Stopped. The reason became a lesson to review")
+
+  defp then_text(:rejected, _answer), do: gettext("Stopped. The reason was kept")
+  defp then_text(:answered, _answer), do: gettext("The run went on with the answer")
+  defp then_text(:changes, _answer), do: gettext("Went back with the words")
 end
