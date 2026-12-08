@@ -133,6 +133,9 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert value(view, "running") == to_string(read.runs.running)
       assert value(view, "waiting") == "0"
 
+      assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
+               ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
+
       refute has_element?(
                view,
                "[data-testid=control-vital-today] [data-testid=control-vital-sample]"
@@ -169,6 +172,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
              )
 
       assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
+      assert has_element?(view, ~s([data-testid=control-focus-fail][title="1 workflow failing"]))
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-focus-run][aria-label="0 workflows running"])
+             )
     end
 
     @tag :capture_log

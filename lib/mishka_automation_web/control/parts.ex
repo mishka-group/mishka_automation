@@ -387,18 +387,24 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   defp focus_chips(counts, focus) do
     [
-      {"", gettext("Everything"), counts.all, "#17161a", is_nil(focus)},
-      {"wait", gettext("Needs you"), counts.wait, "#e0a23a", focus == {:state, :wait}},
-      {"fail", gettext("Failing"), counts.fail, "#c8546d", focus == {:state, :fail}},
-      {"run", gettext("Running"), counts.run, "#6d69e6", focus == {:state, :run}}
+      {"", gettext("Everything"), counts.all, "#17161a", is_nil(focus),
+       ngettext("1 box on the map", "%{count} boxes on the map", counts.all)},
+      {"wait", gettext("Needs you"), counts.wait, "#e0a23a", focus == {:state, :wait},
+       ngettext("1 workflow needs you", "%{count} workflows need you", counts.wait)},
+      {"fail", gettext("Failing"), counts.fail, "#c8546d", focus == {:state, :fail},
+       ngettext("1 workflow failing", "%{count} workflows failing", counts.fail)},
+      {"run", gettext("Running"), counts.run, "#6d69e6", focus == {:state, :run},
+       ngettext("1 workflow running", "%{count} workflows running", counts.run)}
     ]
   end
 
   attr(:chip, :any, required: true)
 
   defp focus_chip(assigns) do
-    {value, label, count, dot, on?} = assigns.chip
-    assigns = assign(assigns, value: value, label: label, count: count, dot: dot, on?: on?)
+    {value, label, count, dot, on?, unit} = assigns.chip
+
+    assigns =
+      assign(assigns, value: value, label: label, count: count, dot: dot, on?: on?, unit: unit)
 
     ~H"""
     <button
@@ -406,6 +412,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
       phx-click="focus"
       phx-value-focus={@value}
       aria-pressed={to_string(@on?)}
+      title={@unit}
+      aria-label={@unit}
       data-testid={"control-focus-#{if @value == "", do: "all", else: @value}"}
       class={[
         "inline-flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-[34px] max-[640px]:flex-none max-[640px]:rounded-[20px] max-[640px]:px-3 max-[640px]:text-xs",

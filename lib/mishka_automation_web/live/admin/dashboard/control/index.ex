@@ -643,7 +643,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "running",
         label: gettext("Running now"),
         value: OverviewParts.number(runs.running),
-        note: running_note(pulse, assigns),
+        note: running_note(runs.running, pulse, assigns),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
         spark: pulse.flight,
@@ -732,11 +732,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     ]
   end
 
-  defp running_note(%{at_once: at_once, busy: busy}, %{all_sites: false})
+  defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: false})
        when is_integer(at_once),
-       do: gettext("%{busy} of %{at_once} places in use", busy: busy, at_once: at_once)
+       do:
+         ngettext(
+           "1 run, %{busy} of %{at_once} places in use",
+           "%{count} runs, %{busy} of %{at_once} places in use",
+           running,
+           busy: busy,
+           at_once: at_once
+         )
 
-  defp running_note(%{held: held}, _assigns),
+  defp running_note(_running, %{held: held}, _assigns),
     do: ngettext("1 waits for a free place", "%{count} wait for a free place", held)
 
   defp waiting_note(%{waiting: 0}), do: gettext("All answered")
