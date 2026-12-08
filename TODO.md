@@ -71,6 +71,25 @@ grep -rn "# TODO" lib
 - [ ] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
 
+## Settings
+
+- [ ] **Model providers and their models** (Models and providers part, the Provider page, Add a provider): four sample providers with their models, addresses and keys. Real once the AI plugin offers its providers on an `automation:models` event. `settings/sample.ex` `providers/0`
+- [ ] **Which model does which job** (model, effort, fallback, calls today): sample jobs, saved per site as a stand-in. Real once the AI plugin reads a step's job from them. `settings/sample.ex` `jobs/0`, `settings/stand_ins.ex` `jobs/1`, `save_jobs/3`
+- [ ] **Model facts** (conformance test, prompt cache hits, refusals this week) and the Provider page's spend, calls and cache tiles: sample numbers. Real once the AI plugin keeps usage rows. `settings/sample.ex` `model_facts/0`
+- [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0`
+- [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0`
+- [ ] **Plugins** (the part, the Plugin page, versions, what each adds, on and off per site): a sample list, switched per site as a stand-in. Real once Automation is split into installer plugins and they are listed from `MishkaInstaller.Event.Event`. `settings/sample.ex` `plugins/0`, `settings/stand_ins.ex` `set_plugin/4`
+- [ ] **A plugin's workflows** (Used by tab): the site's newest five workflows. Real once each plugin counts the workflows that use what it adds. `live/admin/dashboard/settings/plugin.ex` `workflows/1`
+- [ ] **The step pipeline**: the engine's own acts are real; the plugins' hooks are samples, and the order and switches are saved per site as a stand-in the engine does not read yet. Real once the plugins register on the step events. `settings/sample.ex` `hooks/0`, `settings/stand_ins.ex` `pipeline/1`, `save_pipeline/3`
+- [ ] **Who may use it**: the people are real; what each role may do and which CMS roles hold Automation's two permissions are stand-ins the policies do not read yet. `settings/stand_ins.ex` `save_role/4`, `save_permission/4`
+- [ ] **Owners, access keys and bots** (Who may use it counts): one owner, sample key and bot counts. Real once core says who owns a site and Automation issues keys and keeps bots. `settings/roles.ex`
+- [ ] **A connection's use** (Used by column, calls, refusals, the 24-hour bars, the latest calls, the workflows that use it): sample numbers by its name. Real once a step records the connection it used in the journal. `settings/sample.ex` `connection_use/1`, `templates/connection_rows.ex`
+- [ ] **Test it** (Connection and Provider pages): says what a test would do. Real once a connection kind and the AI plugin can test themselves. `live/admin/dashboard/settings/connection.ex`, `live/admin/dashboard/settings/provider.ex`
+- [ ] **Remind me** (a connection that ends soon): a toast only. Real once Automation sends the owner notes about connections. `live/admin/dashboard/settings/connection.ex`
+- [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex`
+- [ ] **A provider's limits and a plugin's own settings**: saved per site as stand-ins nothing reads yet. Real once the AI plugin and each plugin read them. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4`
+- [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, runs at once, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin, the job queue and the MCP hub read them. `settings/site_limits.ex`
+
 ## Everywhere
 
 - [ ] **Person names** are read from the email address. Real once core's accounts carry a name. `people.ex` `display`
