@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @moduledoc """
-  Trust and budgets (#37) at `/admin/dashboard/automation/trust?request=&view=&kind=&q=`: the
+  Trust and budgets (#37) at `/admin/dashboard/automation/trust?request=&view=&kind=&alone=&period=&q=`: the
   ladder of levels, what runs alone and what waits, the requests to go up with the gate of the
   chosen one, the budgets, the ledger and the rules blocked at run time.
 
@@ -26,7 +26,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       "Set the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off the record" go through
       the card's `:put_evidence`.
 
-  The request chosen, the budgets' view, the ledger's kind and its words are in the address. The
+  The request chosen, the budgets' view, the ledger's kind, whether it keeps only what nobody made
+  (`alone=true`, a level dropped by itself), its period (`today`, `month`: what the ladder's pills
+  and the Overview count) and its words are in the address. The
   ledger is a stream read a page at a time (`ledger_more`), off the page's first paint
   (`start_async/3`). What nothing records yet (bots, budgets and spend, the kinds of step, the
   risk classes, the blocked rules) comes from `MishkaAutomationWeb.Trust.Sample`.
@@ -56,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   alias MishkaAutomation.Decisions.CardForm
   alias MishkaAutomation.{Scope, Topics}
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -70,6 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @undo_ms 10_000
   @views ~w(month today model)
   @kinds ~w(raised dropped refused)
+  @periods ~w(today month)
   @scopes ~w(all workflow team project person)
   @answered_event [:mishka_cms, :automation_card, :answered]
   @undone_event [:mishka_cms, :automation_card, :undone]
@@ -83,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(page_title: gettext("Trust and budgets"), context: %{actor: user})
       |> assign(site: Page.site_label(user))
       |> assign(params: %{}, view: "month", scope: "all", kind: nil, q: nil, chosen_id: nil)
+      |> assign(alone: false, period: nil)
       |> assign(ladder: Map.new(1..4, &{&1, 0}), counts: %{}, requests: [], chosen: nil)
       |> assign(shown: 0, more?: false, ledger_loading?: true, ledger_key: nil)
       |> assign(drawer: nil, form: nil, form_round: 0, answered: nil)
@@ -99,9 +104,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(params: Map.take(params, ~w(request view kind q)))
+      |> assign(params: Map.take(params, ~w(request view kind alone period q)))
       |> assign(view: pick(params["view"], @views, "month"))
       |> assign(kind: pick(params["kind"], @kinds, nil))
+      |> assign(alone: params["alone"] == "true", period: pick(params["period"], @periods, nil))
       |> assign(q: words(params["q"]), chosen_id: params["request"])
       |> read_top()
       |> read_ledger()
@@ -120,11 +126,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   defp words(_text), do: nil
 
-  defp page_path(socket, changes) do
+  defp page_path(socket, changes), do: params_path(socket.assigns.params, changes)
+
+  defp params_path(params, changes) do
     query =
-      socket.assigns.params
+      params
       |> Map.merge(changes)
-      |> Enum.reject(fn {_key, value} -> value in [nil, "", "all", "month"] end)
+      |> Enum.reject(fn {key, value} ->
+        value in [nil, "", "all"] or {key, value} == {"view", "month"}
+      end)
       |> Enum.sort()
 
     Routes.trust_path(query)
@@ -147,22 +157,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     )
   end
 
-  defp ledger_args(%{kind: kind, q: q}) do
-    %{kind: kind && String.to_existing_atom(kind), q: q}
+  defp ledger_args(%{kind: kind, q: q, alone: alone, period: period, current_user: user}) do
+    %{kind: kind && String.to_existing_atom(kind), q: q, alone: alone, since: since(period, user)}
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
   end
 
-  # The ledger is read again only when its kind or words changed: a new choice of request or of
-  # the budgets' view keeps it as it is.
-  defp read_ledger(%{assigns: %{kind: kind, q: q, ledger_key: {kind, q}}} = socket), do: socket
+  # Where a period starts: today in the site's time zone, as the Overview counts it, and this
+  # month as the ladder's pills count it.
+  defp since("today", user),
+    do: RunList.since("today", DateTime.utc_now(), RunList.zone(user.site_id))
 
+  defp since("month", _user), do: Page.month_start()
+  defp since(_always, _user), do: nil
+
+  defp ledger_key(assigns), do: Map.take(assigns, [:kind, :q, :alone, :period])
+
+  # The ledger is read again only when what keeps it changed: a new choice of request or of the
+  # budgets' view keeps it as it is.
   defp read_ledger(socket) do
-    %{current_user: user, kind: kind, q: q} = socket.assigns
+    case ledger_key(socket.assigns) == socket.assigns.ledger_key do
+      true -> socket
+      false -> read_new_ledger(socket)
+    end
+  end
+
+  defp read_new_ledger(socket) do
+    user = socket.assigns.current_user
     args = ledger_args(socket.assigns)
 
     socket
-    |> assign(ledger_key: {kind, q}, ledger_loading?: true)
+    |> assign(ledger_key: ledger_key(socket.assigns), ledger_loading?: true)
     |> start_async(:ledger, fn -> Page.ledger(user, args, 0) end)
   end
 
@@ -226,9 +251,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_event("scope", %{"scope" => scope}, socket),
     do: {:noreply, assign(socket, :scope, pick(scope, @scopes, "all"))}
 
-  def handle_event("ledger_kind", %{"kind" => kind}, socket),
-    do:
-      {:noreply, push_patch(socket, to: page_path(socket, %{"kind" => pick(kind, @kinds, nil)}))}
+  def handle_event("ledger_kind", %{"kind" => kind}, socket) do
+    changes = %{"kind" => pick(kind, @kinds, nil), "alone" => nil, "period" => nil}
+    {:noreply, push_patch(socket, to: page_path(socket, changes))}
+  end
 
   def handle_event("ledger_more", _params, socket) do
     %{current_user: user, shown: shown} = socket.assigns
@@ -604,6 +630,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             entries={@streams.ledger}
             counts={@counts}
             kind={@kind}
+            alone={@alone}
+            period={@period}
+            every={params_path(@params, %{"alone" => nil, "period" => nil}) <> "#ledger"}
             q={@q}
             shown={@shown}
             more?={@more?}

@@ -59,19 +59,23 @@ defmodule MishkaAutomation.LevelChange do
     end
 
     read :ledger do
-      description "One site's ledger, the newest first, kept by kind and found by words."
+      description "One site's ledger, the newest first, kept by kind, by who (nobody, with alone) and since a time, and found by words."
       argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
       argument :q, :string, constraints: [max_length: 120]
+      argument :alone, :boolean, default: false
+      argument :since, :utc_datetime_usec
       filter expr(kind != :created)
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
       pagination keyset?: true, offset?: true, required?: false, default_limit: 8
     end
 
     read :master_ledger do
-      description "Every site's ledger, the newest first, kept by kind and found by words: a master on All sites."
+      description "Every site's ledger, the newest first, kept by kind, by who (nobody, with alone) and since a time, and found by words: a master on All sites."
       multitenancy :bypass
       argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
       argument :q, :string, constraints: [max_length: 120]
+      argument :alone, :boolean, default: false
+      argument :since, :utc_datetime_usec
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       filter expr(kind != :created)
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch

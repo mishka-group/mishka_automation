@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.LevelChange
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Page.Lanes
@@ -367,6 +368,54 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       assert Page.read(ctx.admin).waiting.oldest_until == nil
       assert note(open(ctx.admin), "overview-band-waiting") == "No end time"
+    end
+  end
+
+  describe "the trust note's drops" do
+    defp ledger!(ctx, workflow, changes) do
+      Ash.Seed.seed!(
+        LevelChange,
+        Map.merge(
+          %{site_id: ctx.site.id, workflow_id: workflow.id, kind: :dropped, from: 2, level: 1},
+          changes
+        )
+      )
+    end
+
+    defp entries(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=trust-ledger-entry]")
+      |> Enum.count()
+    end
+
+    test "the number opens the ledger kept to exactly what it counts", ctx do
+      workflow = workflow!(ctx, "Restock shelves")
+      ledger!(ctx, workflow, %{reason: "Its raise ended"})
+      ledger!(ctx, workflow, %{by_id: ctx.admin.id, reason: "Quiet week"})
+      ledger!(ctx, workflow, %{inserted_at: DateTime.add(DateTime.utc_now(), -40, :day)})
+
+      view = open(ctx.admin)
+      assert view |> element("[data-testid=overview-ladder-dropped]") |> render() =~ "1 dropped"
+
+      trust = open(ctx.admin, href(view, "overview-ladder-dropped"))
+      assert entries(trust) == 1
+      assert has_element?(trust, "[data-testid=trust-ledger-kept]", "Dropped by itself today")
+
+      assert has_element?(
+               trust,
+               "[data-testid=trust-ledger-foot]",
+               "Showing 1 entry that matches"
+             )
+
+      assert has_element?(trust, "[data-testid=trust-dropped]", "1 dropped by itself this month")
+
+      month = open(ctx.admin, href(trust, "trust-dropped"))
+      assert entries(month) == 1
+
+      every = open(ctx.admin, href(trust, "trust-ledger-every"))
+      assert entries(every) == 3
     end
   end
 

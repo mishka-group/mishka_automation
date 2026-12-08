@@ -112,7 +112,8 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   @doc """
   The ladder: how many workflows (and, from the sample, bots) stand on each level, and the three
-  pills: raised this month, dropped by themselves, asking to go up.
+  pills: raised this month, dropped by themselves this month, asking to go up. A pill of the month
+  opens the ledger kept to what it counts.
   """
   attr(:ladder, :map, required: true)
   attr(:counts, :map, required: true)
@@ -151,7 +152,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         </div>
         <div class="flex flex-wrap gap-2">
           <.link
-            patch={Routes.trust_path(kind: "raised") <> "#ledger"}
+            patch={Routes.trust_path(kind: "raised", period: "month") <> "#ledger"}
             class={[pill(), "bg-[#edf7f1] text-[#177a53]"]}
             data-testid="trust-raised"
           >
@@ -162,13 +163,13 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             )}
           </.link>
           <.link
-            patch={Routes.trust_path(kind: "dropped") <> "#ledger"}
+            patch={Routes.trust_path(alone: "true", kind: "dropped", period: "month") <> "#ledger"}
             class={[pill(), "bg-[#fbeef1] text-[#a23a52]"]}
             data-testid="trust-dropped"
           >
             {ngettext(
-              "1 dropped by itself",
-              "%{count} dropped by themselves",
+              "1 dropped by itself this month",
+              "%{count} dropped by themselves this month",
               @counts[:dropped_alone] || 0
             )}
           </.link>
@@ -980,11 +981,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   @doc """
   The ledger: kept by kind (with each kind's count), found by words (`MishkaAutomation.Trust.LedgerSearch`),
-  its entries a stream, newest first, a page at a time.
+  its entries a stream, newest first, a page at a time. Kept also to what nobody made (`alone`) or
+  to a period (`period`, `"today"` or `"month"`), it says so with a link back to `every` entry.
   """
   attr(:entries, :any, required: true)
   attr(:counts, :map, required: true)
   attr(:kind, :string, default: nil)
+  attr(:alone, :boolean, default: false)
+  attr(:period, :string, default: nil)
+  attr(:every, :string, default: nil)
   attr(:q, :string, default: nil)
   attr(:shown, :integer, required: true)
   attr(:more?, :boolean, default: false)
@@ -993,6 +998,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   attr(:all_sites, :boolean, default: false)
 
   def ledger(assigns) do
+    kept? = assigns.alone or Enum.any?([assigns.kind, assigns.q, assigns.period])
+    assigns = assign(assigns, :kept?, kept?)
+
     ~H"""
     <section id="ledger" class={[card(), "scroll-mt-20 p-5"]} data-testid="trust-ledger">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
@@ -1046,6 +1054,23 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             <Components.glyph name="search" size={14} />
           </span>
         </div>
+      </div>
+      <div
+        :if={@alone or @period}
+        class="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] font-semibold text-[#3a382f]"
+        data-testid="trust-ledger-kept"
+      >
+        <span class="rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px]">
+          {kept_to(@alone, @period)}
+        </span>
+        <.link
+          :if={@every}
+          patch={@every}
+          class="font-bold text-[#4f4bcc] no-underline"
+          data-testid="trust-ledger-every"
+        >
+          {gettext("Show every entry")}
+        </.link>
       </div>
       <div class="mt-3.5 flex flex-col" id="trust-ledger-entries" phx-update="stream">
         <button
@@ -1108,29 +1133,29 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[#5c5a54]">
           <Components.glyph name="search" size={17} />
         </span>
-        <div :if={@kind || @q} class="text-[13px] font-bold text-[#17161a]">
+        <div :if={@kept?} class="text-[13px] font-bold text-[#17161a]">
           {gettext("Nothing in the ledger matches")}
         </div>
-        <div :if={@kind || @q} class={muted()}>
+        <div :if={@kept?} class={muted()}>
           {gettext("Try another word, or show every entry.")}
         </div>
         <.link
-          :if={@kind || @q}
+          :if={@kept?}
           patch={Routes.trust_path() <> "#ledger"}
           class={[b2(), "mt-1.5"]}
         >
           {gettext("Show everything")}
         </.link>
-        <div :if={!(@kind || @q)} class="text-[13px] font-bold text-[#17161a]">
+        <div :if={!@kept?} class="text-[13px] font-bold text-[#17161a]">
           {gettext("Nothing in the ledger yet")}
         </div>
-        <div :if={!(@kind || @q)} class={muted()}>
+        <div :if={!@kept?} class={muted()}>
           {gettext("Every raise, drop and refusal is written here, with who and why.")}
         </div>
       </div>
       <div :if={@shown > 0} class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="trust-ledger-foot">
-          {foot(@shown, @counts, @kind, @q)}
+          {foot(@shown, @counts, @kind, @q || @alone || @period)}
         </span>
         <button
           :if={@more?}
@@ -1146,14 +1171,21 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     """
   end
 
+  defp kept_to(true, "today"), do: gettext("Dropped by itself today")
+  defp kept_to(true, "month"), do: gettext("Dropped by itself this month")
+  defp kept_to(true, _always), do: gettext("Dropped by itself")
+  defp kept_to(false, "today"), do: gettext("Today")
+  defp kept_to(false, _month), do: gettext("This month")
+
   defp entry_class(:ok), do: "bg-[#edf7f1] text-[#177a53]"
   defp entry_class(:danger), do: "bg-[#fbeef1] text-[#a23a52]"
   defp entry_class(_mute), do: "bg-[#f2f1ec] text-[#5c5a54]"
 
-  defp foot(shown, _counts, _kind, q) when is_binary(q) and q != "",
+  # Words, or a ledger kept to what nobody made or to a period, count only what matches.
+  defp foot(shown, _counts, _kind, kept) when kept not in [nil, false, ""],
     do: ngettext("Showing 1 entry that matches.", "Showing %{count} entries that match.", shown)
 
-  defp foot(shown, counts, kind, _q) do
+  defp foot(shown, counts, kind, _kept) do
     total = counts[(kind && String.to_existing_atom(kind)) || :all] || shown
 
     gettext("Showing %{shown} of %{total} entries since the site began.",
