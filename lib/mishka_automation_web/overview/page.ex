@@ -23,7 +23,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
       read for today, and one for the last 7 days while the pulse shows them.
     * the pulse (`pulse/3`): one aggregate read of the runs, three counts per bar.
     * the cards waiting (`waiting/1`): the first three of the deck of Decisions
-      (`MishkaAutomation.Wait`'s `:deck_waiting`) with their count, two queries.
+      (`MishkaAutomation.Wait`'s `:deck_waiting`), and one aggregate read of the whole deck for
+      their count and the soonest end (`MishkaAutomation.Run.List.cards/3`), two queries.
     * the lanes (`lanes/1`): the first six rows of the Workflows list in its own order, one read
       and one for each relationship a lane shows (`lane_loads/1`), seven queries.
     * the trust note (`trust/1`): one count of the requests to go up and one aggregate read of the
@@ -260,23 +261,30 @@ defmodule MishkaAutomationWeb.Overview.Page do
   ## The cards waiting
 
   @doc """
-  The first three cards of the reader's deck on Decisions, the oldest first, and how many wait in
-  all: `%{count:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
+  The first three cards of the reader's deck on Decisions, the oldest first, how many wait in all
+  and the soonest end of the ones that have one, of every card waiting and not only the three
+  shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
+  `%{count:, oldest_until:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
   """
-  @spec waiting(map(), DateTime.t()) :: %{count: non_neg_integer(), cards: [map()]}
+  @spec waiting(map(), DateTime.t()) :: %{
+          count: non_neg_integer(),
+          oldest_until: DateTime.t() | nil,
+          cards: [map()]
+        }
   def waiting(user, now \\ DateTime.utc_now()) do
     opts = reader(user)
+    %{waiting: count, oldest_until: oldest_until} = RunList.cards(user, nil, :deck_waiting)
 
-    Wait
-    |> Ash.Query.for_read(:deck_waiting, %{}, opts)
-    |> Ash.read(opts ++ [page: [limit: @waiting, count: true]])
-    |> case do
-      {:ok, %{results: cards, count: count}} ->
-        %{count: count || 0, cards: Enum.map(cards, &card(&1, now))}
+    cards =
+      Wait
+      |> Ash.Query.for_read(:deck_waiting, %{}, opts)
+      |> Ash.read(opts ++ [page: [limit: @waiting]])
+      |> case do
+        {:ok, %{results: cards}} -> Enum.map(cards, &card(&1, now))
+        {:error, _error} -> []
+      end
 
-      {:error, _error} ->
-        %{count: 0, cards: []}
-    end
+    %{count: count, oldest_until: oldest_until, cards: cards}
   end
 
   defp card(card, now) do

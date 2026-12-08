@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   alias MishkaAutomation.Topics
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -352,8 +353,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 
-  defp waiting_note(%{cards: [%{left: left} | _rest]}) when is_binary(left),
-    do: gettext("Oldest: %{time} left", time: left)
+  defp waiting_note(%{oldest_until: %DateTime{} = until}),
+    do: gettext("Oldest: %{time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_waiting), do: gettext("No end time")
 

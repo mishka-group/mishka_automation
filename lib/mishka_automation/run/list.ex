@@ -367,10 +367,22 @@ defmodule MishkaAutomation.Run.List do
     Map.put(runs, :well_share, if(runs.total > 0, do: runs.well / runs.total))
   end
 
-  defp cards(user, workflow_id) do
+  @doc """
+  The open decision cards `user` reads (every site's for a master on All sites), of one workflow
+  when `workflow_id` is given: `:waiting` (how many) and `:oldest_until` (the soonest end of the
+  ones that have one, nil when none has). `read` is the read of `MishkaAutomation.Wait` that keeps
+  them: `:cards` (every card of the site, the Runs page's tile) or `:deck_waiting` (only those the
+  reader may answer, the Overview's). One aggregate read.
+  """
+  @spec cards(map(), String.t() | nil, atom()) :: %{
+          waiting: non_neg_integer(),
+          oldest_until: DateTime.t() | nil
+        }
+  def cards(user, workflow_id \\ nil, read \\ :cards) do
     query =
       Wait
-      |> Ash.Query.for_read(:cards, %{}, reader(user))
+      |> Ash.Query.for_read(read, %{}, reader(user))
+      |> Ash.Query.unset([:sort])
       |> Ash.Query.filter(kind == :decision and state == :open)
       |> then(
         &if(workflow_id, do: Ash.Query.filter(&1, run.workflow_id == ^workflow_id), else: &1)

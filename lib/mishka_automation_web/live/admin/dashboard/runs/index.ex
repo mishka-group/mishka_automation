@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   alias MishkaAutomation.{Run, RunExport, Topics}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, PageFilters}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.UIAdapter
@@ -293,17 +294,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
 
   defp waiting_note(%{waiting: waiting, oldest_until: %DateTime{} = until}) when waiting > 0,
-    do: gettext("the oldest has %{time} left", time: left(until))
+    do: gettext("the oldest has %{time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_tiles), do: gettext("nothing waits")
-
-  defp left(until) do
-    case max(DateTime.diff(until, DateTime.utc_now()), 0) do
-      seconds when seconds < 3600 -> gettext("%{count} min", count: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("%{count} h", count: div(seconds, 3600))
-      seconds -> gettext("%{count} days", count: div(seconds, 86_400))
-    end
-  end
 
   defp share(nil), do: gettext("none yet")
 

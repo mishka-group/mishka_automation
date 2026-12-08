@@ -15,6 +15,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Page.Lanes
@@ -314,6 +316,58 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
     assert value(view, "overview-band-waiting") == "1"
     assert has_element?(view, "[data-testid=overview-waiting-card]", "Publish a post")
+  end
+
+  describe "the waiting note" do
+    defp waits(ctx) do
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp note(view, testid) do
+      view
+      |> element("[data-testid=#{testid}] [data-role=note]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    test "says the soonest end of every card waiting, the one the Runs tile says", ctx do
+      for name <- ~w(One Two Three Four), do: asking!(ctx, "Publish #{name}")
+      now = DateTime.utc_now()
+      soonest = DateTime.add(now, 54 * 60 - 30)
+
+      [first, second, third, last] = waits(ctx)
+      Ash.Seed.update!(first, %{until: nil})
+      Ash.Seed.update!(second, %{until: DateTime.add(now, 2, :hour)})
+      Ash.Seed.update!(third, %{until: DateTime.add(now, 3, :hour)})
+      Ash.Seed.update!(last, %{until: soonest})
+
+      read = Page.read(ctx.admin)
+      tiles = RunList.tiles(ctx.admin, range: "today")
+
+      assert length(read.waiting.cards) == 3
+      refute Enum.any?(read.waiting.cards, &(&1.id == last.id))
+      assert read.waiting.count == tiles.waiting
+      assert DateTime.compare(read.waiting.oldest_until, soonest) == :eq
+      assert read.waiting.oldest_until == tiles.oldest_until
+
+      assert note(open(ctx.admin), "overview-band-waiting") == "Oldest: 54 min left"
+
+      runs = open(ctx.admin, "/admin/dashboard/automation/runs")
+      assert has_element?(runs, "[data-testid=runs-tile-waiting]", "54 min left")
+    end
+
+    test "says no end time only when no card waiting has one", ctx do
+      asking!(ctx, "Publish a post")
+      for wait <- waits(ctx), do: Ash.Seed.update!(wait, %{until: nil})
+
+      assert Page.read(ctx.admin).waiting.oldest_until == nil
+      assert note(open(ctx.admin), "overview-band-waiting") == "No end time"
+    end
   end
 
   test "Templates and New workflow open their pages", ctx do
