@@ -4,47 +4,114 @@ SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishk
 SPDX-License-Identifier: Apache-2.0
 --%>
 
-<div class="flex flex-col gap-4" data-testid="automation-home">
+<div
+  class={["flex flex-col gap-4 max-[640px]:gap-3", Components.design_text()]}
+  data-testid="automation-home"
+>
   <Components.design_styles nonce={@csp_nonce} />
 
   <Components.page_head
     title={gettext("Everything that is working for you")}
     crumbs={[%{label: gettext("Automation")}]}
   >
-    <:sub>{gettext("You decide what may run on its own.")}</:sub>
+    <:sub>
+      <span data-testid="overview-head-sub">
+        {if @view,
+          do: @view.head,
+          else: gettext("You decide what may run on its own.")}
+      </span>
+    </:sub>
     <:actions>
+      <%!-- TODO: open the Control room once it has its page; the Runs list shows what runs now until then --%>
+      <Components.action_button
+        navigate={Routes.runs_path(state: "running")}
+        icon="route"
+        icon_size={15}
+        class="h-10 text-[13px]"
+        data-testid="home-control-room"
+      >
+        {gettext("Control room")}
+      </Components.action_button>
       <Components.action_button
         navigate={Routes.templates_path()}
         icon="grid"
-        class="h-10"
+        icon_size={15}
+        class="h-10 text-[13px]"
         data-testid="home-templates"
       >
         {gettext("Templates")}
       </Components.action_button>
+      <Components.action_button
+        variant={:primary}
+        navigate={Routes.workflows_path(new: "1")}
+        icon="plus"
+        icon_stroke="2.2"
+        data-testid="home-new-workflow"
+      >
+        {gettext("New workflow")}
+      </Components.action_button>
     </:actions>
   </Components.page_head>
 
-  <Panel.panel :let={totals} async={@totals} key={:totals} rows={1}>
-    <Components.card :if={totals.workflows == 0} testid="automation-home-empty">
-      <Components.list_state
-        status={:empty}
-        title={gettext("No workflow yet")}
-        text={
-          gettext(
-            "When the first workflow is made, its runs and the decisions it waits for show here."
-          )
-        }
+  <%= if @view do %>
+    <Parts.band tiles={@view.band} />
+
+    <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1 max-[640px]:gap-3">
+      <Parts.floor_card
+        floor={@floor}
+        floors={@view.floors}
+        lit={@lit}
+        counts={@view.counts}
+        total={@view.total}
+        groups={@view.groups}
+        failing={@view.failing}
       />
-    </Components.card>
-    <Components.card
-      :if={totals.workflows > 0}
-      icon="flow"
-      title={ngettext("1 workflow", "%{count} workflows", totals.workflows)}
-      sub={ngettext("1 draft", "%{count} drafts", totals.drafts)}
-      more={gettext("Open Workflows")}
-      more_navigate={Routes.workflows_path()}
-      body_class="pb-[18px]"
-      testid="automation-home-workflows"
+      <div class="flex flex-col gap-4 max-[640px]:gap-3">
+        <Parts.pulse
+          pulse={@pulse}
+          bars={@data.pulse}
+          runs={@view.pulse_runs}
+          held={@live_held}
+          loading?={@pulse_loading?}
+          failed?={@pulse_failed?}
+        />
+        <Parts.waiting waiting={@data.waiting} />
+      </div>
+    </div>
+
+    <Parts.lanes
+      lanes={@data.lanes}
+      total={@view.total}
+      user={@current_user}
+      all_sites={@all_sites}
     />
-  </Panel.panel>
+
+    <div class="grid grid-cols-3 items-start gap-4 max-[1100px]:grid-cols-1">
+      <Parts.ladder levels={@view.levels} trust={@data.trust} />
+      <Parts.fuel month={Sample.month()} name={month_name()} />
+      <Parts.bots bots={Sample.teams()} />
+    </div>
+  <% else %>
+    <div
+      class="h-[124px] rounded-[18px] bg-[#17161a] max-[640px]:h-[150px]"
+      data-testid="overview-loading"
+    >
+    </div>
+    <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1">
+      <Parts.floor_card
+        floor={@floor}
+        floors={[]}
+        lit={@lit}
+        counts={%{}}
+        total={0}
+        groups={[]}
+        loading?={true}
+      />
+      <div class="flex flex-col gap-4">
+        <Parts.pulse pulse={@pulse} bars={[]} held={@live_held} loading?={true} />
+        <div class="mk-skel h-[200px] rounded-2xl"></div>
+      </div>
+    </div>
+    <div class="mk-skel h-[300px] rounded-2xl"></div>
+  <% end %>
 </div>

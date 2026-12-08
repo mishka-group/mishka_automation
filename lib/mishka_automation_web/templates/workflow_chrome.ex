@@ -368,8 +368,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     """
   end
 
-  @doc "The last 20 results, oldest first."
+  @doc "The last 20 results, oldest first, each square `bar` wide (the Overview draws them at 6px)."
   attr(:history, :list, required: true)
+  attr(:bar, :string, default: "w-[5px]")
 
   def history(assigns) do
     ~H"""
@@ -378,7 +379,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         :for={result <- @history}
         data-result={result}
         class={[
-          "h-[18px] w-[5px] rounded-[2px]",
+          "h-[18px] rounded-[2px]",
+          @bar,
           result == :ok && "bg-[#1f9d6b]",
           result == :asked && "bg-[#e0a23a]",
           result == :fail && "bg-[#c8546d]",
@@ -390,8 +392,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     """
   end
 
-  @doc "Four small bars and `L<n>`: the level of a workflow."
+  @doc "Four small bars, each `bar` wide, and `L<n>`: the level of a workflow."
   attr(:level, :integer, required: true)
+  attr(:bar, :string, default: "w-2")
 
   def level(assigns) do
     ~H"""
@@ -400,7 +403,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         <span
           :for={bar <- 1..4}
           class={[
-            "h-[14px] w-2 rounded-[2px]",
+            "h-[14px] rounded-[2px]",
+            @bar,
             (bar <= @level and @level == 4) && "bg-[#17161a]",
             (bar <= @level and @level < 4) && "bg-[#5b57d6]",
             bar > @level && "bg-[#e4e2dc]"

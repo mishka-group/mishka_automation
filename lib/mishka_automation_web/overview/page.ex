@@ -1,0 +1,411 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Overview.Page do
+  @moduledoc """
+  What the Overview (#27, board 2) reads, and its words: the band of numbers, the floor of
+  workflows, the pulse of runs, the cards waiting for the reader, the lanes that need them first
+  and the trust ladder. Every read is the person's own, through the reads the pages it links to
+  use, so each number is the one its page shows: a site admin reads their site, a master the site
+  picked, or every site on All sites.
+
+  ## Queries
+
+  `read/2` reads the page in about fifteen queries, whatever the number of workflows and runs:
+
+    * the floor (`squares/1`): one read of every workflow that is not archived, its name, level,
+      project, site and shown state only, and one of their projects' names. Its states count the
+      chips as the Workflows list counts them (`MishkaAutomation.Workflow.Page.Lanes.state_counts/1`)
+      and its levels the ladder as Trust and budgets does
+      (`MishkaAutomationWeb.Trust.Page.ladder/1`), so neither is read again.
+    * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate
+      read for today, and one for the last 7 days while the pulse shows them.
+    * the pulse (`pulse/3`): one aggregate read of the runs, three counts per bar.
+    * the cards waiting (`waiting/1`): the first three of the deck of Decisions
+      (`MishkaAutomation.Wait`'s `:deck_waiting`) with their count, two queries.
+    * the lanes (`lanes/1`): the first six rows of the Workflows list in its own order, one read
+      and one for each relationship a lane shows (`lane_loads/1`), seven queries.
+    * the trust note (`trust/1`): one count of the requests to go up and one aggregate read of the
+      ledger (`MishkaAutomationWeb.Trust.Page.ledger_counts/2`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Run, Scope, Wait, Workflow}
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Trust.Page, as: TrustPage
+  alias MishkaCmsCore.Runtime.States.SiteState
+
+  @floors ~w(project level site)
+  @pulses ~w(24h 7d)
+  @lanes 6
+  @waiting 3
+
+  @doc "The groupings of the floor: by project, by level, and by site for a master on All sites."
+  @spec floors() :: [String.t()]
+  def floors, do: @floors
+
+  @doc "The spans of the pulse: the last 24 hours, the last 7 days."
+  @spec pulses() :: [String.t()]
+  def pulses, do: @pulses
+
+  @doc """
+  Everything the page shows for `user`, the pulse over `pulse` (`"24h"` or `"7d"`): `%{floor:,
+  runs:, week:, pulse:, waiting:, lanes:, trust:}`. See the moduledoc for its queries.
+  """
+  @spec read(map(), String.t()) :: map()
+  def read(user, pulse \\ "24h") do
+    now = DateTime.utc_now()
+
+    %{
+      floor: squares(user),
+      runs: RunList.run_counts(user, "today"),
+      week: if(pulse == "7d", do: RunList.run_counts(user, "week")),
+      pulse: pulse(user, pulse, now),
+      waiting: waiting(user, now),
+      lanes: lanes(user),
+      trust: trust(user, now)
+    }
+  end
+
+  ## The floor
+
+  @doc """
+  Every workflow `user` reads that is not archived, in the Workflows list's order (failing,
+  waiting, running, then the newest), each as `%{id:, name:, level:, state:, project_id:,
+  project:, site_id:}`. Two queries.
+  """
+  @spec squares(map()) :: [map()]
+  def squares(user) do
+    opts = reader(user)
+
+    Workflow
+    |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.select([:id, :name, :level, :project_id, :site_id, :state])
+    |> Ash.Query.load([:shown_state, project: [:name]])
+    |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
+    |> Ash.read(opts ++ [page: false])
+    |> case do
+      {:ok, workflows} -> Enum.map(workflows, &square/1)
+      {:error, _error} -> []
+    end
+  end
+
+  defp square(workflow) do
+    %{
+      id: workflow.id,
+      name: workflow.name,
+      level: workflow.level,
+      state: workflow.shown_state,
+      project_id: workflow.project_id,
+      project: (workflow.project && workflow.project.name) || gettext("No project"),
+      site_id: workflow.site_id
+    }
+  end
+
+  @doc "How many of `squares` are in each shown state: `%{healthy: 9, failing: 1, ...}`."
+  @spec state_counts([map()]) :: %{atom() => non_neg_integer()}
+  def state_counts(squares) do
+    counts = Enum.frequencies_by(squares, & &1.state)
+    Map.new(Lanes.states(), &{&1, Map.get(counts, &1, 0)})
+  end
+
+  @doc "How many of `squares` stand on each level: `%{1 => 4, 2 => 0, 3 => 1, 4 => 0}`."
+  @spec level_counts([map()]) :: %{pos_integer() => non_neg_integer()}
+  def level_counts(squares) do
+    counts = Enum.frequencies_by(squares, & &1.level)
+    Map.new(1..4, &{&1, Map.get(counts, &1, 0)})
+  end
+
+  @doc """
+  The groups of the floor by `by` (`"project"`, `"level"` or `"site"`), each `%{key:, name:,
+  squares:, failing:, waiting:}`: projects and sites by how many workflows they hold, levels in
+  order with an empty one kept.
+  """
+  @spec groups([map()], String.t()) :: [map()]
+  def groups(squares, "level") do
+    by_level = Enum.group_by(squares, & &1.level)
+
+    for level <- Design.levels() do
+      entry = Design.level(level)
+      name = entry.label <> " · " <> String.downcase(entry.rule, :default)
+      group(to_string(level), name, Map.get(by_level, level, []))
+    end
+  end
+
+  def groups(squares, "site") do
+    squares
+    |> Enum.group_by(& &1.site_id)
+    |> Enum.map(fn {site_id, members} -> group(site_id, site_name(site_id), members) end)
+    |> Enum.sort_by(&{-length(&1.squares), &1.name})
+  end
+
+  def groups(squares, _project) do
+    squares
+    |> Enum.group_by(& &1.project_id)
+    |> Enum.map(fn {id, [first | _rest] = members} -> group(id, first.project, members) end)
+    |> Enum.sort_by(&{-length(&1.squares), &1.name})
+  end
+
+  defp group(key, name, squares) do
+    counts = Enum.frequencies_by(squares, & &1.state)
+
+    %{
+      key: key,
+      name: name,
+      squares: squares,
+      failing: Map.get(counts, :failing, 0),
+      waiting: Map.get(counts, :waiting, 0)
+    }
+  end
+
+  @doc "The name of a site, from the site cache (no query)."
+  @spec site_name(String.t() | nil) :: String.t()
+  def site_name(site_id) when is_binary(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _missing -> gettext("A site")
+    end
+  end
+
+  def site_name(_site_id), do: gettext("A site")
+
+  @doc "How many sites a master on All sites reads: the active ones, from the site cache."
+  @spec site_count() :: non_neg_integer()
+  def site_count, do: length(SiteState.get_active_sites())
+
+  ## The pulse
+
+  @doc """
+  The runs `user` reads over `span`, as the pulse's bars: for `"24h"` one bar a clock hour of the
+  site's zone, the last one this hour so far; for `"7d"` one bar each six hours, 28 of them. Each
+  bar is `%{at:, ok:, asked:, failed:, now?:}`: the runs that started in it and finished well, that
+  finished after asking a person, and that failed. One aggregate read.
+  """
+  @spec pulse(map(), String.t(), DateTime.t()) :: [map()]
+  def pulse(user, span, now \\ DateTime.utc_now()) do
+    zone = RunList.zone(user.site_id)
+    starts = starts(span, now, zone)
+    edges = Enum.zip(starts, tl(starts) ++ [DateTime.add(now, 1, :second)])
+    opts = reader(user)
+
+    aggregates =
+      edges
+      |> Enum.with_index()
+      |> Enum.flat_map(fn {{from, to}, index} -> bar_counts(from, to, index) end)
+
+    counts =
+      Run
+      |> Ash.Query.for_read(RunList.read(user, :list), %{}, opts)
+      |> Ash.Query.unset([:sort, :load])
+      |> Ash.Query.filter(inserted_at >= ^hd(starts))
+      |> Ash.aggregate(aggregates, opts)
+      |> case do
+        {:ok, counts} -> counts
+        {:error, _error} -> %{}
+      end
+
+    last = length(starts) - 1
+
+    for {{from, _to}, index} <- Enum.with_index(edges) do
+      %{
+        at: local(from, zone),
+        ok: Map.get(counts, :"ok_#{index}") || 0,
+        asked: Map.get(counts, :"asked_#{index}") || 0,
+        failed: Map.get(counts, :"failed_#{index}") || 0,
+        now?: index == last
+      }
+    end
+  end
+
+  defp bar_counts(from, to, index) do
+    span = Ash.Query.filter(Run, inserted_at >= ^from and inserted_at < ^to)
+
+    [
+      {:"ok_#{index}", :count,
+       query: Ash.Query.filter(span, state == :succeeded and not asked and not sandbox)},
+      {:"asked_#{index}", :count,
+       query: Ash.Query.filter(span, state == :succeeded and asked and not sandbox)},
+      {:"failed_#{index}", :count, query: Ash.Query.filter(span, state == :failed)}
+    ]
+  end
+
+  # Where each bar starts, in UTC: the clock hours (or the six-hour blocks) of the site's zone, the
+  # last one holding `now`.
+  defp starts(span, now, zone) do
+    {count, hours} = if span == "7d", do: {28, 6}, else: {24, 1}
+    local = local(now, zone)
+    hour = div(local.hour, hours) * hours
+    current = DateTime.add(now, -(local.minute * 60 + local.second + (local.hour - hour) * 3600))
+    current = %{current | microsecond: {0, 6}}
+
+    for back <- (count - 1)..0//-1, do: DateTime.add(current, -back * hours * 3600)
+  end
+
+  defp local(at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> local
+      {:error, _zone} -> at
+    end
+  end
+
+  ## The cards waiting
+
+  @doc """
+  The first three cards of the reader's deck on Decisions, the oldest first, and how many wait in
+  all: `%{count:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
+  """
+  @spec waiting(map(), DateTime.t()) :: %{count: non_neg_integer(), cards: [map()]}
+  def waiting(user, now \\ DateTime.utc_now()) do
+    opts = reader(user)
+
+    Wait
+    |> Ash.Query.for_read(:deck_waiting, %{}, opts)
+    |> Ash.read(opts ++ [page: [limit: @waiting, count: true]])
+    |> case do
+      {:ok, %{results: cards, count: count}} ->
+        %{count: count || 0, cards: Enum.map(cards, &card(&1, now))}
+
+      {:error, _error} ->
+        %{count: 0, cards: []}
+    end
+  end
+
+  defp card(card, now) do
+    decision = card.decision || %{}
+
+    %{
+      id: card.id,
+      title: card.title || gettext("A decision"),
+      from: from(decision),
+      left: card.until && DecisionParts.left(card.until, now),
+      hot?: DecisionParts.hot?(card, now)
+    }
+  end
+
+  defp from(decision) do
+    [decision["workflow_name"], decision["project_name"]]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.join(" · ")
+  end
+
+  ## The lanes
+
+  @doc """
+  The first six rows of the Workflows list for `user`, in its own order (failing, waiting for a
+  person, running, then the newest), each with what a lane of the Overview shows (`lane_loads/1`):
+  one read and one for each relationship, seven queries.
+  """
+  @spec lanes(map()) :: [struct()]
+  def lanes(user) do
+    opts = reader(user)
+
+    Workflow
+    |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
+    |> Ash.Query.unset([:sort, :load])
+    |> Ash.Query.load(lane_loads(user))
+    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
+    |> Ash.Query.limit(@lanes)
+    |> Ash.read(opts ++ [page: false])
+    |> case do
+      {:ok, workflows} -> workflows
+      {:error, _error} -> []
+    end
+  end
+
+  @doc """
+  What a lane loads, of what a row of the Workflows list loads (`Lanes.loads/0`): its state, how it
+  starts, its steps, its share that finished well, its newest run and its last 20, its project,
+  the version that prices a run, and who paused it (by name in one site, as the list names them);
+  a master on All sites also its site.
+  """
+  @spec lane_loads(map()) :: list()
+  def lane_loads(user) do
+    [
+      :shown_state,
+      :trigger,
+      :start_count,
+      :step_count,
+      :well_share,
+      :runs_today,
+      project: [:name],
+      latest_run: [:current_step_name],
+      recent_runs: [:state, :asked],
+      live_version: [:definition]
+    ] ++ lane_people(user)
+  end
+
+  defp lane_people(%{site_id: nil}), do: [:site, paused_by: [:email]]
+  defp lane_people(_one_site), do: [:paused_by_text]
+
+  @doc """
+  The line under a failing workflow in the floor: when its failing began and where the newest
+  run stopped, from the last 20 runs its lane loads.
+  """
+  @spec failing_line(map()) :: String.t()
+  def failing_line(workflow) do
+    failed = workflow |> Map.get(:recent_runs, []) |> Enum.take_while(&(&1.state == :failed))
+    step = step(workflow.latest_run)
+
+    case failed do
+      [] ->
+        gettext("Its newest run stopped at \"%{step}\".", step: step)
+
+      [_one] = runs ->
+        gettext("Failing since %{time}. Its newest run stopped at \"%{step}\".",
+          time: clock(List.last(runs)),
+          step: step
+        )
+
+      runs ->
+        gettext(
+          "Failing since %{time}. %{count} runs in a row failed, the newest at \"%{step}\".",
+          time: clock(List.last(runs)),
+          count: length(runs),
+          step: step
+        )
+    end
+  end
+
+  defp step(%{current_step_name: name}) when is_binary(name), do: name
+  defp step(%{current_step_id: id}) when is_binary(id), do: id
+  defp step(_run), do: gettext("its first step")
+
+  defp clock(%{inserted_at: %DateTime{} = at}), do: Calendar.strftime(at, "%H:%M")
+  defp clock(_run), do: ""
+
+  ## Trust
+
+  @doc """
+  The trust ladder's note: how many workflows ask to go up (Trust and budgets' requests) and how
+  many dropped a level by themselves today. Two queries.
+  """
+  @spec trust(map(), DateTime.t()) :: %{asks: non_neg_integer(), dropped: non_neg_integer()}
+  def trust(user, now \\ DateTime.utc_now()) do
+    opts = reader(user)
+    today = RunList.since("today", now, RunList.zone(user.site_id))
+
+    asks =
+      Wait
+      |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
+      |> Ash.Query.unset([:sort])
+      |> Ash.count(opts)
+      |> case do
+        {:ok, count} -> count
+        {:error, _error} -> 0
+      end
+
+    %{asks: asks, dropped: Map.get(TrustPage.ledger_counts(user, today), :dropped_alone, 0)}
+  end
+
+  defp reader(user), do: [actor: user, tenant: user.site_id]
+end

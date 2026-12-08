@@ -18,8 +18,6 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     * `state_counts/1` and `scope_counts/1`, the counts on the state chips and on Archived: the
       counters of the sites the reader sees, whatever the other filters are, each one count of one
       aggregate read.
-    * `totals/1`, what the Automation dashboard says: how many workflows the reader sees and how
-      many of them are drafts, in one aggregate read.
   """
 
   require Ash.Query
@@ -110,31 +108,6 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     query
     |> base()
     |> aggregate(aggregates)
-  end
-
-  @doc """
-  How many workflows `user` reads, and how many of them are drafts (never published): one site's
-  for a site user or a master with one site picked, every site's for a master on All sites
-  (`MishkaAutomation.Run.List.read/2`). One aggregate read.
-  """
-  @spec totals(map()) ::
-          {:ok, %{workflows: non_neg_integer(), drafts: non_neg_integer()}}
-          | {:error, term()}
-  def totals(user) do
-    opts = [actor: user, tenant: user.site_id]
-
-    aggregates = [
-      {:workflows, :count, query: Ash.Query.new(MishkaAutomation.Workflow)},
-      {:drafts, :count, query: Ash.Query.filter(MishkaAutomation.Workflow, state == :draft)}
-    ]
-
-    with {:ok, counts} <-
-           MishkaAutomation.Workflow
-           |> Ash.Query.for_read(MishkaAutomation.Run.List.read(user, :lanes), %{}, opts)
-           |> Ash.Query.unset([:load])
-           |> Ash.aggregate(aggregates, opts) do
-      {:ok, %{workflows: counts[:workflows] || 0, drafts: counts[:drafts] || 0}}
-    end
   end
 
   defp base(query), do: Ash.Query.unset(query, [:filter, :sort, :limit, :offset, :load])

@@ -99,6 +99,35 @@ defmodule MishkaAutomationWeb.Routes do
   @spec workflows_path() :: String.t()
   def workflows_path, do: "/admin/dashboard/automation/workflows"
 
+  @doc """
+  The address of the Workflows list with its filters in `query` (`state`, `project`, `level`, as
+  the list names them in its address), or its "New workflow" window open (`new: "1"`).
+  """
+  @spec workflows_path(keyword()) :: String.t()
+  def workflows_path([]), do: workflows_path()
+  def workflows_path(query), do: workflows_path() <> "?" <> URI.encode_query(query)
+
+  @doc """
+  The address of the Runs list with its filters in `query` (`state`, `range`, as the list names
+  them in its address).
+  """
+  @spec runs_path(keyword()) :: String.t()
+  def runs_path(query \\ [])
+  def runs_path([]), do: "/admin/dashboard/automation/runs"
+  def runs_path(query), do: runs_path() <> "?" <> URI.encode_query(query)
+
+  @doc "The address of Decisions, on the card `card_id` when one is given."
+  @spec decisions_path(String.t() | nil) :: String.t()
+  def decisions_path(card_id \\ nil)
+  def decisions_path(nil), do: "/admin/dashboard/automation/decisions"
+
+  def decisions_path(card_id),
+    do: decisions_path() <> "?" <> URI.encode_query(%{"card" => card_id})
+
+  @doc "The address of the Overview, the Automation dashboard."
+  @spec overview_path() :: String.t()
+  def overview_path, do: "/admin/dashboard/automation"
+
   @doc "The address of one person's page in Automation, on its tab `tab` when one is given."
   @spec person_path(String.t(), String.t() | nil) :: String.t()
   def person_path(user_id, tab \\ nil),

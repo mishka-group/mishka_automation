@@ -1,0 +1,325 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.OverviewPageTest do
+  @moduledoc """
+  The Overview (#27, board 2): each real number is the one its page reads, and opens that page
+  filtered; a site admin, a master in one site and a master on All sites each read their own; one
+  site never sees another's; a run or a card that changes shows live; an empty site reads zeros;
+  and the page costs a fixed number of queries whatever the number of workflows.
+  """
+  # serve_localhost!/1 marks the CMS installed for the whole node; the engine's processes share
+  # the sandbox.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.Workflow.Page.Lanes
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index
+  alias MishkaAutomationWeb.Overview.Page
+  alias MishkaAutomationWeb.Trust.Page, as: TrustPage
+
+  @path "/admin/dashboard/automation"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  defp draft(name, steps) do
+    %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"]))
+    }
+  end
+
+  defp wait_step(id),
+    do: %{"id" => id, "type" => "delay", "name" => "Wait a bit", "settings" => %{"seconds" => 5}}
+
+  defp ask_step(id),
+    do: %{
+      "id" => id,
+      "type" => "approval",
+      "name" => "Approve the post",
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  defp workflow!(ctx, name, steps \\ [wait_step("wait")], project \\ nil) do
+    %{project_id: (project || ctx.project).id, draft: draft(name, steps)}
+    |> published_workflow!(opts(ctx))
+  end
+
+  defp run!(ctx, workflow, changes) do
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    Ash.Seed.update!(run, Map.merge(%{steps_total: 1, steps_done: 1}, changes))
+  end
+
+  # A run that stops at its approval step: a decision card on the reader's deck.
+  defp asking!(ctx, name) do
+    workflow = workflow!(ctx, name, [ask_step("ask")])
+    start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+    workflow
+  end
+
+  defp open(user, path \\ @path) do
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), path)
+    render_async(view)
+    view
+  end
+
+  defp value(view, testid) do
+    view
+    |> element("[data-testid=#{testid}] [data-role=value]")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+
+  defp href(view, testid) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=#{testid}]")
+    |> LazyHTML.attribute("href")
+    |> List.first()
+  end
+
+  defp lanes_query(user) do
+    Workflow
+    |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, actor: user, tenant: user.site_id)
+  end
+
+  defp floor_counts(user) do
+    user
+    |> Page.squares()
+    |> Page.state_counts()
+    |> Map.new(fn {state, count} -> {to_string(state), count} end)
+  end
+
+  describe "each number is its page's" do
+    setup ctx do
+      healthy = workflow!(ctx, "Weekly digest")
+      failing = workflow!(ctx, "Restock shelves")
+      draft = create_workflow!(%{project_id: ctx.project.id, name: "Idea"}, opts(ctx))
+      waiting = asking!(ctx, "Publish a post")
+
+      run!(ctx, healthy, %{state: :succeeded})
+      run!(ctx, healthy, %{state: :succeeded, asked: true})
+      run!(ctx, failing, %{state: :failed})
+
+      %{healthy: healthy, failing: failing, draft: draft, waiting: waiting}
+    end
+
+    test "the floor's chips and ladder are the Workflows list's and Trust's", ctx do
+      assert floor_counts(ctx.admin) == Lanes.state_counts(lanes_query(ctx.admin))
+
+      assert Page.level_counts(Page.squares(ctx.admin)) == TrustPage.ladder(ctx.admin)
+
+      assert %{"healthy" => 1, "failing" => 1, "waiting" => 1, "draft" => 1} =
+               floor_counts(ctx.admin)
+    end
+
+    test "the band's runs are the Runs page's tiles, the cards the deck's", ctx do
+      tiles = RunList.tiles(ctx.admin, range: "today")
+      read = Page.read(ctx.admin)
+
+      for key <- [:running, :total, :failed, :failed_workflows, :well, :asked],
+          do: assert(read.runs[key] == tiles[key], "#{key}")
+
+      assert read.runs.asked == 1
+      assert read.runs.failed == 1
+
+      {:ok, deck} = MishkaAutomation.deck_waiting(opts(ctx))
+      assert read.waiting.count == length(deck)
+      assert [%{title: _title, from: from}] = read.waiting.cards
+      assert from =~ "Publish a post"
+
+      assert read.trust.asks == length(TrustPage.requests(ctx.admin))
+    end
+
+    test "the page draws them, each a link to its page filtered as it counts", ctx do
+      view = open(ctx.admin)
+
+      assert value(view, "overview-band-workflows") == "4"
+      assert value(view, "overview-band-failed") == "1"
+      assert value(view, "overview-band-waiting") == "1"
+      assert value(view, "overview-pulse-asked") == "1"
+
+      assert href(view, "overview-band-workflows") == "/admin/dashboard/automation/workflows"
+
+      assert href(view, "overview-band-failed") ==
+               "/admin/dashboard/automation/runs?state=failed&range=today"
+
+      assert href(view, "overview-band-running") ==
+               "/admin/dashboard/automation/runs?state=running"
+
+      assert href(view, "overview-band-waiting") == "/admin/dashboard/automation/decisions"
+
+      assert href(view, "overview-pulse-asked") ==
+               "/admin/dashboard/automation/runs?state=asked&range=today"
+
+      assert href(view, "overview-ladder-1") ==
+               "/admin/dashboard/automation/workflows?level=1"
+
+      assert href(view, "overview-failing") ==
+               "/admin/dashboard/automation/workflows/#{ctx.failing.id}"
+
+      assert has_element?(
+               view,
+               "[data-testid=overview-floor-state-failing] [data-role=count]",
+               "1"
+             )
+
+      assert has_element?(view, "[data-testid=overview-waiting-card]", "Publish a post")
+
+      # The lanes are the Workflows list's first rows, failing first.
+      assert [first | _rest] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("[data-testid=overview-lane]")
+               |> Enum.map(&(&1 |> LazyHTML.attribute("data-state") |> List.first()))
+
+      assert first == "failing"
+    end
+
+    test "the pulse counts today's runs in this hour's bar", ctx do
+      bars = Page.pulse(ctx.admin, "24h")
+      assert length(bars) == 24
+      assert %{now?: true, ok: 1, asked: 1, failed: 1} = List.last(bars)
+
+      week = Page.pulse(ctx.admin, "7d")
+      assert length(week) == 28
+      assert Enum.sum(Enum.map(week, & &1.failed)) == 1
+    end
+
+    test "the floor's chip lights its state, the grouping and the span are in the address", ctx do
+      view = open(ctx.admin)
+
+      view |> element("[data-testid=overview-floor-state-failing]") |> render_click()
+      assert_patch(view, @path <> "?state=failing")
+
+      lit =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=overview-floor-groups] [data-state]")
+        |> Enum.map(&LazyHTML.attribute(&1, "class"))
+        |> List.flatten()
+
+      assert Enum.count(lit, &(&1 =~ "bg-[#c8546d]")) == 1
+
+      view |> element("[data-testid=overview-floor-by-level]") |> render_click()
+      assert_patch(view, @path <> "?floor=level&state=failing")
+      assert has_element?(view, "[data-testid=overview-floor-group]", "Level 1")
+
+      view |> element("[data-testid=overview-pulse-span-7d]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=overview-pulse-sub]", "last 7 days")
+
+      assert href(view, "overview-pulse-failed") ==
+               "/admin/dashboard/automation/runs?state=failed&range=week"
+    end
+  end
+
+  test "the page costs the same queries for two workflows as for six", ctx do
+    for name <- ["One", "Two"], do: workflow!(ctx, name)
+    {_read, few} = queries(fn -> Page.read(ctx.admin) end)
+
+    for name <- ["Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
+    {_read, many} = queries(fn -> Page.read(ctx.admin) end)
+
+    assert length(few) == length(many)
+    assert length(many) <= 15
+  end
+
+  test "an empty site reads zeros and says nothing waits", ctx do
+    view = open(ctx.admin)
+
+    assert value(view, "overview-band-workflows") == "0"
+    assert value(view, "overview-band-today") == "0"
+    assert has_element?(view, "[data-testid=overview-waiting-empty]", "Nothing waits for you")
+    assert has_element?(view, "[data-testid=overview-floor-empty]")
+    assert has_element?(view, "[data-testid=overview-lanes-empty]")
+    refute has_element?(view, "[data-testid=overview-failing]")
+  end
+
+  describe "whose workflows" do
+    setup ctx do
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      other_project = create_project!(%{name: "Shop"}, actor: other_admin, tenant: other.id)
+      workflow!(ctx, "Ours")
+
+      %{project_id: other_project.id, draft: draft("Theirs", [wait_step("wait")])}
+      |> published_workflow!(actor: other_admin, tenant: other.id)
+      |> then(&run!(%{site: other, admin: other_admin}, &1, %{state: :failed}))
+
+      %{other: other, other_admin: other_admin}
+    end
+
+    test "a site admin reads only their site", ctx do
+      view = open(ctx.admin)
+
+      assert value(view, "overview-band-workflows") == "1"
+      assert value(view, "overview-band-failed") == "0"
+      refute render(view) =~ "Theirs"
+    end
+
+    test "a master reads every site on All sites, and one once it is picked", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      view = open(master)
+      assert value(view, "overview-band-workflows") == "2"
+      assert value(view, "overview-band-failed") == "1"
+      assert has_element?(view, "[data-testid=overview-floor-by-site]")
+      assert has_element?(view, "[data-testid=overview-head-sub]", "on ")
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      view = open(master)
+      assert value(view, "overview-band-workflows") == "1"
+      assert value(view, "overview-band-failed") == "0"
+      refute has_element?(view, "[data-testid=overview-floor-by-site]")
+    end
+  end
+
+  test "a run that fails and a card that opens show live", ctx do
+    workflow = workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin)
+    assert value(view, "overview-band-failed") == "0"
+
+    ref = watch_telemetry([Index.read_event()])
+
+    workflow
+    |> then(&start_run!(%{workflow_id: &1.id}, opts(ctx)))
+    |> Ash.Changeset.for_update(:fail, %{error: "boom"})
+    |> Ash.update!(authorize?: false, tenant: ctx.site.id)
+
+    assert_receive {_event, ^ref, %{failed: 1}, _metadata}
+
+    assert value(view, "overview-band-failed") == "1"
+    assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
+
+    asking!(ctx, "Publish a post")
+    assert_receive {_event, ^ref, %{waiting: 1}, _metadata}
+
+    assert value(view, "overview-band-waiting") == "1"
+    assert has_element?(view, "[data-testid=overview-waiting-card]", "Publish a post")
+  end
+
+  test "Templates and New workflow open their pages", ctx do
+    view = open(ctx.admin)
+
+    assert href(view, "home-templates") == "/admin/dashboard/automation/templates"
+    assert href(view, "home-new-workflow") == "/admin/dashboard/automation/workflows?new=1"
+  end
+end
