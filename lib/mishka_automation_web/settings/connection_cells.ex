@@ -4,19 +4,18 @@
 
 defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @moduledoc """
-  What the connections' gervaz table and form draw (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`):
-  the cells of a row (name with its icon, kind, "sealed ••••", last used, health pill), the counts
-  of the All / Needs a look / Paused switch, and the choices of the form.
+  What the connections' gervaz table and form draw (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`,
+  its rows `MishkaAutomationWeb.Templates.ConnectionRows`): a row's tile, kind, last use and health
+  pill, the counts of the All / Needs a look / Paused switch, and the choices of the form. The
+  Connection and Provider pages draw a connection with the same words.
   """
 
-  use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.{Components, Design}
-  alias MishkaCmsCoreWeb.Templates.SiteCell
+  alias MishkaAutomationWeb.Design
 
   @look [:refused, :ends_soon, :ended]
 
@@ -24,59 +23,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @spec look() :: [atom()]
   def look, do: @look
 
-  @doc """
-  The name cell: its key icon, its name, what it is for and, for a master on All sites, its site's
-  chip.
-  """
-  @spec name(map(), map()) :: Phoenix.LiveView.Rendered.t()
-  def name(record, state) do
-    assigns = %{
-      name: to_string(record.name),
-      description: record.description,
-      id: record.id,
-      site: site(SiteCell.shown?(state), record)
-    }
-
-    ~H"""
-    <span class="flex min-w-0 items-center gap-2.5" data-testid={"connection-#{@id}"}>
-      <span class="flex size-8 flex-none items-center justify-center rounded-[10px] bg-[#f2f1fc] text-[#4f4bcc]">
-        <Components.glyph name="key" size={15} />
-      </span>
-      <span class="flex min-w-0 flex-col">
-        <span class="flex min-w-0 items-center gap-1.5">
-          <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
-          <Components.site_label :if={@site} name={@site} testid="connection-site" />
-        </span>
-        <span :if={@description} class="truncate text-[11.5px] font-medium text-[#6f6d68]">
-          {@description}
-        </span>
-      </span>
-    </span>
-    """
-  end
-
-  defp site(true, record) do
-    case SiteCell.name(record) do
-      "" -> nil
-      name -> name
-    end
-  end
-
-  defp site(false, _record), do: nil
-
-  @doc "The kind cell: the label of the connection's kind, or its key when no plugin knows it now."
-  @spec kind(String.t()) :: Phoenix.LiveView.Rendered.t()
-  def kind(key) do
-    assigns = %{label: kind_label(key)}
-
-    ~H"""
-    <span class="rounded-full bg-[#f6f5f1] px-2.5 py-1 text-[11px] font-bold text-[#3a382f]">
-      {@label}
-    </span>
-    """
-  end
-
-  @doc "The label of the kind `key`."
+  @doc "The label of the kind `key`, or the key itself when no plugin knows it now."
   @spec kind_label(String.t()) :: String.t()
   def kind_label(key) do
     case Plugins.fetch(:connection_kinds, key) do
@@ -85,55 +32,49 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     end
   end
 
-  @doc "The secret cell: the secret is never shown, only that it is sealed."
-  @spec sealed(term()) :: Phoenix.LiveView.Rendered.t()
-  def sealed(_value) do
-    assigns = %{}
+  @doc """
+  The tile of a connection's row: rose with a warning while it is refused or ended, grey with a
+  pause while it is paused, else the colour and icon of its kind.
+  """
+  @spec look_of(map()) :: %{tone: atom(), icon: String.t()}
+  def look_of(%{health: health}) when health in [:refused, :ended], do: %{tone: :r, icon: "warn"}
+  def look_of(%{health: :paused}), do: %{tone: :n, icon: "pause"}
+  def look_of(%{kind: "api_key"}), do: %{tone: :a, icon: "key"}
+  def look_of(%{kind: "bearer"}), do: %{tone: :b, icon: "lock"}
+  def look_of(%{kind: "basic"}), do: %{tone: :l, icon: "user"}
+  def look_of(%{kind: "webhook_secret"}), do: %{tone: :g, icon: "link"}
+  def look_of(_connection), do: %{tone: :l, icon: "plug"}
 
-    ~H"""
-    <span class="font-mono text-[12px] font-semibold text-[#6f6d68]">
-      {gettext("sealed")} ••••
-    </span>
-    """
-  end
+  @doc """
+  When a connection was last used, as its row says it: minutes ago within the hour, the time of
+  day today, "yesterday", else days ago.
+  """
+  @spec last_used_text(DateTime.t() | nil, DateTime.t()) :: String.t()
+  def last_used_text(at, now \\ DateTime.utc_now())
+  def last_used_text(nil, _now), do: gettext("never yet")
 
-  @doc "The last-used cell."
-  @spec last_used(DateTime.t() | nil) :: Phoenix.LiveView.Rendered.t()
-  def last_used(at) do
-    assigns = %{text: last_used_text(at)}
+  def last_used_text(at, now) do
+    minutes = DateTime.diff(now, at, :minute)
+    days = Date.diff(DateTime.to_date(now), DateTime.to_date(at))
 
-    ~H"""
-    <span class="text-[12px] font-medium text-[#6f6d68]">{@text}</span>
-    """
-  end
-
-  defp last_used_text(nil), do: gettext("never yet")
-
-  defp last_used_text(at) do
-    case DateTime.diff(DateTime.utc_now(), at, :minute) do
-      minutes when minutes < 1 ->
-        gettext("just now")
-
-      minutes when minutes < 60 ->
-        ngettext("1 minute ago", "%{count} minutes ago", minutes)
-
-      minutes when minutes < 1440 ->
-        ngettext("1 hour ago", "%{count} hours ago", div(minutes, 60))
-
-      minutes ->
-        ngettext("1 day ago", "%{count} days ago", div(minutes, 1440))
+    cond do
+      minutes < 1 -> gettext("just now")
+      minutes < 60 -> ngettext("1 min ago", "%{count} min ago", minutes)
+      days == 0 -> Calendar.strftime(at, "%H:%M")
+      days == 1 -> gettext("yesterday")
+      true -> ngettext("1 day ago", "%{count} days ago", days)
     end
   end
 
-  @doc "The health cell: Healthy, Ends in N days (amber), Refused (rose), Ended, Paused."
-  @spec health(map()) :: Phoenix.LiveView.Rendered.t()
-  def health(record) do
-    assigns = %{entry: health_entry(record.health, record.ends_at), id: record.id}
+  @doc """
+  The health pill of a connection, as `Components.pill/1` draws it: Healthy, "Refused since
+  12:45", Ended, Paused, or "Ends in 6 days".
+  """
+  @spec health_entry(map()) :: map()
+  def health_entry(%{health: :refused, refused_at: %DateTime{} = at}),
+    do: entry(:bad, gettext("Refused since %{time}", time: Calendar.strftime(at, "%H:%M")))
 
-    ~H"""
-    <Components.pill entry={@entry} testid={"connection-health-#{@id}"} />
-    """
-  end
+  def health_entry(%{health: health, ends_at: ends_at}), do: health_entry(health, ends_at)
 
   @doc "The pill of a health, as `Components.pill/1` draws it."
   @spec health_entry(atom(), DateTime.t() | nil) :: map()

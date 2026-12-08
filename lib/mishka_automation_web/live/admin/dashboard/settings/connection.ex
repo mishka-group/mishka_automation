@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       assign(assigns,
         name: to_string(connection.name),
         kind: ConnectionCells.kind_label(connection.kind),
-        health: ConnectionCells.health_entry(connection.health, connection.ends_at),
+        health: ConnectionCells.health_entry(connection),
         needs_secret?: connection.health in [:refused, :ended, :ends_soon],
         secret: @secret,
         call_drawer: @call,

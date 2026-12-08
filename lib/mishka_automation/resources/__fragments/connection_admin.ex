@@ -10,13 +10,11 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
   ## The table
 
   One row per connection of the site, or of every site for a master on All sites (`:master_read`,
-  each row with its site's chip), newest first: its name with what it is for, its kind,
-  "sealed ••••" (the secret is never shown), when it was last used and its health. A search on the
-  name or the kind, and the switch All / Needs a look (refused, ending within 7 days, ended) /
-  Paused with their counts. An empty list says "No connection yet. New connection makes one.",
-  pointing at the card's New connection button, or "No connection matches." while a filter or
-  search is set. Each row has Open, which the part answers with the edit window. Rows
-  follow `automation:connection[:<site_id>]:created|updated|destroyed`.
+  each row with its site's chip), newest first, drawn by `MishkaAutomationWeb.Templates.ConnectionRows`:
+  its name, its kind, the workflows that use it, "sealed ••••" (the secret is never shown), when it
+  was last used and its health. A search on the name or the kind, and the switch All / Needs a look
+  (refused, ending within 7 days, ended) / Paused with their counts. A row opens the connection's
+  own page. Rows follow `automation:connection[:<site_id>]:created|updated|destroyed`.
 
   ## The form
 
@@ -61,37 +59,34 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
         column :name do
           static true
-          requires [:id, :name, :description, :site_id, :site]
-          label fn -> dgettext("mishka_gervaz", "Name") end
-          render &ConnectionCells.name/2
 
-          ui do
-            width "minmax(200px,2fr)"
-          end
+          requires [
+            :id,
+            :name,
+            :kind,
+            :site_id,
+            :site,
+            :health,
+            :ends_at,
+            :refused_at,
+            :last_used_at,
+            :inserted_at
+          ]
+
+          label fn -> dgettext("mishka_gervaz", "Name") end
         end
 
         column :kind do
           label fn -> dgettext("mishka_gervaz", "Kind") end
-          render &ConnectionCells.kind/1
-        end
-
-        column :sealed do
-          static true
-          requires [:id]
-          label fn -> dgettext("mishka_gervaz", "Secret") end
-          render &ConnectionCells.sealed/1
         end
 
         column :last_used_at do
           label fn -> dgettext("mishka_gervaz", "Last used") end
-          render &ConnectionCells.last_used/1
         end
 
         column :health do
           static true
-          requires [:id, :health, :ends_at]
           label fn -> dgettext("mishka_gervaz", "Health") end
-          render &ConnectionCells.health/1
         end
       end
 
@@ -134,18 +129,6 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
         end
       end
 
-      row_actions do
-        action :open do
-          type :event
-          event "open_connection"
-
-          ui do
-            label fn -> dgettext("mishka_gervaz", "Open") end
-            icon "edit"
-          end
-        end
-      end
-
       realtime do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:connection"
@@ -154,7 +137,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
       end
 
       pagination do
-        type :numbered
+        type :load_more
         page_size 20
         max_page_size 50
       end
@@ -171,6 +154,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
       presentation do
+        template MishkaAutomationWeb.Templates.ConnectionRows
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end

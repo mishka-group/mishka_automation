@@ -5,23 +5,25 @@
 defmodule MishkaAutomationWeb.Settings.Connections do
   @moduledoc """
   The Connections part of the Settings page (#31): the named credentials of the site the page
-  shows (`MishkaAutomation.Connection`), in their gervaz table (search, All / Needs a look /
-  Paused), with "New connection" and, for a row, Open, both in one window holding the gervaz form
-  (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`). The edit window also removes the
-  connection, after asking. One connection's own page (#72) is not built: Open is its place.
+  shows (`MishkaAutomation.Connection`), in their gervaz table drawn as the design's rows
+  (`MishkaAutomationWeb.Templates.ConnectionRows`: search, All / Needs a look / Paused), and
+  "New connection", whose window holds the gervaz form
+  (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`). A row opens the connection's own page
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.Automation.Settings.Connection`), where it is
+  changed, paused and removed; `fetch/2`, `change/3` and `remove/2` are how that page reads and
+  writes it.
 
   A connection belongs to one site. On All sites a master sees every site's connections, each
   with its site, and picks the site of a new one in the form's Site field; reads and writes go
   through the master's actions (`:master_read`, `:master_create`, `:master_update`,
-  `:master_destroy`), anyone else's through the site's own. The secret is never drawn: the table says "sealed ••••" and the form's secret field is empty, a new secret
-  replacing the saved one.
+  `:master_destroy`), anyone else's through the site's own. The secret is never drawn: the table
+  says "sealed ••••" and the form's secret field is empty.
 
-  The page hands the part what it hears (`MishkaAutomationWeb.Settings.Parts`): the table's
-  `{:row_action, "open_connection", …}`, the form's `{:form_saved, …}` and `{:form_cancelled, …}`.
-  The connections' broadcasts reach the table through the page's gervaz forwarder
-  (`MishkaGervaz.Table.Realtime.attach/1`), so a connection saved or removed in another tab shows
-  at once. The part opens and closes its window through the page
-  (`{:settings_window, :open | :close, id}`).
+  The page hands the part what it hears (`MishkaAutomationWeb.Settings.Parts`): the form's
+  `{:form_saved, …}` and `{:form_cancelled, …}`. The connections' broadcasts reach the table
+  through the page's gervaz forwarder (`MishkaGervaz.Table.Realtime.attach/1`), so a connection
+  saved or removed in another tab shows at once. The part opens and closes its window through the
+  page (`{:settings_window, :open | :close, id}`).
   """
 
   use Phoenix.LiveComponent
@@ -29,6 +31,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   alias MishkaAutomation.Connection
   alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -40,7 +43,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   def window, do: @window
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, editing: nil, round: 0)}
+  def mount(socket), do: {:ok, assign(socket, round: 0)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -48,76 +51,24 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   def update(assigns, socket),
     do: {:ok, assign(socket, Map.take(assigns, [:id, :part, :record, :context]))}
 
-  defp heard(socket, {:row_action, "open_connection", payload}) do
-    send(self(), {:settings_window, :open, @window})
-    assign(socket, editing: row_id(payload), round: socket.assigns.round + 1)
-  end
-
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     Toast.send_toast(:ok, gettext(~s("%{name}" was saved.), name: to_string(name)))
     closed(socket)
   end
 
-  defp heard(socket, {:form_saved, :update, %Connection{name: name}}) do
-    Toast.send_toast(:ok, gettext(~s("%{name}" was saved.), name: to_string(name)))
-    closed(socket)
-  end
-
   defp heard(socket, {:form_cancelled, Connection}), do: closed(socket)
-
-  defp heard(socket, :removed), do: closed(socket)
   defp heard(socket, _message), do: socket
 
   defp closed(socket) do
     send(self(), {:settings_window, :close, @window})
-    assign(socket, editing: nil, round: socket.assigns.round + 1)
+    assign(socket, round: socket.assigns.round + 1)
   end
-
-  defp row_id(%{"id" => id}), do: id
-  defp row_id(%{id: id}), do: id
-  defp row_id(id) when is_binary(id), do: id
 
   @impl true
   def handle_event("new", _params, socket) do
     send(self(), {:settings_window, :open, @window})
-    {:noreply, assign(socket, editing: nil, round: socket.assigns.round + 1)}
+    {:noreply, assign(socket, round: socket.assigns.round + 1)}
   end
-
-  def handle_event("remove", _params, %{assigns: %{editing: id}} = socket) when is_binary(id) do
-    %{context: context, id: part_id} = socket.assigns
-
-    confirm = [
-      title: gettext("Remove this connection?"),
-      body:
-        gettext(
-          "Its secret is deleted. A step that names it fails with a plain sentence until it picks another one."
-        ),
-      tone: :danger,
-      confirm_label: gettext("Remove it"),
-      cancel_label: gettext("Keep it")
-    ]
-
-    remove = fn page_socket ->
-      with {:ok, connection} <- fetch(context.actor, id),
-           :ok <- remove(context.actor, connection) do
-        send_update(__MODULE__, id: part_id, heard: :removed)
-
-        Toast.push(
-          page_socket,
-          :ok,
-          gettext(~s("%{name}" was removed.), name: to_string(connection.name))
-        )
-      else
-        {:error, _refused} ->
-          Toast.push(page_socket, :error, gettext("You may not remove this connection."))
-      end
-    end
-
-    send(self(), {:settings_ask, confirm, remove})
-    {:noreply, socket}
-  end
-
-  def handle_event("remove", _params, socket), do: {:noreply, socket}
 
   @doc """
   Reads the connection `id` for `actor`, its health loaded: a master on All sites through the
@@ -159,14 +110,14 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
     ~H"""
     <div id={@id}>
-      <Components.card
+      <Frame.part
         title={gettext("Connections")}
-        icon="key"
         sub={
           gettext(
-            "Named credentials, each of one site. A secret is sealed when it is saved and is never shown again."
+            "Named credentials for this site. A secret is sealed when it is saved and is never shown again. Press a row to open it."
           )
         }
+        flush
         testid="settings-connections"
       >
         <:tools>
@@ -174,6 +125,10 @@ defmodule MishkaAutomationWeb.Settings.Connections do
             variant={:primary}
             phx-click="new"
             phx-target={@myself}
+            icon="plus"
+            icon_size={13}
+            icon_stroke="2.2"
+            class="h-9! text-[12.5px]!"
             data-testid="settings-connections-new"
           >
             {gettext("New connection")}
@@ -189,20 +144,24 @@ defmodule MishkaAutomationWeb.Settings.Connections do
         />
 
         <p
-          class="mt-3 mb-0 text-xs font-medium text-[#6f6d68]"
+          class="m-0 px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]"
           data-testid="settings-connections-note"
         >
           {gettext(
             "A step receives a secret only while it runs. It is never written to a run row, a log or a page."
           )}
         </p>
-      </Components.card>
+      </Frame.part>
 
       <UIAdapter.window
         id={@window}
         icon="key"
-        title={(@editing && gettext("Change the connection")) || gettext("New connection")}
-        sub={gettext("Steps use a connection by its name, never by its secret.")}
+        title={gettext("New connection")}
+        sub={
+          gettext(
+            "Named credentials of this site. Steps and bots use it by its name, never by its secret."
+          )
+        }
         request_close={Windows.ask_close(@window)}
         class="sm:w-[min(780px,calc(100vw-48px))]"
       >
@@ -211,7 +170,6 @@ defmodule MishkaAutomationWeb.Settings.Connections do
           id={@form_id}
           resource={Connection}
           current_user={@context.actor}
-          record_id={@editing}
           submit={:external}
           notify_dirty
         />
@@ -220,15 +178,6 @@ defmodule MishkaAutomationWeb.Settings.Connections do
             {gettext("The secret is sealed when it is saved. You can replace it, not read it.")}
           </p>
           <span class="flex-auto"></span>
-          <Components.action_button
-            :if={@editing}
-            variant={:secondary}
-            phx-click="remove"
-            phx-target={@myself}
-            data-testid="connection-remove"
-          >
-            {gettext("Remove")}
-          </Components.action_button>
           <Components.action_button
             variant={:secondary}
             phx-click={Windows.ask_close(@window)}

@@ -5,9 +5,10 @@
 defmodule MishkaAutomationWeb.SettingsConnectionsTest do
   @moduledoc """
   The Connections part of the Settings page: the site's connections in a table, a new one saved
-  through the window's form and shown at once, a row opened in the same window where its secret is
-  never drawn, a removal that asks first, and on All sites every site's connections with a Site
-  field in the form.
+  through the window's form and shown at once with its secret never drawn, a row that opens the
+  connection's own page, the search and the Needs a look / Paused segments, and on All sites every
+  site's connections with a Site field in the form. The page of one connection is
+  `MishkaAutomationWeb.SettingsRecordPagesTest`.
   """
   # serve_localhost!/1 caches the master site for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -75,19 +76,10 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     assert has_element?(view, "[data-testid=connection-#{connection.id}]", "Warehouse API")
     assert has_element?(view, "[data-testid=connection-health-#{connection.id}]", "Healthy")
 
-    send(view.pid, {:row_action, "open_connection", %{"id" => connection.id}})
-    html = settled(view)
-    assert html =~ "Change the connection"
-    refute html =~ @secret
-
-    view
-    |> form("#connection-window form")
-    |> render_submit(%{"form" => %{"description" => "Reads the stock, twice", "secret" => ""}})
-
-    assert settled(view) =~ "&quot;Warehouse API&quot; was saved."
-    kept = MishkaAutomation.get_connection!(connection.id, ctx.opts)
-    assert kept.description == "Reads the stock, twice"
-    assert kept.sealed_secret == connection.sealed_secret
+    assert has_element?(
+             view,
+             ~s([data-testid=connection-#{connection.id}][href="/admin/dashboard/automation/settings/connections/#{connection.id}"])
+           )
   end
 
   test "a short secret is refused under its field and nothing is saved", ctx do
@@ -101,27 +93,45 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     assert MishkaAutomation.list_connections!(ctx.opts) == []
   end
 
-  test "Remove asks first, then the connection is gone", ctx do
-    connection =
+  test "the search and the segments narrow the rows, and an emptied list offers to clear them",
+       ctx do
+    help =
       MishkaAutomation.create_connection!(
-        %{
-          name: "Help desk",
-          kind: "webhook_secret",
-          secret: @secret
-        },
+        %{name: "Help desk", kind: "webhook_secret", secret: @secret},
         ctx.opts
       )
 
+    billing =
+      MishkaAutomation.create_connection!(
+        %{name: "Billing API", kind: "webhook_secret", secret: @secret},
+        ctx.opts
+      )
+
+    MishkaAutomation.update_connection!(billing, %{paused: true}, ctx.opts)
+
     {:ok, view, _html} = live(ctx.site_conn, @path)
-    send(view.pid, {:row_action, "open_connection", %{"id" => connection.id}})
-    settled(view)
+    render_async(view)
+    assert has_element?(view, "[data-testid=connection-#{help.id}]")
+    assert has_element?(view, "[data-testid=connection-#{billing.id}]")
 
-    view |> element("[data-testid=connection-remove]") |> render_click()
-    assert settled(view) =~ "Remove this connection?"
-    render_submit(view, "question_confirm", %{})
+    view |> form("#connections-table-filter") |> render_change(%{"q" => "help", "look" => "all"})
+    render_async(view)
+    assert has_element?(view, "[data-testid=connection-#{help.id}]")
+    refute has_element?(view, "[data-testid=connection-#{billing.id}]")
 
-    assert settled(view) =~ "&quot;Help desk&quot; was removed."
-    assert MishkaAutomation.list_connections!(ctx.opts) == []
+    view |> form("#connections-table-filter") |> render_change(%{"q" => "", "look" => "paused"})
+    render_async(view)
+    refute has_element?(view, "[data-testid=connection-#{help.id}]")
+    assert has_element?(view, "[data-testid=connection-health-#{billing.id}]", "Paused")
+
+    view |> form("#connections-table-filter") |> render_change(%{"q" => "", "look" => "look"})
+    render_async(view)
+    assert has_element?(view, "[data-testid=connections-empty]", "No connection matches")
+
+    view |> element("[data-testid=connections-clear]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=connection-#{help.id}]")
+    assert has_element?(view, "[data-testid=connection-#{billing.id}]")
   end
 
   test "a connection saved, renamed or removed elsewhere reaches the open table without a reload",

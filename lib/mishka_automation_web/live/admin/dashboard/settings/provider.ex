@@ -608,9 +608,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                 {gettext("sealed")} ••••••••
               </span>
               <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-                {ConnectionCells.last_used(key.last_used_at)}
+                {ConnectionCells.last_used_text(key.last_used_at)}
               </span>
-              <span>{ConnectionCells.health(key)}</span>
+              <span>
+                <Components.pill
+                  entry={ConnectionCells.health_entry(key)}
+                  class="px-[9px]! py-[3px]!"
+                  testid={"connection-health-#{key.id}"}
+                />
+              </span>
             </.link>
           </div>
         </div>

@@ -190,8 +190,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                connections,
-               "[data-testid=settings-connections] [data-testid=table-empty]",
-               "No connection yet. New connection makes one."
+               "[data-testid=settings-connections] [data-testid=connections-empty]",
+               "New connection makes the first one."
              )
 
       assert has_element?(connections, "[data-testid=settings-connections-new]")

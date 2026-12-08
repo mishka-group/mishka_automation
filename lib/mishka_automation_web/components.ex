@@ -481,6 +481,9 @@ defmodule MishkaAutomationWeb.Components do
   screen reader), `:danger` the rose one for an action that removes, `:danger_outline` the white
   one with rose words for an action that stops something.
 
+  `icon_size` and `icon_stroke` draw the icon smaller or bolder, as the design's "+ New" buttons
+  do (13 and 2.2).
+
   With `navigate`, `patch` or `href` it is a link (`href` loads the page, as a link into the builder
   must); otherwise a `<button>`, and `rest` carries `phx-click`.
   """
@@ -490,6 +493,8 @@ defmodule MishkaAutomationWeb.Components do
   )
 
   attr(:icon, :string, default: nil)
+  attr(:icon_size, :integer, default: 14)
+  attr(:icon_stroke, :string, default: "1.7")
   attr(:label, :string, default: nil)
   attr(:navigate, :string, default: nil)
   attr(:patch, :string, default: nil)
@@ -512,7 +517,7 @@ defmodule MishkaAutomationWeb.Components do
       aria-label={@variant == :icon && @label}
       {@rest}
     >
-      <.glyph :if={@icon} name={@icon} size={14} />
+      <.glyph :if={@icon} name={@icon} size={@icon_size} stroke={@icon_stroke} />
       <span :if={@variant != :icon}>{render_slot(@inner_block) || @label}</span>
     </.link>
     """
@@ -528,7 +533,7 @@ defmodule MishkaAutomationWeb.Components do
       aria-label={@variant == :icon && @label}
       {@rest}
     >
-      <.glyph :if={@icon} name={@icon} size={14} />
+      <.glyph :if={@icon} name={@icon} size={@icon_size} stroke={@icon_stroke} />
       <span :if={@variant != :icon}>{render_slot(@inner_block) || @label}</span>
     </button>
     """
