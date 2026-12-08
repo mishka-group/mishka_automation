@@ -47,7 +47,8 @@ defmodule MishkaAutomation.Dev.Samples do
   `:expire`), and once a workflow's runs are made, its
   older runs (a sample's `history`) are moved back over the last fourteen days, each with its step
   runs, cards, branches and journal by the same amount (`backdate/3`), and its versions and the
-  day it was made back before them. Its newest runs (`now`) stay where they are.
+  day it was made back before them. Its newest runs (`now`) stay where they are. An open card
+  moved back has its `:expire` job moved to its new end, so it ends then, as the engine would.
 
   ## Again
 
@@ -568,7 +569,7 @@ defmodule MishkaAutomation.Dev.Samples do
   # A run and its open card are moved back by `seconds`, so the card has waited that long.
   defp age(run, seconds) do
     repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
-    move(repo, Ecto.UUID.dump!(run.id), seconds)
+    move(repo, run.id, seconds)
   end
 
   # A reminder is sent at noon of today, outside any quiet hours.
@@ -803,7 +804,7 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Enum.with_index()
     |> Enum.each(fn {id, index} ->
       seconds = div((count - index) * @span, max(count, 1)) - rem(index * 7919, 3600)
-      move(repo, Ecto.UUID.dump!(id), max(seconds, 3600))
+      move(repo, id, max(seconds, 3600))
     end)
 
     versions(repo, workflow, site_id)
@@ -818,13 +819,34 @@ defmodule MishkaAutomation.Dev.Samples do
     {"mishka_automation_run_events", "run_id", ~w(at)}
   ]
 
-  defp move(repo, id, seconds) do
+  defp move(repo, run_id, seconds) do
     for {table, key, columns} <- @moves do
       set = Enum.map_join(columns, ", ", &"#{&1} = #{&1} - make_interval(secs => $2)")
-      repo.query!("UPDATE #{table} SET #{set} WHERE #{key} = $1", [id, seconds / 1])
+
+      repo.query!("UPDATE #{table} SET #{set} WHERE #{key} = $1", [
+        Ecto.UUID.dump!(run_id),
+        seconds / 1
+      ])
     end
 
-    :ok
+    run_id
+    |> open_waits()
+    |> Enum.each(&wake_at/1)
+  end
+
+  defp open_waits(run_id) do
+    Wait
+    |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
+    |> Ash.Query.filter(run_id == ^run_id and state == :open and not is_nil(until))
+    |> Ash.read!(page: false)
+  end
+
+  defp wake_at(wait) do
+    AshOban.run_trigger(wait, :expire,
+      scheduled_at: wait.until,
+      unique: [period: :infinity, states: [:scheduled], keys: [:primary_key]],
+      replace: [scheduled: [:scheduled_at]]
+    )
   end
 
   defp versions(repo, workflow, site_id) do

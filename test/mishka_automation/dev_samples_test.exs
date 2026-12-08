@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   require Ash.Query
 
   alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
-  alias MishkaAutomation.{Project, Run, Version, Workflow}
+  alias MishkaAutomation.{Project, Run, Version, Wait, Workflow}
 
   @small [many: 2, history: 3]
 
@@ -266,5 +266,27 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     owner = Ash.get!(MishkaCmsCore.Accounts.User, workflow.owner_id, authorize?: false)
     assert MishkaAutomation.People.display(owner.email) == "Owen Ward"
     assert Enum.all?(versions, &(DateTime.compare(&1.published_at, oldest.inserted_at) == :lt))
+  end
+
+  test "every open card moved back has its one expire job at its new end", ctx do
+    worker = inspect(MishkaAutomation.Engine.Workers.Expire)
+
+    cards =
+      Wait
+      |> Ash.Query.filter(state == :open and kind == :decision and not is_nil(until))
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert Enum.any?(cards, &(DateTime.diff(DateTime.utc_now(), &1.inserted_at, :minute) > 10))
+
+    for card <- cards do
+      jobs =
+        MishkaAutomation.Repo.query!(
+          "SELECT scheduled_at FROM oban_jobs WHERE worker = $1 AND state = 'scheduled' AND args->'primary_key'->>'id' = $2",
+          [worker, card.id]
+        )
+
+      assert [[at]] = jobs.rows
+      assert DateTime.compare(DateTime.from_naive!(at, "Etc/UTC"), card.until) == :eq
+    end
   end
 end
