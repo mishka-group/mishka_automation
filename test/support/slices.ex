@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Test.Slices do
     label: "Slices",
     summary: "Works in five calls.",
     kind: :tool,
-    effect: :outside,
+    effect: :undoable,
     outcomes: ["ok"]
 
   @impl Jido.Action

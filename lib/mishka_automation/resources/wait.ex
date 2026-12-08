@@ -288,9 +288,9 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level]
+      constraints one_of: [:step, :retry, :level, :level_gate]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs."
     end
 
     attribute :key, :string do

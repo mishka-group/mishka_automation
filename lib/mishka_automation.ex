@@ -173,6 +173,10 @@ defmodule MishkaAutomation do
       define :record_connection_call, action: :record
     end
 
+    resource MishkaAutomation.BlockRule do
+      define :block_step, action: :create, args: [:pattern, :why]
+    end
+
     resource MishkaAutomation.StepTypeSwitch do
       define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
       define :turn_step_type_on, action: :turn_on, args: [:key]

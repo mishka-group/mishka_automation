@@ -1216,7 +1216,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   defp asking(%{nodes: nodes}, level) do
     for node <- nodes,
         not TriggerPart.trigger?(node),
-        {way, reason} = Guard.at(level, info(node.type)),
+        {way, reason} = Guard.at(level, info(node.type), node.data),
         way in [:asks, :person],
         do: {node, way, reason}
   end

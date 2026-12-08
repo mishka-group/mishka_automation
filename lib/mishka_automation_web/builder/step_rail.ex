@@ -476,7 +476,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
-        <Guard.level_box level={@level} info={@info} />
+        <Guard.level_box level={@level} info={@info} step={@step.data} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}

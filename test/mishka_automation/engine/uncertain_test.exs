@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     workflow =
       create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
 
-    workflow = MishkaAutomation.publish_workflow!(workflow, opts)
+    workflow = workflow |> MishkaAutomation.publish_workflow!(opts) |> at_level!(4)
     run = start_run!(%{workflow_id: workflow.id}, opts)
     Oban.drain_queue(queue: :automation, with_recursion: true)
 

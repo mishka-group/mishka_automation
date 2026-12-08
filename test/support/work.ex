@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Test.Work do
     label: "Work",
     summary: "Counts its calls.",
     kind: :tool,
-    effect: :outside,
+    effect: :undoable,
     outcomes: ["ok"]
 
   @table :automation_test_effects

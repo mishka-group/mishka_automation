@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
     * `card_class`: the kind of card, a key of a `MishkaAutomation.CardClass` (`pub`, `out`,
       `risk`, `ask`, or an extension's);
+    * `risk_class`: the key of the `MishkaAutomation.RiskClass` of a step it covers, when one
+      does, which the Trust page counts its asks by;
     * `title`: the card's title;
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
       `permission:<name>`);
@@ -180,6 +182,12 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       public? true
       constraints max_length: 80
       description "The kind of card, a key of a `MishkaAutomation.CardClass`."
+    end
+
+    attribute :risk_class, :string do
+      public? true
+      constraints max_length: 80
+      description "The key of the `MishkaAutomation.RiskClass` of a step it covers, or nil."
     end
 
     attribute :title, :string do

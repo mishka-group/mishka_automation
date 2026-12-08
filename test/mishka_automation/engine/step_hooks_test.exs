@@ -152,7 +152,12 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
 
     keys = "automation:step:before_run" |> Hooks.of_event() |> Enum.map(&{&1.key, &1.own?})
 
-    assert [{"automation.act_as", true}, {"automation.sandbox", true} | plugins] = keys
+    assert [
+             {"automation.act_as", true},
+             {"automation.sandbox", true},
+             {"automation.level_gate", true} | plugins
+           ] = keys
+
     assert plugins == [{inspect(First), false}, {inspect(Second), false}]
     assert Hooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
   end

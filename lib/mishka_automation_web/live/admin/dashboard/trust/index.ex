@@ -34,11 +34,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   (`alone=true`, a level dropped by itself), its period (`today`, `month`: what the ladder's pills
   and the Overview count) and its words are in the address. The
   ledger is a stream read a page at a time (`ledger_more`), off the page's first paint
-  (`start_async/3`). What nothing records yet (bots, budgets and spend, the kinds of step, the
-  risk classes, the blocked rules) comes from `MishkaAutomationWeb.Trust.Sample`.
+  (`start_async/3`). What each level may do is the engine's own rule, with this month's calls of
+  each kind, the risk classes with this month's asks, and the site's blocklist with its refusals
+  (`MishkaAutomationWeb.Trust.Rules`). **Add a rule** opens the gervaz form of
+  `MishkaAutomation.BlockRule` (a master picks the site); a rule's drawer lists its last refusals
+  and **Lift this rule** asks first, then removes it through `MishkaAutomation.Scope`. What nothing
+  records yet (bots, budgets and spend) comes from `MishkaAutomationWeb.Trust.Sample`.
 
-  Live: it follows the site's workflows and cards (`MishkaAutomation.Topics`); a burst of changes
-  reads the ladder, the requests, the counts and the ledger's shown entries once
+  Live: it follows the site's workflows, cards and blocklist (`MishkaAutomation.Topics`); a burst
+  of changes reads the ladder, the kinds' calls, the risk classes' asks, the blocklist, the
+  requests, the counts and the ledger's shown entries once
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), so a raise or a refusal made elsewhere shows
   here at once.
 
@@ -60,13 +65,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Decisions.CardForm
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Trust.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Trust.{Page, Parts, Rules, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -74,6 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @drawer "trust-drawer"
   @record "trust-record-window"
   @expiry "trust-expiry-window"
+  @block "trust-block-window"
   @undo_ms 10_000
   @views ~w(month today model)
   @kinds ~w(raised dropped refused)
@@ -92,14 +99,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(site: Page.site_label(user))
       |> assign(params: %{}, view: "month", scope: "all", kind: nil, q: nil, chosen_id: nil)
       |> assign(alone: false, period: nil)
-      |> assign(ladder: Map.new(1..4, &{&1, 0}), counts: %{}, requests: [], chosen: nil)
+      |> assign(
+        ladder: Map.new(1..4, &{&1, 0}),
+        counts: %{},
+        requests: [],
+        chosen: nil,
+        kinds: [],
+        risks: [],
+        blocked: []
+      )
       |> assign(shown: 0, more?: false, ledger_loading?: true, ledger_key: nil)
       |> assign(drawer: nil, form: nil, form_round: 0, answered: nil, download: nil)
+      |> assign(blocking?: false)
       |> stream(:ledger, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&(Topics.workflows(&1) ++ Topics.cards(&1)))
+      |> LivePage.follow(&(Topics.workflows(&1) ++ Topics.cards(&1) ++ Topics.block_rules(&1)))
 
     {:ok, new_socket}
   end
@@ -155,6 +171,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     assign(socket,
       ladder: Page.ladder(user),
+      kinds: Rules.kinds(user, Page.month_start()),
+      risks: Rules.risks(user, Page.month_start()),
+      blocked: Rules.blocked(user, Page.month_start()),
       counts: Page.ledger_counts(user, Page.month_start()),
       requests: requests,
       chosen: chosen
@@ -357,6 +376,58 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("block", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:blocking?, true)
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(@block)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("unblock", %{"id" => id}, socket) do
+    new_socket =
+      case Enum.find(socket.assigns.blocked, &(&1.id == id)) do
+        nil ->
+          socket
+
+        rule ->
+          confirm = [
+            title: gettext(~s(Lift "%{rule}"?), rule: rule.rule),
+            body:
+              gettext(
+                "Workflows may run this kind of step again, at what their level lets them do."
+              ),
+            tone: :danger,
+            confirm_label: gettext("Lift it")
+          ]
+
+          Ask.ask(socket, confirm, rule, "do_unblock", %{"id" => id})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("do_unblock", %{"id" => id}, socket) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      with %{} = shown <- Enum.find(socket.assigns.blocked, &(&1.id == id)),
+           {:ok, rule} <- block_rule(user, id),
+           :ok <- Scope.destroy(rule, :destroy, user) do
+        socket
+        |> Windows.close(@drawer)
+        |> assign(:drawer, nil)
+        |> Toast.push(:ok, gettext(~s("%{rule}" is lifted.), rule: shown.rule))
+        |> refresh()
+      else
+        _refused -> Toast.push(socket, :error, gettext("The rule could not be lifted."))
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("record", %{"line" => line}, %{assigns: %{chosen: %{} = request}} = socket) do
     {id, form} = record_form(socket.assigns.current_user, request, line)
 
@@ -501,14 +572,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     end
   end
 
-  defp drawer(_socket, "kind", key),
-    do: found(:kind, Enum.find(Sample.kinds(), &(&1.key == key)))
+  defp drawer(socket, "kind", key),
+    do: found(:kind, Enum.find(socket.assigns.kinds, &(&1.key == key)))
 
-  defp drawer(_socket, "risk", key),
-    do: found(:risk, Enum.find(Sample.risks(), &(&1.key == key)))
+  defp drawer(socket, "risk", key),
+    do: found(:risk, Enum.find(socket.assigns.risks, &(&1.key == key)))
 
-  defp drawer(_socket, "blocked", key),
-    do: found(:rule, Enum.find(Sample.blocked(), &(&1.key == key)), :blocked)
+  defp drawer(socket, "blocked", key) do
+    case Enum.find(socket.assigns.blocked, &(&1.key == key)) do
+      nil -> nil
+      rule -> %{what: :blocked, rule: Map.put(rule, :last, Rules.last_hits(rule))}
+    end
+  end
 
   defp drawer(_socket, "model", key),
     do: found(:model, Enum.find(Sample.models(), &(&1.key == key)))
@@ -518,10 +593,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   defp drawer(_socket, _what, _key), do: nil
 
-  defp found(key, value, what \\ nil)
-  defp found(_key, nil, _what), do: nil
-  defp found(key, value, nil), do: %{:what => key, key => value}
-  defp found(key, value, what), do: %{:what => what, key => value}
+  # The rule as the person reads it: their site's, or any site's for a master.
+  defp block_rule(user, id) do
+    action = (Scope.master?(user) && :master_get) || :read
+    Ash.get(BlockRule, id, action: action, actor: user, tenant: user.site_id)
+  end
+
+  defp found(_key, nil), do: nil
+  defp found(key, value), do: %{:what => key, key => value}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
@@ -581,6 +660,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %BlockRule{pattern: pattern}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@block)
+      |> assign(:blocking?, false)
+      |> Toast.push(:ok, gettext(~s("%{rule}" is blocked at every level.), rule: pattern))
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, BlockRule}, socket),
+    do: {:noreply, socket |> Windows.close(@block) |> assign(:blocking?, false)}
 
   def handle_info({:form_cancelled, form}, socket) when form in [RecordForm, ExpiryForm],
     do:
@@ -645,7 +738,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
         <div class="flex min-w-0 flex-col gap-4">
-          <Parts.matrix />
+          <Parts.matrix kinds={@kinds} risks={@risks} />
           <Parts.asks requests={@requests} chosen={@chosen} all_sites={@all_sites} />
         </div>
         <Parts.gate request={@chosen} position={@position} of={length(@requests)} />
@@ -668,7 +761,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             user={@current_user}
             all_sites={@all_sites}
           />
-          <Parts.blocked />
+          <Parts.blocked rules={@blocked} all_sites={@all_sites} />
         </div>
       </div>
 
@@ -688,6 +781,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       </Windows.drawer>
 
       <.record_window :if={@form} form={@form} round={@form_round} user={@current_user} />
+      <.block_window :if={@blocking?} round={@form_round} user={@current_user} />
 
       <iframe
         :if={@download}
@@ -763,6 +857,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     """
   end
 
+  defp drawer_actions(%{drawer: %{what: :blocked, rule: rule}} = assigns) do
+    assigns = assign(assigns, :rule, rule)
+
+    ~H"""
+    <Components.action_button phx-click={Windows.ask_close("trust-drawer")}>
+      {gettext("Close")}
+    </Components.action_button>
+    <Components.action_button
+      variant={:danger}
+      phx-click="unblock"
+      phx-value-id={@rule.id}
+      data-testid="trust-blocked-lift"
+    >
+      {gettext("Lift this rule")}
+    </Components.action_button>
+    """
+  end
+
   defp drawer_actions(assigns) do
     ~H"""
     <Components.action_button variant={:primary} phx-click={Windows.ask_close("trust-drawer")}>
@@ -780,6 +892,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: {gettext("Open the workflow"), Routes.workflow_path(entry.workflow_id, "trust")}
 
   defp go(%{what: :model}), do: {gettext("Models and prices"), Routes.settings_path("models")}
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+
+  defp block_window(assigns) do
+    assigns = assign(assigns, form_id: "trust-block-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id="trust-block-window"
+      icon="shield"
+      title={gettext("Block a kind of step")}
+      sub={gettext("No workflow may run it, at any level, whatever a person or a prompt says.")}
+      request_close={Windows.ask_close("trust-block-window")}
+      class="sm:w-[min(600px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={BlockRule}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("It is kept with your name. The engine checks it before every step.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("trust-block-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="trust-block-save"
+        >
+          {gettext("Block it")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
 
   attr(:form, :map, required: true)
   attr(:round, :integer, required: true)

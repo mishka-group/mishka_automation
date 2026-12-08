@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
         "group" => "main",
         "type" => "http",
         "name" => "Fetch",
-        "settings" => %{"url" => "https://example.com"}
+        "settings" => %{"method" => "POST", "url" => "https://example.com"}
       },
       %{
         "id" => "ask",

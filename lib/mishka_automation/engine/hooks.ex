@@ -51,8 +51,9 @@ defmodule MishkaAutomation.Engine.Hooks do
   (`MishkaInstaller.Event.Event.get(:event, …)`), never a copy. The engine's acts are not plugins
   and cannot be stopped: they are listed so a page shows the whole order a step goes through. Each
   carries the priority it shows at in a site's step pipeline (`MishkaAutomation.Settings.Pipeline`):
-  "act as" 0 and "sandbox" 5 before the step, "retry" 10 if it fails, "save the output" 20 after
-  it, so a check at 10 is drawn before the output is saved.
+  "act as" 0, "sandbox" 5 and "level gate" 10 before the step (`MishkaAutomation.Engine.Walk`
+  decides the gate before any plugin of the step runs), "retry" 10 if it fails, "save the output"
+  20 after it, so a check at 10 is drawn before the output is saved.
 
       Hooks.of_event("automation:step:before_run")
       # => [%{key: "automation.act_as", own?: true, priority: 0, label: "Acts as the person who started the run, …", …},
@@ -280,6 +281,14 @@ defmodule MishkaAutomation.Engine.Hooks do
         "automation.sandbox",
         gettext("In a sandbox run, writes down an outside action instead of doing it"),
         5
+      ),
+      own_act(
+        @before_run,
+        "automation.level_gate",
+        gettext(
+          "Refuses a step the site's blocklist names, and holds one the workflow's level may not run alone until a person lets it"
+        ),
+        10
       )
     ]
   end

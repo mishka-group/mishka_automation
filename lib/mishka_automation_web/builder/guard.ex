@@ -5,36 +5,60 @@
 defmodule MishkaAutomationWeb.Builder.Guard do
   @moduledoc """
   What the workflow's level (`MishkaAutomationWeb.Design.level/1`) means for one step (#33, the
-  Guard chip): it runs alone, asks first, or is always a person, and why. It reads the step type's
-  kind and effect (`MishkaAutomation.StepType`): a decision card is never answered by an agent,
-  an action that cannot be taken back asks at every level, and an outside action asks at levels 1
-  and 2.
+  Guard chip): it runs alone, asks first, or is always a person, and why. It reads the engine's own
+  rule (`MishkaAutomation.Trust.Gate.cell/2`) from the step type's kind, effect and risk class, so
+  the chip says what the engine does: a decision card is never answered by an agent, a risk class
+  asks at every level, an outside action or one that cannot be taken back asks at levels 1 and 2,
+  and at level 1 every step that acts asks first. A step that only steers the run never asks.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @doc "How a step of the type `info` runs at `level`: `{:alone | :asks | :person, reason}`."
-  @spec at(pos_integer(), map() | nil) :: {:alone | :asks | :person, String.t()}
-  def at(_level, %{kind: :human}),
+  alias MishkaAutomation.Trust.Gate
+
+  @doc """
+  How a step of the type `info` runs at `level`: `{:alone | :asks | :person, reason}`. With the
+  step's own map (`step`, its `"settings"` and its own `"effect"`), it reads what that step does,
+  as the engine does: an HTTP GET only reads, and a step set stricter asks sooner.
+  """
+  @spec at(pos_integer(), map() | nil, map() | nil) :: {:alone | :asks | :person, String.t()}
+  def at(level, info, step \\ nil)
+
+  def at(_level, %{kind: :human}, _step),
     do: {:person, gettext("A decision card is never answered by an agent.")}
 
-  def at(_level, %{effect: :permanent}),
-    do: {:asks, gettext("It cannot be taken back, so it asks at every level.")}
+  def at(level, %{} = info, step) do
+    facts = Gate.facts(step, info)
+    way(level, Gate.cell(level, facts), facts)
+  end
 
-  def at(1, _info), do: {:asks, gettext("At level 1 every step asks first.")}
+  def at(_level, nil, _step), do: alone()
 
-  def at(level, %{effect: :outside}) when level <= 2,
+  defp way(_level, :wait, %{risk_class: class}) when is_binary(class),
+    do: {:asks, gettext("It falls in a risk class, so it asks at every level.")}
+
+  defp way(1, :wait, _facts), do: {:asks, gettext("At level 1 every step asks first.")}
+
+  defp way(_level, :wait, %{effect: :outside, publishes: false}),
     do: {:asks, gettext("An outside action always asks first at this level.")}
 
-  def at(_level, _info),
-    do: {:alone, gettext("It follows the level of the workflow. Nothing extra.")}
+  defp way(_level, :wait, _facts),
+    do: {:asks, gettext("It cannot be taken back, so it asks first at this level.")}
+
+  defp way(_level, :unsure, _facts),
+    do: {:alone, gettext("It runs alone, and asks first only when it is unsure.")}
+
+  defp way(_level, _runs, _facts), do: alone()
+
+  defp alone, do: {:alone, gettext("It follows the level of the workflow. Nothing extra.")}
 
   attr(:level, :integer, required: true)
   attr(:info, :map, default: nil)
+  attr(:step, :map, default: nil, doc: "The step's own map: its settings and its own effect.")
 
   @doc "The box at the top of the Guard chip."
   def level_box(assigns) do
-    {way, reason} = at(assigns.level, assigns.info)
+    {way, reason} = at(assigns.level, assigns.info, assigns.step)
     assigns = assign(assigns, way: way, reason: reason)
 
     ~H"""

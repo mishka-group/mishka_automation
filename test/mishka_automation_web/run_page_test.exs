@@ -369,6 +369,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
             "group" => "main",
             "type" => "test.work",
             "name" => "After",
+            "effect" => "outside",
             "retry" => %{"max_attempts" => 1}
           }
         ]

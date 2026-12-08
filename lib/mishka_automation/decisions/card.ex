@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Decisions.Card do
       effect, up to the next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
+    * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
+      it covers that step only, so `next` is the step itself and its kind is read from it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
       against `loops.default`), so "Ask for changes" is offered only while it may;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
@@ -101,6 +103,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
+    field :level_gate, boolean(), default: false, derives: "validate(boolean)"
   end
 
   @doc """
@@ -110,7 +113,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
     step = Enum.find(definition.steps, &(&1.id == step_id))
-    after_steps = next_steps(definition, step_id)
+    gate? = Map.get(decision, :level_gate) == true or Map.get(decision, "level_gate") == true
+    after_steps = covers(gate?, step, definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     input = from_input(run)
     class = class_of(step, after_steps, given["card_class"])
@@ -119,7 +123,7 @@ defmodule MishkaAutomation.Decisions.Card do
       definition
       |> read(step, step_id, after_steps, run)
       |> Map.put("subject", given["prompt"])
-      |> Map.put("why", why(class, run.level_at_start || 2))
+      |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
@@ -197,6 +201,16 @@ defmodule MishkaAutomation.Decisions.Card do
   defp risk_class(after_steps),
     do: Enum.find_value(after_steps, fn {_step, type} -> type.risk_class end)
 
+  # What an approval covers: the steps after it; a card the level gate opened covers its own step.
+  defp covers(false, _step, definition, step_id), do: next_steps(definition, step_id)
+
+  defp covers(true, step, _definition, _step_id) do
+    case info(step) do
+      nil -> []
+      type -> [{step, type}]
+    end
+  end
+
   # The steps after `step_id`, in the order a run reaches them, up to the next one that asks a
   # person (not included), each with its type's info.
   defp next_steps(definition, step_id) do
@@ -269,7 +283,14 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  defp why(class, level) do
+  defp why(true, _class, level) do
+    gettext(
+      "This workflow is at level %{level}, and at this level this step waits for a person before it runs.",
+      level: level
+    )
+  end
+
+  defp why(false, class, level) do
     gettext("This workflow is at level %{level}.", level: level) <> " " <> reason(class)
   end
 

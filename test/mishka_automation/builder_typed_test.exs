@@ -72,8 +72,11 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert {:person, _} = Guard.at(4, %{kind: :human, effect: :none})
       assert {:asks, _} = Guard.at(2, %{kind: :tool, effect: :outside})
       assert {:alone, _} = Guard.at(3, %{kind: :tool, effect: :outside})
-      assert {:asks, _} = Guard.at(4, %{kind: :tool, effect: :permanent})
-      assert {:asks, _} = Guard.at(1, %{kind: :auto, effect: :none})
+      assert {:asks, _} = Guard.at(2, %{kind: :tool, effect: :permanent})
+      assert {:alone, _} = Guard.at(4, %{kind: :tool, effect: :permanent})
+      assert {:asks, _} = Guard.at(4, %{kind: :tool, effect: :none, risk_class: "payments"})
+      assert {:asks, _} = Guard.at(1, %{kind: :tool, effect: :none})
+      assert {:alone, _} = Guard.at(1, %{kind: :auto, effect: :none})
     end
   end
 

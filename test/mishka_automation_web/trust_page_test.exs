@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   are listed with their gate, a line is put on record from its drawer, Raise approves a request
   whose gate is full (and says what is missing otherwise), Refuse keeps the reason in the ledger,
   Undo on either toast takes the answer back for the person who gave it, a moment after, and the
-  ledger is kept by kind and found by words, the reader's own entries saying "You". A site admin reads only their site; a master
-  on All sites reads every site, each row with its site.
+  ledger is kept by kind and found by words, the reader's own entries saying "You". What each
+  level may do is the engine's own rule, a kind's drawer naming its step types and this month's
+  calls. A site admin reads only their site; a master on All sites reads every site, each row with
+  its site.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -289,6 +291,61 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
     refute has_element?(view, "[data-testid=trust-ask]")
     assert has_element?(view, "[data-testid=trust-level-3-count]", "1")
+  end
+
+  test "what each level may do is the engine's rule; a kind's drawer has its steps and calls",
+       ctx do
+    view = open(as(ctx.admin))
+
+    assert length(texts(view, "[data-testid=trust-kind]")) == 5
+    view |> element("[data-testid=trust-kind][phx-value-key=outside]") |> render_click()
+
+    assert has_element?(view, "[data-testid=trust-drawer-kind-steps]", "http")
+    assert has_element?(view, "[data-testid=trust-drawer-kind-month]", "No calls this month yet")
+  end
+
+  test "a rule added from its form is blocked at every level; its drawer lifts it after asking",
+       ctx do
+    view = open(as(ctx.admin))
+    assert has_element?(view, "[data-testid=trust-blocked-empty]")
+
+    view |> element("[data-testid=trust-blocked-add]") |> render_click()
+
+    view
+    |> form("[id^=trust-block-form] form")
+    |> render_submit(%{"form" => %{"pattern" => "deploy.*", "why" => "A person deploys."}})
+
+    assert render(view) =~ "is blocked at every level."
+    assert has_element?(view, "[data-testid=trust-blocked-rule]", "never tried this month")
+
+    view |> element("[data-testid=trust-blocked-rule]", "deploy.*") |> render_click()
+    assert has_element?(view, "[data-testid=trust-drawer-blocked]", "A person deploys.")
+    assert has_element?(view, "[data-testid=trust-drawer-blocked]", "Nobody has tried it.")
+
+    view |> element("[data-testid=trust-blocked-lift]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert render(view) =~ "is lifted."
+    assert has_element?(view, "[data-testid=trust-blocked-empty]")
+    assert Ash.read!(MishkaAutomation.BlockRule, ctx.opts) == []
+  end
+
+  test "a master on All sites sees every site's rules with their site", ctx do
+    {:ok, _rule} = MishkaAutomation.block_step("http", "No calls out.", ctx.opts)
+    other = create_site!(name: "shop")
+
+    {:ok, _rule} =
+      MishkaAutomation.block_step("deploy.*", "A person deploys.",
+        tenant: other.id,
+        authorize?: false
+      )
+
+    view = open(ctx.conn)
+    assert length(texts(view, "[data-testid=trust-blocked-rule]")) == 2
+    assert has_element?(view, "[data-testid=trust-blocked-rule]", "shop")
+
+    view = open(as(ctx.admin))
+    assert texts(view, "[data-testid=trust-blocked-rule]") |> length() == 1
   end
 
   test "the budget parts are samples whose presses say so", ctx do

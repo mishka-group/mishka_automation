@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Engine.Chunks do
   ## Which bodies
 
   `chunked?/2`: every step between the for-each and its join has a step type that never waits
-  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), and no
-  group inside; the gate's join and failure rules are the core's. Anything else runs one branch
-  per item.
+  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), no
+  group inside, and no step the level gate would hold for a person or the site's blocklist refuses (`Walk.level_gate/2`); the level gate's
+  join and failure rules are the core's. Anything else runs one branch per item.
 
   ## What it gives up
 
@@ -86,18 +86,22 @@ defmodule MishkaAutomation.Engine.Chunks do
        get_in(join(state, group), ["settings", "on_failure"]) || "fail"}
 
     lane = get_in(join(state, group), ["settings", "lane"]) || "auto"
-    lane == "auto" and body != [] and rules in @core_rules and Enum.all?(body, &plain?/1)
+
+    state = Walk.with_blocks(state)
+
+    lane == "auto" and body != [] and rules in @core_rules and Enum.all?(body, &plain?(state, &1))
   end
 
   defp join(state, group),
     do: state.steps |> Map.values() |> Enum.find(&(&1["type"] == "join" and &1["group"] == group))
 
-  defp plain?(step) do
+  defp plain?(state, step) do
     case Plugins.fetch(:step_types, step["type"]) do
       {:ok, module} ->
         not Map.get(Plugins.values(module), :waits, false) and
           step["type"] not in ["fan_out", "for_each"] and
-          get_in(step, ["retry", "max_attempts"]) == 1
+          get_in(step, ["retry", "max_attempts"]) == 1 and
+          Walk.level_gate(state, step) not in [:ask, :blocked]
 
       :error ->
         false

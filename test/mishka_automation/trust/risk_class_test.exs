@@ -14,11 +14,11 @@ defmodule MishkaAutomation.Trust.RiskClassTest do
   alias MishkaCmsCore.Test.Installer
 
   describe "facts and kinds" do
-    test "a step's kind follows its step type's effect, and steering steps have none" do
+    test "a step's kind follows its step type's effect, an HTTP GET only reads, and steering steps have none" do
       kinds =
         for type <- ~w(http health_check condition delay approval fan_out),
             into: %{},
-            do: {type, Gate.kind(Gate.of(%{"type" => type}))}
+            do: {type, Gate.kind(Gate.of(%{"type" => type, "settings" => %{"method" => "POST"}}))}
 
       assert kinds == %{
                "http" => "outside",
@@ -28,11 +28,19 @@ defmodule MishkaAutomation.Trust.RiskClassTest do
                "approval" => nil,
                "fan_out" => nil
              }
+
+      assert Gate.kind(Gate.of(%{"type" => "http", "settings" => %{"method" => "GET"}})) == "read"
+      assert Gate.kind(Gate.of(%{"type" => "http"})) == "read"
+      assert Gate.kind(Gate.of(%{"type" => "http", "effect" => "outside"})) == "outside"
     end
 
     test "a step may be stricter than its type, never looser" do
       assert Gate.of(%{"type" => "condition", "effect" => "permanent"}).effect == :permanent
-      assert Gate.of(%{"type" => "http", "effect" => "undoable"}).effect == :outside
+      post = %{"method" => "POST"}
+
+      assert Gate.of(%{"type" => "http", "settings" => post, "effect" => "undoable"}).effect ==
+               :outside
+
       assert Gate.kind(Gate.of(%{"type" => "condition", "publishes" => true})) == "permanent"
 
       assert Gate.of(%{"type" => "condition", "risk_class" => "payments"}).risk_class ==

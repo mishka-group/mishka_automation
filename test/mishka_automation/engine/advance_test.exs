@@ -51,7 +51,9 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
         opts(ctx, ctx.admin)
       )
 
-    MishkaAutomation.publish_workflow!(workflow, opts(ctx, ctx.admin))
+    workflow
+    |> MishkaAutomation.publish_workflow!(opts(ctx, ctx.admin))
+    |> at_level!(4)
   end
 
   defp run!(ctx, workflow) do
@@ -271,6 +273,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
       |> published_workflow!(opts(ctx, ctx.admin))
+      |> at_level!(4)
 
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
 

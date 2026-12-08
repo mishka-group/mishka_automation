@@ -250,10 +250,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   ## What runs alone
 
-  @doc "What runs alone, and what waits: each kind of step at each level, and the risk classes."
-  def matrix(assigns) do
-    assigns = assign(assigns, kinds: Sample.kinds(), risks: Sample.risks())
+  @doc """
+  What runs alone, and what waits: each kind of step at each level as the engine's level gate
+  obeys it (`MishkaAutomationWeb.Trust.Rules.kinds/2`), and the risk classes the plugins bring
+  (`MishkaAutomationWeb.Trust.Rules.risks/2`).
+  """
+  attr(:kinds, :list, required: true)
+  attr(:risks, :list, required: true)
 
+  def matrix(assigns) do
     ~H"""
     <section
       id="trust-matrix"
@@ -263,14 +268,6 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       <div class="px-5 pt-[18px] pb-3.5">
         <h2 class={[title_class(), "flex flex-wrap items-center gap-2", Components.space_font()]}>
           {gettext("What runs alone, and what waits")}
-          <Components.sample_chip
-            title={
-              gettext(
-                "The kinds of step, their calls and the risk classes are samples until steps carry a risk class."
-              )
-            }
-            testid="trust-matrix-sample"
-          />
         </h2>
         <div class={["mt-[3px]", muted()]}>
           {gettext(
@@ -1197,10 +1194,14 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   ## Blocked at run time
 
-  @doc "The rules blocked at run time at every level, on the dark box."
-  def blocked(assigns) do
-    assigns = assign(assigns, :rules, Sample.blocked())
+  @doc """
+  The site's blocklist on the dark box (`MishkaAutomationWeb.Trust.Rules.blocked/2`): each rule
+  with its refusals this month, pressed for its drawer, and "Add a rule".
+  """
+  attr(:rules, :list, required: true)
+  attr(:all_sites, :boolean, default: false)
 
+  def blocked(assigns) do
     ~H"""
     <section
       id="trust-blocked"
@@ -1209,15 +1210,22 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     >
       <div class="flex flex-wrap items-center gap-2 text-[13px] font-bold">
         <Components.glyph name="shield" size={15} />
-        {gettext("Blocked at run time, at every level")}
-        <Components.sample_chip
-          title={
-            gettext(
-              "The engine does not record what it refused yet. These rules and their hits are samples."
-            )
-          }
-          testid="trust-blocked-sample"
-        />
+        <span class="flex-auto">{gettext("Blocked at run time, at every level")}</span>
+        <button
+          type="button"
+          phx-click="block"
+          class="mk-btn cursor-pointer rounded-[8px] border border-[#2c2a31] bg-[#1f1e24] px-2.5 py-1 text-[11px] font-semibold text-[#d8d6d0]"
+          data-testid="trust-blocked-add"
+        >
+          {gettext("Add a rule")}
+        </button>
+      </div>
+      <div
+        :if={@rules == []}
+        class="mt-2.5 rounded-[9px] border border-dashed border-[#2c2a31] px-2.5 py-2 text-[11.5px] font-medium text-[#8a877f]"
+        data-testid="trust-blocked-empty"
+      >
+        {gettext("No step type is blocked. Add one that no workflow may run, at any level.")}
       </div>
       <div class="mt-2.5 flex flex-col gap-1.5">
         <button
@@ -1232,8 +1240,11 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           ]}
           data-testid="trust-blocked-rule"
         >
-          <span class="text-[#f08aa0]">{rule.rule}</span>
-          <span class="text-[#8a877f]">{rule.hits}</span>
+          <span class="min-w-0 text-[#f08aa0]">
+            {rule.rule}
+            <span :if={@all_sites and rule.site} class="ml-1.5 text-[#8a877f]">· {rule.site}</span>
+          </span>
+          <span class="flex-none text-[#8a877f]">{rule.hits}</span>
         </button>
       </div>
       <div class="mt-3 text-xs leading-[1.55] font-medium text-[#b3b0a8]">
@@ -1260,10 +1271,13 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       <Components.drawer_section title={gettext("What counts as this kind")}>
         <p class={text_class()}>{@kind.doc}</p>
       </Components.drawer_section>
-      <Components.drawer_section :if={@kind.tools != []} title={gettext("Tools of this kind")}>
-        <div class="flex flex-wrap gap-1.5">
+      <Components.drawer_section
+        :if={@kind.steps != []}
+        title={gettext("Step types and tools of this kind")}
+      >
+        <div class="flex flex-wrap gap-1.5" data-testid="trust-drawer-kind-steps">
           <span
-            :for={tool <- @kind.tools}
+            :for={tool <- @kind.steps}
             class={[
               Components.mono_font(),
               "rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] text-[#3a382f]"
@@ -1282,7 +1296,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         } />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("This month")}>
-        <p class={text_class()}>{@kind.month}</p>
+        <p class={text_class()} data-testid="trust-drawer-kind-month">{@kind.month}</p>
       </Components.drawer_section>
       <Components.drawer_note tone={:info}>
         {gettext(
@@ -1387,6 +1401,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       <Components.drawer_note :if={@rule.last == []} tone={:ok}>
         {gettext("Nobody has tried it.")}
       </Components.drawer_note>
+      <Components.drawer_section :if={@rule.site} title={gettext("Site")}>
+        <p class={text_class()}>{@rule.site}</p>
+      </Components.drawer_section>
       <Components.drawer_note>
         {gettext(
           "An agent cannot change its own instructions, tools, schedule or level. These rules are checked by the engine, outside any prompt."
@@ -1449,7 +1466,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("A kind of step · %{eg}", eg: kind.eg),
       icon: kind.icon,
       tone: kind_tone(kind.tone),
-      chips: [sample()]
+      chips: (kind.sample? && [sample()]) || []
     }
 
   def head(%{what: :risk, risk: risk}),
@@ -1458,7 +1475,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("A risk class: it waits for a person at every level"),
       icon: "key",
       tone: :danger,
-      chips: [{:danger, gettext("Always a person")}, sample()]
+      chips: [{:danger, gettext("Always a person")}]
     }
 
   def head(%{what: :line, line: line, request: request}),
@@ -1492,7 +1509,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       sub: gettext("Blocked at run time, at every level"),
       icon: "shield",
       tone: :danger,
-      chips: [{(rule.last == [] && :mute) || :danger, rule.hits}, sample()]
+      chips: [{(rule.refused == 0 && :mute) || :danger, rule.hits}]
     }
 
   def head(%{what: :model, model: model}),

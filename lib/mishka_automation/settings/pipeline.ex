@@ -48,7 +48,6 @@ defmodule MishkaAutomation.Settings.Pipeline do
     "automation:step:on_error" => :error
   }
   @sample_plugins %{
-    "trust." => "mishka_automation_trust",
     "ai." => "mishka_automation_ai",
     "knowledge." => "mishka_automation_knowledge",
     "checks." => "mishka_automation_checks",
@@ -117,6 +116,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
 
   defp engine_name("automation.act_as", _label), do: gettext("Permission and site")
   defp engine_name("automation.sandbox", _label), do: gettext("Sandbox: note it, do not send")
+  defp engine_name("automation.level_gate", _label), do: gettext("Level gate: may it run alone?")
   defp engine_name("automation.save_output", _label), do: gettext("Save the output")
   defp engine_name("automation.retry", _label), do: gettext("Retry with backoff")
   defp engine_name(_key, label), do: label

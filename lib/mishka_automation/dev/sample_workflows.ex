@@ -672,7 +672,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                has("check_tone", "Check the tone", "input.post", "a judge with written rules")
              ]),
              group("post", "Post", [
-               has("tool_post", "Post to the channels", "input.post", "an outside action")
+               has("tool_post", "Post to the channels", "input.post")
              ])
            ],
            [
@@ -859,7 +859,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
              group("welcome", "Welcome", [
                has("auto_person", "Read the person", "input.email"),
                has("auto_language", "Pick the language", "input.language"),
-               has("tool_send", "Send the email", "input.email", "an outside action"),
+               has("tool_send", "Send the email", "input.email"),
                has("auto_record", "Record it", "input.email")
              ])
            ], [], manual()}

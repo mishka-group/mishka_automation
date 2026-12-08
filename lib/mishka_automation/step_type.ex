@@ -47,6 +47,10 @@ defmodule MishkaAutomation.StepType do
       path the others. `"error"` is always a failure and never listed. `[]` when not given.
     * `:waits`: `true` when a run of it may wait (for a person, a timer); such a step keeps a
       for-each one branch per item, never in the chunk lane. `false` when not given.
+    * `:reads_when`: the settings under which a step of it only reads, so its effect is `:none`
+      whatever `:effect` says, as `%{setting => [values]}`, `nil` standing for a setting left
+      out: an HTTP step reads when its `method` is GET or HEAD
+      (`%{method: [nil, "GET", "HEAD"]}`). `nil` when not given: every step has `:effect`.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
       card before it is a Public change (`MishkaAutomation.CardClass`). `false` when not given.
     * `:risk_class`: the key of the `MishkaAutomation.RiskClass` a run of it falls in (a payment,
@@ -115,6 +119,10 @@ defmodule MishkaAutomation.StepType do
       default: false,
       derives: "validate(boolean)",
       doc: "Whether a run of it may wait (for a person, a timer)."
+
+    field :reads_when, map(),
+      derives: "validate(optional=[map])",
+      doc: "The settings under which a step of it only reads, `%{setting => [values]}`, or nil."
 
     field :publishes, boolean(),
       default: false,
