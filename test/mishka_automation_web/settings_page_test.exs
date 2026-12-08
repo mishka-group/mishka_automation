@@ -327,6 +327,21 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              )
     end
 
+    test "a permission card names two people and counts the rest, so the cards keep one height",
+         ctx do
+      people =
+        for _three <- 1..3,
+            do:
+              create_user_with_permissions!(["admin:dashboard:automation"], site_id: ctx.site.id)
+
+      view = open(ctx.site_conn, @path <> "?section=who")
+      card = "[data-testid=settings-permission-open]"
+      named = Enum.count([ctx.admin | people], &has_element?(view, card, to_string(&1.email)))
+
+      assert named == 2
+      assert has_element?(view, card, "2 more")
+    end
+
     test "a role's window saves what the policies read", ctx do
       view = open(ctx.site_conn, @path <> "?section=who")
       view |> element("[data-testid=settings-role-runner-edit]") |> render_click()

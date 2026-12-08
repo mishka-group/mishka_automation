@@ -11,8 +11,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   Edit opens a window with a checkbox per ability (`MishkaAutomation.Settings.StandInForm`,
   `role:<role>`); the site owner's row cannot change. What a role may do is the site's
   `MishkaAutomation.Settings.Roles` table, the one every project policy reads, so a save changes
-  what its people may do at once. A permission card lists the people of the site who hold it
-  (`MishkaAutomation.Settings.Roles.holders/3`, one query each), and "Change who has it" opens the
+  what its people may do at once. A permission card names the first two people of the site who
+  hold it and how many more (`MishkaAutomation.Settings.Roles.holders/3`, one query each), so the
+  cards keep one height, and "Change who has it" opens the
   CMS's Users page, where a permission is granted. "Give a role to a person" opens People and
   roles, "Open the bots" the same page.
   """
@@ -331,7 +332,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         id: "open",
         name: gettext("Open Automation"),
         key: "admin:dashboard:automation",
-        who: who(Roles.holders("admin:dashboard:automation", site_id)),
+        who: who(Roles.holders("admin:dashboard:automation", site_id, 2)),
         icon: "eye",
         tone: :l
       },
@@ -340,7 +341,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         name: gettext("Use the API and the hub"),
         key: "admin:api:automation",
         # TODO: count the site's access keys once Automation issues them.
-        who: who(Roles.holders("admin:api:automation", site_id)) ++ [gettext("4 access keys")],
+        who: who(Roles.holders("admin:api:automation", site_id, 2)) ++ [gettext("4 access keys")],
         icon: "plug",
         tone: :b
       },
