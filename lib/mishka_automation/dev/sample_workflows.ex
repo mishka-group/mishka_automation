@@ -350,6 +350,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "body" => summary,
       "chips" => facts,
       "risk" => "It will be public on mishka.tools/blog.",
+      "card_class" => "pub",
       "look" =>
         draft && %{"label" => "Read the draft", "title" => "Draft: " <> title, "text" => draft},
       "proof" => [

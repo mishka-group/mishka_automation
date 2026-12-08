@@ -106,9 +106,8 @@ defmodule MishkaAutomation.Decisions.Card do
     step = Enum.find(definition.steps, &(&1.id == step_id))
     after_steps = next_steps(definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
-    class = class_of(step, after_steps, given["card_class"])
-
     input = from_input(run)
+    class = class_of(step, after_steps, given["card_class"] || input["card_class"])
 
     card =
       definition
@@ -125,9 +124,9 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
+  @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk", "card_class"]
 
-  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
+  # TODO: read the title, subject, body, chips, look, evidence, risk and class from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
   defp from_input(%{input: %{"card" => %{} = card}}),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 

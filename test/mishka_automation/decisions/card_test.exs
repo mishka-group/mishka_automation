@@ -102,6 +102,18 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "out"
   end
 
+  test "a card's time ago reads just now, then minutes, hours, days and the day" do
+    now = ~U[2026-11-20 12:00:00Z]
+    ago = &MishkaAutomationWeb.Decisions.Parts.ago(DateTime.add(now, -&1), now)
+
+    assert ago.(0) == "just now"
+    assert ago.(59) == "just now"
+    assert ago.(720) == "12 min ago"
+    assert ago.(3 * 3600) == "3 h ago"
+    assert ago.(2 * 86_400) == "2 days ago"
+    assert ago.(11 * 86_400) == "9 Nov"
+  end
+
   test "a card is classed, titled and given its next steps when its wait opens", ctx do
     wait =
       card!(ctx, [check("first"), ask("ask"), http("send"), ask("again"), http("late")], [
@@ -122,7 +134,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.remind_at
   end
 
-  test "a run's input card gives the card its words, its look, its evidence and its risk", ctx do
+  test "a run's input card gives the card its words, its look, its evidence, its risk and its class",
+       ctx do
     card = %{
       "title" => "Approve the post \"Hello\"",
       "subject" => "Hello",
@@ -131,12 +144,14 @@ defmodule MishkaAutomation.Decisions.CardTest do
       "look" => %{"label" => "Read the draft", "title" => "Draft: Hello", "text" => "Hi."},
       "proof" => [%{"text" => "Links resolve", "value" => "passed", "tone" => "ok"}],
       "risk" => "It will be public on the blog.",
+      "card_class" => "pub",
       "unknown" => "dropped"
     }
 
     wait = card!(ctx, [ask("ask")], [], %{}, %{"card" => card})
 
     assert wait.title == "Approve the post \"Hello\""
+    assert wait.card_class == "pub"
     assert wait.decision["subject"] == "Hello"
     assert wait.decision["body"] == "A short post."
     assert wait.decision["chips"] == ["4 min read"]
