@@ -153,9 +153,15 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.runs.show", nav: false, mark: "automation.runs"},
              %{key: "automation.templates", parent: "automation.workflows"},
              %{key: "automation.decisions", parent: "automation"},
-             %{key: "automation.library.step", nav: false, mark: "automation.workflows"},
+             %{key: "automation.library", parent: "automation"},
+             %{key: "automation.trust", parent: "automation"},
+             %{key: "automation.library.step", nav: false, mark: "automation.library"},
+             %{key: "automation.library.tool", nav: false, mark: "automation.library"},
              %{key: "automation.projects", parent: "automation"},
              %{key: "automation.settings", parent: "automation"},
+             %{key: "automation.settings.connection", nav: false, mark: "automation.settings"},
+             %{key: "automation.settings.provider", nav: false, mark: "automation.settings"},
+             %{key: "automation.settings.plugin", nav: false, mark: "automation.settings"},
              %{key: "automation.workflows.builder", nav: false, mark: "automation.workflows"}
            ] = MishkaAutomationWeb.SidebarMenu.items()
 

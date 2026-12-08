@@ -126,6 +126,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.library",
+             label: gettext_noop("Library"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/library",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index,
+             parent: "automation",
+             order: 35,
+             permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.trust",
              label: gettext_noop("Trust and budgets"),
              icon: "hero-shield-check",
@@ -143,7 +154,18 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              path: "/admin/dashboard/automation/library/steps",
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType,
              nav: false,
-             mark: "automation.workflows",
+             mark: "automation.library",
+             permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.library.tool",
+             label: gettext_noop("Tool"),
+             icon: "hero-wrench",
+             path: "/admin/dashboard/automation/library/tools",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool,
+             nav: false,
+             mark: "automation.library",
              permissions: @library_area
            },
            %{

@@ -1,0 +1,389 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.LibraryPageTest do
+  @moduledoc """
+  The Library (#35): every step type the plugins bring on its family's shelf, with how many
+  workflows of the site hold it and the keys no plugin brings; every tool the extensions declare,
+  found by words, default and source, ten to a page; what a tool may do alone set for the site
+  after asking, with Undo, a locked tool kept with a person and a person without the settings area
+  refused. A site admin reads their site, a master their picked site, or every site on All sites
+  where a choice is the default of every site. What needs AI says it is a sample.
+  """
+  # serve_localhost!/1 caches the master site for the whole node; the test's tools are a plugin on
+  # a global event.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Test.Installer
+
+  @path "/admin/dashboard/automation/library"
+  @create "automation_test:project:create"
+  @destroy "automation_test:project:destroy"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup %{site: site, admin: admin, project: project} do
+    Installer.register!(MishkaAutomation.Test.Hooks.Tools, Operation.event())
+
+    # A master on All sites keeps the default of every site, which the settings cache holds
+    # outside the test's transaction.
+    on_exit(fn ->
+      for key <- ~w(automation.tools.policy automation.tools.off),
+          do: MishkaCmsCore.Runtime.States.SettingsState.delete(nil, key)
+    end)
+
+    opts = [actor: admin, tenant: site.id]
+    create_workflow!(%{project_id: project.id, draft: draft("Weekly digest", ["http"])}, opts)
+    %{opts: opts, site_conn: log_in(build_conn_for_host(), admin)}
+  end
+
+  defp draft(name, types) do
+    %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" =>
+        for {type, n} <- Enum.with_index(types) do
+          %{"id" => "s#{n}", "group" => "main", "type" => type, "name" => "Step #{n}"}
+        end
+    }
+  end
+
+  defp tools(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=library-tool]")
+    |> LazyHTML.attribute("data-name")
+  end
+
+  defp ours(view), do: Enum.filter(tools(view), &String.starts_with?(&1, "automation_test:"))
+
+  defp used(view, key) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=library-top-row][href$='/steps/#{key}']")
+    |> LazyHTML.text()
+  end
+
+  describe "step types" do
+    test "every registered step type is on its shelf, each opening its own page", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+      installed = MishkaAutomation.Plugins.all(:step_types)
+
+      assert has_element?(view, "[data-testid=library-count-steps]", "#{length(installed)}")
+
+      for module <- installed do
+        key = module.info().key
+
+        assert has_element?(
+                 view,
+                 ~s([data-testid=library-step-type][data-key="#{key}"][href="#{MishkaAutomationWeb.Routes.step_type_path(key)}"])
+               )
+      end
+
+      assert has_element?(view, "[data-testid=library-shelf]")
+      assert has_element?(view, "[data-testid=library-missing-none]")
+    end
+
+    test "Used the most counts the site's workflows, never another site's", ctx do
+      other = create_site!()
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      other_opts = [actor: other_admin, tenant: other.id]
+      project = create_project!(%{name: "Elsewhere"}, other_opts)
+
+      for name <- ~w(One Two),
+          do:
+            create_workflow!(%{project_id: project.id, draft: draft(name, ["http"])}, other_opts)
+
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+      assert used(view, "http") =~ "1 workflow"
+    end
+
+    test "a step type no plugin brings is listed as missing and drawn on its own shelf", ctx do
+      create_workflow!(
+        %{project_id: ctx.project.id, draft: draft("Old one", ["gone_type"])},
+        ctx.opts
+      )
+
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+
+      assert has_element?(view, "[data-testid=library-missing]", "gone_type")
+      assert has_element?(view, ~s([data-testid=library-shelf][data-shelf=missing]))
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-step-type][data-key=gone_type][data-risk=missing])
+             )
+    end
+
+    test "a workflow made while the page is open is counted without a reload", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+      refute used(view, "delay") =~ "workflow"
+
+      create_workflow!(%{project_id: ctx.project.id, draft: draft("Pause", ["delay"])}, ctx.opts)
+
+      # The change is a broadcast to the page; the read it asks for is a message to itself.
+      render(view)
+      assert used(view, "delay") =~ "1 workflow"
+    end
+
+    test "the risk chips keep one class, and a class with none says so with a way back", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+
+      view |> element("[data-testid=library-risk-outside]") |> render_click()
+      assert_patch(view, @path <> "?risk=outside")
+      assert has_element?(view, ~s([data-testid=library-step-type][data-risk=outside]))
+      refute has_element?(view, ~s([data-testid=library-step-type][data-risk=flow]))
+
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?risk=missing&q=zzz")
+      assert has_element?(view, "[data-testid=library-step-types-empty]")
+
+      view |> element("[data-testid=library-step-types-empty] button") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, "[data-testid=library-step-types-empty]")
+    end
+  end
+
+  describe "search" do
+    test "the words find step types and tools, each count saying how many of all", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=update_")
+
+      assert ours(view) |> length() == 9
+      assert has_element?(view, "[data-testid=library-count-tools]", "9")
+      assert has_element?(view, "[data-testid=library-step-types-empty]")
+
+      view |> element("[data-testid=library-clear-q]") |> render_click()
+      assert_patch(view, @path)
+      assert has_element?(view, "[data-testid=library-step-type]")
+    end
+
+    test "a word nobody holds leaves every list empty with its own way back", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=nothing-is-called-this")
+
+      assert has_element?(view, "[data-testid=library-tools-empty]")
+      assert has_element?(view, "[data-testid=library-skills-empty]")
+
+      view |> element("[data-testid=library-tools-empty] button") |> render_click()
+      assert_patch(view, @path)
+      assert has_element?(view, "[data-testid=library-tool]")
+    end
+  end
+
+  describe "tools" do
+    test "each tool's default follows what it does, and a delete is locked to Never", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+
+      for {name, policy} <- [
+            {"automation_test:project:read", "alone"},
+            {@create, "alone"},
+            {"automation_test:project:publish", "ask"},
+            {@destroy, "never"}
+          ] do
+        assert has_element?(
+                 view,
+                 ~s([data-testid=library-tool][data-name="#{name}"][data-policy=#{policy}])
+               )
+      end
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-tool-name][href="/admin/dashboard/automation/library/tools/#{URI.encode(@create, &URI.char_unreserved?/1)}"])
+             )
+    end
+
+    test "ten to a page, the last page saying so", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      assert length(ours(view)) == 10
+
+      view |> element("[data-testid=library-page]", "Next") |> render_click()
+      assert_patch(view, @path <> "?page=2&q=automation_test")
+      assert length(ours(view)) == 3
+
+      render_click(view, "page", %{"page" => "3"})
+      assert render(view) =~ "This is the last page."
+    end
+
+    test "Asks first and Never filter by the default, and a source by where it comes from",
+         ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?pol=never&q=automation_test")
+      assert ours(view) == [@destroy]
+
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?pol=ask&q=automation_test")
+      assert ours(view) == ["automation_test:project:publish"]
+
+      source = Tools.of(@create).source
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?" <> URI.encode_query(source: source))
+      assert Enum.all?(tools(view), &(Tools.of(&1).source == source))
+    end
+
+    test "a new default is asked first, kept for the site, and Undo puts the old one back",
+         ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+
+      view
+      |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
+      |> render_click()
+
+      assert render(view) =~ ~s(Set &quot;#{@create}&quot; to &quot;Asks first&quot;?)
+      assert StandIns.tool_policies(ctx.site.id) == %{}
+
+      render_submit(view, "question_confirm", %{})
+      assert StandIns.tool_policies(ctx.site.id) == %{@create => :ask}
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-tool][data-name="#{@create}"][data-policy=ask])
+             )
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      # Undo is a message the toast sends to the page; the next render follows it.
+      render(view)
+      assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-tool][data-name="#{@create}"][data-policy=alone])
+             )
+
+      other = create_site!()
+      assert StandIns.tool_policies(other.id) == %{}
+    end
+
+    test "a locked tool stays with a person and nothing is kept", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+
+      view
+      |> element(~s([data-name="#{@destroy}"] [data-testid=library-tool-policy-alone]))
+      |> render_click()
+
+      assert render(view) =~ "is locked to &quot;Never&quot;"
+      assert StandIns.tool_policies(ctx.site.id) == %{}
+    end
+
+    test "a person without the settings area reads the tools and is refused a change", ctx do
+      conn =
+        narrow_conn(ctx.site, [
+          "admin:dashboard:automation:library",
+          "admin:dashboard:automation:workflow"
+        ])
+
+      {:ok, view, _html} = live(conn, @path <> "?q=automation_test")
+      assert length(ours(view)) == 10
+
+      view
+      |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-never]))
+      |> render_click()
+
+      render_submit(view, "question_confirm", %{})
+      assert render(view) =~ "It needs the Automation settings area."
+      assert StandIns.tool_policies(ctx.site.id) == %{}
+    end
+  end
+
+  describe "a master" do
+    setup %{site: site} do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      opts = [actor: other_admin, tenant: other.id]
+      project = create_project!(%{name: "Elsewhere"}, opts)
+      create_workflow!(%{project_id: project.id, draft: draft("There", ["http"])}, opts)
+
+      %{
+        master: master,
+        other: other,
+        master_conn: log_in(build_conn_for_host(), master),
+        site: site
+      }
+    end
+
+    test "on All sites counts every site, and a choice is the default of every site", ctx do
+      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+      assert used(view, "http") =~ "2 workflows"
+
+      view
+      |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
+      |> render_click()
+
+      render_submit(view, "question_confirm", %{})
+
+      assert render(view) =~ "on every site."
+      assert StandIns.tool_policies(nil) == %{@create => :ask}
+      assert StandIns.tool_policies(ctx.other.id) == %{@create => :ask}
+    end
+
+    test "on a picked site counts that site alone and keeps the choice there", ctx do
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+
+      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+      assert used(view, "http") =~ "1 workflow"
+
+      view
+      |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-never]))
+      |> render_click()
+
+      render_submit(view, "question_confirm", %{})
+      assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
+      assert StandIns.tool_policies(ctx.other.id) == %{}
+    end
+  end
+
+  describe "what needs AI" do
+    test "is drawn as a sample and says so when pressed", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+
+      assert has_element?(view, "[data-testid=library-anatomy]")
+      assert has_element?(view, "[data-testid=library-skill]")
+
+      for {testid, text} <- [
+            {"library-evals", "Eval suites come with the AI steps."},
+            {"library-new-skill", "Skills come with the AI steps."},
+            {"library-connect-server", "Outside tool servers come with the MCP hub."}
+          ] do
+        view |> element("[data-testid=#{testid}]") |> render_click()
+        assert render(view) =~ text
+      end
+    end
+
+    test "the skills keep one category, and Show all opens every card", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+      first = length(skills(view))
+
+      render_click(view, "cat", %{"cat" => "Support"})
+      assert_patch(view, @path <> "?cat=Support")
+      assert length(skills(view)) < first
+
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+
+      if has_element?(view, "[data-testid=library-skills-more]") do
+        view |> element("[data-testid=library-skills-more]") |> render_click()
+        assert_patch(view, @path <> "?all=yes")
+        assert length(skills(view)) > first
+      end
+    end
+  end
+
+  defp skills(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=library-skill]")
+    |> Enum.to_list()
+  end
+end

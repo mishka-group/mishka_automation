@@ -35,8 +35,12 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/templates", MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index,
        :index},
       {:live, "/automation/trust", MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, :index},
+      {:live, "/automation/library", MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index,
+       :index},
       {:live, "/automation/library/steps/:key",
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
+      {:live, "/automation/library/tools/:name",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
       {:live, "/automation/settings/connections/:id",
@@ -169,6 +173,28 @@ defmodule MishkaAutomationWeb.Routes do
   @doc "The address of the file of a runs export (`MishkaAutomation.RunExport`)."
   @spec export_path(String.t()) :: String.t()
   def export_path(export_id), do: "/admin/dashboard/automation/runs/exports/#{export_id}"
+
+  @doc """
+  The address of the Library: step types, tools and skills, with its words, filters and page in
+  `query` when given.
+  """
+  @spec library_path(keyword() | map()) :: String.t()
+  def library_path(query \\ [])
+
+  def library_path(query) when query == [] or query == %{},
+    do: "/admin/dashboard/automation/library"
+
+  def library_path(query),
+    do: "/admin/dashboard/automation/library?" <> URI.encode_query(query)
+
+  @doc "The address of one tool's page, by its name (`blog:blog_post:publish`), on `tab` when given."
+  @spec tool_path(String.t(), String.t() | nil) :: String.t()
+  def tool_path(name, tab \\ nil),
+    do:
+      with_tab(
+        "/admin/dashboard/automation/library/tools/#{URI.encode(name, &URI.char_unreserved?/1)}",
+        tab
+      )
 
   @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."
   @spec step_type_path(String.t()) :: String.t()

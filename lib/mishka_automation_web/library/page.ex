@@ -1,0 +1,308 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Library.Page do
+  @moduledoc """
+  What the Library (#35) reads, and its words: the step types every installed plugin registers
+  (`MishkaAutomation.Plugins`, kind `:step_types`) on their shelves (the step families), how many
+  workflows hold each one, the ones workflows hold that no plugin brings, and the tools the
+  installed extensions declare (`MishkaAutomation.Tools`) with what each may do on the site
+  (`MishkaAutomation.Settings.StandIns.tool_policies/1`).
+
+  The numbers are the site's: a site admin's own, a master's picked site, or every site for a
+  master on All sites. They are counts, read as the system for a page the library area opens,
+  as the One step type page reads its numbers (`MishkaAutomation.StepType.Page.Numbers`).
+
+  ## Queries
+
+    * `step_types/1`: one read of the workflows' `step_types` (archived ones left out) and one of
+      the site's step type switches; the registry and the families are no query.
+    * `tools/1`: the registry (no query) and the site's two tool settings, read from the core's
+      settings.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
+  alias MishkaAutomation.Settings.StandIns
+
+  @per 10
+  @top 6
+
+  @doc "How many tools a page of the Tools table shows."
+  @spec per() :: pos_integer()
+  def per, do: @per
+
+  @typedoc "One step type as the Library draws it."
+  @type step_type :: %{
+          key: String.t(),
+          label: String.t(),
+          summary: String.t(),
+          risk: atom(),
+          shelf: String.t(),
+          off?: boolean(),
+          missing?: boolean(),
+          used: non_neg_integer()
+        }
+
+  ## Step types
+
+  @doc """
+  The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
+  top: [step_type], missing: [step_type]}`. A shelf is `%{key:, label:, tone:, count:}`; `top`
+  the six held by the most workflows; `missing` the keys workflows hold that no plugin brings.
+  """
+  @spec step_types(String.t() | nil) :: map()
+  def step_types(site_id) do
+    used = used(site_id)
+    off = off(site_id)
+    families = families()
+
+    installed =
+      for module <- Plugins.all(:step_types) do
+        info = module.info()
+        family = Enum.find(families, & &1.module.member?(info))
+
+        %{
+          key: info.key,
+          label: info.label,
+          summary: info.summary,
+          risk: risk(info),
+          shelf: (family && family.key) || "engine",
+          off?: MapSet.member?(off, info.key),
+          missing?: false,
+          used: Map.get(used, info.key, 0)
+        }
+      end
+
+    keys = MapSet.new(installed, & &1.key)
+
+    missing =
+      for {key, count} <- used, not MapSet.member?(keys, key) do
+        %{
+          key: key,
+          label: key,
+          summary: gettext("No installed plugin brings this step type."),
+          risk: :missing,
+          shelf: "missing",
+          off?: false,
+          missing?: true,
+          used: count
+        }
+      end
+      |> Enum.sort_by(& &1.key)
+
+    types = installed ++ missing
+
+    %{
+      types: types,
+      shelves: shelves(families, types),
+      top: types |> Enum.filter(&(&1.used > 0)) |> Enum.sort_by(&(-&1.used)) |> Enum.take(@top),
+      missing: missing
+    }
+  end
+
+  defp families do
+    for module <- Plugins.all(:step_families) |> Enum.reverse() do
+      info = module.info()
+      %{module: module, key: info.key, label: info.label, tone: info.tone}
+    end
+  end
+
+  defp shelves(families, types) do
+    counts = Enum.frequencies_by(types, & &1.shelf)
+
+    ordered =
+      for family <- Enum.reverse(families),
+          do: %{key: family.key, label: family.label, tone: family.tone}
+
+    (ordered ++
+       [
+         %{key: "engine", label: gettext("Engine"), tone: :engine},
+         %{key: "missing", label: gettext("Not installed"), tone: :missing}
+       ])
+    |> Enum.map(&Map.put(&1, :count, Map.get(counts, &1.key, 0)))
+    |> Enum.filter(&(&1.count > 0))
+  end
+
+  # The risk class of a step type, from what it does outside the run (`effect`), a check that
+  # only reads (`kind: :check`) being a read.
+  defp risk(%{effect: :undoable}), do: :change
+  defp risk(%{effect: :outside}), do: :outside
+  defp risk(%{effect: :permanent}), do: :person
+  defp risk(%{kind: :check}), do: :read
+  defp risk(_info), do: :flow
+
+  # How many workflows hold each step type key, archived ones left out: one read of their keys.
+  defp used(site_id) do
+    site_id
+    |> workflows()
+    |> Enum.flat_map(& &1.step_types)
+    |> Enum.frequencies()
+  end
+
+  defp workflows(site_id) do
+    Workflow
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+    |> on_site(site_id)
+    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.select([:step_types])
+    |> Ash.Query.unset([:load])
+    |> Ash.read!(authorize?: false, page: false)
+  end
+
+  defp on_site(query, nil), do: query
+  defp on_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp off(nil), do: MapSet.new()
+
+  defp off(site_id) do
+    StepTypeSwitch
+    |> Ash.Query.filter(off == true)
+    |> Ash.Query.select([:key])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> MapSet.new(& &1.key)
+  end
+
+  @doc "Whether `type` matches the words `q` (its key, its title or what it does)."
+  @spec step_hit?(map(), String.t() | nil) :: boolean()
+  def step_hit?(_type, nil), do: true
+  def step_hit?(type, q), do: hit?([type.key, type.label, type.summary], q)
+
+  @doc "The risk chips of the step types: `[{value, label}]`."
+  @spec risks() :: [{String.t(), String.t()}]
+  def risks do
+    [
+      {"all", gettext("All")},
+      {"flow", gettext("No side effect")},
+      {"read", gettext("Read")},
+      {"change", gettext("Change")},
+      {"outside", gettext("Outside")},
+      {"person", gettext("Always a person")},
+      {"missing", gettext("Missing")}
+    ]
+  end
+
+  @doc "Whether `type` is in the risk class `risk` (`\"all\"` holds every one)."
+  @spec risk_hit?(map(), String.t()) :: boolean()
+  def risk_hit?(_type, "all"), do: true
+  def risk_hit?(%{risk: risk}, value), do: Atom.to_string(risk) == value
+
+  @doc "The colour of a risk class's strip."
+  @spec strip(atom()) :: String.t()
+  def strip(:flow), do: "bg-[#cfcdc6]"
+  def strip(:read), do: "bg-[#1f9d6b]"
+  def strip(:change), do: "bg-[#5a7be0]"
+  def strip(:outside), do: "bg-[#6d69e6]"
+  def strip(_risky), do: "bg-[#c8546d]"
+
+  @doc "The colour of a risk class's bar in Used the most: a step with no side effect is indigo."
+  @spec bar(atom()) :: String.t()
+  def bar(:flow), do: "bg-[#8b87ea]"
+  def bar(risk), do: strip(risk)
+
+  @doc "A shelf's tile `{classes, icon}`, by its family's tone."
+  @spec shelf_tile(atom()) :: {String.t(), String.t()}
+  def shelf_tile(:trigger), do: {"bg-[#e9f6ef] text-[#177a53]", "bolt"}
+  def shelf_tile(:human), do: {"bg-[#fdf3dc] text-[#8a5a00]", "user"}
+  def shelf_tile(:cms), do: {"bg-[#fbf0e3] text-[#8a5a00]", "doc"}
+  def shelf_tile(:ai), do: {"bg-[#eeedfb] text-[#4f4bcc]", "spark"}
+  def shelf_tile(:checks), do: {"bg-[#eef1fb] text-[#3d55b8]", "beaker"}
+  def shelf_tile(:missing), do: {"bg-[#fbeef1] text-[#a23a52]", "warn"}
+  def shelf_tile(:engine), do: {"bg-[#f2f1ec] text-[#5c5a54]", "grid"}
+  def shelf_tile(_action), do: {"bg-[#f2f1ec] text-[#5c5a54]", "flow"}
+
+  @doc "The ink of a tile's key, by its shelf's tone."
+  @spec key_ink(atom()) :: String.t()
+  def key_ink(tone), do: tone |> shelf_tile() |> elem(0) |> String.split(" ") |> List.last()
+
+  ## Tools
+
+  @doc """
+  The tools of `site_id`, each with what it may do there (`policy`) and whether it is `off?`:
+  the registry's tools with the site's own choices.
+  """
+  @spec tools(String.t() | nil) :: [map()]
+  def tools(site_id) do
+    policies = StandIns.tool_policies(site_id)
+    off = StandIns.tools_off(site_id)
+
+    for tool <- Tools.all() do
+      tool
+      |> Map.from_struct()
+      |> Map.merge(%{
+        tool: tool,
+        policy: policy(tool, policies),
+        off?: MapSet.member?(off, tool.name)
+      })
+    end
+  end
+
+  @doc "What `tool` may do on a site whose choices are `policies`: a locked tool keeps its own."
+  @spec policy(Tools.t(), map()) :: atom()
+  def policy(%Tools{locked?: true, default: default}, _policies), do: default
+  def policy(%Tools{name: name, default: default}, policies), do: Map.get(policies, name, default)
+
+  @doc """
+  The tools that pass the default filter `pol` (`"all"`, `"ask"`, `"never"`), the source `source`
+  and the words `q`.
+  """
+  @spec filter_tools([map()], String.t(), String.t(), String.t() | nil) :: [map()]
+  def filter_tools(tools, pol, source, q) do
+    Enum.filter(tools, fn tool ->
+      policy_hit?(tool, pol) and (source == "all" or tool.source == source) and
+        tool_hit?(tool, q)
+    end)
+  end
+
+  defp policy_hit?(_tool, "all"), do: true
+  defp policy_hit?(%{policy: :ask}, "ask"), do: true
+  defp policy_hit?(%{policy: :never}, "never"), do: true
+  defp policy_hit?(_tool, _pol), do: false
+
+  @doc "Whether `tool` matches the words `q` (its name, what it does or where it comes from)."
+  @spec tool_hit?(map(), String.t() | nil) :: boolean()
+  def tool_hit?(_tool, nil), do: true
+  def tool_hit?(tool, q), do: hit?([tool.name, tool.summary, tool.source], q)
+
+  @doc "The page `page` of `items`, and how many pages there are: `{items, pages}`."
+  @spec page([term()], pos_integer()) :: {[term()], pos_integer()}
+  def page(items, page) do
+    pages = max(1, ceil(length(items) / @per))
+    page = page |> max(1) |> min(pages)
+    {Enum.slice(items, (page - 1) * @per, @per), pages}
+  end
+
+  @doc "The look of a risk pill: `{label, classes}`."
+  @spec risk_pill(atom()) :: {String.t(), String.t()}
+  def risk_pill(:read), do: {Tools.risk_label(:read), "bg-[#edf7f1] text-[#177a53]"}
+  def risk_pill(:change), do: {Tools.risk_label(:change), "bg-[#eef1fb] text-[#3d55b8]"}
+  def risk_pill(:outside), do: {Tools.risk_label(:outside), "bg-[#f2f1fc] text-[#4f4bcc]"}
+  def risk_pill(risk), do: {Tools.risk_label(risk), "bg-[#fbeef1] text-[#a23a52]"}
+
+  @doc "The look of a chosen policy button."
+  @spec policy_on(atom()) :: String.t()
+  def policy_on(:alone), do: "bg-[#edf7f1] text-[#177a53]"
+  def policy_on(:ask), do: "bg-[#fdf3dc] text-[#8a5a00]"
+  def policy_on(:never), do: "bg-[#fbeef1] text-[#a23a52]"
+
+  @doc "What a policy means, as its card says it."
+  @spec policy_text(atom()) :: String.t()
+  def policy_text(:alone), do: gettext("It runs without asking. The call is still logged.")
+
+  def policy_text(:ask),
+    do:
+      gettext(
+        "A person gets a decision card before each call. At level 3 and above it asks only when unsure."
+      )
+
+  def policy_text(:never), do: gettext("It cannot be called on this site, by anyone.")
+
+  defp hit?(texts, q) do
+    words = String.downcase(q)
+    Enum.any?(texts, &(is_binary(&1) and String.contains?(String.downcase(&1), words)))
+  end
+end

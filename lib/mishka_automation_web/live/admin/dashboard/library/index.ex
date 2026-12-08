@@ -1,0 +1,445 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
+  @moduledoc """
+  The Library (#35) at `/admin/dashboard/automation/library?q=&risk=&pol=&source=&page=&cat=&all=`:
+  the shelves every workflow and bot picks from. Its words, filters and page are in the address.
+
+  The page is thin. What it draws is read by `MishkaAutomationWeb.Library.Page`:
+
+    * **Step types**: every step type the installed plugins register, on their families' shelves,
+      each with how many workflows of the site hold it, and the keys workflows hold that no plugin
+      brings (two queries, read again once for a burst of workflow changes);
+    * **Tools**: every operation the installed extensions declare (`MishkaAutomation.Tools`, no
+      query), each with what it may do by default on the site. A press on Runs alone, Asks first
+      or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
+      the settings area), with Undo; a tool that deletes stays with a person and says so.
+
+  A site admin reads and sets their own site; a master their picked site, or on All sites every
+  site's numbers and the default of every site.
+
+  What needs AI steps, bots, skills or the MCP hub is drawn from `MishkaAutomationWeb.Library.Sample`
+  and says so when pressed: how one step is put together, the skills, the evals, how much each
+  tool is used, New skill and Connect a tool server.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.library")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.{Tools, Topics}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
+  alias MishkaGervaz.Toast
+
+  @risks ~w(all flow read change outside person missing)
+  @pols ~w(all ask never)
+  @cats ["all" | Sample.categories()]
+  @keys ~w(q risk pol source page cat all)
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Library"), context: %{actor: user})
+      |> assign(site_id: user.site_id, site: site(user))
+      |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
+      |> assign(cat: "all", all?: false)
+      |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
+      |> read_library()
+      |> read_tools()
+      |> Ask.attach()
+      |> Toast.attach()
+      |> LivePage.follow(&Topics.workflows/1)
+
+    {:ok, new_socket}
+  end
+
+  defp site(%{site_id: nil}), do: gettext("every site")
+  defp site(_user), do: gettext("this site")
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    new_socket =
+      assign(socket,
+        params: Map.take(params, @keys),
+        q: words(params["q"]),
+        risk: pick(params["risk"], @risks, "all"),
+        pol: pick(params["pol"], @pols, "all"),
+        source: source(params["source"], socket.assigns.tools),
+        page: number(params["page"]),
+        cat: pick(params["cat"], @cats, "all"),
+        all?: params["all"] == "yes"
+      )
+
+    {:noreply, new_socket}
+  end
+
+  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
+
+  defp source(value, tools) when is_binary(value) do
+    if Enum.any?(tools, &(&1.source == value)), do: value, else: "all"
+  end
+
+  defp source(_value, _tools), do: "all"
+
+  defp number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {n, ""} when n > 0 and n < 10_000 -> n
+      _other -> 1
+    end
+  end
+
+  defp number(_value), do: 1
+
+  defp words(text) when is_binary(text) do
+    case String.trim(text) do
+      "" -> nil
+      text -> String.slice(text, 0, 120)
+    end
+  end
+
+  defp words(_text), do: nil
+
+  defp page_path(socket, changes) do
+    socket.assigns.params
+    |> Map.merge(changes)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", "all", "1", 1, false] end)
+    |> Enum.sort()
+    |> Routes.library_path()
+  end
+
+  defp go(socket, changes), do: push_patch(socket, to: page_path(socket, changes), replace: true)
+
+  ## Reading
+
+  defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
+  defp read_tools(socket), do: assign(socket, :tools, Page.tools(socket.assigns.site_id))
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("risk", %{"risk" => risk}, socket) when risk in @risks,
+    do: {:noreply, go(socket, %{"risk" => risk})}
+
+  def handle_event("pol", %{"pol" => pol}, socket) when pol in @pols,
+    do: {:noreply, go(socket, %{"pol" => pol, "page" => nil})}
+
+  def handle_event("cat", %{"cat" => cat}, socket) when cat in @cats,
+    do: {:noreply, go(socket, %{"cat" => cat})}
+
+  def handle_event("page", %{"page" => page}, socket) do
+    shown = shown(socket.assigns)
+    pages = max(1, ceil(length(shown) / Page.per()))
+
+    new_socket =
+      case number(page) do
+        n when n < 1 or page == "0" ->
+          Toast.push(socket, :info, gettext("This is the first page."), ms: 1600)
+
+        n when n > pages ->
+          Toast.push(socket, :info, gettext("This is the last page."), ms: 1600)
+
+        n ->
+          go(socket, %{"page" => to_string(n)})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("clear_q", _params, socket), do: {:noreply, go(socket, %{"q" => nil})}
+
+  def handle_event("clear_steps", _params, socket),
+    do: {:noreply, go(socket, %{"q" => nil, "risk" => nil})}
+
+  def handle_event("clear_tools", _params, socket),
+    do: {:noreply, go(socket, %{"q" => nil, "pol" => nil, "source" => nil, "page" => nil})}
+
+  def handle_event("clear_skills", _params, socket),
+    do: {:noreply, go(socket, %{"q" => nil, "cat" => nil})}
+
+  def handle_event("all_skills", _params, socket),
+    do: {:noreply, go(socket, %{"all" => if(socket.assigns.all?, do: nil, else: "yes")})}
+
+  def handle_event("policy", %{"name" => name, "policy" => policy}, socket)
+      when policy in ~w(alone ask never) do
+    policy = String.to_existing_atom(policy)
+    {:noreply, ask_policy(socket, Enum.find(socket.assigns.tools, &(&1.name == name)), policy)}
+  end
+
+  def handle_event("set_policy", %{"name" => name, "policy" => policy}, socket)
+      when policy in ~w(alone ask never) do
+    policy = String.to_existing_atom(policy)
+    tool = Enum.find(socket.assigns.tools, &(&1.name == name))
+    {:noreply, set_policy(socket, tool, policy, true)}
+  end
+
+  # TODO: open the eval suite once eval suites exist
+  def handle_event("evals", _params, socket),
+    do:
+      {:noreply,
+       Toast.push(
+         socket,
+         :info,
+         gettext("Eval suites come with the AI steps. This number is a sample until then."),
+         ms: 5000
+       )}
+
+  # TODO: open the New skill form once the skills plugin exists
+  def handle_event(event, _params, socket) when event in ~w(new_skill skill),
+    do:
+      {:noreply,
+       Toast.push(
+         socket,
+         :info,
+         gettext("Skills come with the AI steps. These cards are samples until then."),
+         ms: 5000
+       )}
+
+  # TODO: open the MCP hub's Connect a server once the hub exists
+  def handle_event("connect_server", _params, socket),
+    do:
+      {:noreply,
+       Toast.push(
+         socket,
+         :info,
+         gettext(
+           "Outside tool servers come with the MCP hub. Today the tools are the CMS's own."
+         ),
+         ms: 5000
+       )}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp ask_policy(socket, nil, _policy),
+    do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
+
+  defp ask_policy(socket, %{policy: policy}, policy), do: socket
+
+  defp ask_policy(socket, %{locked?: true} = tool, _policy),
+    do:
+      Toast.push(
+        socket,
+        :warn,
+        gettext(
+          ~s("%{name}" is locked to "Never". Sign-in, settings, delete and production changes cannot be opened to bots.),
+          name: tool.name
+        ),
+        ms: 6000
+      )
+
+  defp ask_policy(socket, tool, policy) do
+    looser? = rank(policy) < rank(tool.policy)
+    use = Sample.tool_use(tool.name, tool.policy)
+
+    lead =
+      if looser?,
+        do:
+          gettext("This gives every step and bot that uses it more freedom, on %{site}.",
+            site: socket.assigns.site
+          ),
+        else: gettext("This is stricter. Steps and bots that use it follow at once.")
+
+    confirm = [
+      title:
+        gettext(~s(Set "%{name}" to "%{policy}"?),
+          name: tool.name,
+          policy: Tools.default_label(policy)
+        ),
+      body: Enum.join([lead, Page.policy_text(policy), use_line(use)], " "),
+      tone: if(policy == :never, do: :danger, else: :info),
+      confirm_label: gettext("Set it")
+    ]
+
+    Ask.ask(socket, confirm, tool, "set_policy", %{
+      "name" => tool.name,
+      "policy" => Atom.to_string(policy)
+    })
+  end
+
+  # TODO: count the steps and bots that use a tool once AI steps and bots exist
+  defp use_line(use),
+    do: gettext("%{who} use it now.", who: Parts.used_text(use))
+
+  defp rank(:alone), do: 0
+  defp rank(:ask), do: 1
+  defp rank(:never), do: 2
+
+  defp set_policy(socket, nil, _policy, _undo?),
+    do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
+
+  defp set_policy(socket, tool, policy, undo?) do
+    %{current_user: user, site_id: site_id, site: site} = socket.assigns
+
+    case StandIns.set_tool_policy(user, site_id, tool.tool, policy) do
+      {:ok, _value} ->
+        text =
+          gettext(~s("%{name}" is set to "%{policy}" on %{site}.),
+            name: tool.name,
+            policy: Tools.default_label(policy),
+            site: site
+          )
+
+        opts = if undo?, do: [undo: {:tool_policy, tool.name, tool.policy}], else: []
+
+        socket
+        |> read_tools()
+        |> Toast.push(:ok, text, opts)
+
+      {:error, :locked} ->
+        ask_policy(socket, tool, policy)
+
+      {:error, _refused} ->
+        Toast.push(
+          socket,
+          :error,
+          gettext("You may not change what a tool may do. It needs the Automation settings area.")
+        )
+    end
+  end
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{}, socket),
+    do: {:noreply, LivePage.soon(socket, &read_library/1)}
+
+  def handle_info({:library_q, text}, socket) do
+    new_socket =
+      case words(text) == socket.assigns.q do
+        true -> socket
+        false -> go(socket, %{"q" => words(text), "page" => nil})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:library_source, source}, socket) do
+    new_socket =
+      case source == socket.assigns.source do
+        true -> socket
+        false -> go(socket, %{"source" => source, "page" => nil})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:tool_policy, name, policy}}, socket) do
+    tool = Enum.find(socket.assigns.tools, &(&1.name == name))
+    {:noreply, set_policy(socket, tool, policy, false)}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp shown(assigns),
+    do: Page.filter_tools(assigns.tools, assigns.pol, assigns.source, assigns.q)
+
+  ## The page
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        shown: shown(assigns),
+        counts: counts(assigns)
+      )
+
+    ~H"""
+    <div
+      class={["flex flex-col gap-4", Components.design_text()]}
+      data-testid="automation-library-page"
+    >
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+      <Components.page_head
+        title={gettext("Steps, tools and skills")}
+        crumbs={[
+          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+          %{label: gettext("Library")}
+        ]}
+      >
+        <:sub>
+          {gettext(
+            "The shelves every workflow and bot picks from. Set once here what a tool may do alone. A step or a bot can be stricter, never looser."
+          )}
+        </:sub>
+        <:actions>
+          <Components.action_button
+            icon="beaker"
+            phx-click="evals"
+            class="h-10 border-[#f0e1b8]! bg-[#fdf8ea]! text-[#7a5200]!"
+            data-testid="library-evals"
+          >
+            {Sample.evals()}
+          </Components.action_button>
+          <Components.action_button
+            icon="plus"
+            icon_stroke="2.2"
+            phx-click="new_skill"
+            class="h-10"
+            data-testid="library-new-skill"
+          >
+            {gettext("New skill")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            icon="plug"
+            phx-click="connect_server"
+            data-testid="library-connect-server"
+          >
+            {gettext("Connect a tool server")}
+          </Components.action_button>
+        </:actions>
+      </Components.page_head>
+
+      <Parts.search q={@q} counts={@counts} user={@current_user} />
+
+      <Parts.anatomy anatomy={@anatomy} />
+
+      <div class="grid grid-cols-[minmax(0,1fr)_304px] items-start gap-4 max-[980px]:grid-cols-1">
+        <Parts.step_types library={@library} risk={@risk} q={@q} />
+        <div class="flex min-w-0 flex-col gap-4">
+          <Parts.top top={@library.top} />
+          <Parts.missing missing={@library.missing} />
+        </div>
+      </div>
+
+      <Parts.tools
+        tools={@tools}
+        shown={@shown}
+        page={@page}
+        pol={@pol}
+        source={@source}
+        q={@q}
+        user={@current_user}
+        site={@site}
+      />
+
+      <Parts.skills skills={@skills} cat={@cat} all?={@all?} q={@q} />
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  defp counts(assigns) do
+    %{library: library, tools: tools, skills: skills, q: q} = assigns
+
+    [
+      {gettext("Step types"), "steps", Enum.count(library.types, &Page.step_hit?(&1, q)),
+       length(library.types)},
+      {gettext("Tools"), "tools", Enum.count(tools, &Page.tool_hit?(&1, q)), length(tools)},
+      {gettext("Skills"), "skills", Enum.count(skills, &Parts.skill_hit?(&1, q)), length(skills)}
+    ]
+  end
+end

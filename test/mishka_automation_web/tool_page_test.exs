@@ -1,0 +1,151 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ToolPageTest do
+  @moduledoc """
+  One tool (#35, #64): what it is, read from the operation its extension declares and its Ash
+  action; four tabs in the address; what it may do alone set from its Policy cards after asking,
+  with Undo; turned off after asking and on again; a locked tool kept with a person; a name no
+  extension declares opening as a missing tool with no buttons. The use and calls are samples.
+  """
+  # serve_localhost!/1 caches the master site for the whole node; the test's tools are a plugin on
+  # a global event.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Test.Installer
+
+  @create "automation_test:project:create"
+  @destroy "automation_test:project:destroy"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup %{site: site, admin: admin} do
+    Installer.register!(MishkaAutomation.Test.Hooks.Tools, Operation.event())
+    %{site_conn: log_in(build_conn_for_host(), admin), site: site}
+  end
+
+  test "its head and facts come from its operation and its action, each tab in the address",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+
+    assert has_element?(view, "h1", @create)
+    assert has_element?(view, "[data-testid=tool-risk]", "Change")
+    refute has_element?(view, "[data-testid=tool-locked]")
+
+    for {label, value} <- [
+          {"Takes", "name *"},
+          {"Can be undone", @destroy},
+          {"Its action", "MishkaAutomation.Project.create"},
+          {"Its receipt checks", "action committed"}
+        ] do
+      assert has_element?(view, "[data-testid=tool-facts]", label)
+      assert has_element?(view, "[data-testid=tool-facts]", value)
+    end
+
+    for {tab, testid} <- [
+          {"calls", "tool-calls"},
+          {"used", "tool-used"},
+          {"policy", "tool-policy"},
+          {"nope", "tool-overview"}
+        ] do
+      {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, tab))
+      assert has_element?(view, "[data-testid=#{testid}]")
+    end
+  end
+
+  test "a policy card asks, keeps the choice for the site, and Undo puts it back", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+    assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))
+
+    view |> element("[data-testid=tool-policy-never]") |> render_click()
+    assert render(view) =~ ~s(Set &quot;#{@create}&quot; to &quot;Never&quot;?)
+
+    render_submit(view, "question_confirm", %{})
+    assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
+    assert has_element?(view, ~s([data-testid=tool-policy-never][aria-pressed=true]))
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    # Undo is a message the toast sends to the page; the next render follows it.
+    render(view)
+    assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
+  end
+
+  test "turning it off asks, says so on the page, and Turn it on brings it back", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+
+    view |> element("[data-testid=tool-switch]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
+    assert has_element?(view, "[data-testid=tool-band]")
+    assert has_element?(view, "[data-testid=tool-state]", "Turned off")
+
+    view |> element("[data-testid=tool-band-on]") |> render_click()
+    refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
+    refute has_element?(view, "[data-testid=tool-band]")
+
+    other = create_site!()
+    assert StandIns.tools_off(other.id) == MapSet.new()
+  end
+
+  test "a locked tool says so and its policy stays Never", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "policy"))
+
+    assert has_element?(view, "[data-testid=tool-locked]")
+    assert has_element?(view, "[data-testid=tool-risk]", "Always a person")
+
+    view |> element("[data-testid=tool-policy-alone]") |> render_click()
+    assert render(view) =~ "This tool is locked to &quot;Never&quot;."
+    assert StandIns.tool_policies(ctx.site.id) == %{}
+  end
+
+  test "a name no extension declares opens as a missing tool, with no buttons", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("nobody:thing:do"))
+
+    assert has_element?(view, "[data-testid=tool-state]", "Not installed")
+    assert has_element?(view, "[data-testid=tool-band]")
+
+    for testid <- ~w(tool-try tool-change-policy tool-switch),
+        do: refute(has_element?(view, "[data-testid=#{testid}]"))
+  end
+
+  test "a person without the settings area reads it and is refused a change", ctx do
+    conn =
+      narrow_conn(ctx.site, [
+        "admin:dashboard:automation:library",
+        "admin:dashboard:automation:workflow"
+      ])
+
+    {:ok, view, _html} = live(conn, Routes.tool_path(@create, "policy"))
+
+    view |> element("[data-testid=tool-policy-ask]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert render(view) =~ "It needs the Automation settings area."
+    assert StandIns.tool_policies(ctx.site.id) == %{}
+  end
+
+  test "the calls are samples, each opening in a drawer, and Try it says what it waits on", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+
+    [line | _rest] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=tool-call-line]")
+      |> LazyHTML.attribute("phx-value-id")
+
+    render_click(view, "call", %{"id" => line})
+    assert has_element?(view, "[data-testid=tool-call]")
+
+    view |> element("[data-testid=tool-try]") |> render_click()
+    assert render(view) =~ "Trying a tool comes with the AI steps and the MCP hub."
+  end
+end

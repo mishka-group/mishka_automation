@@ -1,0 +1,888 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Library.Parts do
+  @moduledoc """
+  The blocks of the Library (#35), drawn as the design draws them (the board Library): the search
+  and its counts, how one step is put together, the step types on their shelves with Used the
+  most and the missing ones, the tools with what each may do by default, and the skills. Each
+  press is an event of the page (`MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index`) or a
+  link to a page that exists.
+
+  Below 980px the step types and their side column are one column, the tiles three a row and the
+  tools a card each; below 640px the skills are one a row.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Library.{Page, Sample}
+  alias MishkaAutomation.Tools
+
+  @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+  @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
+  @muted "text-xs font-medium text-[#6f6d68]"
+  @b2 "mk-b2 inline-flex h-9 cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+  @chip "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] no-underline"
+  @tgrid "grid grid-cols-[minmax(0,1.7fr)_150px_120px_290px_150px_84px] items-center gap-3 max-[1180px]:grid-cols-[minmax(0,1.5fr)_130px_110px_250px_84px] max-[980px]:grid-cols-1 max-[980px]:gap-2"
+
+  @tiles %{
+    l: "bg-[#eeedfb] text-[#4f4bcc]",
+    g: "bg-[#e9f6ef] text-[#177a53]",
+    b: "bg-[#eef1fb] text-[#3d55b8]",
+    a: "bg-[#fbf0e3] text-[#8a5a00]",
+    r: "bg-[#fbeef1] text-[#a23a52]",
+    n: "bg-[#f2f1ec] text-[#5c5a54]"
+  }
+
+  defp card, do: @card
+  defp title_class, do: @title
+  defp muted, do: @muted
+  defp b2, do: @b2
+  defp chip, do: @chip
+  defp tgrid, do: @tgrid
+  defp tile(tone), do: Map.get(@tiles, tone, @tiles.n)
+
+  @doc "A number with its thousands apart: `1,240`."
+  @spec num(integer()) :: String.t()
+  def num(value) when is_integer(value) do
+    value
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  ## The search
+
+  @doc """
+  The search (`MishkaAutomation.Library.Search`), how many of each the words find, and Clear the
+  search. Each count opens its block.
+  """
+  attr(:q, :string, default: nil)
+  attr(:counts, :list, required: true, doc: "`[{label, anchor, shown, all}]`")
+  attr(:user, :map, required: true)
+
+  def search(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-3" data-testid="library-search-bar">
+      <div
+        class={[
+          "relative max-w-[520px] flex-[1_1_360px] [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden",
+          "[&_input]:h-[42px] [&_input]:w-full [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:bg-white [&_input]:pl-9 [&_input]:text-[12.5px] [&_input]:font-medium [&_input]:text-[#3a382f]",
+          "[&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0"
+        ]}
+        data-testid="library-search"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id="library-search-form"
+          resource={MishkaAutomation.Library.Search}
+          current_user={@user}
+          submit={:external}
+          defaults={%{q: @q}}
+        />
+        <span class="pointer-events-none absolute top-[13px] left-3 flex text-[#6f6d68]">
+          <Components.glyph name="search" size={15} />
+        </span>
+      </div>
+      <a
+        :for={{label, anchor, shown, all} <- @counts}
+        href={"#" <> anchor}
+        class={[chip(), "px-2.5! py-[5px]!"]}
+        data-testid={"library-count-" <> anchor}
+      >
+        {label}
+        <span class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}>
+          {if @q, do: gettext("%{shown} of %{all}", shown: shown, all: all), else: all}
+        </span>
+      </a>
+      <button
+        :if={@q}
+        type="button"
+        phx-click="clear_q"
+        class="cursor-pointer border-0 bg-transparent px-1 text-xs font-extrabold text-[#4f4bcc]"
+        data-testid="library-clear-q"
+      >
+        {gettext("Clear the search")}
+      </button>
+    </div>
+    """
+  end
+
+  ## How one step is put together
+
+  @doc """
+  "How one step is put together": a sample AI step and its five parts, each opening the block or
+  page it comes from.
+  """
+  # TODO: draw a real AI step of the site once AI steps exist (MishkaAutomationWeb.Library.Sample.anatomy/0)
+  attr(:anatomy, :map, required: true)
+
+  attr(:builder, :string,
+    default: nil,
+    doc: "the builder of a workflow of the site, when there is one"
+  )
+
+  def anatomy(assigns) do
+    ~H"""
+    <section
+      class="rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
+      data-testid="library-anatomy"
+      data-sample="true"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#4f4bcc]">
+            {gettext("How one step is put together")}
+          </div>
+          <div class={["mt-1 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {@anatomy.title}
+            <span class={[Components.mono_font(), "text-[11px] font-semibold text-[#5c5a54]"]}>
+              {@anatomy.key}
+            </span>
+          </div>
+        </div>
+        <span class="inline-flex flex-wrap items-center gap-2.5">
+          <span class="text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "In the builder you drag these onto a step. Here you manage the shelves they come from."
+            )}
+          </span>
+          <.link
+            navigate={@builder || Routes.workflows_path()}
+            class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="library-open-builder"
+          >
+            {gettext("Open the builder")}
+          </.link>
+        </span>
+      </div>
+      <div class="mt-3.5 flex items-stretch gap-2 max-[980px]:grid max-[980px]:grid-cols-2 max-[640px]:grid-cols-1">
+        <div
+          :for={{part, index} <- Enum.with_index(@anatomy.parts)}
+          class="flex min-w-0 flex-[1_1_0] items-center gap-2"
+        >
+          <a
+            href={part_href(part.key)}
+            class="mk-card block min-w-0 flex-auto rounded-[13px] border border-[#e4e2f7] bg-white p-3 text-inherit no-underline"
+            data-testid="library-anatomy-part"
+          >
+            <div class="flex items-center gap-2">
+              <span class={[
+                "flex h-7 w-7 flex-none items-center justify-center rounded-lg",
+                tile(part.tone)
+              ]}>
+                <Components.glyph name={part.icon} size={14} />
+              </span>
+              <span class="text-[10.5px] font-bold text-[#6f6d68]">{part.label}</span>
+            </div>
+            <div class="mt-2 text-[12.5px] font-bold text-[#17161a]">{part.value}</div>
+            <div class="mt-0.5 text-[11px] font-medium text-[#6f6d68]">{part.note}</div>
+          </a>
+          <span
+            :if={index < length(@anatomy.parts) - 1}
+            class={[
+              "flex-none text-base font-semibold text-[#8b87ea] max-[980px]:hidden",
+              Components.space_font()
+            ]}
+          >
+            +
+          </span>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp part_href("model"), do: Routes.settings_path("models")
+  defp part_href("tools"), do: "#tools"
+  defp part_href("skills"), do: "#skills"
+  defp part_href("guard"), do: Routes.trust_path()
+  defp part_href(_part), do: "#steps"
+
+  ## Step types
+
+  @doc """
+  The step types on their shelves (the step families, then the engine's own and the missing
+  ones), filtered by risk class and words, each tile opening its page.
+  """
+  attr(:library, :map, required: true)
+  attr(:risk, :string, default: "all")
+  attr(:q, :string, default: nil)
+
+  def step_types(assigns) do
+    shelves =
+      for shelf <- assigns.library.shelves,
+          items =
+            Enum.filter(
+              assigns.library.types,
+              &(&1.shelf == shelf.key and Page.risk_hit?(&1, assigns.risk) and
+                  Page.step_hit?(&1, assigns.q))
+            ),
+          items != [],
+          do: Map.put(shelf, :items, items)
+
+    all = length(assigns.library.types)
+    shown = shelves |> Enum.map(&length(&1.items)) |> Enum.sum()
+
+    plugins =
+      assigns.library.types |> Enum.reject(& &1.missing?) |> Enum.map(& &1.shelf) |> Enum.uniq()
+
+    assigns =
+      assign(assigns,
+        shelves: shelves,
+        all: all,
+        shown: shown,
+        families: length(plugins)
+      )
+
+    ~H"""
+    <section id="steps" class={[card(), "min-w-0 scroll-mt-20 p-5"]} data-testid="library-step-types">
+      <div class="flex flex-wrap items-end justify-between gap-2.5">
+        <div>
+          <h2 class={[title_class(), Components.space_font()]}>{gettext("Step types")}</h2>
+          <div class={["mt-[3px]", muted()]} data-testid="library-step-types-sub">
+            <%= if @shown == @all do %>
+              {ngettext(
+                "1 kind of step on %{shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.",
+                "%{count} kinds of step on %{shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.",
+                @all,
+                shelves: @families
+              )}
+            <% else %>
+              {gettext("Showing %{shown} of %{all}.", shown: @shown, all: @all)}
+            <% end %>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5" data-testid="library-risk">
+          <button
+            :for={{value, label} <- Page.risks()}
+            type="button"
+            phx-click="risk"
+            phx-value-risk={value}
+            aria-pressed={to_string(@risk == value)}
+            class={[
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[9px] border px-2.5 text-[11px] font-bold transition-[background] duration-150",
+              @risk == value && "border-[#17161a] bg-[#17161a] text-white",
+              @risk != value && "border-[#ecebe6] bg-white text-[#3a382f]"
+            ]}
+            data-testid={"library-risk-" <> value}
+          >
+            <span class={[
+              "h-3 w-1 rounded-sm",
+              (value == "all" && "bg-[#17161a]") || Page.strip(String.to_existing_atom(value))
+            ]}></span>
+            {label}
+          </button>
+        </div>
+      </div>
+      <div class="mt-3.5 flex flex-col gap-2.5">
+        <div
+          :for={shelf <- @shelves}
+          class="grid grid-cols-[112px_minmax(0,1fr)] items-start gap-2.5 max-[640px]:grid-cols-1"
+          data-testid="library-shelf"
+          data-shelf={shelf.key}
+        >
+          <div class="flex items-center gap-2 pt-1">
+            <span class={[
+              "flex h-7 w-7 flex-none items-center justify-center rounded-lg",
+              shelf.tone |> Page.shelf_tile() |> elem(0)
+            ]}>
+              <Components.glyph name={shelf.tone |> Page.shelf_tile() |> elem(1)} size={14} />
+            </span>
+            <span class="min-w-0">
+              <span class="block text-xs font-bold text-[#17161a]">{shelf.label}</span>
+              <span class="block text-[10.5px] font-medium text-[#6f6d68]">
+                {ngettext("1 step", "%{count} steps", shelf.count)}
+              </span>
+            </span>
+          </div>
+          <div class="grid grid-cols-6 gap-1.5 max-[1180px]:grid-cols-4 max-[980px]:grid-cols-3 max-[640px]:grid-cols-2">
+            <.link
+              :for={type <- shelf.items}
+              navigate={Routes.step_type_path(type.key)}
+              title={type.summary}
+              class={[
+                "mk-card relative box-border block min-h-14 overflow-hidden rounded-[10px] border py-2 pr-2 pl-3 no-underline",
+                type.missing? && "border-dashed border-[#e8b9c4] bg-[#fdf8f8]",
+                !type.missing? && "border-solid border-[#ecebe6] bg-white",
+                type.off? && "opacity-45"
+              ]}
+              data-testid="library-step-type"
+              data-key={type.key}
+              data-risk={type.risk}
+            >
+              <span class={["absolute inset-y-0 left-0 w-1", Page.strip(type.risk)]}></span>
+              <span class={[
+                "block truncate text-[9.5px] font-semibold",
+                Components.mono_font(),
+                (type.missing? && "text-[#a23a52]") || Page.key_ink(shelf.tone)
+              ]}>
+                {type.key}
+              </span>
+              <span class={[
+                "mt-[3px] block text-[11.5px] font-bold leading-[1.25]",
+                (type.missing? && "text-[#a23a52]") || "text-[#17161a]"
+              ]}>
+                {type.label}
+              </span>
+            </.link>
+          </div>
+        </div>
+        <div
+          :if={@shown == 0}
+          class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
+          data-testid="library-step-types-empty"
+        >
+          <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+            <Components.glyph name="search" size={18} />
+          </span>
+          <div class="text-sm font-bold text-[#17161a]">{gettext("No step type matches")}</div>
+          <div class={["max-w-[420px]", muted()]}>{no_steps_text(@q, @risk)}</div>
+          <button type="button" phx-click="clear_steps" class={[b2(), "mt-1.5"]}>
+            {gettext("Show all %{count}", count: @all)}
+          </button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp no_steps_text(nil, _risk), do: gettext("No step type has this risk class.")
+  defp no_steps_text(q, "all"), do: gettext(~s(Nothing fits "%{q}".), q: q)
+  defp no_steps_text(q, _risk), do: gettext(~s(Nothing fits "%{q}" in this risk class.), q: q)
+
+  @doc "Used the most: the step types held by the most workflows, each a bar of the first one's count."
+  attr(:top, :list, required: true)
+
+  def top(assigns) do
+    assigns = assign(assigns, :max, assigns.top |> Enum.map(& &1.used) |> Enum.max(fn -> 1 end))
+
+    ~H"""
+    <section class={[card(), "overflow-hidden"]} data-testid="library-top">
+      <div class="px-[18px] pt-[18px] pb-2.5">
+        <h2 class={[title_class(), Components.space_font()]}>{gettext("Used the most")}</h2>
+        <div class={["mt-[3px]", muted()]}>
+          {gettext("Step types by the workflows that hold one. Press one to open it.")}
+        </div>
+      </div>
+      <.link
+        :for={type <- @top}
+        navigate={Routes.step_type_path(type.key)}
+        class="mk-row block border-t border-[#f0efea] px-[18px] py-[9px] text-inherit no-underline"
+        data-testid="library-top-row"
+      >
+        <span class="flex items-baseline justify-between gap-2">
+          <span class="text-[12.5px] font-bold text-[#17161a]">{type.label}</span>
+          <span class={[Components.mono_font(), "text-[10.5px] text-[#5c5a54]"]}>
+            {ngettext("1 workflow", "%{count} workflows", type.used)}
+          </span>
+        </span>
+        <span class="mt-1.5 block h-[5px] rounded-[3px] bg-[#f0efea]">
+          <span
+            class={["block h-[5px] rounded-[3px]", Page.bar(type.risk)]}
+            style={"width: #{round(type.used / @max * 100)}%"}
+          ></span>
+        </span>
+      </.link>
+      <div :if={@top == []} class={["border-t border-[#f0efea] px-[18px] py-3.5", muted()]}>
+        {gettext("No workflow holds a step yet.")}
+      </div>
+    </section>
+    """
+  end
+
+  @doc "The step types workflows hold that no installed plugin brings, opening the first one."
+  attr(:missing, :list, required: true)
+
+  def missing(%{missing: []} = assigns) do
+    ~H"""
+    <div
+      class="rounded-2xl border border-[#ecebe6] bg-[#faf9f6] px-[18px] py-4"
+      data-testid="library-missing-none"
+    >
+      <div class="flex items-center gap-[9px]">
+        <span class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] bg-[#e9f6ef] text-[#177a53]">
+          <Components.glyph name="check" size={15} />
+        </span>
+        <span class="text-[13px] font-bold text-[#17161a]">{gettext("No step type is missing")}</span>
+      </div>
+      <div class="mt-2 text-xs font-medium leading-[1.55] text-[#5c5a54]">
+        {gettext("Every step a workflow holds comes from a plugin that is installed.")}
+      </div>
+    </div>
+    """
+  end
+
+  def missing(assigns) do
+    [first | _rest] = assigns.missing
+    assigns = assign(assigns, first: first, held: Enum.sum(Enum.map(assigns.missing, & &1.used)))
+
+    ~H"""
+    <.link
+      navigate={Routes.step_type_path(@first.key)}
+      class="mk-card block rounded-2xl border border-dashed border-[#e8b9c4] bg-[#fdf8f8] px-[18px] py-4 text-inherit no-underline"
+      data-testid="library-missing"
+    >
+      <div class="flex items-center gap-[9px]">
+        <span class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] bg-[#fbeef1] text-[#a23a52]">
+          <Components.glyph name="warn" size={15} />
+        </span>
+        <span class="text-[13px] font-bold text-[#17161a]">
+          {ngettext("1 step type is missing", "%{count} step types are missing", length(@missing))}
+        </span>
+      </div>
+      <div class="mt-2 text-xs font-medium leading-[1.55] text-[#5c5a54]">
+        <span class={[Components.mono_font(), "font-semibold text-[#a23a52]"]}>{@first.key}</span>
+        {ngettext(
+          "comes from a plugin that is not installed. 1 workflow cannot publish a new version. Nothing crashes.",
+          "comes from a plugin that is not installed. %{count} workflows cannot publish a new version. Nothing crashes.",
+          @held
+        )}
+      </div>
+      <div class="mt-2 text-xs font-extrabold text-[#a23a52]">{gettext("Open it →")}</div>
+    </.link>
+    """
+  end
+
+  ## Tools
+
+  @doc """
+  The tools: what each may do by default on the site (pressed to change it), filtered by that
+  default, by source and by words, a page of ten at a time.
+  """
+  attr(:tools, :list, required: true, doc: "every tool, with its policy")
+  attr(:shown, :list, required: true, doc: "the tools that pass the filters")
+  attr(:page, :integer, required: true)
+  attr(:pol, :string, default: "all")
+  attr(:source, :string, default: "all")
+  attr(:q, :string, default: nil)
+  attr(:user, :map, required: true)
+  attr(:site, :string, required: true, doc: "the site the policies are set for, in words")
+
+  def tools(assigns) do
+    {items, pages} = Page.page(assigns.shown, assigns.page)
+    page = assigns.page |> max(1) |> min(pages)
+    total = length(assigns.shown)
+
+    assigns =
+      assign(assigns,
+        items: items,
+        pages: pages,
+        page: page,
+        total: total,
+        first: (page - 1) * Page.per() + 1,
+        last: min(total, page * Page.per()),
+        asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
+        nevers: Enum.count(assigns.tools, &(&1.policy == :never)),
+        sources: length(Tools.sources(assigns.tools))
+      )
+
+    ~H"""
+    <section id="tools" class={[card(), "scroll-mt-20 overflow-hidden"]} data-testid="library-tools">
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
+        <div>
+          <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
+          <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
+            {ngettext(
+              "What an AI step or a bot may call. 1 tool from %{sources} sources, set for %{site}. Press a name to open it.",
+              "What an AI step or a bot may call. %{count} tools from %{sources} sources, set for %{site}. Press a name to open it.",
+              length(@tools),
+              sources: @sources,
+              site: @site
+            )}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Components.segmented
+            options={[
+              %{value: "all", label: gettext("All"), count: length(@tools)},
+              %{value: "ask", label: gettext("Asks first"), count: @asks},
+              %{value: "never", label: gettext("Never"), count: @nevers}
+            ]}
+            value={@pol}
+            event="pol"
+            param="pol"
+            label={gettext("What it may do by default")}
+            testid="library-pol"
+          />
+          <div
+            class={[
+              "[&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
+              "[&_select]:h-9 [&_select]:rounded-[10px] [&_select]:border-[#ecebe6] [&_select]:bg-white [&_select]:py-0 [&_select]:pl-2 [&_select]:text-xs [&_select]:font-bold [&_select]:text-[#3a382f]"
+            ]}
+            data-testid="library-source"
+          >
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id="library-source-form"
+              resource={MishkaAutomation.Library.SourcePick}
+              current_user={@user}
+              submit={:external}
+              defaults={%{source: @source}}
+            />
+          </div>
+        </div>
+      </div>
+      <div class={[
+        tgrid(),
+        "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] max-[980px]:hidden"
+      ]}>
+        <span>{gettext("Tool")}</span>
+        <span>{gettext("From")}</span>
+        <span>{gettext("Risk")}</span>
+        <span>{gettext("What it may do by default")}</span>
+        <span class="max-[1180px]:hidden">{gettext("Used by")}</span>
+        <span class="text-right">{gettext("Calls today")}</span>
+      </div>
+      <div data-testid="library-tool-rows">
+        <.tool_row :for={tool <- @items} tool={tool} />
+        <div
+          :if={@total == 0}
+          class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
+          data-testid="library-tools-empty"
+        >
+          <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+            <Components.glyph name="search" size={18} />
+          </span>
+          <div class="text-sm font-bold text-[#17161a]">{gettext("No tool matches")}</div>
+          <div class={["max-w-[420px]", muted()]}>{no_tools_text(@q, @tools)}</div>
+          <button type="button" phx-click="clear_tools" class={[b2(), "mt-1.5"]}>
+            {gettext("Show all %{count}", count: length(@tools))}
+          </button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-[11px]">
+        <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="library-tools-foot">
+          <%= if @total > 0 do %>
+            {gettext(
+              "Showing %{first} to %{last} of %{total}. Payments, sign-in, settings, production and delete stay with a person, at every level.",
+              first: @first,
+              last: @last,
+              total: @total
+            )}
+          <% else %>
+            {gettext("Nothing to show.")}
+          <% end %>
+        </span>
+        <span class="flex flex-wrap items-center gap-[5px]" data-testid="library-pages">
+          <.page_button label={gettext("Previous")} to={@page - 1} dead={@page == 1} />
+          <.page_button :for={n <- 1..@pages} label={to_string(n)} to={n} on={n == @page} />
+          <.page_button label={gettext("Next")} to={@page + 1} dead={@page == @pages} />
+        </span>
+      </div>
+    </section>
+    """
+  end
+
+  defp no_tools_text(nil, []), do: gettext("No installed extension declares a tool yet.")
+  defp no_tools_text(nil, _tools), do: gettext("No tool from this source has this default.")
+
+  defp no_tools_text(q, _tools),
+    do: gettext(~s(Nothing fits "%{q}" with these filters.), q: q)
+
+  attr(:label, :string, required: true)
+  attr(:to, :integer, required: true)
+  attr(:on, :boolean, default: false)
+  attr(:dead, :boolean, default: false)
+
+  defp page_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="page"
+      phx-value-page={@to}
+      aria-current={@on && "page"}
+      class={[
+        "mk-b2 box-border h-[30px] min-w-[30px] rounded-lg border px-2 text-xs font-bold",
+        @on && "cursor-pointer border-[#17161a] bg-[#17161a] text-white",
+        !@on && @dead && "cursor-default border-[#ecebe6] bg-white text-[#b8b5ae]",
+        !@on && !@dead && "cursor-pointer border-[#ecebe6] bg-white text-[#3a382f]"
+      ]}
+      data-testid="library-page"
+    >
+      {@label}
+    </button>
+    """
+  end
+
+  attr(:tool, :map, required: true)
+
+  defp tool_row(assigns) do
+    use = Sample.tool_use(assigns.tool.name, assigns.tool.policy)
+    {risk, risk_class} = Page.risk_pill(assigns.tool.risk)
+    assigns = assign(assigns, use: use, risk: risk, risk_class: risk_class)
+
+    ~H"""
+    <div
+      class={[
+        tgrid(),
+        "mk-row border-b border-[#f0efea] px-5 py-2.5 max-[980px]:py-3.5"
+      ]}
+      data-testid="library-tool"
+      data-name={@tool.name}
+      data-policy={@tool.policy}
+    >
+      <span class="min-w-0">
+        <.link
+          navigate={Routes.tool_path(@tool.name)}
+          class={[
+            "block truncate text-xs font-semibold text-[#17161a] no-underline",
+            Components.mono_font()
+          ]}
+          data-testid="library-tool-name"
+        >
+          {@tool.name}
+        </.link>
+        <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+          {@tool.summary}{if @tool.off?, do: gettext(" · turned off")}
+        </span>
+      </span>
+      <span class="min-w-0 max-[980px]:inline-flex max-[980px]:gap-2">
+        <span class={[chip(), "max-w-full truncate"]}>{@tool.source}</span>
+        <span class={[
+          "hidden items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold max-[980px]:inline-flex",
+          @risk_class
+        ]}>
+          {@risk}
+        </span>
+      </span>
+      <span class="max-[980px]:hidden">
+        <span class={[
+          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
+          @risk_class
+        ]}>
+          {@risk}
+        </span>
+      </span>
+      <span
+        class={[
+          "flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]",
+          @tool.locked? && "opacity-60"
+        ]}
+        role="group"
+        aria-label={gettext("What %{name} may do by default", name: @tool.name)}
+      >
+        <button
+          :for={policy <- [:alone, :ask, :never]}
+          type="button"
+          phx-click="policy"
+          phx-value-name={@tool.name}
+          phx-value-policy={policy}
+          aria-pressed={to_string(@tool.policy == policy)}
+          class={[
+            "h-[26px] flex-[1_1_0] cursor-pointer whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
+            @tool.policy == policy && Page.policy_on(policy),
+            @tool.policy != policy && "bg-transparent text-[#6f6d68]"
+          ]}
+          data-testid={"library-tool-policy-#{policy}"}
+        >
+          {Tools.default_label(policy)}
+        </button>
+      </span>
+      <span class="text-xs font-semibold text-[#5c5a54] max-[1180px]:hidden" data-sample="true">
+        {used_text(@use)}
+      </span>
+      <span
+        class={[
+          "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a] max-[980px]:text-left",
+          Components.space_font()
+        ]}
+        data-sample="true"
+      >
+        {num((@tool.off? && 0) || @use.calls)}
+      </span>
+    </div>
+    """
+  end
+
+  @doc "Who uses a tool, in words: its steps and bots."
+  @spec used_text(map()) :: String.t()
+  def used_text(%{steps: 0, bots: 0}), do: gettext("nobody")
+  def used_text(%{steps: 0}), do: gettext("agents over the hub")
+  def used_text(%{steps: steps, bots: 0}), do: ngettext("1 step", "%{count} steps", steps)
+
+  def used_text(%{steps: steps, bots: bots}),
+    do:
+      ngettext("1 step", "%{count} steps", steps) <>
+        " · " <> ngettext("1 bot", "%{count} bots", bots)
+
+  ## Skills
+
+  @doc """
+  The skills, by category, seven at first with New skill, all of them on Show all. Every value is
+  a sample until the skills plugin exists.
+  """
+  # TODO: list the site's skills once the skills plugin exists (MishkaAutomationWeb.Library.Sample.skills/0)
+  attr(:skills, :list, required: true)
+  attr(:cat, :string, default: "all")
+  attr(:all?, :boolean, default: false)
+  attr(:q, :string, default: nil)
+
+  def skills(assigns) do
+    every = assigns.skills
+
+    hits =
+      Enum.filter(every, fn skill ->
+        (assigns.cat == "all" or skill.cat == assigns.cat) and
+          skill_hit?(skill, assigns.q)
+      end)
+
+    cap = if assigns.all? or assigns.cat != "all" or assigns.q, do: length(hits), else: 7
+
+    assigns =
+      assign(assigns,
+        hits: hits,
+        shown: Enum.take(hits, cap),
+        more?: length(hits) > 7 and assigns.cat == "all" and is_nil(assigns.q),
+        options: [
+          %{value: "all", label: gettext("All"), count: length(every)}
+          | for(
+              cat <- Sample.categories(),
+              do: %{value: cat, label: cat_label(cat), count: Enum.count(every, &(&1.cat == cat))}
+            )
+        ]
+      )
+
+    ~H"""
+    <section
+      id="skills"
+      class={[card(), "scroll-mt-20 p-5"]}
+      data-testid="library-skills"
+      data-sample="true"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h2 class={[title_class(), Components.space_font()]}>{gettext("Skills")}</h2>
+          <div class={["mt-[3px]", muted()]}>
+            {gettext(
+              "A skill is a folder with a SKILL.md: instructions a step or a bot loads only when the work calls for them. Press one to open it."
+            )}
+          </div>
+        </div>
+        <Components.segmented
+          options={@options}
+          value={@cat}
+          event="cat"
+          param="cat"
+          label={gettext("Category")}
+          testid="library-cat"
+        />
+      </div>
+      <div class="mt-3.5 grid grid-cols-4 gap-3 max-[1180px]:grid-cols-3 max-[980px]:grid-cols-2 max-[640px]:grid-cols-1">
+        <button
+          :for={skill <- @shown}
+          type="button"
+          phx-click="skill"
+          phx-value-id={skill.id}
+          class="mk-card block cursor-pointer rounded-[14px] border border-[#ecebe6] bg-white p-3.5 text-left text-inherit"
+          data-testid="library-skill"
+        >
+          <div class="flex items-center gap-[9px]">
+            <span class={[
+              "flex h-8 w-8 flex-none items-center justify-center rounded-[9px]",
+              tile(skill.tone)
+            ]}>
+              <Components.glyph name="book" size={15} />
+            </span>
+            <div class="min-w-0">
+              <div class="truncate text-[12.5px] font-bold text-[#17161a]">{skill.title}</div>
+              <div class={["truncate text-[10px] text-[#6f6d68]", Components.mono_font()]}>
+                {skill.id}
+              </div>
+            </div>
+          </div>
+          <div class="mt-[9px] flex items-center justify-between gap-1.5">
+            <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Loads when")}</span>
+            <span class="text-[10.5px] font-medium text-[#6f6d68]">
+              {ngettext("1 file", "%{count} files", skill.files)} · {gettext("%{n} tokens",
+                n: num(skill.tokens)
+              )}
+            </span>
+          </div>
+          <div class="mt-[3px] min-h-[54px] text-xs font-medium leading-normal text-[#3a382f]">
+            {skill.when}
+          </div>
+          <div class="mt-[9px] flex items-center gap-2">
+            <span class="h-1.5 flex-auto rounded-[3px] bg-[#f0efea]">
+              <span class="block h-1.5 rounded-[3px] bg-[#8b87ea]" style={"width: #{skill.pct}%"}></span>
+            </span>
+            <span class={[
+              "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
+              Components.mono_font()
+            ]}>
+              {gettext("in %{pct}% of %{where}", pct: skill.pct, where: skill.where)}
+            </span>
+          </div>
+          <div class="mt-2.5 flex flex-wrap gap-[5px] border-t border-[#f0efea] pt-2.5">
+            <span class={chip()}>{ngettext("1 step", "%{count} steps", skill.steps)}</span>
+            <span class={chip()}>
+              {if skill.bots == 0,
+                do: gettext("no bot"),
+                else: ngettext("1 bot", "%{count} bots", skill.bots)}
+            </span>
+          </div>
+        </button>
+        <button
+          :if={is_nil(@q)}
+          type="button"
+          phx-click="new_skill"
+          class="mk-card flex min-h-[190px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-[#c3c1f0] bg-[#faf9ff] p-3.5 text-center text-[#1b1a18]"
+          data-testid="library-new-skill-card"
+        >
+          <span class="flex h-[38px] w-[38px] flex-none items-center justify-center rounded-full bg-[#eeedfb] text-[#4f4bcc]">
+            <Components.glyph name="plus" size={18} stroke="2" />
+          </span>
+          <span class="text-[13px] font-bold text-[#17161a]">{gettext("New skill")}</span>
+          <span class="max-w-[200px] text-[11.5px] font-medium text-[#6f6d68]">
+            {gettext(
+              "Write its rules here, or drop a folder with a SKILL.md. Its description decides when it loads."
+            )}
+          </span>
+        </button>
+      </div>
+      <div
+        :if={@hits == []}
+        class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
+        data-testid="library-skills-empty"
+      >
+        <div class="text-sm font-bold text-[#17161a]">{gettext("No skill matches")}</div>
+        <div class={muted()}>
+          {gettext(~s(Nothing fits "%{q}" in this category.), q: @q || "")}
+        </div>
+        <button type="button" phx-click="clear_skills" class={[b2(), "mt-1.5"]}>
+          {gettext("Show all skills")}
+        </button>
+      </div>
+      <div :if={@more?} class="mt-3.5 text-center">
+        <button type="button" phx-click="all_skills" class={b2()} data-testid="library-skills-more">
+          {if @all?,
+            do: gettext("Show fewer"),
+            else: gettext("Show all %{count} skills", count: length(@hits))}
+        </button>
+      </div>
+    </section>
+    """
+  end
+
+  defp cat_label("Writing"), do: gettext("Writing")
+  defp cat_label("Engineering"), do: gettext("Engineering")
+  defp cat_label("Support"), do: gettext("Support")
+  defp cat_label(cat), do: cat
+
+  @doc "Whether `skill` matches the words `q`."
+  @spec skill_hit?(map(), String.t() | nil) :: boolean()
+  def skill_hit?(_skill, nil), do: true
+
+  def skill_hit?(skill, q) do
+    words = String.downcase(q)
+
+    Enum.any?(
+      [skill.id, skill.title, skill.when, skill.cat],
+      &String.contains?(String.downcase(&1), words)
+    )
+  end
+end
