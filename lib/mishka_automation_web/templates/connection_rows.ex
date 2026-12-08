@@ -18,8 +18,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   fails draws gervaz's error block with "Try again". More than one page of rows ends with
   "Load more connections".
 
-  The Used by column shows `MishkaAutomation.Settings.Sample.connection_use/1` until a step records
-  the connection it used.
+  The Used by column is the connection's `used_by` aggregate: the workflows of its site whose steps
+  name it, read with the rows in the same query.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -28,7 +28,6 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
     features [:filter, :paginate]
   end
 
-  alias MishkaAutomation.Settings.Sample
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.TableTemplate
@@ -215,7 +214,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:look, look)
       |> assign(:service, service.label)
       |> assign(:site, SiteCell.shown?(assigns.state) && SiteCell.name(record))
-      |> assign(:used, Sample.connection_use(to_string(record.name)).used)
+      |> assign(:used, record.used_by || 0)
       |> assign(:health, ConnectionCells.health_entry(record))
 
     ~H"""

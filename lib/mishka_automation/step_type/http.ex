@@ -26,6 +26,7 @@ defmodule MishkaAutomation.StepType.Http do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
 
+  alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.Net
 
@@ -240,10 +241,23 @@ defmodule MishkaAutomation.StepType.Http do
   defp send_request(request, %{connection: name} = settings, context)
        when is_binary(name) and name != "" do
     case MishkaAutomation.sign_connection(context[:run_id], name, request.url, authorize?: false) do
-      {:ok, %{url: url, attach: attach, connection: connection}} ->
+      {:ok, %{url: url, attach: attach, connection: connection} = signed} ->
+        started = System.monotonic_time(:millisecond)
         response = Net.request(Map.merge(request, %{url: url, attach: attach}))
+        ms = System.monotonic_time(:millisecond) - started
         used(connection, status(response))
-        answered(response, settings.expect_status)
+        answer = answered(response, settings.expect_status)
+
+        Calls.record(connection, response, answer, %{
+          run_id: context[:run_id],
+          workflow_id: signed[:workflow_id],
+          step_id: context[:step_id],
+          method: request.method,
+          url: url,
+          ms: ms
+        })
+
+        answer
 
       {:error, %Ash.Error.Invalid{errors: [%{message: sentence} | _]}} ->
         {:error, sentence}

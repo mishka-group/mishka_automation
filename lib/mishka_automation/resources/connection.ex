@@ -202,6 +202,24 @@ defmodule MishkaAutomation.Connection do
       end
     end
 
+    update :test do
+      description "Tests a connection of the person's own site: one signed GET to its address, or its secret opened; the result is kept."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change Changes.TestConnection
+    end
+
+    update :master_test do
+      description "Tests a connection of any site: a master. One signed GET to its address, or its secret opened; the result is kept."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.TestConnection
+    end
+
     action :sign, :map do
       description "A running step's request, signed with the connection of its run's site named `name`."
 
@@ -325,6 +343,11 @@ defmodule MishkaAutomation.Connection do
       domain MishkaCmsCore.Runtime
       public? true
     end
+
+    has_many :calls, MishkaAutomation.ConnectionCall do
+      public? true
+      description "Its uses, by a step of a run or by a test (`MishkaAutomation.ConnectionCall`)."
+    end
   end
 
   calculations do
@@ -341,6 +364,11 @@ defmodule MishkaAutomation.Connection do
               ) do
       public? true
       constraints one_of: [:ok, :ends_soon, :refused, :ended, :paused]
+    end
+
+    calculate :used_by, :integer, MishkaAutomation.Resources.Calculations.UsedBy do
+      public? true
+      description "The workflows of its site whose steps name it, archived ones left out."
     end
   end
 

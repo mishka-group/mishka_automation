@@ -22,10 +22,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   The connection is real (`MishkaAutomation.Connection`): its health, its dates, Pause, Resume,
   Remove and every change go through its actions, a master's on All sites, where the head also
-  names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory). What uses it and its
-  calls are `MishkaAutomation.Settings.Sample.connection_use/1`'s until the engine counts them.
+  names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory).
+
+  What uses it and its calls are read from what its steps kept (`MishkaAutomation.Connection.Calls`):
+  the numbers in one aggregate query, Used by in one query (and its count), and Calls a page at a
+  time into a stream, off the first paint (`start_async/3`), all or only the refused and failed
+  ones. **Test it** runs the connection's own check (`:test`, `:master_test` for a master), off
+  the page's process while a band says it is testing; its result is a toast, the connection's
+  health and a new line on top of Calls.
+
   The page follows the site's connections (`MishkaAutomation.Topics.connections/1`), so a change
-  made in another tab shows at once and a removed one says so.
+  made in another tab shows at once and a removed one says so, and the connection's calls
+  (`MishkaAutomation.Topics.connection_calls/1`): a call a step makes while the page is open is put
+  on top of Calls, and the numbers are read again once for a burst of them.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -38,7 +47,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Connection
+  alias MishkaAutomation.{Connection, Scope}
+  alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -65,8 +75,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         params: %{},
         round: 0,
         log_filter: "all",
-        call: nil
+        call: nil,
+        numbers: nil,
+        used: %{workflows: [], count: 0},
+        calls_for: nil,
+        calls_shown: 0,
+        calls_more?: false,
+        calls_loading?: true,
+        followed: nil,
+        testing?: false,
+        tested: nil
       )
+      |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.connections/1)
@@ -96,13 +116,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   defp put(socket, connection) do
-    assign(socket,
+    socket
+    |> assign(
       connection: connection,
       page_title: to_string(connection.name),
       site: site_of(socket.assigns.current_user, connection.site_id),
-      use: connection.name |> to_string() |> Sample.connection_use() |> shaped(connection.health),
       gone?: false
     )
+    |> read_use()
+    |> follow_calls()
+    |> read_calls()
+  end
+
+  defp read_use(%{assigns: %{connection: %Connection{} = connection}} = socket),
+    do: assign(socket, numbers: Calls.numbers(connection), used: Calls.used_by(connection))
+
+  defp read_use(socket), do: socket
+
+  # The page hears the calls of the connection it shows, once it is connected.
+  defp follow_calls(%{assigns: %{connection: %{id: id}, followed: id}} = socket), do: socket
+
+  defp follow_calls(%{assigns: %{connection: %{id: id}}} = socket) do
+    if connected?(socket) do
+      Enum.each(Topics.connection_calls(id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+    end
+
+    assign(socket, :followed, id)
+  end
+
+  # Calls are read again only for another connection or another filter.
+  defp read_calls(%{assigns: %{connection: %{id: id}, log_filter: f, calls_for: {id, f}}} = s),
+    do: s
+
+  defp read_calls(%{assigns: %{connection: connection, log_filter: filter}} = socket) do
+    socket
+    |> assign(calls_for: {connection.id, filter}, calls_loading?: true)
+    |> start_async(:calls, fn -> Calls.page(connection, filter, 0) end)
   end
 
   defp site_of(%{site_id: nil}, site_id) do
@@ -114,23 +163,79 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp site_of(_site_user, _site_id), do: nil
 
-  defp shaped(use, :refused) do
-    bars =
-      for {{ok, _bad}, hour} <- Enum.with_index(use.bars) do
-        if hour >= 21, do: {0, max(div(ok, 3), 8)}, else: {ok, 0}
-      end
+  @impl true
+  def handle_async(:calls, {:ok, %{calls: calls, more?: more?}}, socket) do
+    new_socket =
+      socket
+      |> stream(:calls, calls, reset: true)
+      |> assign(calls_shown: length(calls), calls_more?: more?, calls_loading?: false)
 
-    %{use | bars: bars, refused: Enum.sum(for {_ok, bad} <- bars, do: bad)}
+    {:noreply, new_socket}
   end
 
-  defp shaped(use, :paused) do
-    bars =
-      for {{ok, bad}, hour} <- Enum.with_index(use.bars), do: (hour < 12 && {ok, bad}) || {0, 0}
+  def handle_async(:calls_more, {:ok, %{calls: calls, more?: more?}}, socket) do
+    new_socket =
+      socket
+      |> stream(:calls, calls, at: -1)
+      |> assign(calls_shown: socket.assigns.calls_shown + length(calls), calls_more?: more?)
 
-    %{use | bars: bars}
+    {:noreply, new_socket}
   end
 
-  defp shaped(use, _health), do: use
+  def handle_async(:test, {:ok, {:ok, connection}}, socket) do
+    test = connection.__metadata__[:test]
+
+    new_socket =
+      socket
+      |> assign(testing?: false, tested: test)
+      |> reload()
+      |> Toast.push(tested_tone(test), tested_text(test), ms: 7000)
+
+    Process.send_after(self(), :tested_seen, 8000)
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:test, {:ok, {:error, error}}, socket) do
+    new_socket =
+      socket
+      |> assign(:testing?, false)
+      |> Toast.push(:error, refused_text(error), ms: 7000)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:test, {:exit, _reason}, socket) do
+    new_socket =
+      socket
+      |> assign(:testing?, false)
+      |> Toast.push(:error, gettext("The test could not finish. Try it again."))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(_name, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :calls_loading?, false)}
+
+  defp tested_tone(%{outcome: :answered}), do: :ok
+  defp tested_tone(%{outcome: :refused}), do: :error
+  defp tested_tone(_test), do: :warn
+
+  defp tested_text(%{outcome: :answered, status: nil, message: message}), do: message
+
+  defp tested_text(%{outcome: :answered, ms: ms, status: status}),
+    do: gettext("The test passed. It answered %{status} in %{ms} ms.", status: status, ms: ms)
+
+  defp tested_text(%{outcome: :refused, message: message}), do: message
+
+  defp tested_text(%{message: message}),
+    do: gettext("Nothing came back: %{why}", why: message)
+
+  defp refused_text(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+       when is_binary(message),
+       do: message
+
+  defp refused_text(%Ash.Error.Forbidden{}), do: gettext("You may not test this connection.")
+  defp refused_text(_error), do: gettext("The test could not run.")
 
   defp reload(%{assigns: %{connection: %Connection{id: id}}} = socket) do
     case Connections.fetch(socket.assigns.current_user, id) do
@@ -149,14 +254,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       {:noreply,
        Toast.push(socket, :warn, gettext("It is paused. Resume it first, then test it."))}
 
+  def handle_event("test", _params, %{assigns: %{testing?: true}} = socket),
+    do: {:noreply, Toast.push(socket, :info, gettext("The test is still running."))}
+
   def handle_event("test", _params, socket) do
-    # TODO: send one harmless call through the connection's kind once a kind can test itself.
+    %{connection: connection, current_user: actor} = socket.assigns
+
     new_socket =
-      Toast.push(
-        socket,
-        :info,
-        gettext("A test call comes with the connection's kind. Its next real use shows here.")
-      )
+      socket
+      |> assign(testing?: true, tested: nil)
+      |> start_async(:test, fn -> Scope.update(connection, :test, %{}, actor) end)
 
     {:noreply, new_socket}
   end
@@ -165,14 +272,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     do: {:noreply, paused(socket, false)}
 
   def handle_event("pause", _params, socket) do
-    %{connection: connection, use: use} = socket.assigns
+    %{connection: connection, used: used} = socket.assigns
 
     confirm = [
       title: gettext(~s(Pause "%{name}"?), name: to_string(connection.name)),
       body:
         gettext(
           "No step and no bot can use it until you resume it. %{used} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.",
-          used: use.used
+          used: used.count
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
@@ -183,14 +290,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   def handle_event("remove", _params, socket) do
-    %{connection: connection, use: use} = socket.assigns
+    %{connection: connection, used: used} = socket.assigns
 
     confirm = [
       title: gettext(~s(Remove "%{name}"?), name: to_string(connection.name)),
       body:
         gettext(
           "Its secret is destroyed and cannot be brought back. %{used} workflows use it. Each one stops at its step and asks, until you give it another connection.",
-          used: use.used
+          used: used.count
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),
@@ -220,18 +327,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   def handle_event("log", %{"value" => value}, socket) when value in ~w(all bad),
-    do: {:noreply, assign(socket, :log_filter, value)}
+    do: {:noreply, socket |> assign(:log_filter, value) |> read_calls()}
 
-  def handle_event("call", %{"at" => at}, socket) do
+  def handle_event("calls_more", _params, socket) do
+    %{connection: connection, log_filter: filter, calls_shown: shown} = socket.assigns
+
+    {:noreply, start_async(socket, :calls_more, fn -> Calls.page(connection, filter, shown) end)}
+  end
+
+  def handle_event("call", %{"id" => id}, socket) do
     new_socket =
-      case Integer.parse(at) do
-        {index, ""} ->
-          socket
-          |> assign(:call, Enum.at(socket.assigns.use.log, index))
-          |> Windows.open(@call, :drawer)
-
-        _bad ->
-          socket
+      case Calls.get(socket.assigns.connection, id) do
+        nil -> socket
+        call -> socket |> assign(:call, call) |> Windows.open(@call, :drawer)
       end
 
     {:noreply, new_socket}
@@ -325,6 +433,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_info({:form_cancelled, SecretForm}, socket),
     do: {:noreply, Windows.close(socket, @secret)}
 
+  def handle_info(:tested_seen, socket), do: {:noreply, assign(socket, :tested, nil)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:connection_call:" <> id,
+          payload: %{data: %{id: call_id}}
+        },
+        %{assigns: %{connection: %Connection{id: id} = connection}} = socket
+      ) do
+    new_socket =
+      case Calls.get(connection, call_id) do
+        nil -> socket
+        call -> heard_call(socket, call)
+      end
+
+    {:noreply, LivePage.soon(new_socket, &read_use/1)}
+  end
+
   def handle_info(
         %Phoenix.Socket.Broadcast{event: event, payload: %{data: %{id: id}}},
         %{assigns: %{connection: %Connection{id: id}}} = socket
@@ -339,6 +465,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp heard_call(%{assigns: %{log_filter: "bad"}} = socket, %{outcome: :answered}), do: socket
+
+  defp heard_call(socket, call) do
+    socket
+    |> stream_insert(:calls, call, at: 0)
+    |> update(:calls_shown, &(&1 + 1))
+  end
 
   ## Drawing
 
@@ -362,7 +496,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   def render(assigns) do
-    %{connection: connection, use: use} = assigns
+    %{connection: connection} = assigns
 
     assigns =
       assign(assigns,
@@ -374,8 +508,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         call_drawer: @call,
         form_id: "#{@inline}-#{assigns.round}",
         secret_form: "connection-secret-form-#{assigns.round}",
-        tabs: tabs(assigns),
-        log: log(use.log, assigns.log_filter)
+        tabs: tabs(assigns)
       )
 
     ~H"""
@@ -457,23 +590,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:actions>
       </RecordPage.head>
 
-      <.band connection={@connection} gone?={@gone?} />
+      <.testing :if={@testing?} />
+      <.tested :if={@tested && !@testing?} test={@tested} />
+      <.band :if={!@testing?} connection={@connection} gone?={@gone?} />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="connection-stats">
         <Frame.stat
           label={gettext("Used by")}
-          value={@use.used}
-          note={ngettext("workflow", "workflows", @use.used)}
+          value={@used.count}
+          note={ngettext("workflow", "workflows", @used.count)}
         />
         <Frame.stat
           label={gettext("Last used")}
           value={ago(@connection.last_used_at)}
-          note={last_note(@connection, @use)}
+          note={last_note(@connection, @used)}
         />
         <Frame.stat
           label={gettext("Calls today")}
-          value={Frame.number(@use.calls)}
-          note={refused_note(@connection)}
+          value={Frame.number(@numbers.calls_today)}
+          note={refused_note(@connection, @numbers)}
           tone={@connection.health == :refused && :bad}
         />
         <Frame.stat
@@ -486,9 +621,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <RecordPage.tabs tabs={@tabs} tab={@tab} guard={Windows.inline_dirty?(assigns)} />
 
-      <.overview :if={@tab == "overview"} connection={@connection} kind={@kind} use={@use} />
-      <.used :if={@tab == "used"} use={@use} />
-      <.calls :if={@tab == "calls"} log={@log} all={@use.log} filter={@log_filter} />
+      <.overview
+        :if={@tab == "overview"}
+        connection={@connection}
+        kind={@kind}
+        numbers={@numbers}
+      />
+      <.used :if={@tab == "used"} used={@used} connection={@connection} />
+      <.calls
+        :if={@tab == "calls"}
+        calls={@streams.calls}
+        shown={@calls_shown}
+        more?={@calls_more?}
+        loading?={@calls_loading?}
+        filter={@log_filter}
+        name={@name}
+      />
       <.settings
         :if={@tab == "settings"}
         connection={@connection}
@@ -522,7 +670,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
             {gettext(
               "%{used} workflows use this connection. They go on with the new secret from their next step.",
-              used: @use.used
+              used: @used.count
             )}
           </p>
           <span class="flex-auto"></span>
@@ -545,21 +693,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <Windows.drawer
         id={@call_drawer}
-        title={(@call && elem(@call, 1)) || gettext("A call")}
-        sub={@call && @name <> " · " <> elem(@call, 0)}
+        title={(@call && call_title(@call)) || gettext("A call")}
+        sub={@call && @name <> " · " <> when_text(@call.at)}
         icon="pulse"
-        tone={call_tone(@call)}
-        chips={(@call && [{call_tone(@call), elem(@call, 2)}]) || []}
+        tone={@call && call_tone(@call)}
+        chips={(@call && [{call_tone(@call), result_text(@call)}]) || []}
         ui={UIAdapter}
       >
         <div :if={@call} class="flex flex-col gap-[18px]" data-testid="connection-call">
           <Components.drawer_section title={gettext("The call")}>
             <Components.drawer_rows rows={[
-              {gettext("When"), elem(@call, 0)},
-              {gettext("Who"), call_part(@call, :who)},
-              {gettext("What"), call_part(@call, :what)},
-              {gettext("Result"), elem(@call, 2)}
+              {gettext("When"), when_text(@call.at)},
+              {gettext("Who"), who_text(@call)},
+              {gettext("What"), what_text(@call)},
+              {gettext("Result"), result_text(@call)},
+              {gettext("Time taken"), (@call.ms && "#{@call.ms} ms") || "—"}
             ]} />
+          </Components.drawer_section>
+          <Components.drawer_section :if={@call.message} title={gettext("What it said")}>
+            <p class="m-0 text-[12.5px] leading-normal font-medium text-[#3a382f]">
+              {@call.message}
+            </p>
           </Components.drawer_section>
           <Components.drawer_note>
             {gettext(
@@ -569,6 +723,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </div>
         <:footer>
           <span class="flex-auto"></span>
+          <Components.action_button
+            :if={@call && @call.run_id}
+            navigate={Routes.run_path(@call.run_id)}
+            data-testid="connection-call-run"
+          >
+            {gettext("Open the run")}
+          </Components.action_button>
           <Components.action_button phx-click={Windows.ask_close(@call_drawer)}>
             {gettext("Close")}
           </Components.action_button>
@@ -586,8 +747,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     [
       {"overview", gettext("Overview"), nil},
-      {"used", gettext("Used by"), length(assigns.use.users)},
-      {"calls", gettext("Calls"), length(assigns.use.log)},
+      {"used", gettext("Used by"), assigns.used.count},
+      {"calls", gettext("Calls"), assigns.numbers.calls_today},
       {"settings", gettext("Settings"), nil}
     ]
     |> Enum.map(fn {key, label, count} ->
@@ -601,6 +762,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   ## The band under the head
+
+  defp testing(assigns) do
+    ~H"""
+    <section
+      class="mk-in rounded-2xl border border-[#dcdafa] bg-[#f6f5fe] px-[18px] py-[13px]"
+      data-testid="connection-testing"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="flex h-9 w-9 flex-none animate-pulse items-center justify-center rounded-[10px] bg-[#e9e8fc] text-[#4f4bcc]">
+          <Components.glyph name="pulse" size={18} />
+        </span>
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Testing the connection")}
+          </div>
+          <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-[#e9e8fc]">
+            <div class="h-full w-2/3 animate-pulse rounded-full bg-[#6d69e6]"></div>
+          </div>
+          <div class="mt-1.5 flex flex-wrap gap-x-4 text-[11.5px] font-semibold text-[#6f6d68]">
+            <span>{gettext("Asking the service")}</span>
+            <span>{gettext("Waiting for its answer")}</span>
+            <span>{gettext("Reading the answer")}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:test, :map, required: true)
+
+  defp tested(%{test: %{outcome: :answered}} = assigns) do
+    ~H"""
+    <.plain tone={:ok} icon="check" title={gettext("The test passed")} text={tested_text(@test)} />
+    """
+  end
+
+  defp tested(assigns), do: ~H""
 
   attr(:connection, Connection, required: true)
   attr(:gone?, :boolean, required: true)
@@ -745,6 +944,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp look(:warn),
     do: %{box: "border-[#f0e1b8] bg-[#fffdf6]", tile: "bg-[#fbf0e3] text-[#8a5a00]"}
 
+  defp look(:ok),
+    do: %{box: "border-[#cfe8da] bg-[#f3faf6]", tile: "bg-[#e3f3ea] text-[#1f7a52]"}
+
   defp look(:mute),
     do: %{box: "border-[#e4e2dc] bg-[#f7f6f3]", tile: "bg-[#eceae4] text-[#5c5a54]"}
 
@@ -755,7 +957,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   attr(:connection, Connection, required: true)
   attr(:kind, :string, required: true)
-  attr(:use, :map, required: true)
+  attr(:numbers, :map, required: true)
 
   defp overview(assigns) do
     assigns =
@@ -767,7 +969,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             Sample.channels(),
             &(&1.connection == to_string(assigns.connection.name) and is_binary(&1.plugin))
           ),
-        peak: assigns.use.bars |> Enum.map(fn {ok, bad} -> ok + bad end) |> Enum.max(fn -> 1 end)
+        peak:
+          assigns.numbers.bars |> Enum.map(fn {ok, bad} -> ok + bad end) |> Enum.max(fn -> 1 end)
       )
 
     ~H"""
@@ -825,7 +1028,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             data-testid="connection-bars"
           >
             <span
-              :for={{{ok, bad}, hour} <- Enum.with_index(@use.bars)}
+              :for={{{ok, bad}, hour} <- Enum.with_index(@numbers.bars)}
               class="flex flex-[1_1_0] flex-col-reverse gap-px"
             >
               <span
@@ -846,7 +1049,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
             Components.mono_font()
           ]}>
-            <span :for={label <- hour_labels()}>{label}</span>
+            <span :for={label <- hour_labels(@numbers.first_hour)}>{label}</span>
           </div>
         </Frame.part>
 
@@ -874,7 +1077,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   ## Used by
 
-  attr(:use, :map, required: true)
+  attr(:used, :map, required: true)
+  attr(:connection, Connection, required: true)
 
   defp used(assigns) do
     ~H"""
@@ -889,7 +1093,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       }
       testid="connection-used"
     >
-      <div class="overflow-x-auto">
+      <div :if={@used.workflows != []} class="overflow-x-auto">
         <div class="min-w-[640px]">
           <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_110px_130px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
             <span>{gettext("Workflow or team")}</span>
@@ -899,36 +1103,78 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             <span>{gettext("State")}</span>
           </div>
           <.link
-            :for={{name, step, tool, last} <- @use.users}
-            navigate={Routes.workflows_path()}
+            :for={workflow <- @used.workflows}
+            navigate={Routes.workflow_path(workflow.id)}
             class="mk-row grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_110px_130px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline"
             data-testid="connection-used-row"
           >
-            <span class="text-[13px] font-bold text-[#17161a]">{name}</span>
-            <span class="text-xs font-medium text-[#6f6d68]">{step}</span>
-            <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{tool}</span>
-            <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{last}</span>
-            <span><Frame.pill tone={:ok} label={gettext("Healthy")} /></span>
+            <span class="text-[13px] font-bold text-[#17161a]">{workflow.name}</span>
+            <span class="text-xs font-medium text-[#6f6d68]">
+              {workflow |> Calls.steps(@connection) |> Enum.map_join(", ", &elem(&1, 0))}
+            </span>
+            <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+              {workflow
+              |> Calls.steps(@connection)
+              |> Enum.map(&elem(&1, 1))
+              |> Enum.uniq()
+              |> Enum.join(", ")}
+            </span>
+            <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+              {(workflow.last_call_at && ago(workflow.last_call_at)) || gettext("not yet")}
+            </span>
+            <span>
+              <Frame.pill
+                tone={used_tone(workflow)}
+                label={used_state(workflow)}
+                testid="connection-used-state"
+              />
+            </span>
           </.link>
         </div>
       </div>
       <div
-        :if={@use.used > length(@use.users)}
+        :if={@used.workflows == []}
+        class="mx-5 mb-5 rounded-xl border border-dashed border-[#e4e2dc] px-4 py-6 text-center"
+        data-testid="connection-used-empty"
+      >
+        <div class="text-[13px] font-bold text-[#17161a]">{gettext("No workflow uses it yet")}</div>
+        <div class="mt-1 text-xs font-medium text-[#6f6d68]">
+          {gettext("A step picks it by its name in the builder. Then it shows here.")}
+        </div>
+        <Components.action_button navigate={Routes.workflows_path()} class="mt-3 h-8!">
+          {gettext("Open Workflows")}
+        </Components.action_button>
+      </div>
+      <div
+        :if={@used.count > length(@used.workflows)}
         class="px-5 py-3 text-xs font-medium text-[#6f6d68]"
+        data-testid="connection-used-more"
       >
         {gettext("And %{count} more. The list shows the ones that used it last.",
-          count: Frame.number(@use.used - length(@use.users))
+          count: Frame.number(@used.count - length(@used.workflows))
         )}
       </div>
     </Frame.part>
     """
   end
 
+  defp used_tone(%{last_outcome: :refused}), do: :bad
+  defp used_tone(%{state: :active}), do: :ok
+  defp used_tone(_workflow), do: :mute
+
+  defp used_state(%{last_outcome: :refused}), do: gettext("Failing")
+  defp used_state(%{state: :active}), do: gettext("Healthy")
+  defp used_state(%{state: :paused}), do: gettext("Paused")
+  defp used_state(_workflow), do: gettext("Draft")
+
   ## Calls
 
-  attr(:log, :list, required: true)
-  attr(:all, :list, required: true)
+  attr(:calls, :any, required: true)
+  attr(:shown, :integer, required: true)
+  attr(:more?, :boolean, required: true)
+  attr(:loading?, :boolean, required: true)
   attr(:filter, :string, required: true)
+  attr(:name, :string, required: true)
 
   defp calls(assigns) do
     ~H"""
@@ -963,55 +1209,69 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           "Who used it, for what, and what came back. The secret itself is never in a log. Press a line to see it."
         )}
       </div>
-      <div class={["mt-3 flex flex-col gap-[3px] text-[11px] leading-normal", Components.mono_font()]}>
+      <div
+        id="connection-call-lines"
+        phx-update="stream"
+        class={["mt-3 flex flex-col gap-[3px] text-[11px] leading-normal", Components.mono_font()]}
+      >
         <button
-          :for={{line, at} <- @log}
+          :for={{dom_id, call} <- @calls}
+          id={dom_id}
           type="button"
           phx-click="call"
-          phx-value-at={at}
-          class="flex w-full cursor-pointer gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] text-[length:inherit] hover:bg-[#232129]"
+          phx-value-id={call.id}
+          class="mk-in flex w-full cursor-pointer gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] text-[length:inherit] hover:bg-[#232129]"
           data-testid="connection-call-line"
+          data-outcome={call.outcome}
         >
-          <span class="w-12 flex-none text-[#8a877f]">{elem(line, 0)}</span>
-          <span class="min-w-0 flex-auto text-[#c9c7d1]">{elem(line, 1)}</span>
-          <span class={["flex-none", log_tone(elem(line, 3))]}>{elem(line, 2)}</span>
+          <span class="w-12 flex-none text-[#8a877f]">{when_text(call.at)}</span>
+          <span class="min-w-0 flex-auto text-[#c9c7d1]">
+            {who_text(call)} · {what_text(call)}
+          </span>
+          <span class={["flex-none", log_tone(line_tone(call))]}>{result_text(call)}</span>
         </button>
       </div>
       <div
-        :if={@log == []}
+        :if={@shown == 0 and !@loading?}
         class="mt-3 rounded-[10px] border border-dashed border-[#3a3842] p-3.5 text-center text-xs font-semibold text-[#8a877f]"
+        data-testid="connection-calls-empty"
       >
-        {(@all == [] && gettext("It was not used yet.")) || gettext("Nothing was refused.")}
+        {(@filter == "all" && gettext("It was not used yet.")) || gettext("Nothing was refused.")}
+      </div>
+      <div
+        :if={@loading? and @shown == 0}
+        class="mt-3 h-16 animate-pulse rounded-[10px] bg-[#232129]"
+      >
+      </div>
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] font-medium text-[#8a877f]">
+          {gettext("The log keeps every call as long as the journal. Secrets are never written.")}
+        </span>
+        <button
+          :if={@more?}
+          type="button"
+          phx-click="calls_more"
+          class="h-8 cursor-pointer rounded-lg border border-[#3a3842] bg-transparent px-3 text-xs font-bold text-white hover:bg-[#232129]"
+          data-testid="connection-calls-more"
+        >
+          {gettext("Show older calls")}
+        </button>
       </div>
     </section>
     """
   end
 
-  defp log(lines, "bad") do
-    lines
-    |> Enum.with_index()
-    |> Enum.filter(fn {line, _at} -> elem(line, 3) in [:bad, :warn] end)
-  end
+  defp call_tone(%{outcome: :answered}), do: :ok
+  defp call_tone(%{outcome: :refused}), do: :danger
+  defp call_tone(_call), do: :warn
 
-  defp log(lines, _all), do: Enum.with_index(lines)
-
-  defp call_part({_at, text, _out, _tone}, part) do
-    case {String.split(text, " · ", parts: 2), part} do
-      {[who, _what], :who} -> who
-      {[_who, what], :what} -> what
-      {_one, _part} -> text
-    end
-  end
-
-  defp call_tone({_at, _text, _out, :ok}), do: :ok
-  defp call_tone({_at, _text, _out, :bad}), do: :danger
-  defp call_tone({_at, _text, _out, :warn}), do: :warn
-  defp call_tone(_call), do: :mute
+  defp line_tone(%{outcome: :answered}), do: :ok
+  defp line_tone(%{outcome: :refused}), do: :bad
+  defp line_tone(_call), do: :warn
 
   defp log_tone(:ok), do: "text-[#4fd39f]"
   defp log_tone(:bad), do: "text-[#f08aa0]"
   defp log_tone(:warn), do: "text-[#f0b453]"
-  defp log_tone(_other), do: "text-[#8a877f]"
 
   ## Settings
 
@@ -1157,25 +1417,69 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp bar(value, peak), do: round(value / max(peak, 1) * 84)
 
-  defp hour_labels do
-    now = DateTime.utc_now()
-
-    for back <- [24, 18, 12, 6] do
-      now |> DateTime.add(-back * 3600, :second) |> Calendar.strftime("%H:00")
+  defp hour_labels(first) do
+    for ahead <- [0, 6, 12, 18] do
+      first |> DateTime.add(ahead, :hour) |> Calendar.strftime("%H:00")
     end ++ [gettext("now")]
   end
 
-  defp last_note(%{last_used_at: nil}, _use), do: gettext("nothing yet")
+  defp last_note(%{last_used_at: nil}, _used), do: gettext("nothing yet")
 
-  defp last_note(_connection, %{users: [{name, _step, _tool, _last} | _rest]}),
+  defp last_note(_connection, %{workflows: [%{last_call_at: %DateTime{}, name: name} | _rest]}),
     do: gettext("by %{name}", name: name)
 
-  defp last_note(_connection, _use), do: nil
+  defp last_note(_connection, _used), do: nil
 
-  defp refused_note(%{health: :refused, refused_at: at}),
+  defp refused_note(%{health: :refused, refused_at: at}, _numbers),
     do: gettext("refused since %{time}", time: clock(at))
 
-  defp refused_note(_connection), do: gettext("none refused")
+  defp refused_note(_connection, %{refused_today: refused}) when refused > 0,
+    do: ngettext("1 refused today", "%{count} refused today", refused)
+
+  defp refused_note(_connection, _numbers), do: gettext("none refused")
+
+  defp call_title(%{source: :test}), do: gettext("A test")
+  defp call_title(%{workflow_name: name}) when is_binary(name), do: name
+  defp call_title(_call), do: gettext("A step")
+
+  defp who_text(%{source: :test, by_email: email}) when is_binary(email),
+    do: gettext("A test by %{who}", who: MishkaAutomation.People.display(email))
+
+  defp who_text(%{source: :test}), do: gettext("A test")
+
+  defp who_text(%{workflow_name: name, run_number: number}) when is_binary(name) do
+    case number do
+      nil -> name
+      number -> gettext("%{name}, run #%{number}", name: name, number: number)
+    end
+  end
+
+  defp who_text(_call), do: gettext("A run that was removed")
+
+  defp what_text(%{method: nil}), do: gettext("Its secret was opened; nothing was sent")
+  defp what_text(%{method: method, path: path}), do: "#{method} #{path}"
+
+  defp result_text(%{outcome: :answered, status: nil}), do: gettext("it opens")
+
+  defp result_text(%{outcome: :answered, status: status, ms: ms}) when is_integer(ms),
+    do: gettext("%{status}, %{ms} ms", status: status, ms: ms)
+
+  defp result_text(%{outcome: :answered, status: status}), do: to_string(status)
+
+  defp result_text(%{outcome: :refused, status: status}),
+    do: gettext("%{status}, refused", status: status)
+
+  defp result_text(%{outcome: :failed, status: status}) when is_integer(status),
+    do: gettext("%{status}, failed", status: status)
+
+  defp result_text(%{outcome: :failed}), do: gettext("no answer")
+
+  defp when_text(at) do
+    case Date.compare(DateTime.to_date(at), Date.utc_today()) do
+      :eq -> clock(at)
+      _other -> Calendar.strftime(at, "%d %b %H:%M")
+    end
+  end
 
   defp ends(nil), do: gettext("never")
 

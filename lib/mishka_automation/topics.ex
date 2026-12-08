@@ -81,6 +81,10 @@ defmodule MishkaAutomation.Topics do
   @spec connections(String.t() | nil) :: [String.t()]
   def connections(site_id), do: site(site_id, "automation:connection", ~w(updated destroyed))
 
+  @doc "The calls of one connection (`MishkaAutomation.ConnectionCall`), as each one is kept."
+  @spec connection_calls(String.t()) :: [String.t()]
+  def connection_calls(connection_id), do: ["automation:connection_call:#{connection_id}"]
+
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
 end

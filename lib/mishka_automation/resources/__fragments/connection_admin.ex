@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
         end
 
         preload do
-          always [:health]
+          always [:health, :used_by]
           master [:site]
         end
       end

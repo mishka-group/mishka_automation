@@ -1,0 +1,175 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ConnectionUsePageTest do
+  @moduledoc """
+  A connection's page reads its use (#72) from what was kept: Used by lists the workflows whose
+  steps name it (or says none does), Calls pages its calls newest first and takes a new one as it
+  is kept, a call opens in a drawer, and Test it asks the connection's address and puts the
+  result on top. A master on All sites reads any site's connection's use.
+  """
+  # serve_localhost!/1 caches the master site for the whole node; Req.Test's stub is shared with
+  # the page's test task.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.Connection.Calls
+
+  @base "http://93.184.215.14"
+
+  setup :serve_localhost!
+  setup :set_req_test_to_shared
+
+  setup %{site: site} do
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    connection =
+      MishkaAutomation.create_connection!(
+        %{name: "Warehouse API", kind: "api_key", base_url: @base, secret: "wh-9f3c-secret"},
+        opts
+      )
+
+    %{
+      admin: admin,
+      site_conn: log_in(build_conn_for_host(), admin),
+      opts: opts,
+      connection: connection
+    }
+  end
+
+  defp path(id, tab), do: MishkaAutomationWeb.Routes.connection_path(id, tab)
+
+  defp workflow!(ctx, name) do
+    project = create_project!(%{name: "Shop #{name}"}, ctx.opts)
+
+    draft = %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "stock",
+          "group" => "main",
+          "type" => "http",
+          "name" => "Read the stock",
+          "settings" => %{"connection" => "warehouse api", "url" => "/stock"}
+        }
+      ]
+    }
+
+    published_workflow!(%{project_id: project.id, draft: draft}, ctx.opts)
+  end
+
+  defp call!(ctx, status \\ 200) do
+    Calls.record(ctx.connection, {:ok, %{status: status}}, :ok, %{
+      method: "GET",
+      url: @base <> "/stock",
+      ms: 40
+    })
+  end
+
+  describe "Used by" do
+    test "says no workflow uses it yet", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "used"))
+      assert has_element?(view, "[data-testid=connection-used-empty]")
+      refute has_element?(view, "[data-testid=connection-used-row]")
+    end
+
+    test "lists the workflows whose steps name it, with the step", ctx do
+      workflow = workflow!(ctx, "Ask the warehouse")
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "used"))
+
+      assert has_element?(view, "[data-testid=connection-used-row]", "Ask the warehouse")
+      assert has_element?(view, "[data-testid=connection-used-row]", "Read the stock")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=connection-used-row][href="#{MishkaAutomationWeb.Routes.workflow_path(workflow.id)}"])
+             )
+    end
+  end
+
+  describe "Calls" do
+    test "says there are none, then takes a new call as it is kept", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      render_async(view)
+      assert has_element?(view, "[data-testid=connection-calls-empty]")
+
+      call!(ctx, 401)
+      # The broadcast is a message to the page; the next render follows it.
+      render(view)
+
+      assert has_element?(view, ~s([data-testid=connection-call-line][data-outcome=refused]))
+    end
+
+    test "pages them twenty at a time, the refused ones on their own", ctx do
+      for _call <- 1..22, do: call!(ctx)
+      call!(ctx, 403)
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      render_async(view)
+      assert view |> element("[data-testid=connection-call-line]") |> has_element?()
+      assert length(lines(view)) == 20
+
+      view |> element("[data-testid=connection-calls-more]") |> render_click()
+      render_async(view)
+      assert length(lines(view)) == 23
+      refute has_element?(view, "[data-testid=connection-calls-more]")
+
+      view |> element("[data-testid=connection-calls-bad]") |> render_click()
+      render_async(view)
+      assert length(lines(view)) == 1
+
+      [line] = lines(view)
+      view |> element("##{line}") |> render_click()
+      assert has_element?(view, "[data-testid=connection-call]", "403")
+    end
+  end
+
+  defp lines(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=connection-call-line]")
+    |> LazyHTML.attribute("id")
+  end
+
+  describe "Test it" do
+    test "asks its address and puts the result on top of Calls", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      render_async(view)
+
+      view |> element("[data-testid=connection-test]") |> render_click()
+      html = render_async(view)
+
+      assert html =~ "The test passed. It answered 200"
+      render(view)
+      assert has_element?(view, ~s([data-testid=connection-call-line][data-outcome=answered]))
+    end
+
+    test "a 401 says it was refused again", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "overview"))
+
+      view |> element("[data-testid=connection-test]") |> render_click()
+      assert render_async(view) =~ "Refused again: 401"
+    end
+  end
+
+  test "a master on All sites reads any site's connection's use", ctx do
+    workflow!(ctx, "Ask the warehouse")
+    call!(ctx)
+
+    {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id, "used"))
+    assert has_element?(view, "[data-testid=connection-used-row]", "Ask the warehouse")
+
+    {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id, "calls"))
+    render_async(view)
+    assert length(lines(view)) == 1
+  end
+end

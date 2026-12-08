@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     * The action is run by a step while it runs, and only then (`MishkaAutomation.sign_connection/4`):
       it finds the run's connection by its `name`, checks it may be used (not paused, not ended, of
       a kind that is sent, the request going to its own host) and answers `%{url:, attach:,
-      connection:}`: the request's address and a function that signs the step's `Req.Request`
+      connection:, workflow_id:}`: the request's address and a function that signs the step's `Req.Request`
       with the kind's `attach/3` (`MishkaAutomation.ConnectionKind`). The secret stays inside that
       function, for that one request; it is never written to a row, a line or a page. A refusal is an
       `Ash.Error.Invalid` whose message is the sentence a person reads.
@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       settings = settings(kind, connection)
       attach = &kind.attach(&1, settings, secret)
 
-      {:ok, %{url: address, attach: attach, connection: connection}}
+      {:ok, %{url: address, attach: attach, connection: connection, workflow_id: run.workflow_id}}
     else
       {:error, why, sentence} ->
         :telemetry.execute(
@@ -68,6 +68,26 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
         )
 
         {:error, InvalidArgument.exception(field: :name, message: sentence)}
+    end
+  end
+
+  @doc """
+  The request a test of `connection` sends (`MishkaAutomation.Resources.Changes.TestConnection`):
+  its own address, signed by its kind, as a step's would be. `{:ok, :not_sent}` for a kind that
+  only checks what comes in, once its secret opens. `connection` carries its `health`.
+  """
+  @spec for_test(Connection.t()) ::
+          {:ok, %{url: String.t(), attach: (Req.Request.t() -> Req.Request.t())}}
+          | {:ok, :not_sent}
+          | {:error, atom(), String.t()}
+  def for_test(%Connection{} = connection) do
+    with {:ok, secret} <- opened(connection),
+         {:ok, kind} <- usable(connection) do
+      settings = settings(kind, connection)
+      {:ok, %{url: connection.base_url, attach: &kind.attach(&1, settings, secret)}}
+    else
+      {:error, :not_sent, _sentence} -> {:ok, :not_sent}
+      {:error, why, sentence} -> {:error, why, sentence}
     end
   end
 
