@@ -115,21 +115,20 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   How many workflows of `site_id` start by each kind in `keys`, by their main trigger (the
   builder's row of the main start, `from_draft` with `start_key` `"trigger"`, not removed), as `%{key => count}`: one read with one filtered
   count per kind, as `MishkaAutomation.Run.List.tiles/2` reads its tiles, each count named by
-  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for, and every
-  kind with no site, is 0.
+  the kind's `MishkaAutomation.TriggerType` module. A key no type is registered for is 0. With no
+  site (a master on All sites, the only one the page gives none) every site's workflows are
+  counted, through the engine's read of every site's triggers (`:engine_read`).
   """
   @spec kind_counts(String.t() | nil, [String.t()]) :: %{String.t() => non_neg_integer()}
-  def kind_counts(nil, keys), do: Map.new(keys, &{&1, 0})
   def kind_counts(_site_id, []), do: %{}
 
   def kind_counts(site_id, keys) do
     main_key = MishkaAutomation.Workflow.Trigger.main_key()
 
     first =
-      Ash.Query.filter(
-        Trigger,
-        from_draft == true and start_key == ^main_key and is_nil(removed_at)
-      )
+      Trigger
+      |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
+      |> Ash.Query.filter(from_draft == true and start_key == ^main_key and is_nil(removed_at))
 
     named =
       for key <- keys, {:ok, module} <- [Plugins.fetch(:trigger_types, key)], do: {key, module}
@@ -295,6 +294,18 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   defp total(kinds), do: Enum.reduce(kinds, 0, &(&1.count + &2))
 
+  defp counts_line(nil, count),
+    do:
+      gettext("The numbers are workflows of every site by their first trigger: %{count} in all.",
+        count: count
+      )
+
+  defp counts_line(_site_id, count),
+    do:
+      gettext("The numbers are workflows of this site by their first trigger: %{count} in all.",
+        count: count
+      )
+
   defp time(%DateTime{} = at), do: Calendar.strftime(at, "%H:%M:%S")
 
   defp line_text(signal) do
@@ -392,10 +403,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             </button>
           </div>
           <div class="mt-3 text-[11.5px] font-medium text-[#6f6d68]">
-            {gettext(
-              "The numbers are workflows of this site by their first trigger: %{count} in all.",
-              count: total(@kinds || [])
-            )}
+            {counts_line(@context[:site_id], total(@kinds || []))}
           </div>
         </Frame.part>
 

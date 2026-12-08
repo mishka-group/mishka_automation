@@ -314,6 +314,9 @@ defmodule MishkaAutomation.TriggerTest do
     assert counts == %{"manual" => 1, "schedule" => 2, "webhook" => 0, "event" => 0}
     assert queries == ["mishka_automation_triggers"]
 
-    assert SettingsPart.kind_counts(nil, ~w(manual)) == %{"manual" => 0}
+    other = create_site!()
+    live_workflow(%{"type" => "manual"}, site: other)
+
+    assert SettingsPart.kind_counts(nil, ~w(manual schedule)) == %{"manual" => 2, "schedule" => 2}
   end
 end
