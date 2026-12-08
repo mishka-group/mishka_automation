@@ -31,9 +31,9 @@ defmodule MishkaAutomation.Dev.Samples do
 
   The site's sample connections (`MishkaAutomation.Dev.SampleWorkflows.connections/0`) are made
   with `:create` as the master, then used (`:used`) so each shows its state: in use, refused by the
-  service, paused, or ending in a few days; the last use is moved back by the sample's age. The
-  workflows that name a connection in an HTTP step are not run (a sample run would send a sample
-  secret to a real service): their calls are kept as the step keeps them
+  service, paused, or ending in a few days (one is left never used); the last use is moved back by
+  the sample's age. The workflows that name a connection in an HTTP step are not run (a sample
+  run would send a sample secret to a real service): their calls are kept as the step keeps them
   (`MishkaAutomation.Connection.Calls.record/4`, from `SampleWorkflows.connection_calls/0`), with
   one test by the master, and moved back over the last day. Every
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
@@ -592,6 +592,7 @@ defmodule MishkaAutomation.Dev.Samples do
     used(connection, true)
   end
 
+  defp state(connection, :new, _master), do: connection
   defp state(connection, _state, _master), do: used(connection, false)
 
   defp used(connection, refused) do
@@ -603,6 +604,11 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.update!(authorize?: false)
   end
 
+  # The times are counted back from the server's clock in UTC and sent as plain UTC times, as the
+  # columns keep them: the database's `now()` is in its own time zone, and a column without one
+  # would take its local hour.
+  defp dated(_connection, :new), do: :ok
+
   defp dated(connection, state) do
     repo = AshPostgres.DataLayer.Info.repo(Connection, :mutate)
     id = Ecto.UUID.dump!(connection.id)
@@ -610,23 +616,22 @@ defmodule MishkaAutomation.Dev.Samples do
     {set, values} =
       case state do
         {:used, seconds} ->
-          {"last_used_at = now() - make_interval(secs => $2)", [seconds / 1]}
+          {"last_used_at = $2", [ago(seconds)]}
 
         {:paused, seconds} ->
-          {"last_used_at = now() - make_interval(secs => $2), paused_at = now() - make_interval(secs => $2)",
-           [seconds / 1]}
+          {"last_used_at = $2, paused_at = $2", [ago(seconds)]}
 
         {:refused, seconds} ->
-          {"last_used_at = now() - make_interval(secs => $2), refused_at = now() - make_interval(secs => $2)",
-           [seconds / 1]}
+          {"last_used_at = $2, refused_at = $2", [ago(seconds)]}
 
         {:ends, days, seconds} ->
-          {"last_used_at = now() - make_interval(secs => $2), ends_at = now() + make_interval(days => $3, secs => 3600)",
-           [seconds / 1, days]}
+          {"last_used_at = $2, ends_at = $3", [ago(seconds), ago(-days * 86_400 - 3600)]}
       end
 
     repo.query!("UPDATE mishka_automation_connections SET #{set} WHERE id = $1", [id | values])
   end
+
+  defp ago(seconds), do: NaiveDateTime.add(NaiveDateTime.utc_now(), -seconds, :second)
 
   # The calls of the sample connections, kept as the HTTP step keeps them
   # (`MishkaAutomation.Connection.Calls.record/4`), with the workflow and step that would make them,
@@ -689,7 +694,7 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   # The calls were kept just now, the test last: each is moved back by its own minutes, the
-  # test by 40.
+  # test by 40, counted as `dated/2` counts.
   defp called_at(connection, calls) do
     repo = AshPostgres.DataLayer.Info.repo(ConnectionCall, :mutate)
 
@@ -702,8 +707,8 @@ defmodule MishkaAutomation.Dev.Samples do
 
     for {%{id: id}, {minutes, _status, _ms}} <- Enum.zip(ids, calls) do
       repo.query!(
-        "UPDATE mishka_automation_connection_calls SET at = now() - make_interval(mins => $2) WHERE id = $1",
-        [Ecto.UUID.dump!(id), minutes]
+        "UPDATE mishka_automation_connection_calls SET at = $2 WHERE id = $1",
+        [Ecto.UUID.dump!(id), ago(minutes * 60)]
       )
     end
   end

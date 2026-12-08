@@ -127,14 +127,15 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   @doc """
   The site's sample connections, as the Settings page's Connections part shows them: each with
-  its kind, where it may be sent, what it is for, and its state: `{:used, seconds}` (healthy, last
-  used that long ago), `{:ends, days, seconds}` (it ends in `days`), `{:refused, seconds}` (the
-  other side refused it that long ago) or `{:paused, seconds}`.
+  its kind, where it may be sent, what it is for, and its state: `:new` (saved, never used yet),
+  `{:used, seconds}` (healthy, last used that long ago), `{:ends, days, seconds}` (it ends in
+  `days`), `{:refused, seconds}` (the other side refused it that long ago) or
+  `{:paused, seconds}`.
   """
   @spec connections() :: [map()]
   def connections do
     [
-      connection("Anthropic key", "api_key", "https://api.anthropic.com", {:used, 120},
+      connection("Anthropic key", "api_key", "https://api.anthropic.com", :new,
         description: "The model provider of every AI step.",
         options: %{"header" => "x-api-key"}
       ),
