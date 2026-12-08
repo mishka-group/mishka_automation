@@ -27,8 +27,8 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Engine.Signals
+  alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Workflow.Trust
 
   @reopened %{

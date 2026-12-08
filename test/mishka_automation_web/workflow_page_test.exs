@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -501,8 +502,6 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   describe "the Versions tab" do
     test "a change of its description or settings is a chip of its own" do
-      alias MishkaAutomation.Resources.Calculations.VersionChanges
-
       before = %{"meta" => %{"description" => "Old"}, "limits" => %{}, "steps" => []}
 
       now = %{
