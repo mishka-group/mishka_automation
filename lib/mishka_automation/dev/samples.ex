@@ -72,6 +72,7 @@ defmodule MishkaAutomation.Dev.Samples do
     Project,
     ProjectMember,
     Provision,
+    Removal,
     Run,
     Scope,
     Trigger,
@@ -106,6 +107,7 @@ defmodule MishkaAutomation.Dev.Samples do
     {:ok, _names} = Bootstrap.ensure_permissions(Provision.permissions())
     people = people(site_id)
     projects = projects(site_id, master, people)
+    people_states(site_id, master, projects, people)
     there = names(site_id)
 
     made =
@@ -212,6 +214,49 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.Query.select([:name])
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
     |> MapSet.new(& &1.name)
+  end
+
+  ## People's states
+
+  # Sara Nilsson's cards of Support are not sent to her ("May answer decision cards of this
+  # project" off), and Nora Lindqvist, once an editor of Support, was removed from Automation: People
+  # shows a role that answers no card and a person who lost access, their roles kept to give back.
+  @quiet {"Support", :sara}
+  @leaver {"nora.lindqvist", "Support", :editor}
+
+  defp people_states(site_id, master, projects, people) do
+    {project, key} = @quiet
+    quiet(site_id, master, projects[project], people[key].id)
+    leaver(site_id, master, projects)
+  end
+
+  defp quiet(site_id, master, project_id, user_id) do
+    ProjectMember
+    |> Ash.Query.filter(project_id == ^project_id and user_id == ^user_id and may_answer == true)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.each(fn member ->
+      params = %{role: member.role, may_answer: false}
+      {:ok, _quiet} = Scope.update(member, :change_role, params, master)
+    end)
+  end
+
+  defp leaver(site_id, master, projects) do
+    {account, project, role} = @leaver
+    [user] = Seeds.seed_role_accounts(site_id, [{account, @permissions}])
+    user_id = user.id
+
+    case Removal
+         |> Ash.Query.filter(user_id == ^user_id)
+         |> Ash.exists?(tenant: site_id, authorize?: false) do
+      true ->
+        :ok
+
+      false ->
+        params = %{project_id: projects[project], user_id: user_id, role: role}
+        {:ok, _member} = Scope.create(ProjectMember, :add, params, master, site_id)
+        removal = %{user_id: user_id, reason: "Moved to the shop team."}
+        {:ok, _removed} = Scope.create(Removal, :remove, removal, master, site_id)
+    end
   end
 
   ## One workflow

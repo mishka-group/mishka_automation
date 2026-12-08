@@ -76,6 +76,23 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
     assert Ash.count!(MishkaAutomation.ConnectionCall, tenant: ctx.site.id, authorize?: false) ==
              calls
+
+    assert_people_states(ctx)
+  end
+
+  # People: a role whose cards are not sent, and a person removed with their role kept, once.
+  defp assert_people_states(ctx) do
+    members =
+      MishkaAutomation.ProjectMember
+      |> Ash.Query.load(project: [:name])
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert [%{project: %{name: "Support"}, role: :runner}] =
+             Enum.reject(members, & &1.may_answer)
+
+    assert [removal] = Ash.read!(MishkaAutomation.Removal, tenant: ctx.site.id, authorize?: false)
+    assert [%{"role" => "editor"}] = removal.roles
+    refute Enum.any?(members, &(&1.user_id == removal.user_id))
   end
 
   @tag :capture_log
