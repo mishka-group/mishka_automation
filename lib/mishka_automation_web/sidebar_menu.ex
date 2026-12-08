@@ -8,7 +8,9 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   plugin (`MishkaCmsCore.Sidebar`).
 
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
-  purpose are entries under it (#75): Workflows (`automation.workflows`) with Runs and Templates
+  purpose are entries under it (#75): the Overview first (`automation.overview`, the entry's own
+  page; it is declared before the entry so the sidebar marks it on that page), Workflows
+  (`automation.workflows`) with Runs and Templates
   under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
   and budgets, People, Projects and Settings, last. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
@@ -45,6 +47,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @people_area ["admin:dashboard:automation:project" | @workflow_area]
 
   @items Sidebar.items!([
+           %{
+             extension: :mishka_automation,
+             key: "automation.overview",
+             label: gettext_noop("Overview"),
+             icon: "hero-home",
+             path: "/admin/dashboard/automation",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index,
+             parent: "automation",
+             order: 10,
+             permissions: @any_area
+           },
            %{
              extension: :mishka_automation,
              key: "automation",

@@ -88,8 +88,30 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              )
   end
 
+  test "the Overview is the first entry under Automation, marked on the home page" do
+    admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: create_site!().id)
+
+    menu = MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation")
+
+    assert menu.trail == ["automation", "automation.overview"]
+
+    assert %{children: [%{key: "automation.overview"} | _rest]} =
+             menu.main
+             |> Enum.flat_map(&Map.get(&1, :items, [&1]))
+             |> Enum.find(&(&1.key == "automation"))
+
+    assert MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation/runs").trail ==
+             ["automation", "automation.workflows", "automation.runs"]
+  end
+
   test "the entry is a link under Plugins with its pages under it, and every page is gated" do
     assert [
+             %{
+               key: "automation.overview",
+               parent: "automation",
+               path: "/admin/dashboard/automation"
+             },
              %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
              %{key: "automation.workflows", parent: "automation"},
              %{key: "automation.workflows.show", nav: false, mark: "automation.workflows"},
