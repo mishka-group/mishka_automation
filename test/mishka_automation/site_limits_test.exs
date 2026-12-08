@@ -177,12 +177,19 @@ defmodule MishkaAutomation.SiteLimitsTest do
       names = ctx.site.id |> SiteLimits.rows() |> Enum.map(& &1.name)
 
       assert names == [
-               "longest_run",
-               "count_waiting",
+               "agent_rounds",
                "loop_items",
-               "starts",
+               "fix_rounds",
+               "longest_run",
                "test_extension.card_hours",
-               "journal_days"
+               "at_once",
+               "card_hours",
+               "journal_days",
+               "eval_days",
+               "case_days",
+               "hub_calls",
+               "starts",
+               "count_waiting"
              ]
 
       rows = SiteLimits.rows(ctx.site.id)

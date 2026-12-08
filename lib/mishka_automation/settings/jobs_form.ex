@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.JobsForm do
+  @moduledoc """
+  "Which model does which job" on the Models and providers part of the Settings page (#31): one
+  gervaz form over a resource with no table, its one field drawing a row per job
+  (`MishkaAutomationWeb.FieldTypes.JobRows`) with its model, its effort and what it falls back to.
+
+  The form is opened with `rows` (the jobs as the site keeps them,
+  `MishkaAutomation.Settings.StandIns.jobs/1`) in its `defaults`. Saving it checks the jobs and
+  keeps them for the actor's site (`MishkaAutomation.Settings.StandIns.save_jobs/3`); a job that
+  falls back to its own model, or a judge that uses the writer's model, refuses the save with one
+  sentence, and nothing is saved.
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :site_jobs
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :jobs, MishkaAutomationWeb.FieldTypes.JobRows do
+          live_errors true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Which model does which job") end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:jobs]
+      manual MishkaAutomation.Settings.JobsForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :jobs, :map, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Settings.JobsForm.Save do
+  @moduledoc "Saves `MishkaAutomation.Settings.JobsForm` for the actor's site."
+  use Ash.Resource.ManualCreate
+
+  alias MishkaAutomation.Settings.StandIns
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
+
+    case StandIns.save_jobs(actor, actor.site_id, typed) do
+      {:ok, _jobs} ->
+        {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
+
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :jobs, message: sentence)}
+
+      {:error, _refused} ->
+        {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+end

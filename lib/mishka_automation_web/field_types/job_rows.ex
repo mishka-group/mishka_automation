@@ -1,0 +1,168 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.FieldTypes.JobRows do
+  @moduledoc """
+  The jobs of `MishkaAutomation.Settings.JobsForm`, drawn as the design's table "Which model does
+  which job": a head row (Job, Model, Effort, If it refuses or fails, Calls today), then one row
+  per job with its tile, its name and what it is for, a select of the models, four bars for the
+  effort (low, medium, high, max), a select of the fallbacks (another model, or stop as
+  "unknown") and its calls today.
+
+  The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.StandIns.jobs/1`)
+  and the value is `%{job_id => %{"model", "effort", "fallback"}}`. The effort bars are radios, so
+  a press is a change of the form like any other; a row that differs from what is saved has the
+  amber edge. The stock label above the field is not drawn
+  (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
+  """
+
+  @behaviour MishkaGervaz.Form.Behaviours.FieldType
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Settings.Sample
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Settings.Frame
+
+  @grid "grid-cols-[minmax(0,1.4fr)_minmax(0,1.25fr)_108px_minmax(0,1.25fr)_76px]"
+
+  @impl true
+  def render(assigns, _config) do
+    saved = assigns.state.defaults[:rows] || []
+    held = if is_map(assigns.value), do: assigns.value, else: %{}
+    models = Sample.models()
+
+    rows =
+      for job <- saved do
+        given = Map.get(held, job.id, %{})
+        model = given["model"] || job.model
+        fallback = given["fallback"] || job.fallback
+        effort = effort(given["effort"], job.effort)
+
+        %{
+          job: job,
+          model: model,
+          fallback: fallback,
+          effort: effort,
+          changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
+          id: "#{assigns.id}-#{job.id}"
+        }
+      end
+
+    assigns = assign(assigns, rows: rows, models: models, grid: @grid)
+
+    ~H"""
+    <div data-role="automation-job-rows">
+      <div class={[
+        "grid gap-3 px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68]",
+        @grid
+      ]}>
+        <span>{gettext("Job")}</span>
+        <span>{gettext("Model")}</span>
+        <span>{gettext("Effort")}</span>
+        <span>{gettext("If it refuses or fails")}</span>
+        <span class="text-right">{gettext("Calls today")}</span>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <div
+          :for={row <- @rows}
+          class={[
+            "grid items-center gap-3 rounded-xl border bg-[#faf9f6] px-3 py-[9px]",
+            @grid,
+            (row.changed? && "border-[#f0e1b8]") || "border-[#ecebe6]"
+          ]}
+          data-testid={"settings-job-" <> row.job.id}
+        >
+          <div class="flex min-w-0 items-center gap-[9px]">
+            <Frame.tile tone={row.job.tone} icon={row.job.icon} size={28} radius="rounded-lg" />
+            <span class="min-w-0">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{row.job.name}</span>
+              <span class="block text-[11px] font-medium text-[#6f6d68]">{row.job.sub}</span>
+            </span>
+          </div>
+          <select
+            name={"#{@name}[#{row.job.id}][model]"}
+            aria-label={gettext("Model of the job %{job}", job: row.job.name)}
+            disabled={@disabled}
+            class={[
+              "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] font-semibold text-[#17161a] outline-none",
+              Components.mono_font()
+            ]}
+            data-testid={"settings-job-" <> row.job.id <> "-model"}
+          >
+            <option :for={model <- @models} value={model} selected={model == row.model}>
+              {model}
+            </option>
+          </select>
+          <span class="flex items-center gap-1.5">
+            <span class="flex gap-0.5" role="radiogroup" aria-label={gettext("Effort")}>
+              <label
+                :for={level <- 1..4}
+                title={gettext("Effort %{word}", word: Sample.effort(level))}
+                class={[
+                  "relative block h-4 w-[9px] cursor-pointer rounded-[2px]",
+                  (level <= row.effort && "bg-[#5b57d6]") || "bg-[#e4e2dc]"
+                ]}
+              >
+                <input
+                  type="radio"
+                  name={"#{@name}[#{row.job.id}][effort]"}
+                  value={level}
+                  checked={level == row.effort}
+                  disabled={@disabled}
+                  aria-label={gettext("Effort %{word}", word: Sample.effort(level))}
+                  class="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0"
+                  data-testid={"settings-job-" <> row.job.id <> "-effort-#{level}"}
+                />
+              </label>
+            </span>
+            <span class="text-[11px] font-semibold text-[#5c5a54]">{Sample.effort(row.effort)}</span>
+          </span>
+          <select
+            name={"#{@name}[#{row.job.id}][fallback]"}
+            aria-label={gettext("Fallback of the job %{job}", job: row.job.name)}
+            disabled={@disabled}
+            class={[
+              "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] text-[#3a382f] outline-none",
+              Components.mono_font()
+            ]}
+            data-testid={"settings-job-" <> row.job.id <> "-fallback"}
+          >
+            <option :for={model <- @models} value={model} selected={model == row.fallback}>
+              {model}
+            </option>
+            <option value="stop" selected={row.fallback == "stop"}>
+              {gettext(~s(stop as "unknown"))}
+            </option>
+          </select>
+          <span class={[
+            "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
+            Components.space_font()
+          ]}>
+            {Frame.number(row.job.calls)}
+          </span>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp effort(value, default) do
+    case Integer.parse(to_string(value || "")) do
+      {number, ""} when number in 1..4 -> number
+      _other -> default
+    end
+  end
+
+  @doc "The jobs as posted: `%{job_id => %{\"model\", \"effort\", \"fallback\"}}`."
+  @impl true
+  def parse_params(%{} = value, _config) when not is_struct(value) do
+    for {id, %{} = row} <- value, into: %{} do
+      {id, Map.take(row, ["model", "effort", "fallback"])}
+    end
+  end
+
+  def parse_params(_value, _config), do: %{}
+end

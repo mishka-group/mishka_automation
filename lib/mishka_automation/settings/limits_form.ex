@@ -5,13 +5,14 @@
 defmodule MishkaAutomation.Settings.LimitsForm do
   @moduledoc """
   The form of a site's limits on the Settings page (#31): one gervaz form over a resource with no
-  table, its one `:key_map` field drawing a control per row of `MishkaAutomation.Settings.SiteLimits`
-  (Automation's and every extension's), so a row a plugin adds is drawn and saved with the rest.
+  table, its one field drawing a control per row of `MishkaAutomation.Settings.SiteLimits`
+  (Automation's and every extension's, `MishkaAutomationWeb.FieldTypes.LimitRows`), so a row a
+  plugin adds is drawn and saved with the rest.
 
   The form is opened with `rows` (the rows to draw) and `limits` (what each holds now, by name) in
   its `defaults`. Saving it saves every row at once for the actor's site, or for every site when a
   master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range
-  refuses the save with one sentence per row under the field, and nothing is saved.
+  refuses the save with one sentence under that row, and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Settings.LimitsForm do
       end
 
       fields do
-        field :limits, :key_map do
+        field :limits, MishkaAutomationWeb.FieldTypes.LimitRows do
           live_errors true
           options fn state -> MishkaAutomation.Settings.LimitsForm.keys(state.defaults[:rows]) end
 
@@ -77,9 +78,6 @@ defmodule MishkaAutomation.Settings.LimitsForm do
     end
   end
 
-  defp label(%{unit: unit} = row) when is_binary(unit),
-    do: "#{SiteLimits.text(row.label)} (#{SiteLimits.text(unit)})"
-
   defp label(row), do: SiteLimits.text(row.label)
 
   defp placeholder(%{type: :integer, default: default}) when is_integer(default),
@@ -112,11 +110,7 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
         {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), limits: values})}
 
       {:error, %{} = refused} when not is_struct(refused) ->
-        {:error,
-         Ash.Error.Changes.InvalidAttribute.exception(
-           field: :limits,
-           message: said(rows, refused)
-         )}
+        {:error, Ash.Error.to_error_class(said(rows, refused))}
 
       {:error, error} ->
         {:error, error}
@@ -127,13 +121,8 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
     do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp said(rows, refused) do
-    Enum.map_join(rows, " ", fn row ->
-      case refused[row.name] do
-        nil -> ""
-        message -> "#{SiteLimits.text(row.label)}: #{message}"
-      end
-    end)
-    |> String.trim()
-    |> String.replace(~r/\s+/, " ")
+    for %{name: name} <- rows, message = refused[name], message != nil do
+      Ash.Error.Changes.InvalidAttribute.exception(field: name, path: [:limits], message: message)
+    end
   end
 end

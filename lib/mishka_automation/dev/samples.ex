@@ -478,7 +478,7 @@ defmodule MishkaAutomation.Dev.Samples do
            [seconds / 1]}
 
         {:refused, seconds} ->
-          {"last_used_at = now() - make_interval(secs => $2) + interval '1 hour', refused_at = now() - make_interval(secs => $2)",
+          {"last_used_at = now() - make_interval(secs => $2), refused_at = now() - make_interval(secs => $2)",
            [seconds / 1]}
 
         {:ends, days, seconds} ->

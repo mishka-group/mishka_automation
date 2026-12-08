@@ -120,6 +120,8 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.Settings.LimitsForm
+    resource MishkaAutomation.Settings.JobsForm
+    resource MishkaAutomation.Settings.StandInForm
     resource MishkaAutomation.Settings.SiteForm
 
     resource MishkaAutomation.Decisions.AnswerForm

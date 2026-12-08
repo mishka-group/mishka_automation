@@ -9,15 +9,22 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   for every site when a master sets it on All sites; `MishkaAutomation.Settings.Defaults` reads them between
   the app config and the `automation:limits` event, so the engine keeps them.
 
-  Automation's own rows:
+  Automation's own rows, in the design's order:
 
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
-  | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
-  | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
+  | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds | the AI plugin, still to come |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
-  | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
+  | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
+  | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
+  | Runs at once on this site | `automation.runs.at_once` | runs | the job queue, still to come |
+  | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
+  | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
+  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
+  | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | the MCP hub, still to come |
+  | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
+  | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
 
   ## Another extension's row
 
@@ -31,9 +38,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
         @impl true
         def call(%{rows: rows} = data) do
-          row = %{name: "my_extension.card_hours", key: "automation.my_extension.card_hours",
-                  type: :integer, label: gettext_noop("A decision card ends after"),
-                  unit: gettext_noop("hours"), scale: 3600, min: 1, max: 720, default: 24, order: 50}
+          row = %{name: "my_extension.crawl_hours", key: "automation.my_extension.crawl_hours",
+                  type: :integer, label: gettext_noop("Longest crawl"),
+                  unit: gettext_noop("hours"), scale: 3600, min: 1, max: 72, default: 6, order: 130}
 
           {:reply, %{data | rows: rows ++ [row]}}
         end
@@ -60,6 +67,17 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @saved [:mishka_cms, :automation_settings, :saved]
   @journal_days "automation.journal.days"
   @journal_shipped 90
+  # TODO: the AI plugin stops an agent step after this many rounds once it exists
+  @agent_rounds "automation.ai.max_rounds"
+  # TODO: the checks plugin hands a failed check to a person after this many fix rounds once it exists
+  @fix_rounds "automation.checks.fix_rounds"
+  # TODO: the engine's job queue takes this many runs of the site at once (today the queue's own limit holds)
+  @at_once "automation.runs.at_once"
+  # TODO: the checks plugin trims its eval results and removed cases after these once it exists
+  @eval_days "automation.evals.keep_days"
+  @case_days "automation.evals.case_keep_days"
+  # TODO: the MCP hub refuses a caller over this many calls a minute once it exists
+  @hub_calls "automation.hub.calls_per_minute"
 
   defmodule Row do
     @moduledoc """
@@ -159,47 +177,128 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
     [
       %Row{
-        name: "longest_run",
-        key: keys.max_seconds,
+        name: "agent_rounds",
+        key: @agent_rounds,
         type: :integer,
-        label: gettext_noop("Longest run"),
-        note:
-          gettext_noop(
-            "0 is no limit. A workflow's own time limit wins over this one. A run keeps the limit it started with."
-          ),
-        unit: gettext_noop("hours"),
-        scale: 3600,
-        min: 0,
-        max: 720,
-        default: div(shipped.runs.max_seconds, 3600),
+        label: gettext_noop("Rounds in one AI agent step"),
+        note: gettext_noop("then the step stops and says why"),
+        unit: gettext_noop("rounds"),
+        min: 1,
+        max: 50,
+        default: 12,
         order: 10
-      },
-      %Row{
-        name: "count_waiting",
-        key: keys.count_waiting,
-        type: :boolean,
-        label: gettext_noop("Count time waiting for a person"),
-        note:
-          gettext_noop(
-            "Off: while a run waits for a person's answer its time stands still, and the card keeps its own end time."
-          ),
-        default: shipped.runs.count_waiting,
-        order: 20
       },
       %Row{
         name: "loop_items",
         key: keys.max_items,
         type: :integer,
         label: gettext_noop("Items in one loop"),
-        note:
-          gettext_noop(
-            "For a group that sets none. A workflow takes it when it is published; a group may set a stricter one."
-          ),
+        note: gettext_noop("every loop has a cap"),
         unit: gettext_noop("items"),
         min: 1,
         max: shipped.ceilings.max_items,
         default: shipped.groups.max_items,
+        order: 20
+      },
+      %Row{
+        name: "fix_rounds",
+        key: @fix_rounds,
+        type: :integer,
+        label: gettext_noop("Fix rounds after a failed check"),
+        note: gettext_noop("then a person takes over"),
+        unit: gettext_noop("rounds"),
+        min: 0,
+        max: 5,
+        default: 2,
         order: 30
+      },
+      %Row{
+        name: "longest_run",
+        key: keys.max_seconds,
+        type: :integer,
+        label: gettext_noop("Longest run"),
+        note: gettext_noop("a waiting decision does not count"),
+        unit: gettext_noop("hours"),
+        scale: 3600,
+        min: 0,
+        max: 720,
+        default: div(shipped.runs.max_seconds, 3600),
+        order: 40
+      },
+      %Row{
+        name: "at_once",
+        key: @at_once,
+        type: :integer,
+        label: gettext_noop("Runs at once on this site"),
+        note: gettext_noop("the automation job queue"),
+        unit: gettext_noop("runs"),
+        min: 1,
+        max: 200,
+        default: 20,
+        order: 50
+      },
+      %Row{
+        name: "card_hours",
+        key: MishkaAutomation.Decisions.Settings.keys().ends_after,
+        type: :integer,
+        label: gettext_noop("A decision card ends after"),
+        note:
+          gettext_noop(
+            "then the run stops, it is never approved; the same value as in Decisions, \"Reminders and end times\""
+          ),
+        unit: gettext_noop("hours"),
+        min: 1,
+        max: 720,
+        default: MishkaAutomation.Decisions.Settings.defaults().ends_after,
+        order: 60
+      },
+      %Row{
+        name: "journal_days",
+        key: @journal_days,
+        type: :integer,
+        label: gettext_noop("Keep the journal for"),
+        note: gettext_noop("run rows stay, step details are trimmed"),
+        unit: gettext_noop("days"),
+        min: 7,
+        max: 730,
+        default: @journal_shipped,
+        order: 70
+      },
+      %Row{
+        name: "eval_days",
+        key: @eval_days,
+        type: :integer,
+        label: gettext_noop("Keep eval results for"),
+        note: gettext_noop("the results of every run of a suite"),
+        unit: gettext_noop("days"),
+        min: 30,
+        max: 730,
+        default: 365,
+        order: 80
+      },
+      %Row{
+        name: "case_days",
+        key: @case_days,
+        type: :integer,
+        label: gettext_noop("Keep a removed eval case for"),
+        note: gettext_noop("then it is gone for good"),
+        unit: gettext_noop("days"),
+        min: 7,
+        max: 365,
+        default: 90,
+        order: 90
+      },
+      %Row{
+        name: "hub_calls",
+        key: @hub_calls,
+        type: :integer,
+        label: gettext_noop("Hub calls each minute, per caller"),
+        note: gettext_noop("then a clear refusal with the time to wait"),
+        unit: gettext_noop("calls"),
+        min: 10,
+        max: 6000,
+        default: 120,
+        order: 100
       },
       %Row{
         name: "starts",
@@ -207,26 +306,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         type: :integer,
         label: gettext_noop("Starts in one workflow"),
         note:
-          gettext_noop(
-            "How many triggers, each starting its own line, one workflow may have. A workflow with more is not published."
-          ),
+          gettext_noop("each trigger starts its own line; a workflow with more is not published"),
         unit: gettext_noop("starts"),
         min: 1,
         max: shipped.ceilings.max_starts,
         default: shipped.groups.max_starts,
-        order: 35
+        order: 110
       },
       %Row{
-        name: "journal_days",
-        key: @journal_days,
-        type: :integer,
-        label: gettext_noop("Keep the journal for"),
-        note: gettext_noop("Run rows stay; a run's journal and its steps' logs are trimmed."),
-        unit: gettext_noop("days"),
-        min: 7,
-        max: 730,
-        default: @journal_shipped,
-        order: 60
+        name: "count_waiting",
+        key: keys.count_waiting,
+        type: :boolean,
+        label: gettext_noop("Count time waiting for a person"),
+        note: gettext_noop("off: a run's time stands still while a card waits"),
+        default: shipped.runs.count_waiting,
+        order: 120
       }
     ]
   end
