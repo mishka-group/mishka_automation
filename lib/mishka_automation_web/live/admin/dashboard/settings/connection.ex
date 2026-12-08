@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       in the tab, and the danger zone.
 
   The connection is real (`MishkaAutomation.Connection`): its health, its dates, Pause, Resume,
-  Remove and every change go through its actions, a master's on All sites. What uses it and its
+  Remove and every change go through its actions, a master's on All sites, where the head also
+  names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory). What uses it and its
   calls are `MishkaAutomation.Settings.Sample.connection_use/1`'s until the engine counts them.
   The page follows the site's connections (`MishkaAutomation.Topics.connections/1`), so a change
   made in another tab shows at once and a removed one says so.
@@ -43,6 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -57,6 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> assign(
         page_title: gettext("Connection"),
         connection: nil,
+        site: nil,
         gone?: false,
         tab: "overview",
         params: %{},
@@ -96,10 +99,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     assign(socket,
       connection: connection,
       page_title: to_string(connection.name),
+      site: site_of(socket.assigns.current_user, connection.site_id),
       use: connection.name |> to_string() |> Sample.connection_use() |> shaped(connection.health),
       gone?: false
     )
   end
+
+  defp site_of(%{site_id: nil}, site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} -> name
+      {:error, :not_found} -> nil
+    end
+  end
+
+  defp site_of(_site_user, _site_id), do: nil
 
   defp shaped(use, :refused) do
     bars =
@@ -371,6 +384,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             testid="connection-health"
           />
           <Components.chip testid="connection-kind">{@kind}</Components.chip>
+          <Components.site_label :if={@site} name={@site} testid="connection-site" />
         </:pill>
         <:sub>
           {gettext(

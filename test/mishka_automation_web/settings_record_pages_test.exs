@@ -115,9 +115,13 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute html =~ "Shop API"
     end
 
-    test "a master on All sites opens any site's connection", ctx do
+    test "a master on All sites opens any site's connection, named with its site", ctx do
       {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id))
       assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
+      assert has_element?(view, "[data-testid=connection-site]", ctx.site.name)
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      refute has_element?(view, "[data-testid=connection-site]")
     end
   end
 
