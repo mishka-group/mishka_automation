@@ -232,6 +232,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         <span class="flex-[1_1_12px]"></span>
         <form
           :for={pick <- @picks}
+          id={"control-pick-#{pick.name}"}
           phx-change="pick"
           class="contents"
           data-testid={"control-pick-#{pick.name}"}
@@ -981,6 +982,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def log_filters(assigns) do
     ~H"""
     <form
+      id="control-filters"
       phx-change="filters"
       phx-submit="filters"
       class="flex flex-wrap items-center gap-2 px-5 pt-3.5 max-[640px]:hidden"
