@@ -19,6 +19,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       (`MishkaAutomation.Settings.Switch`): a rose band says so, with who and why, and "Turn it on again";
       the toast has Undo. On All sites there is no switch: it is one site's.
 
+  The head's buttons open People and roles (`MishkaAutomationWeb.Routes.people_path/0`) and Levels
+  and budgets. The menu's numbers are read once when the page opens and again when a setting of
+  the site changes, never on each draw.
+
   A part draws its own windows and asks the page to open and close them
   (`{:settings_window, :open | :close, id}`, `MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one
   whose form holds changes asks first.
@@ -45,7 +49,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
@@ -70,9 +74,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> assign(page_title: gettext("Settings"), context: context, record: %{site_id: site_id})
       |> assign(master?: AdminSite.master?(user))
       |> assign(sections: PageParts.all(@page, :section, context), section: nil)
+      |> counted()
       |> switch_state()
       |> Ask.attach()
-      |> Windows.attach(outside: ["site-limits"])
+      |> Windows.attach(outside: ["site-limits", "site-jobs"])
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
 
@@ -89,6 +94,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       {:ok, %{name: name}} -> name
       {:error, :not_found} -> gettext("this site")
     end
+  end
+
+  defp counted(socket) do
+    %{sections: sections, record: record} = socket.assigns
+    assign(socket, :counts, Map.new(sections, &{&1.key, PageParts.count(&1, record)}))
   end
 
   defp switch_state(%{assigns: %{context: %{site_id: nil}}} = socket),
@@ -219,6 +229,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   def handle_info({:settings_window, :open, id}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id)}
 
+  def handle_info({:settings_window, :open, id, :drawer}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id, :drawer)}
+
   def handle_info({:settings_window, :close, id}, socket) when is_binary(id),
     do: {:noreply, Windows.close(socket, id)}
 
@@ -230,7 +243,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       case key do
         "automation." <> _rest ->
           tell_section(socket, {:settings_changed, key})
-          switch_state(socket)
+          socket |> switch_state() |> counted()
 
         _other ->
           socket
@@ -270,6 +283,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
             "Everything here is for one site. Each part is a plugin, so you can switch one off and the rest keeps working."
           )}
         </:sub>
+        <:actions>
+          <Components.action_button
+            icon="users"
+            navigate={Routes.people_path()}
+            class="h-10"
+            data-testid="settings-people"
+          >
+            {gettext("People and roles")}
+          </Components.action_button>
+          <Components.action_button
+            icon="shield"
+            navigate={Routes.levels_path()}
+            class="h-10"
+            data-testid="settings-levels"
+          >
+            {gettext("Levels and budgets")}
+          </Components.action_button>
+        </:actions>
       </Components.page_head>
 
       <section
@@ -278,16 +309,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         data-testid="settings-off-band"
         role="status"
       >
-        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-white text-[#a23a52]">
-          <Components.glyph name="pause" size={16} />
+        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbe3e8] text-[#a23a52]">
+          <Components.glyph name="pause" size={18} />
         </span>
-        <div class="min-w-0 flex-[1_1_320px]">
-          <div class="text-[13.5px] font-bold text-[#7d2a3d]">
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
             {gettext("Automation is off on %{site}", site: @context.site_name)}
           </div>
-          <div class="text-[12.5px] font-medium text-[#a23a52]">
+          <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">
             {gettext(
-              "No trigger starts a run. Runs that were going finish. Nothing was deleted, and the other sites are not touched."
+              "No trigger starts a run and no bot wakes. Runs that were going have finished. Nothing was deleted, and the other sites are not touched."
             )}
           </div>
           <div
@@ -299,96 +330,120 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </div>
         </div>
         <Components.action_button
-          variant={:secondary}
           phx-click="switch"
+          class="border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"
           data-testid="settings-on-again"
         >
           {gettext("Turn it on again")}
         </Components.action_button>
       </section>
 
-      <div class="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
-        <nav
-          role="tablist"
-          aria-label={gettext("Sections of the settings")}
-          class="flex gap-1 overflow-x-auto md:flex-col"
-          data-testid="settings-menu"
-        >
-          <button
-            :for={part <- @sections}
-            type="button"
-            role="tab"
-            aria-selected={to_string(@section != nil and @section.key == part.key)}
-            phx-click="section"
-            phx-value-section={part.key}
-            class={[
-              "flex flex-none items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] font-bold",
-              (@section && @section.key == part.key && "bg-[#f2f1fc] text-[#4f4bcc]") ||
-                "text-[#3a382f] hover:bg-[#f6f5f1]"
-            ]}
-            data-testid={"settings-menu-" <> part.key}
+      <div class="grid items-start gap-4 md:grid-cols-[228px_minmax(0,1fr)]">
+        <div class="flex min-w-0 flex-col gap-3">
+          <nav
+            role="tablist"
+            aria-label={gettext("Sections of the settings")}
+            class="flex gap-1 overflow-x-auto rounded-2xl border border-[#ecebe6] bg-white p-2 shadow-[0_1px_2px_rgba(30,28,24,0.04)] md:flex-col md:gap-0"
+            data-testid="settings-menu"
           >
-            <Components.glyph :if={part.icon} name={part.icon} size={15} />
-            <span class="flex-1">{SiteLimits.text(part.label)}</span>
-            <span
-              :if={count = PageParts.count(part, @record)}
-              class="text-[11.5px] font-bold opacity-70"
-              data-testid={"settings-menu-" <> part.key <> "-count"}
+            <button
+              :for={part <- @sections}
+              type="button"
+              role="tab"
+              aria-selected={to_string(@section != nil and @section.key == part.key)}
+              phx-click="section"
+              phx-value-section={part.key}
+              class={[
+                "flex h-[38px] w-full flex-none cursor-pointer items-center gap-[9px] whitespace-nowrap rounded-[10px] border-0 px-2.5 text-left text-[12.5px] font-bold max-md:w-auto",
+                (@section && @section.key == part.key && "bg-[#f2f1fc] text-[#4f4bcc]") ||
+                  "bg-transparent text-[#3a382f] hover:bg-[#f6f5f1]"
+              ]}
+              data-testid={"settings-menu-" <> part.key}
             >
-              {count}
-            </span>
-          </button>
-        </nav>
-
-        <div class="flex min-w-0 flex-col gap-4">
-          <Components.card testid="settings-site">
-            <div class="flex flex-wrap items-center gap-3">
-              <span class="text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-                {gettext("Settings for")}
-              </span>
-              <div :if={@master?} class="w-full max-w-[320px]" data-testid="settings-site-picker">
-                <.live_component
-                  module={MishkaGervaz.Form.Web.Live}
-                  id="settings-site-form"
-                  resource={MishkaAutomation.Settings.SiteForm}
-                  current_user={@current_user}
-                  submit={:external}
-                  defaults={%{site_id: @context.site_id}}
-                />
-              </div>
-              <span :if={!@master?} class="text-[13px] font-semibold text-[#17161a]">
-                {@context.site_name}
-              </span>
-
-              <button
-                :if={@context.site_id}
-                type="button"
-                role="switch"
-                aria-checked={to_string(@on?)}
-                phx-click="switch"
-                class="ml-auto flex items-center gap-2 text-[13px] font-bold text-[#17161a]"
-                data-testid="settings-switch"
+              <Components.glyph :if={part.icon} name={part.icon} size={15} />
+              <span class="flex-auto">{SiteLimits.text(part.label)}</span>
+              <span
+                :if={@counts[part.key] != nil}
+                class={[
+                  "text-[10.5px]",
+                  Components.mono_font(),
+                  (@section && @section.key == part.key && "text-[#4f4bcc]") || "text-[#6f6d68]"
+                ]}
+                data-testid={"settings-menu-" <> part.key <> "-count"}
               >
-                <span class={[
-                  "relative h-[22px] w-[40px] rounded-full transition-colors",
-                  (@on? && "bg-[#1f9d6b]") || "bg-[#d6d4cd]"
-                ]}>
-                  <span class={[
-                    "absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all",
-                    (@on? && "left-[21px]") || "left-[3px]"
-                  ]}></span>
-                </span>
-                {(@on? && gettext("Automation is on")) || gettext("Automation is off")}
-              </button>
+                {@counts[part.key]}
+              </span>
+            </button>
+          </nav>
+
+          <section
+            class="rounded-2xl border border-[#ecebe6] bg-white p-3.5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+            data-testid="settings-site"
+          >
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Settings for")}</div>
+            <div
+              :if={@master?}
+              class={[
+                "mt-1.5 [&_label]:sr-only [&_[data-role=gervaz-search-clear]]:hidden",
+                "[&_input[role=combobox]]:h-[42px] [&_input[role=combobox]]:rounded-[11px] [&_input[role=combobox]]:border-[#ecebe6] [&_input[role=combobox]]:px-2.5 [&_input[role=combobox]]:text-[12.5px] [&_input[role=combobox]]:font-bold [&_input[role=combobox]]:text-[#3a382f]"
+              ]}
+              data-testid="settings-site-picker"
+            >
+              <.live_component
+                module={MishkaGervaz.Form.Web.Live}
+                id="settings-site-form"
+                resource={MishkaAutomation.Settings.SiteForm}
+                current_user={@current_user}
+                submit={:external}
+                defaults={%{site_id: @context.site_id}}
+              />
             </div>
-            <p :if={@context.site_id} class="mt-2 mb-0 text-xs font-medium text-[#6f6d68]">
+            <div
+              :if={!@master?}
+              class="mt-1.5 flex h-[42px] items-center rounded-[11px] border border-[#ecebe6] bg-white px-2.5 text-[12.5px] font-bold text-[#3a382f]"
+              data-testid="settings-site-name"
+            >
+              <span class="truncate">{@context.site_name}</span>
+            </div>
+
+            <button
+              :if={@context.site_id}
+              type="button"
+              role="switch"
+              aria-checked={to_string(@on?)}
+              phx-click="switch"
+              class="mt-3 flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left"
+              data-testid="settings-switch"
+            >
+              <span class={[
+                "relative h-[22px] w-[38px] flex-none rounded-[11px] transition-colors",
+                (@on? && "bg-[#1f9d6b]") || "bg-[#d6d4cd]"
+              ]}>
+                <span class={[
+                  "absolute top-[3px] h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-[left]",
+                  (@on? && "left-[19px]") || "left-[3px]"
+                ]}></span>
+              </span>
+              <span class="text-xs font-bold text-[#17161a]">
+                {(@on? && gettext("Automation is on")) || gettext("Automation is off")}
+              </span>
+            </button>
+            <p :if={@context.site_id} class="mt-[7px] mb-0 text-[11.5px] font-medium text-[#6f6d68]">
               {gettext("Switch it off for this site and the other sites are not touched.")}
             </p>
-            <p :if={!@context.site_id} class="mt-2 mb-0 text-xs font-medium text-[#6f6d68]">
-              {gettext("Pick a site in the top bar to switch its Automation off.")}
+            <p
+              :if={!@context.site_id}
+              class="mt-[7px] mb-0 text-[11.5px] font-medium text-[#6f6d68]"
+              data-testid="settings-all-sites"
+            >
+              {gettext(
+                "These are every site's settings. Pick a site to set its own and to switch its Automation off."
+              )}
             </p>
-          </Components.card>
+          </section>
+        </div>
 
+        <div class="flex min-w-0 flex-col gap-4">
           <PageParts.part
             :if={@section}
             part={@section}

@@ -1,0 +1,323 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Settings.Plugins do
+  @moduledoc """
+  The Plugins part of the Settings page (#31): the plugins Automation is built from, two to a
+  line, each with its package, what it adds, the events it uses, who uses it and its switch for
+  the site; All / On / Off. A name opens its page
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin`).
+
+  Turning a plugin off asks first and then keeps it off for the site
+  (`MishkaAutomation.Settings.StandIns.set_plugin/4`), with Undo in the toast; turning it on asks
+  nothing. The engine is always on. A band says which plugins are off while workflows use them.
+  On All sites the switches set every site's.
+
+  Automation is one package today, so the plugins are `MishkaAutomation.Settings.Sample`'s; the
+  engine's "used by" is the site's real count of workflows.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaGervaz.Toast
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, filter: "all", plugins: nil)}
+
+  @impl true
+  def update(%{heard: {:settings_changed, "automation.plugins." <> _key}}, socket),
+    do: {:ok, fresh(socket)}
+
+  def update(%{heard: {:toast_undo, {:plugin_on, id}}}, socket),
+    do: {:ok, switch(socket, id, true)}
+
+  def update(%{heard: _message}, socket), do: {:ok, socket}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  defp read(%{assigns: %{plugins: nil}} = socket), do: fresh(socket)
+  defp read(socket), do: socket
+
+  defp fresh(socket) do
+    site_id = socket.assigns.context[:site_id]
+    workflows = workflow_count(site_id)
+
+    plugins =
+      for plugin <- Sample.plugins() do
+        Map.merge(plugin, %{
+          on?: StandIns.plugin_on?(plugin, site_id),
+          used_text: used(plugin, workflows)
+        })
+      end
+
+    assign(socket, :plugins, plugins)
+  end
+
+  @doc "How many workflows `site_id` keeps (every site's on All sites), for the plugins every workflow uses."
+  @spec workflow_count(String.t() | nil) :: non_neg_integer()
+  def workflow_count(nil),
+    do: Ash.count!(MishkaAutomation.Workflow, action: :master_read, authorize?: false)
+
+  def workflow_count(site_id),
+    do: Ash.count!(MishkaAutomation.Workflow, tenant: site_id, authorize?: false)
+
+  @doc "Who uses a plugin, in words: every workflow, a number of them, or nothing yet."
+  @spec used(map(), non_neg_integer()) :: String.t()
+  def used(%{used: :all}, workflows),
+    do: gettext("all %{count} workflows", count: Frame.number(workflows))
+
+  def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
+
+  def used(%{used: count}, _workflows),
+    do: ngettext("1 workflow", "%{count} workflows", count, count: Frame.number(count))
+
+  @impl true
+  def handle_event("filter", %{"value" => value}, socket) when value in ~w(all on off),
+    do: {:noreply, assign(socket, :filter, value)}
+
+  def handle_event("flip", %{"id" => id}, socket) do
+    case Enum.find(socket.assigns.plugins, &(&1.id == id)) do
+      %{core?: true} ->
+        Toast.send_toast(:info, gettext("The engine is always on."))
+        {:noreply, socket}
+
+      %{on?: false} ->
+        {:noreply, switch(socket, id, true)}
+
+      %{on?: true} = plugin ->
+        ask_off(socket, plugin)
+        {:noreply, socket}
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
+  defp ask_off(socket, plugin) do
+    %{context: context, id: part_id} = socket.assigns
+
+    confirm = [
+      title: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title),
+      body: off_text(plugin),
+      tone: if(plugin.used == 0, do: :warn, else: :danger),
+      confirm_label: gettext("Turn it off"),
+      cancel_label: gettext("Cancel")
+    ]
+
+    off = fn page_socket ->
+      case StandIns.set_plugin(context.actor, context.site_id, plugin.id, false) do
+        {:ok, _off} ->
+          send_update(__MODULE__,
+            id: part_id,
+            heard: {:settings_changed, "automation.plugins.off"}
+          )
+
+          Toast.push(
+            page_socket,
+            :warn,
+            gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title),
+            undo: {:plugin_on, plugin.id}
+          )
+
+        {:error, _refused} ->
+          Toast.push(page_socket, :error, gettext("You may not change the plugins of this site."))
+      end
+    end
+
+    send(self(), {:settings_ask, confirm, off})
+  end
+
+  defp off_text(%{used: 0}),
+    do: gettext("Nothing uses it yet. Nothing is deleted, and the other sites are not touched.")
+
+  defp off_text(plugin),
+    do:
+      gettext(
+        ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted, and the other sites are not touched.),
+        used: String.capitalize(plugin.used_text)
+      )
+
+  defp switch(socket, id, on?) do
+    %{context: context} = socket.assigns
+    plugin = Enum.find(socket.assigns.plugins, &(&1.id == id))
+
+    case StandIns.set_plugin(context.actor, context.site_id, id, on?) do
+      {:ok, _off} ->
+        Toast.send_toast(:ok, gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title))
+        fresh(socket)
+
+      {:error, _refused} ->
+        Toast.send_toast(:error, gettext("You may not change the plugins of this site."))
+        socket
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    plugins = assigns.plugins
+    on = Enum.count(plugins, & &1.on?)
+    off = Enum.reject(plugins, &(&1.on? or &1.used == 0))
+
+    assigns =
+      assign(assigns,
+        shown: shown(plugins, assigns.filter),
+        on: on,
+        total: length(plugins),
+        missing: off
+      )
+
+    ~H"""
+    <div id={@id}>
+      <Frame.part
+        title={gettext("Plugins")}
+        sub={
+          gettext(
+            "Automation is built from installer plugins. Each adds step types, triggers or checks through events, and each can be switched off for this site. Press a name to open it."
+          )
+        }
+        testid="settings-plugins"
+      >
+        <:tools>
+          <Components.segmented
+            options={[
+              %{value: "all", label: gettext("All"), count: @total},
+              %{value: "on", label: gettext("On"), count: @on},
+              %{value: "off", label: gettext("Off"), count: @total - @on}
+            ]}
+            value={@filter}
+            event="filter"
+            target={@myself}
+            label={gettext("Show the plugins")}
+            testid="settings-plugins-filter"
+          />
+          <Components.chip testid="settings-plugins-count">
+            {gettext("%{on} of %{total} on", on: @on, total: @total)}
+          </Components.chip>
+        </:tools>
+
+        <div
+          :if={@missing != [] and @filter != "on"}
+          class="mk-in mt-3 flex items-start gap-2.5 rounded-xl border border-[#f0dfb8] bg-[#fffaf0] px-[13px] py-2.5 text-[12.5px] font-semibold text-[#8a5a00]"
+          data-testid="settings-plugins-missing"
+        >
+          <Components.glyph name="warn" size={15} class="mt-0.5 flex-none" />
+          <span>
+            {gettext(
+              ~s(Off: %{names}. Workflows that use their steps show "missing step type" and cannot be published until the plugin is back on. Nothing crashes.),
+              names: Enum.map_join(@missing, ", ", & &1.title)
+            )}
+          </span>
+        </div>
+
+        <div class="mt-[13px] grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+          <div
+            :for={plugin <- @shown}
+            class={[
+              "flex items-start gap-[11px] rounded-[13px] border border-[#ecebe6] px-[13px] py-3",
+              (plugin.on? && "bg-white") || "bg-[#faf9f6]"
+            ]}
+            data-testid={"settings-plugin-" <> plugin.id}
+          >
+            <Frame.tile
+              tone={(plugin.on? && plugin.tone) || :off}
+              icon={plugin.icon}
+              size={34}
+              radius="rounded-[10px]"
+              class={!plugin.on? && "text-[#a8a5a0]!"}
+            />
+            <div class="min-w-0 flex-auto">
+              <div class="flex items-baseline gap-[7px]">
+                <.link
+                  navigate={Routes.plugin_path(plugin.id)}
+                  class={[
+                    "text-[13px] font-bold no-underline",
+                    (plugin.on? && "text-[#17161a]") || "text-[#6f6d68]"
+                  ]}
+                  data-testid="settings-plugin-name"
+                >
+                  {plugin.title}
+                </.link>
+                <span class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}>
+                  {version(plugin)}
+                </span>
+              </div>
+              <div class={[
+                "truncate text-[10.5px] text-[#6f6d68]",
+                Components.mono_font()
+              ]}>
+                {plugin.id}
+              </div>
+              <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">{plugin.adds}</div>
+              <div class="mt-[7px] flex flex-wrap items-center gap-1">
+                <span
+                  :for={event <- plugin.events}
+                  class={[
+                    "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-semibold text-[#3a382f]",
+                    Components.mono_font()
+                  ]}
+                >
+                  {event}
+                </span>
+                <span class="ml-auto whitespace-nowrap text-[10.5px] font-medium text-[#6f6d68]">
+                  {plugin.used_text}
+                </span>
+              </div>
+            </div>
+            <Frame.switch
+              :if={!plugin.core?}
+              on={plugin.on?}
+              label={flip_label(plugin)}
+              phx-click="flip"
+              phx-value-id={plugin.id}
+              phx-target={@myself}
+              data-testid={"settings-plugin-" <> plugin.id <> "-switch"}
+            />
+            <Components.chip :if={plugin.core?} class="flex-none">
+              {gettext("always on")}
+            </Components.chip>
+          </div>
+        </div>
+
+        <div
+          :if={@shown == []}
+          class="flex flex-col items-center gap-1.5 px-5 py-[26px] text-center"
+          data-testid="settings-plugins-empty"
+        >
+          <div class="text-sm font-bold text-[#17161a]">{empty_title(@filter)}</div>
+          <div class="text-xs font-medium text-[#6f6d68]">{empty_text(@filter)}</div>
+        </div>
+      </Frame.part>
+    </div>
+    """
+  end
+
+  defp shown(plugins, "on"), do: Enum.filter(plugins, & &1.on?)
+  defp shown(plugins, "off"), do: Enum.reject(plugins, & &1.on?)
+  defp shown(plugins, _all), do: plugins
+
+  @doc "A plugin's version: `core` for the engine, else the package's."
+  @spec version(map()) :: String.t()
+  def version(%{core?: true}), do: gettext("core")
+  def version(_plugin), do: "0.0.1"
+
+  defp flip_label(%{on?: true, title: title}), do: gettext("Turn off %{plugin}", plugin: title)
+  defp flip_label(%{title: title}), do: gettext("Turn on %{plugin}", plugin: title)
+
+  defp empty_title("off"), do: gettext("No plugin is off")
+  defp empty_title(_on), do: gettext("No plugin is on")
+
+  defp empty_text("off"), do: gettext("Every part of Automation is on for this site.")
+  defp empty_text(_on), do: gettext("Turn a plugin on to use what it adds.")
+end

@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`) and
   Settings, last. Each is gated by its own area and, but for Settings, the workflow area too; One
   workflow, One run and One step type are `nav: false` pages that keep Workflows, Runs and
-  Workflows marked. The core never names
+  Workflows marked, and a Connection, a Model provider and a Plugin keep Settings marked. The core
+  never names
   this extension, so removing it removes the entry and nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
   written down. The workflow builder (`automation.workflows.builder`) is mishka_cms_builder's page,
@@ -154,6 +155,39 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
              parent: "automation",
              order: 90,
+             permissions: @settings_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.settings.connection",
+             label: gettext_noop("Connection"),
+             icon: "hero-key",
+             path: "/admin/dashboard/automation/settings/connections",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection,
+             nav: false,
+             mark: "automation.settings",
+             permissions: @settings_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.settings.provider",
+             label: gettext_noop("Model provider"),
+             icon: "hero-sparkles",
+             path: "/admin/dashboard/automation/settings/providers",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider,
+             nav: false,
+             mark: "automation.settings",
+             permissions: @settings_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.settings.plugin",
+             label: gettext_noop("Plugin"),
+             icon: "hero-puzzle-piece",
+             path: "/admin/dashboard/automation/settings/plugins",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin,
+             nav: false,
+             mark: "automation.settings",
              permissions: @settings_area
            },
            %{

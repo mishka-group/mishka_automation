@@ -218,14 +218,15 @@ defmodule MishkaAutomationWeb.UIAdapter do
   The stock field wrapper (label, control, errors, help) in the design's type: a 12px label in
   the form's dark ink 5px over its control, and the help in the body's grey. A toggle's label is
   drawn inside its card (`toggle_input/1`), and the template cards of "New workflow" draw their
-  own heading (`MishkaAutomationWeb.FieldTypes.TemplateCards`), so the one above them is not
-  drawn; the boxes of a `:multi_select` lie in a wrapping row of chips (`checkbox/1`).
+  own heading (`MishkaAutomationWeb.FieldTypes.TemplateCards`), as do the Settings page's limits
+  and jobs (`MishkaAutomationWeb.FieldTypes.LimitRows`, `MishkaAutomationWeb.FieldTypes.JobRows`),
+  so the one above them is not drawn; the boxes of a `:multi_select` lie in a wrapping row of chips (`checkbox/1`).
   """
   def field_wrapper(assigns) do
     assigns
     |> assign_new(:class, fn ->
       [
-        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden",
+        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0"
       ]
     end)

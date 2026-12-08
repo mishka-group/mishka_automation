@@ -1,0 +1,402 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Settings.Pipeline do
+  @moduledoc """
+  The Step pipeline part of the Settings page (#31): the hooks every step passes through, in three
+  lists around the step itself (before it, after it, if it fails), each hook with its priority
+  (ten apart, a lower one first), its name, who adds it and a dot that says whether it is on.
+
+  The arrows move a hook in its list and the dot switches it; both change a draft only, which
+  "Save the order" keeps for the site (`MishkaAutomation.Settings.StandIns.save_pipeline/3`) and
+  Discard drops. The engine's own acts cannot be switched off, and "Permission and site" always
+  runs first. The hooks are `MishkaAutomation.Settings.StandIns.pipeline/1`'s: the engine's acts,
+  the installed plugins' hooks and the ones still to come.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaGervaz.Toast
+
+  @places [:before, :after, :error]
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, saved: nil, draft: nil)}
+
+  @impl true
+  def update(%{heard: {:settings_changed, "automation.pipeline"}}, socket),
+    do: {:ok, fresh(socket)}
+
+  def update(%{heard: _message}, socket), do: {:ok, socket}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  defp read(%{assigns: %{saved: nil}} = socket), do: fresh(socket)
+  defp read(socket), do: socket
+
+  defp fresh(socket),
+    do: assign(socket, :saved, StandIns.pipeline(socket.assigns.context[:site_id]))
+
+  defp lists(%{draft: nil, saved: saved}), do: saved
+  defp lists(%{draft: draft}), do: draft
+
+  @impl true
+  def handle_event("move", %{"place" => place, "at" => at, "by" => by}, socket) do
+    with {:ok, place} <- place(place),
+         {at, ""} <- Integer.parse(at),
+         {by, ""} when by in [-1, 1] <- Integer.parse(by) do
+      {:noreply, move(socket, place, at, by)}
+    else
+      _bad -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("flip", %{"place" => place, "at" => at}, socket) do
+    with {:ok, place} <- place(place),
+         {at, ""} <- Integer.parse(at) do
+      {:noreply, flip(socket, place, at)}
+    else
+      _bad -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("discard", _params, %{assigns: %{draft: nil}} = socket) do
+    Toast.send_toast(:info, gettext("There is nothing to discard."))
+    {:noreply, socket}
+  end
+
+  def handle_event("discard", _params, socket) do
+    Toast.send_toast(:info, gettext("The order is as it was saved."))
+    {:noreply, assign(socket, :draft, nil)}
+  end
+
+  def handle_event("save", _params, %{assigns: %{draft: nil}} = socket) do
+    Toast.send_toast(:info, gettext("Nothing changed."))
+    {:noreply, socket}
+  end
+
+  def handle_event("save", _params, socket) do
+    %{context: context, draft: draft} = socket.assigns
+
+    new_socket =
+      case StandIns.save_pipeline(context.actor, context.site_id, draft) do
+        {:ok, _saved} ->
+          Toast.send_toast(
+            :ok,
+            gettext("The pipeline is saved. It applies from the next step of every run.")
+          )
+
+          socket |> assign(:draft, nil) |> fresh()
+
+        {:error, _refused} ->
+          Toast.send_toast(:error, gettext("You may not change the pipeline of this site."))
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  defp place(place) do
+    case Enum.find(@places, &(to_string(&1) == place)) do
+      nil -> :error
+      found -> {:ok, found}
+    end
+  end
+
+  defp move(socket, place, at, by) do
+    list = lists(socket.assigns)[place]
+
+    case movable?(list, at, by) do
+      :ok ->
+        hook = Enum.at(list, at)
+        moved = list |> List.delete_at(at) |> List.insert_at(at + by, hook)
+        draft(socket, place, moved)
+
+      {:refused, sentence} ->
+        Toast.send_toast(:info, sentence)
+        socket
+    end
+  end
+
+  @doc """
+  Whether the hook at `at` in `list` may move by `by` (-1 earlier, 1 later): the pinned one never
+  moves and nothing goes before it, and the first and last stay where they are.
+  """
+  @spec movable?([map()], non_neg_integer(), -1 | 1) :: :ok | {:refused, String.t()}
+  def movable?(list, at, by) do
+    hook = Enum.at(list, at)
+    first = List.first(list)
+
+    cond do
+      hook == nil ->
+        {:refused, gettext("It is already the last one.")}
+
+      hook.pin? ->
+        {:refused, gettext(~s("%{hook}" always runs first.), hook: hook.name)}
+
+      by == -1 and at == 0 ->
+        {:refused, gettext("It is already the first one.")}
+
+      by == -1 and at == 1 and first.pin? ->
+        {:refused, gettext(~s(Nothing may run before "%{hook}".), hook: first.name)}
+
+      by == 1 and at == length(list) - 1 ->
+        {:refused, gettext("It is already the last one.")}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp flip(socket, place, at) do
+    list = lists(socket.assigns)[place]
+
+    case Enum.at(list, at) do
+      %{lock?: true, name: name} ->
+        Toast.send_toast(
+          :info,
+          gettext(~s("%{hook}" is a hook of the engine. It cannot be switched off.), hook: name)
+        )
+
+        socket
+
+      %{} = hook ->
+        draft(socket, place, List.replace_at(list, at, %{hook | on?: !hook.on?}))
+
+      nil ->
+        socket
+    end
+  end
+
+  defp draft(socket, place, list) do
+    next = Map.put(lists(socket.assigns), place, list)
+
+    case next == socket.assigns.saved do
+      true -> assign(socket, :draft, nil)
+      false -> assign(socket, :draft, next)
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    lists = lists(assigns)
+
+    assigns =
+      assign(assigns,
+        lists: lists,
+        total: lists |> Map.values() |> Enum.map(&length/1) |> Enum.sum(),
+        plugins:
+          lists |> Map.values() |> List.flatten() |> Enum.map(& &1.by) |> Enum.uniq() |> length()
+      )
+
+    ~H"""
+    <div id={@id}>
+      <Frame.part
+        title={gettext("The step pipeline")}
+        sub={
+          gettext(
+            "Every step of every workflow passes through these hooks, in this order. A plugin adds a hook. Move one with the arrows, or switch it off for this site."
+          )
+        }
+        testid="settings-pipeline"
+      >
+        <:tools>
+          <span
+            :if={@draft}
+            class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+            data-testid="settings-pipeline-dirty"
+          >
+            {gettext("Order not saved")}
+          </span>
+          <Components.chip testid="settings-pipeline-count">
+            {gettext("%{hooks} hooks from %{plugins} plugins", hooks: @total, plugins: @plugins)}
+          </Components.chip>
+          <Components.action_button
+            phx-click="discard"
+            phx-target={@myself}
+            data-testid="settings-pipeline-discard"
+          >
+            {gettext("Discard")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            phx-click="save"
+            phx-target={@myself}
+            class="h-9! text-[12.5px]!"
+            data-testid="settings-pipeline-save"
+          >
+            {gettext("Save the order")}
+          </Components.action_button>
+        </:tools>
+
+        <div class="mt-3.5 grid grid-cols-1 items-stretch gap-2.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_124px_minmax(0,1fr)_minmax(0,1fr)]">
+          <.hooks place={:before} list={@lists.before} myself={@myself} />
+          <div
+            class="flex flex-col justify-center gap-1.5 rounded-xl bg-[#17161a] p-3 text-center text-white"
+            data-testid="settings-pipeline-step"
+          >
+            <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">
+              {gettext("The step")}
+            </div>
+            <div class={["text-[15px] font-semibold", Components.space_font()]}>
+              {gettext("exactly one")}
+            </div>
+            <div class="text-[11px] font-medium leading-normal text-[#b3b0a8]">
+              {gettext("plain step, AI step, a person, or a whole sub-workflow")}
+            </div>
+          </div>
+          <.hooks place={:after} list={@lists.after} myself={@myself} />
+          <.hooks place={:error} list={@lists.error} myself={@myself} />
+        </div>
+
+        <Frame.note>
+          {gettext(
+            "The number is the priority: a lower one runs first. A hook may stop the step, for example when the budget is used up. A green dot is on, a grey dot is off. Hooks of the engine cannot be switched off."
+          )}
+        </Frame.note>
+      </Frame.part>
+    </div>
+    """
+  end
+
+  attr(:place, :atom, required: true)
+  attr(:list, :list, required: true)
+  attr(:myself, :any, required: true)
+
+  defp hooks(assigns) do
+    last = length(assigns.list) - 1
+    first = List.first(assigns.list)
+
+    rows =
+      assigns.list
+      |> Enum.with_index()
+      |> Enum.map(fn {hook, at} ->
+        %{
+          hook: hook,
+          at: at,
+          up?: not hook.pin? and at > 0 and not (at == 1 and first.pin?),
+          down?: not hook.pin? and at < last
+        }
+      end)
+
+    assigns =
+      assign(assigns, rows: rows, title: title(assigns.place), event: event(assigns.place))
+
+    ~H"""
+    <div
+      class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3"
+      data-testid={"settings-pipeline-" <> to_string(@place)}
+    >
+      <div class="text-[12.5px] font-bold text-[#17161a]">{@title}</div>
+      <div class={["text-[10px] text-[#4f4bcc]", Components.mono_font()]}>{@event}</div>
+      <div class="mt-[9px] flex flex-col gap-1.5">
+        <div
+          :for={row <- @rows}
+          class={[
+            "flex items-center gap-[7px] rounded-[10px] border border-[#ecebe6] px-2 py-1.5",
+            (row.hook.on? && "bg-white") || "bg-[#faf9f6]"
+          ]}
+          data-testid="settings-pipeline-hook"
+          data-key={row.hook.key}
+        >
+          <span class="flex flex-none flex-col gap-0.5">
+            <button
+              type="button"
+              phx-click="move"
+              phx-value-place={@place}
+              phx-value-at={row.at}
+              phx-value-by="-1"
+              phx-target={@myself}
+              aria-label={gettext("Move it earlier")}
+              class={[
+                "flex h-3.5 w-[18px] cursor-pointer items-center justify-center rounded border-0 bg-[#f2f1ec] p-0",
+                (row.up? && "text-[#3a382f]") || "text-[#cfcdc6]"
+              ]}
+              data-testid="settings-pipeline-up"
+            >
+              <Components.glyph name="chevd" size={10} stroke="2.6" class="rotate-180" />
+            </button>
+            <button
+              type="button"
+              phx-click="move"
+              phx-value-place={@place}
+              phx-value-at={row.at}
+              phx-value-by="1"
+              phx-target={@myself}
+              aria-label={gettext("Move it later")}
+              class={[
+                "flex h-3.5 w-[18px] cursor-pointer items-center justify-center rounded border-0 bg-[#f2f1ec] p-0",
+                (row.down? && "text-[#3a382f]") || "text-[#cfcdc6]"
+              ]}
+              data-testid="settings-pipeline-down"
+            >
+              <Components.glyph name="chevd" size={10} stroke="2.6" />
+            </button>
+          </span>
+          <span class={[
+            "flex-none text-[10.5px] font-semibold text-[#4f4bcc]",
+            Components.mono_font()
+          ]}>
+            {(row.at + 1) * 10}
+          </span>
+          <span class="min-w-0 flex-auto">
+            <span class={[
+              "block text-xs font-bold",
+              (row.hook.on? && "text-[#17161a]") || "text-[#8a877f]"
+            ]}>
+              {row.hook.name}
+            </span>
+            <span class={[
+              "block truncate text-[10px] text-[#6f6d68]",
+              Components.mono_font()
+            ]}>
+              {row.hook.by}
+            </span>
+          </span>
+          <button
+            type="button"
+            phx-click="flip"
+            phx-value-place={@place}
+            phx-value-at={row.at}
+            phx-target={@myself}
+            aria-pressed={to_string(row.hook.on?)}
+            aria-label={flip_label(row.hook)}
+            title={flip_label(row.hook)}
+            class="flex h-[22px] w-[22px] flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0"
+            data-testid="settings-pipeline-flip"
+          >
+            <span class={[
+              "h-[9px] w-[9px] rounded-full",
+              (row.hook.on? && "bg-[#1f9d6b]") || "bg-[#cfcdc6]"
+            ]}></span>
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp title(:before), do: gettext("Before the step")
+  defp title(:after), do: gettext("After the step")
+  defp title(:error), do: gettext("If it fails")
+
+  defp event(:before), do: "automation:step:before_run"
+  defp event(:after), do: "automation:step:after_run"
+  defp event(:error), do: "automation:step:on_error"
+
+  defp flip_label(%{lock?: true}), do: gettext("A hook of the engine cannot be switched off")
+  defp flip_label(%{on?: true}), do: gettext("Switch it off for this site")
+  defp flip_label(_hook), do: gettext("Switch it on for this site")
+end

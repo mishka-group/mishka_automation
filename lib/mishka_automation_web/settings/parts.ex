@@ -5,16 +5,19 @@
 defmodule MishkaAutomationWeb.Settings.Parts do
   @moduledoc """
   Automation's own parts of its Settings page (#31), on the `"dashboard:page_parts"` mishka_installer
-  event, page `automation.settings`, slot `:section`: the Connections part
-  (`MishkaAutomationWeb.Settings.Connections`) and the Limits part
-  (`MishkaAutomationWeb.Settings.Limits`). Another extension adds its part the same way, and the
-  page draws only the parts that are registered, in their `order`:
+  event, page `automation.settings`, slot `:section`. Another extension adds its part the same way,
+  and the page draws only the parts that are registered, in their `order`:
 
-  | Order | Part | From |
+  | Order | Part | Module |
   |---|---|---|
-  | 20 | Connections | here |
-  | 30 | Triggers | Track E |
-  | 50 | Limits | here |
+  | 10 | Models and providers | `MishkaAutomationWeb.Settings.Models` |
+  | 20 | Connections | `MishkaAutomationWeb.Settings.Connections` |
+  | 30 | Triggers | `MishkaAutomationWeb.Triggers.Parts` registers it |
+  | 40 | Chat channels | `MishkaAutomationWeb.Settings.Channels` |
+  | 50 | Limits | `MishkaAutomationWeb.Settings.Limits` |
+  | 60 | Plugins | `MishkaAutomationWeb.Settings.Plugins` |
+  | 70 | Step pipeline | `MishkaAutomationWeb.Settings.Pipeline` |
+  | 80 | Who may use it | `MishkaAutomationWeb.Settings.Roles` |
 
   A part is a LiveComponent given `id`, `part`, `record` (`%{site_id: id}`, nil on All sites) and
   `context` (`:actor`, `:site_id`, `:site_name`). The page hands the part it shows every message it
@@ -30,7 +33,8 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.CountConnections
-  alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Settings.{Sample, SiteLimits, StandIns}
+  alias MishkaAutomationWeb.Settings
 
   @page MishkaAutomation.Events.settings_page()
 
@@ -40,28 +44,85 @@ defmodule MishkaAutomationWeb.Settings.Parts do
 
   @impl true
   def call(%{page: @page, kind: :section, parts: parts} = data) do
-    connections = %{
-      key: "connections",
-      label: gettext_noop("Connections"),
-      order: 20,
-      icon: "key",
-      component: MishkaAutomationWeb.Settings.Connections,
-      count: {__MODULE__, :connection_count}
-    }
+    own = [
+      part(
+        "models",
+        gettext_noop("Models and providers"),
+        10,
+        "spark",
+        Settings.Models,
+        :provider_count
+      ),
+      part(
+        "connections",
+        gettext_noop("Connections"),
+        20,
+        "key",
+        Settings.Connections,
+        :connection_count
+      ),
+      part(
+        "channels",
+        gettext_noop("Chat channels"),
+        40,
+        "chat",
+        Settings.Channels,
+        :channel_count
+      ),
+      part("limits", gettext_noop("Limits"), 50, "shield", Settings.Limits, :limit_count),
+      part("plugins", gettext_noop("Plugins"), 60, "plug", Settings.Plugins, :plugin_count),
+      part("pipeline", gettext_noop("Step pipeline"), 70, "flow", Settings.Pipeline, :hook_count),
+      part("who", gettext_noop("Who may use it"), 80, "users", Settings.Roles, :role_count)
+    ]
 
-    limits = %{
-      key: "limits",
-      label: gettext_noop("Limits"),
-      order: 50,
-      icon: "shield",
-      component: MishkaAutomationWeb.Settings.Limits,
-      count: {__MODULE__, :limit_count}
-    }
-
-    {:reply, %{data | parts: parts ++ [connections, limits]}}
+    {:reply, %{data | parts: parts ++ own}}
   end
 
   def call(data), do: {:reply, data}
+
+  defp part(key, label, order, icon, component, count) do
+    %{
+      key: key,
+      label: label,
+      order: order,
+      icon: icon,
+      component: component,
+      count: {__MODULE__, count}
+    }
+  end
+
+  @doc "How many model providers are on for the site."
+  @spec provider_count(map()) :: non_neg_integer()
+  def provider_count(record) do
+    off = StandIns.providers_off(record[:site_id])
+    Enum.count(Sample.providers(), &(&1.on? and &1.id not in off))
+  end
+
+  @doc "How many chat platforms are installed."
+  @spec channel_count(map()) :: non_neg_integer()
+  def channel_count(_record), do: Enum.count(Sample.channels(), & &1.installed?)
+
+  @doc "How many plugins are on for the site, of how many, as `on/total`."
+  @spec plugin_count(map()) :: String.t()
+  def plugin_count(record) do
+    plugins = Sample.plugins()
+    on = Enum.count(plugins, &StandIns.plugin_on?(&1, record[:site_id]))
+    "#{on}/#{length(plugins)}"
+  end
+
+  @doc "How many hooks a step passes through."
+  @spec hook_count(map()) :: non_neg_integer()
+  def hook_count(record) do
+    record[:site_id]
+    |> StandIns.pipeline()
+    |> Map.values()
+    |> Enum.map(&length/1)
+    |> Enum.sum()
+  end
+
+  @doc "How many project roles there are."
+  @spec role_count(map()) :: non_neg_integer()
+  def role_count(_record), do: 5
 
   @doc """
   How many connections the site keeps, read from memory

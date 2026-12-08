@@ -74,10 +74,9 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   test "only the registered parts are in the menu; an unknown section opens the first", ctx do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
-    assert has_element?(view, "[data-testid=settings-menu-connections][aria-selected=true]")
-    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "5")
-    assert has_element?(view, "[data-testid=settings-connections]")
-    refute has_element?(view, "[data-testid=settings-menu] [data-testid*=models]")
+    assert has_element?(view, "[data-testid=settings-menu-models][aria-selected=true]")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "12")
+    assert has_element?(view, "[data-testid=settings-models]")
 
     Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())
     view = open(ctx.site_conn, @path <> "?section=test_extension.notes")
@@ -171,7 +170,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.conn, @limits)
 
       refute has_element?(view, "[data-testid=settings-switch]")
-      assert render(view) =~ "Pick a site in the top bar to switch its Automation off."
+      assert render(view) =~ "Pick a site to set its own and to switch its Automation off."
       assert has_element?(view, "[data-testid=settings-limits-every-site]")
       assert has_element?(view, "[data-testid=settings-site-picker] [role=combobox]")
     end
@@ -240,10 +239,14 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       limits_form(view) |> render_change(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
       assert has_element?(view, "[data-testid=settings-limits-dirty]")
 
-      html =
-        limits_form(view) |> render_submit(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
+      limits_form(view) |> render_submit(%{"form" => %{"limits" => %{"loop_items" => "0"}}})
 
-      assert html =~ "Items in one loop: Between 1 and"
+      assert has_element?(
+               view,
+               "[data-testid=settings-limit-loop_items] [role=alert]",
+               "Between 1 and"
+             )
+
       assert Defaults.get(ctx.site.id).groups.max_items == 1000
     end
 
