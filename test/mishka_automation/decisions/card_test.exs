@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     %{runner: runner}
   end
 
-  defp card!(ctx, steps, paths, limits \\ %{}) do
+  defp card!(ctx, steps, paths, limits \\ %{}, input \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Cards"},
       "triggers" => [%{"type" => "manual"}],
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
       %{project_id: ctx.project.id, draft: draft}
       |> published_workflow!(opts(ctx, ctx.admin))
 
-    run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.runner))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx, ctx.runner))
     drain()
 
     MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
@@ -120,6 +120,48 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.decision["why"] =~ "level"
     assert wait.decision["step_number"] == 2
     assert wait.remind_at
+  end
+
+  test "a run's input card gives the card its words, its look, its evidence and its risk", ctx do
+    card = %{
+      "title" => "Approve the post \"Hello\"",
+      "subject" => "Hello",
+      "body" => "A short post.",
+      "chips" => ["4 min read"],
+      "look" => %{"label" => "Read the draft", "title" => "Draft: Hello", "text" => "Hi."},
+      "proof" => [%{"text" => "Links resolve", "value" => "passed", "tone" => "ok"}],
+      "risk" => "It will be public on the blog.",
+      "unknown" => "dropped"
+    }
+
+    wait = card!(ctx, [ask("ask")], [], %{}, %{"card" => card})
+
+    assert wait.title == "Approve the post \"Hello\""
+    assert wait.decision["subject"] == "Hello"
+    assert wait.decision["body"] == "A short post."
+    assert wait.decision["chips"] == ["4 min read"]
+    assert wait.decision["look"]["title"] == "Draft: Hello"
+    assert [%{"text" => "Links resolve", "tone" => "ok"}] = wait.decision["proof"]
+
+    assert MishkaAutomationWeb.Decisions.Parts.risk(wait.decision) ==
+             "It will be public on the blog."
+
+    refute Map.has_key?(wait.decision, "unknown")
+  end
+
+  test "a condition noted as a risky, public or outside action classes the card as one", ctx do
+    noted = fn note -> Map.put(check("then"), "note", note) end
+    after_ask = [%{"from" => "ask", "to" => "then", "on" => "approved"}]
+
+    risky = card!(ctx, [ask("ask"), noted.("a risky action")], after_ask)
+    public = card!(ctx, [ask("ask"), noted.("a public change")], after_ask)
+    outside = card!(ctx, [ask("ask"), noted.("an outside action")], after_ask)
+    plain = card!(ctx, [ask("ask"), check("then")], after_ask)
+
+    assert {risky.card_class, hd(risky.decision["next"])["effect"]} == {"risk", "risky"}
+    assert {public.card_class, hd(public.decision["next"])["effect"]} == {"pub", "public"}
+    assert {outside.card_class, hd(outside.decision["next"])["effect"]} == {"out", "outside"}
+    assert plain.decision["next"] |> hd() |> Map.get("effect") == "own"
   end
 
   test "a card ends after the site's hours unless the workflow or the step says", ctx do

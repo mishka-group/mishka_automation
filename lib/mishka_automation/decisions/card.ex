@@ -11,8 +11,10 @@ defmodule MishkaAutomation.Decisions.Card do
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
       prompt;
-    * `next`: what happens after an approval, each step with the word of its effect, up to the
-      next step that asks a person;
+    * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
+      `tone` (`ok`, `warn` or `bad`);
+    * `next`: what happens after an approval, each step (its `id` and name) with the word of its
+      effect, up to the next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
@@ -20,6 +22,12 @@ defmodule MishkaAutomation.Decisions.Card do
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from.
+
+  Until AI steps exist no step type says the title, subject, body, chips, look or evidence of a
+  card, so they are read once, here, from the run's input under `"card"` (`from_input/1`), the
+  sample runs carrying them (`MishkaAutomation.Dev.SampleWorkflows`); a step type's own words win.
+  The steps after a card that stand in for a kind of step Automation has no type of yet (a
+  condition with a note) take their effect from their note (`stand_in/2`).
 
   The columns the deck filters, sorts and counts on (`card_class`, `title`, `asked`, …) are the
   wait's own (`MishkaAutomation.Resources.Fragments.WaitCard`).
@@ -58,10 +66,17 @@ defmodule MishkaAutomation.Decisions.Card do
     end
 
     sub_field :next, list(struct()), structs: true do
+      field :id, String.t(), derives: "validate(optional=[string, max_len=40])"
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
 
       field :effect, String.t(),
         derives: "validate(enum=String[public::outside::own::change::risky])"
+    end
+
+    sub_field :proof, list(struct()), structs: true do
+      field :text, String.t(), enforce: true, derives: "validate(string, max_len=120)"
+      field :value, String.t(), derives: "validate(optional=[string, max_len=80])"
+      field :tone, String.t(), derives: "validate(enum=String[ok::warn::bad])"
     end
 
     sub_field :back_to, list(struct()), structs: true do
@@ -70,6 +85,7 @@ defmodule MishkaAutomation.Decisions.Card do
     end
 
     field :why, String.t(), derives: "validate(optional=[string, max_len=500])"
+    field :risk, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=500])"
     field :card_class, String.t(), derives: "validate(optional=[string, max_len=80])"
     field :step_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :step_number, integer(), derives: "validate(optional=[integer])"
@@ -92,19 +108,30 @@ defmodule MishkaAutomation.Decisions.Card do
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     class = class_of(step, after_steps, given["card_class"])
 
+    input = from_input(run)
+
     card =
       definition
       |> read(step, step_id, after_steps, run)
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(class, run.level_at_start || 2))
+      |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
-      |> Map.merge(%{"card_class" => class, "title" => title(given, step)})
+      |> Map.merge(%{"card_class" => class, "title" => title(given, input, step)})
 
     case builder(card) do
       {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built), class}
       {:error, errors} -> {:error, errors}
     end
   end
+
+  @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
+
+  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
+  defp from_input(%{input: %{"card" => %{} = card}}),
+    do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+  defp from_input(_run), do: %{}
 
   defp class_of(step, after_steps, named) do
     facts = %{
@@ -135,22 +162,36 @@ defmodule MishkaAutomation.Decisions.Card do
     }
   end
 
-  defp title(%{"title" => title}, _step) when is_binary(title) and title != "", do: title
-  defp title(_given, %{name: name}) when is_binary(name), do: name
+  defp title(%{"title" => title}, _input, _step) when is_binary(title) and title != "", do: title
+  defp title(_given, %{"title" => title}, _step) when is_binary(title) and title != "", do: title
+  defp title(_given, _input, %{name: name}) when is_binary(name), do: name
 
-  defp title(%{"prompt" => prompt}, _step) when is_binary(prompt),
+  defp title(%{"prompt" => prompt}, _input, _step) when is_binary(prompt),
     do: String.slice(prompt, 0, 160)
 
-  defp title(_given, _step), do: gettext("A decision")
+  defp title(_given, _input, _step), do: gettext("A decision")
 
   defp info(nil), do: nil
 
-  defp info(%{type: type}) do
+  defp info(%{type: type} = step) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> module.info()
+      {:ok, module} -> stand_in(step, module.info())
       :error -> nil
     end
   end
+
+  @stand_ins %{
+    "a public change" => %{publishes: true, effect: :undoable},
+    "a risky action" => %{effect: :permanent},
+    "an outside action" => %{effect: :outside},
+    "a change" => %{effect: :undoable}
+  }
+
+  # TODO: drop the stand-in effects once tool and publish step types exist that say their effect, and re-seed the samples with them
+  defp stand_in(%{type: "condition", note: note}, info) when is_map_key(@stand_ins, note),
+    do: Map.merge(info, Map.fetch!(@stand_ins, note))
+
+  defp stand_in(_step, info), do: info
 
   # The steps after `step_id`, in the order a run reaches them, up to the next one that asks a
   # person (not included), each with its type's info.
@@ -186,7 +227,8 @@ defmodule MishkaAutomation.Decisions.Card do
     walk(edges, by_id, queue ++ kept, seen, found)
   end
 
-  defp next_item({step, type}), do: %{"text" => step.name, "effect" => effect_word(type)}
+  defp next_item({step, type}),
+    do: %{"id" => step.id, "text" => step.name, "effect" => effect_word(type)}
 
   defp effect_word(%{publishes: true}), do: "public"
   defp effect_word(%{effect: :permanent}), do: "risky"
