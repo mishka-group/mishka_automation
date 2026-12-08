@@ -51,8 +51,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Control.{Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
+  alias MishkaAutomationWeb.Control.{Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage

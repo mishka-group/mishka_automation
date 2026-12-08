@@ -166,7 +166,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp step_note(%{state: :skipped}, _last), do: gettext("skipped")
   defp step_note(_step, _last), do: gettext("not reached")
 
-  defp try_rows(_step, tries, _finish, _span) when length(tries) < 2, do: []
+  defp try_rows(_step, [], _finish, _span), do: []
+  defp try_rows(_step, [_one], _finish, _span), do: []
 
   defp try_rows(_step, tries, finish, span) do
     for attempt <- tries do

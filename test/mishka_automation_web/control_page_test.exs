@@ -21,8 +21,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
-  alias MishkaAutomationWeb.Control.{Page, Trace}
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
+  alias MishkaAutomationWeb.Control.{Page, Trace}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
 
   @path "/admin/dashboard/automation/control"

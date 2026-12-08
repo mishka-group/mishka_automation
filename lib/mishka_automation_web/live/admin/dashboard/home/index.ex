@@ -48,8 +48,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   use MishkaCmsCore.ExtensionLiveView
 
-  alias MishkaAutomation.Topics
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
