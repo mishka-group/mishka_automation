@@ -315,6 +315,29 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     Enum.map(seqs, &Map.fetch!(sites, &1))
   end
 
+  @tag :capture_log
+  test "the log says its times in the site's time zone, and names it once", ctx do
+    {:ok, _values} =
+      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+        "timezone" => "Asia/Kolkata"
+      })
+
+    ran!(ctx, workflow!(ctx, "Restock shelves"))
+    line = hd(events(ctx))
+    local = Trace.clock(line.at, "Asia/Kolkata")
+    refute local == Calendar.strftime(line.at, "%H:%M:%S")
+
+    view = open(ctx.admin, @path <> "?level=debug")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=control-line][data-seq="#{line.seq}"]),
+             local
+           )
+
+    assert has_element?(view, "[data-testid=control-log-zone]", "Times in Asia/Kolkata")
+  end
+
   test "a run's lines slide into the log live, and its counts follow", ctx do
     workflow = workflow!(ctx, "Restock shelves")
     view = open(ctx.admin, @path <> "?level=debug")

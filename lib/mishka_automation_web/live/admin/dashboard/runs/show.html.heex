@@ -164,8 +164,9 @@
           <Panel.panel :let={lines} async={@journal} key={:journal} rows={4}>
             <Parts.journal
               lines={lines}
+              zone={@zone}
               moving={@run.state in [:queued, :running]}
-              copy={LivePage.copy(Parts.journal_text(lines))}
+              copy={LivePage.copy(Parts.journal_text(lines, @zone))}
             />
           </Panel.panel>
         </div>

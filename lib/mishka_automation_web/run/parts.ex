@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
     * `steps_table/1`, "What each step did", one line per attempt;
     * `facts/1` and `journal/1`, the right column.
 
-  Every word goes through gettext; every control has a `data-testid`.
+  Every word goes through gettext; every control has a `data-testid`. Times are said in the run's
+  site's time zone (`MishkaAutomation.Run.List.zone/1`), as the Control room says them.
   """
 
   use Phoenix.Component
@@ -23,6 +24,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Run.Page
   alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.Stepper
@@ -439,8 +441,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp time_chip(%{step_run: step_run}), do: Page.took(step_run) || gettext("not started")
 
   @doc """
-  The Log tab: the step's lines, oldest first, as they arrive (`record.log`, a stream); a step
-  that works shows its spinner row; a step not reached says so.
+  The Log tab: the step's lines, oldest first, as they arrive (`record.log`, a stream), each at
+  its time in `record.zone`; a step that works shows its spinner row; a step not reached says so.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
@@ -469,7 +471,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           data-testid="run-log-line"
         >
           <span class={["text-[11px] text-[#9a978e]", Components.mono_font()]}>
-            {Calendar.strftime(line.at, "%H:%M:%S")}
+            {Trace.clock(line.at, @record.zone)}
           </span>
           <span class={["mt-1.5 size-2 flex-none rounded-full", dot(line.kind)]} />
           <span class={["min-w-0 flex-1 font-medium", line_fg(line.kind, "text-[#17161a]")]}>
@@ -952,10 +954,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   @doc """
-  The journal (#57, section 5): a dark box with the run's last lines, each with its time, coloured
-  by its kind, a caret while the run moves, and Copy.
+  The journal (#57, section 5): a dark box with the run's last lines, each with its time in
+  `zone` (named once in its head), coloured by its kind, a caret while the run moves, and Copy.
   """
   attr(:lines, :list, required: true)
+  attr(:zone, :string, required: true)
   attr(:moving, :boolean, default: false)
   attr(:copy, :any, required: true, doc: "the JS of the Copy button")
 
@@ -970,6 +973,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <h2 class={["m-0 flex-1 text-[14px] font-semibold", Components.space_font()]}>
           {gettext("Journal")}
         </h2>
+        <span class="text-[11px] font-medium text-[#a9a6c9]" data-testid="run-journal-zone">
+          {gettext("Times in %{zone}", zone: @zone)}
+        </span>
         <button
           type="button"
           phx-click={@copy}
@@ -982,7 +988,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <p :if={@lines == []} class="m-0 text-[12px] text-[#a9a6c9]">{gettext("Nothing yet.")}</p>
       <ol class={["m-0 flex list-none flex-col gap-1.5 p-0 text-[11.5px]", Components.mono_font()]}>
         <li :for={line <- @lines} class="mk-in leading-[1.5]" data-testid="run-journal-line">
-          <span class="text-[#7d7a95]">{Calendar.strftime(line.at, "%H:%M:%S")}</span>
+          <span class="text-[#7d7a95]">{Trace.clock(line.at, @zone)}</span>
           <span class={journal_tone(line.kind)}>{line.message}</span>
         </li>
       </ol>
@@ -1002,8 +1008,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp journal_tone("step_waiting"), do: "text-[#7d7a95]"
   defp journal_tone(_kind), do: "text-[#e9e7f5]"
 
-  @doc "The journal's lines as plain text, for Copy."
-  @spec journal_text([map()]) :: String.t()
-  def journal_text(lines),
-    do: Enum.map_join(lines, "\n", &"#{Calendar.strftime(&1.at, "%H:%M:%S")} #{&1.message}")
+  @doc "The journal's lines as plain text, for Copy, each at its time in `zone`."
+  @spec journal_text([map()], String.t()) :: String.t()
+  def journal_text(lines, zone),
+    do: Enum.map_join(lines, "\n", &"#{Trace.clock(&1.at, zone)} #{&1.message}")
 end

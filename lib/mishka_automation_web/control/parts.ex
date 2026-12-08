@@ -1358,13 +1358,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(_system), do: "cog"
 
   @doc """
-  The log's foot: how many lines it shows of how many, "Show 40 more" while more wait, and the
-  button that reads an older window (`older`, its words, nil at the longest).
+  The log's foot: how many lines it shows of how many, the time zone its times are in, "Show 40
+  more" while more wait, and the button that reads an older window (`older`, its words, nil at the
+  longest).
   """
   attr(:shown, :integer, required: true)
   attr(:matched, :integer, required: true)
   attr(:total, :any, required: true)
   attr(:window, :string, required: true)
+  attr(:zone, :string, required: true)
   attr(:more?, :boolean, default: false)
   attr(:older, :string, default: nil)
   attr(:page, :integer, required: true)
@@ -1384,6 +1386,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             total: @total
           )}
         </span>
+        <span data-testid="control-log-zone">· {gettext("Times in %{zone}", zone: @zone)}</span>
         <Components.action_button
           :if={@more?}
           phx-click="more"

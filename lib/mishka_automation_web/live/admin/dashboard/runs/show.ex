@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics}
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
@@ -131,6 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> assign(
       page_title: gettext("Run %{number}", number: Words.number(run)),
       run: run,
+      zone: RunList.zone(run.site_id),
       context: context,
       lane: lane,
       step: step,
@@ -665,6 +667,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       run: assigns.run,
       step: assigns.step,
       log: assigns.streams.log,
+      zone: assigns.zone,
       all: assigns.all,
       definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
       config_note:

@@ -133,6 +133,7 @@ SPDX-License-Identifier: Apache-2.0
       matched={matched(@log.counts, @args)}
       total={OverviewParts.number(@log.counts.total)}
       window={window_words(@filters.window)}
+      zone={@zone}
       more?={@log.more?}
       older={older_words(@filters.window)}
       page={Page.page_size()}
