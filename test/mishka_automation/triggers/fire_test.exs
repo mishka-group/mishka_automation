@@ -197,6 +197,14 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
     defp states(ctx), do: ctx |> runs() |> Enum.map(& &1.state) |> Enum.frequencies()
 
+    # The engine has taken the run's job and runs its first step.
+    defp running(run) do
+      run
+      |> Ash.Changeset.for_update(:progress, %{}, context: @engine)
+      |> Ash.Changeset.force_change_attribute(:state, :running)
+      |> Ash.update!()
+    end
+
     test "each is its own run, up to the workflow's parallel runs", ctx do
       fired = at_once(ctx.row, ~w(x y z))
 
@@ -327,6 +335,61 @@ defmodule MishkaAutomation.Triggers.FireTest do
       released = MishkaAutomation.get_run!(second.id, opts(ctx))
       assert released.held_for == nil
       assert Enum.find(runs(ctx), &(&1.id == fired.run_id)).state == :waiting
+    end
+
+    test "a run started while another runs is held for the site at once, and starts when that one ends",
+         ctx do
+      Settings.put(Defaults.setting_keys().at_once, 1, site_id: ctx.site.id)
+      ref = watch_telemetry([Fire.held_event(), ReleaseHeld.released_event()])
+
+      other =
+        live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin).workflow
+
+      first =
+        %{workflow_id: ctx.workflow.id}
+        |> MishkaAutomation.start_run!(opts(ctx))
+        |> running()
+
+      second = MishkaAutomation.start_run!(%{workflow_id: other.id}, opts(ctx))
+
+      assert first.state == :running
+      assert {second.state, second.held_for} == {:held, :site}
+      assert Fire.held_note(second) =~ "at most 1 at once"
+      second_id = second.id
+      assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{run_id: ^second_id}}
+
+      MishkaAutomation.cancel_run!(first, opts(ctx))
+      Engine.drain()
+
+      assert_received {[:mishka_cms, :automation_run, :released], ^ref, _,
+                       %{run_id: ^second_id, held_for: :site}}
+
+      refute MishkaAutomation.get_run!(second.id, opts(ctx)).state == :held
+    end
+
+    test "two runs started together beside a running one count it: one starts, one is held",
+         ctx do
+      Settings.put(Defaults.setting_keys().at_once, 2, site_id: ctx.site.id)
+
+      others =
+        for _two <- 1..2,
+            do: live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin).workflow
+
+      %{workflow_id: ctx.workflow.id}
+      |> MishkaAutomation.start_run!(opts(ctx))
+      |> running()
+
+      started =
+        others
+        |> Enum.map(fn workflow ->
+          Task.async(fn ->
+            MishkaAutomation.start_run!(%{workflow_id: workflow.id}, opts(ctx))
+          end)
+        end)
+        |> Task.await_many()
+
+      assert started |> Enum.map(&{&1.state, &1.held_for}) |> Enum.sort() ==
+               [{:held, :site}, {:queued, nil}]
     end
 
     test "a run that starts to wait frees its place on the site, not in its workflow", ctx do

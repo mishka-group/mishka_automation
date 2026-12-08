@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   The toast after a run of `name` started, with the way to follow it; a run over the workflow's
-  parallel runs says it waits its turn.
+  parallel runs, or over the site's runs at once, says it waits its turn and for which.
   """
   @spec started(Phoenix.LiveView.Socket.t(), map(), String.t()) :: Phoenix.LiveView.Socket.t()
   def started(socket, run, name) do
@@ -237,6 +237,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       cond do
         run.sandbox ->
           gettext("A sandbox run of \"%{name}\" started.", name: name)
+
+        run.state == :held and run.held_for == :site ->
+          gettext(
+            "A run of \"%{name}\" waits its turn: the site runs at most %{count} at once (Settings, Limits). It starts by itself.",
+            name: name,
+            count: MishkaAutomation.Settings.Defaults.at_once(run.site_id)
+          )
 
         run.state == :held ->
           gettext(
