@@ -300,7 +300,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  "tool_share",
                  "Send the link to the Telegram channel",
                  "input.url",
-                 "a public change"
+                 "an outside action"
                ),
                has("auto_learn", "Save what was learned", "input.url")
              ])
