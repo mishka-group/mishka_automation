@@ -66,7 +66,7 @@ grep -rn "# TODO" lib
 - [ ] **Card words** (title, subject, body, chips, "Look at it" text or code, proof): the sample runs carry them in their input under `"card"`. Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
 - [ ] **Card kind** (Outside action, Public change, Risky action): read from a stand-in effect on the samples' condition steps, or named by the sample run's input card (`"card_class"`, the post's Public change). Real once tool and publish step types say their own effect; then re-seed. `decisions/card.ex` `stand_in/2`, `from_input/1`
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
-- [ ] **Who answers what:** opens the Projects page, whose members and roles say who answers. Real once a People page exists. `routes.ex` `people_path/0`
+- [x] **Who answers what:** opens People, where each person's roles and "May answer decision cards of this project" say who gets which card. `routes.ex` `people_path/1`
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
 - [x] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
@@ -124,7 +124,18 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
 - [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`
 
+## People
+
+The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their level changes and versions, what they may do, Give access, a role's Edit, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
+
+- [ ] **Spend and budgets** (the Spend column, the person's Spend tile and Usage this month with its days, the steps on their own agent): sample numbers made from the person's id and their real runs. Real once the AI steps plugin keeps usage rows and budgets are stored per person. `people/sample.ex` `spend/1`, `usage/1`
+- [ ] **Change the budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/people/show.ex` `handle_event("budget", ...)`
+- [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
+- [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
+- [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
+- [ ] **May raise a workflow up to** (the design's role window): not offered. Raising a level stays the right of the owner of the site and the masters (`workflow/trust.ex` `raiser?/1`); a per-person ceiling comes when Trust keeps one. `people/access_form.ex`
+
 ## Everywhere
 
 - [ ] **Person names** are read from the email address. Real once core's accounts carry a name. `people.ex` `display`
-- [ ] **A person's page:** a name links to the People list until Automation has a page for one person. `routes.ex` `person_path`
+- [x] **A person's page:** a name opens the person's page on People. `routes.ex` `person_path/2`
