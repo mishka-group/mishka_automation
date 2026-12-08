@@ -440,7 +440,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   defp step(_run), do: gettext("its first step")
 
   defp since(%{inserted_at: %DateTime{} = at}, now, zone),
-    do: Words.clock(local(at, zone), local(now, zone))
+    do: Words.clock(at, now, zone)
 
   defp since(_run, _now, _zone), do: ""
 
