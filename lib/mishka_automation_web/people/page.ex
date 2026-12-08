@@ -564,8 +564,10 @@ defmodule MishkaAutomationWeb.People.Page do
   def kinds, do: @kinds
 
   @doc """
-  What `person` did in Automation on `site_id`, the newest first, kept by `kind` (`"all"`,
-  `"card"`, `"change"`, `"run"`): `limit` entries from `offset`, `%{entries: [...], more?:}`. Each
+  What `person` did in Automation on `site_id` in the last 30 days (the window
+  `activity_counts/3` counts), the newest first, kept by `kind` (`"all"`, `"card"`, `"change"`,
+  `"run"`): `limit` entries from `offset`, `%{entries: [...], more?:}`, each with a readable
+  reference to its record (`ref`: "Run #1417", "Version 3", "Card: …"). Each
   source is read for its newest `offset + limit + 1` entries and they are merged, so a page costs
   one read of each source the kind takes: cards answered (`card`), levels changed and versions
   published (`change`), runs started (`run`).
@@ -574,11 +576,12 @@ defmodule MishkaAutomationWeb.People.Page do
           %{entries: [map()], more?: boolean()}
   def activity(person, site_id, kind, offset, now \\ DateTime.utc_now()) do
     take = offset + @per + 1
+    since = since(now)
 
     entries =
       kind
       |> sources()
-      |> Enum.flat_map(&source(&1, person.id, site_id, take, now))
+      |> Enum.flat_map(&source(&1, person.id, site_id, take, {since, now}))
       |> Enum.sort_by(& &1.at, {:desc, DateTime})
 
     %{
@@ -592,9 +595,13 @@ defmodule MishkaAutomationWeb.People.Page do
   defp sources("run"), do: [:run]
   defp sources(_all), do: [:card, :level, :version, :run]
 
-  defp source(:card, id, site_id, take, now) do
+  # The window of the Activity tab: its entries and its counts (`activity_counts/3`) both read
+  # the last 30 days.
+  defp since(now), do: DateTime.add(now, -30, :day)
+
+  defp source(:card, id, site_id, take, {since, now}) do
     Wait
-    |> Ash.Query.filter(answered_by_id == ^id and not is_nil(answered_at))
+    |> Ash.Query.filter(answered_by_id == ^id and answered_at >= ^since)
     |> Ash.Query.select([:id, :title, :answer_kind, :answered_at, :waited_seconds, :purpose])
     |> Ash.Query.sort(answered_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
@@ -605,6 +612,7 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "card",
         tone: answer_tone(card.answer_kind),
         text: gettext(~s(Answered "%{title}"), title: card.title || gettext("a decision")),
+        ref: gettext("Card: %{title}", title: card.title || gettext("a decision")),
         note: answer_note(card),
         at: card.answered_at,
         when: when_text(card.answered_at, now),
@@ -613,9 +621,9 @@ defmodule MishkaAutomationWeb.People.Page do
     end)
   end
 
-  defp source(:level, id, site_id, take, now) do
+  defp source(:level, id, site_id, take, {since, now}) do
     LevelChange
-    |> Ash.Query.filter(by_id == ^id and kind != :created)
+    |> Ash.Query.filter(by_id == ^id and kind != :created and inserted_at >= ^since)
     |> Ash.Query.load(workflow: [:name])
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
@@ -628,6 +636,7 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "change",
         tone: level_tone(entry.kind),
         text: level_text(entry, name),
+        ref: gettext(~s(Level of "%{name}"), name: name),
         note: entry.reason,
         at: entry.inserted_at,
         when: when_text(entry.inserted_at, now),
@@ -636,9 +645,9 @@ defmodule MishkaAutomationWeb.People.Page do
     end)
   end
 
-  defp source(:version, id, site_id, take, now) do
+  defp source(:version, id, site_id, take, {since, now}) do
     Version
-    |> Ash.Query.filter(published_by_id == ^id)
+    |> Ash.Query.filter(published_by_id == ^id and published_at >= ^since)
     |> Ash.Query.select([:id, :number, :workflow_id, :published_at, :note])
     |> Ash.Query.load(workflow: [:name])
     |> Ash.Query.sort(published_at: :desc, id: :desc)
@@ -654,6 +663,7 @@ defmodule MishkaAutomationWeb.People.Page do
             n: version.number,
             name: (version.workflow && version.workflow.name) || gettext("a workflow")
           ),
+        ref: gettext("Version %{n}", n: version.number),
         note: version.note,
         at: version.published_at,
         when: when_text(version.published_at, now),
@@ -662,9 +672,9 @@ defmodule MishkaAutomationWeb.People.Page do
     end)
   end
 
-  defp source(:run, id, site_id, take, now) do
+  defp source(:run, id, site_id, take, {since, now}) do
     Run
-    |> Ash.Query.filter(started_by_id == ^id)
+    |> Ash.Query.filter(started_by_id == ^id and inserted_at >= ^since)
     |> Ash.Query.select([:id, :number, :workflow_id, :inserted_at, :state, :sandbox])
     |> Ash.Query.load(workflow: [:name])
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
@@ -680,6 +690,7 @@ defmodule MishkaAutomationWeb.People.Page do
             n: run.number,
             name: (run.workflow && run.workflow.name) || gettext("a workflow")
           ),
+        ref: gettext("Run #%{n}", n: run.number),
         note: run.sandbox && gettext("In the sandbox"),
         at: run.inserted_at,
         when: when_text(run.inserted_at, now),
@@ -744,7 +755,7 @@ defmodule MishkaAutomationWeb.People.Page do
           String.t() => non_neg_integer()
         }
   def activity_counts(person, site_id, now \\ DateTime.utc_now()) do
-    since = DateTime.add(now, -30, :day)
+    since = since(now)
     id = person.id
 
     card =

@@ -886,7 +886,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       {gettext("Who"), (person.me? && gettext("You")) || person.name},
       {gettext("When"), Calendar.strftime(entry.at, "%d %b %Y, %H:%M")},
       {gettext("Kind"), Parts.kind_word(entry.kind)},
-      {gettext("Entry"), entry.id}
+      {gettext("Entry"), entry.ref}
     ]
   end
 

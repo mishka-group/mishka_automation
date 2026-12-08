@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.AdminSite
 
   @path "/admin/dashboard/automation/people"
@@ -320,6 +321,22 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view = open(as(ctx.admin), @path <> "/" <> owner.id)
       view |> element("[data-testid=person-remove]") |> render_click()
       assert render(view) =~ Removal.owner_text()
+    end
+
+    test "Activity reads the same 30 days its counts do, each entry with a readable reference",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      run = start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+      person = %{id: runner.id}
+      now = DateTime.utc_now()
+      later = DateTime.add(now, 31, :day)
+
+      assert %{entries: [entry]} = Page.activity(person, ctx.site.id, "all", 0, now)
+      assert entry.ref == "Run ##{run.number}"
+      assert Page.activity_counts(person, ctx.site.id, now)["all"] == 1
+
+      assert %{entries: []} = Page.activity(person, ctx.site.id, "all", 0, later)
+      assert Page.activity_counts(person, ctx.site.id, later)["all"] == 0
     end
   end
 end
