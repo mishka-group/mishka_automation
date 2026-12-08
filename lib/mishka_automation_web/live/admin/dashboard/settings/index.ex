@@ -268,7 +268,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     assigns = assign(assigns, :section_id, @section_id)
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="automation-settings-page">
+    <div
+      class={["flex flex-col gap-4", Components.design_text()]}
+      data-testid="automation-settings-page"
+    >
       <Components.design_styles nonce={assigns[:csp_nonce]} />
 
       <Components.page_head

@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       <div class="overflow-x-auto">
         <div class="min-w-[760px]">
           <div
-            class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs leading-[normal] font-semibold text-[#5c5a54]"
+            class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]"
             style={"grid-template-columns: #{@grid}"}
           >
             <span>{gettext("Name")}</span>

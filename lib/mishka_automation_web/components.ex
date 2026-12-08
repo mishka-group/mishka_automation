@@ -35,6 +35,15 @@ defmodule MishkaAutomationWeb.Components do
   @doc false
   def mono_font, do: @mono
 
+  @doc """
+  The design's body text on a page's root: 13px, every line 1.45 times its size, also for the
+  Tailwind sizes (`text-xs` and up) that would set their own, and a button's line as the browser
+  draws it (`normal`), as the design's buttons and tabs are.
+  """
+  def design_text,
+    do:
+      "text-[13px] leading-[1.45] [--text-xs--line-height:1.45] [--text-sm--line-height:1.45] [--text-base--line-height:1.45] [--text-lg--line-height:1.45] [--text-xl--line-height:1.45] [--text-2xl--line-height:1.45] [&_button]:leading-[normal] [&_[role=tab]]:leading-[normal]"
+
   @doc "The design's serif, the font of a page's title."
   @spec serif_font() :: String.t()
   def serif_font, do: @serif

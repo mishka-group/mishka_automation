@@ -317,7 +317,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @impl true
   def render(%{connection: nil} = assigns) do
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="connection-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="connection-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
       <RecordPage.not_here
         title={gettext("This connection is not here")}
@@ -351,7 +351,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       )
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="connection-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="connection-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
 
       <RecordPage.head
@@ -848,6 +848,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     ~H"""
     <Frame.part
       flush
+      flush_top={16}
       title={gettext("Used by")}
       sub={
         gettext(

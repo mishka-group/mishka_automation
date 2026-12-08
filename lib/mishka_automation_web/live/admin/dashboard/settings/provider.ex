@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   @impl true
   def render(%{provider: nil} = assigns) do
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="provider-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="provider-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
       <RecordPage.not_here
         title={gettext("This provider is not here")}
@@ -294,7 +294,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       )
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="provider-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="provider-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
 
       <RecordPage.head
@@ -432,6 +432,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
         <Frame.part
           flush
+          flush_top={16}
           title={gettext("Jobs that use it")}
           sub={gettext("A step names a job. The job names a model. Change it in Settings.")}
         >
@@ -479,6 +480,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <Frame.part
         :if={@tab == "models"}
         flush
+        flush_top={16}
         title={gettext("Its models")}
         sub={gettext("Switch one off and no step can pick it. Press a row to see what it can do.")}
         testid="provider-models"
@@ -564,6 +566,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <Frame.part
         :if={@tab == "keys"}
         flush
+        flush_top={16}
         title={gettext("Keys")}
         sub={
           gettext(

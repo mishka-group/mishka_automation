@@ -242,7 +242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @impl true
   def render(%{plugin: nil} = assigns) do
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="plugin-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
       <RecordPage.not_here
         title={gettext("This plugin is not here")}
@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="plugin-page">
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">
       <Components.design_styles nonce={assigns[:csp_nonce]} />
 
       <RecordPage.head
@@ -286,9 +286,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             testid="plugin-state"
           />
           <Components.chip><span class={Components.mono_font()}>{@plugin.id}</span></Components.chip>
-          <Components.chip>{Plugins.version(@plugin)}</Components.chip>
+          <Components.chip>
+            {gettext("version %{version}", version: Plugins.version(@plugin))}
+          </Components.chip>
         </:pill>
-        <:sub>{@plugin.adds}</:sub>
+        <:sub>{head_sub(@plugin)}</:sub>
         <:actions>
           <Components.action_button
             icon="back"
@@ -522,6 +524,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         </Frame.part>
         <Frame.part
           flush
+          flush_top={16}
           title={gettext("Its hooks in the step pipeline")}
           sub={gettext("A lower number runs first. The order is set in Settings.")}
         >
@@ -562,6 +565,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       <Frame.part
         :if={@tab == "used"}
         flush
+        flush_top={16}
         title={gettext("Used by")}
         sub={
           (@on? && gettext("Workflows that use what it adds. Press one to open it.")) ||
@@ -706,6 +710,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp used_note(%{used: :all}), do: gettext("workflows, all of them")
   defp used_note(%{used: 0}), do: gettext("no workflow yet")
   defp used_note(_plugin), do: gettext("workflows")
+
+  defp head_sub(%{core?: true, adds: adds}),
+    do: adds <> ". " <> gettext("The engine of Automation: it is always on.")
+
+  defp head_sub(%{adds: adds}),
+    do: adds <> ". " <> gettext("A plugin of Automation: it can be switched off for this site.")
 
   defp settings_sub(%{settings: []}), do: gettext("This plugin has nothing to set here.")
 

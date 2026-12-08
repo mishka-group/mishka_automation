@@ -18,11 +18,16 @@ defmodule MishkaAutomationWeb.Settings.Frame do
 
   @doc """
   A part's card: the title (Space Grotesk, 16px), the line under it and the `tools` on the right,
-  then the body. `flush` draws the head padded and the body edge to edge, for a table.
+  then the body. `flush` draws the head padded and the body edge to edge, for a table, its head
+  18px from the top (`flush_top` 16 on a record page's cards). The title
+  takes the width its words need and the tools move under it when they do not fit; `wide` gives
+  the title at least 380px and keeps the tools at the top beside it.
   """
   attr(:title, :string, required: true)
   attr(:sub, :string, default: nil)
   attr(:flush, :boolean, default: false)
+  attr(:flush_top, :integer, default: 18, values: [16, 18])
+  attr(:wide, :boolean, default: false)
   attr(:class, :any, default: nil)
   attr(:testid, :string, default: nil)
   slot(:tools)
@@ -39,10 +44,11 @@ defmodule MishkaAutomationWeb.Settings.Frame do
       data-testid={@testid}
     >
       <div class={[
-        "flex flex-wrap items-center justify-between gap-2.5",
-        @flush && "px-5 pt-[18px] pb-3"
+        "flex flex-wrap justify-between gap-2.5",
+        (@wide && "items-start") || "items-center",
+        @flush && ["px-5 pb-3", (@flush_top == 16 && "pt-4") || "pt-[18px]"]
       ]}>
-        <div class="min-w-0 flex-[1_1_380px]">
+        <div class={["min-w-0", @wide && "flex-[1_1_380px]"]}>
           <h2 class={[
             "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]",
             Components.space_font()

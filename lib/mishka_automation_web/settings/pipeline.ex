@@ -211,6 +211,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
           )
         }
         testid="settings-pipeline"
+        wide
       >
         <:tools>
           <span
