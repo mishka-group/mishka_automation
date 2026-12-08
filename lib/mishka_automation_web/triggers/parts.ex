@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Triggers.Parts do
 
   def trigger_count(_record), do: 0
 
-  @doc "How many kinds of trigger are installed (chat only while it is on)."
+  @doc "How many kinds of trigger the Triggers part shows (`MishkaAutomationWeb.Triggers.Words.kinds/0`)."
   @spec kind_count(map()) :: non_neg_integer()
   def kind_count(_record), do: length(MishkaAutomationWeb.Triggers.Words.kinds())
 end

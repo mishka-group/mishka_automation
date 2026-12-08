@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   @moduledoc """
   The Triggers part of the Settings page (#31): what may start a run on the site.
 
-    * **Kinds**: a tile for each installed trigger type with how many workflows start that way
+    * **Kinds**: a tile for each installed trigger type ("A chat message" stands in until the
+      channels plugin adds it, `MishkaAutomationWeb.Triggers.Words.kinds/0`) with how many workflows start that way
       (their builder trigger, `from_draft`), counted per kind in one read
       (`kind_counts/2`); a tile opens a drawer with what it is, an
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
@@ -568,6 +569,15 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               {Words.settings_text(@kind)}
             </p>
           </Components.drawer_section>
+          <Components.drawer_note
+            :if={@kind[:stand_in?]}
+            tone={:info}
+            testid="settings-trigger-kind-stand-in"
+          >
+            {gettext(
+              "It comes with the channels plugin: once a chat platform is connected, a message to a team of bots can start a workflow. No workflow starts this way yet."
+            )}
+          </Components.drawer_note>
           <Components.drawer_section :if={@kind[:example]} title={gettext("An example")}>
             <Components.drawer_code
               id={"settings-trigger-kind-copy-#{@kind.key}"}

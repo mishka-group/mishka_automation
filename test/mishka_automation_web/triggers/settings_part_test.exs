@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(view, "[data-testid=settings-menu-triggers][aria-selected=true]")
     assert has_element?(view, "[data-testid=settings-trigger-kind-schedule]", "1")
     assert has_element?(view, "[data-testid=settings-trigger-kind-webhook]", "0")
-    refute has_element?(view, "[data-testid=settings-trigger-kind-chat]")
+    assert has_element?(view, "[data-testid=settings-trigger-kind-chat]", "0")
 
     view |> element("[data-testid=settings-trigger-kind-schedule]") |> render_click()
 
@@ -70,6 +70,24 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
 
     view |> element("[data-testid=settings-trigger-kind-defaults]") |> render_click()
     assert has_element?(view, "#trigger-defaults-1-form")
+  end
+
+  test "A chat message stands in before the signal until the channels plugin adds it", ctx do
+    view = open(ctx)
+
+    html = render(view)
+
+    places =
+      for key <- ~w(manual schedule webhook event chat signal) do
+        {place, _length} = :binary.match(html, ~s(data-testid="settings-trigger-kind-#{key}"))
+        place
+      end
+
+    assert places == Enum.sort(places)
+
+    view |> element("[data-testid=settings-trigger-kind-chat]") |> render_click()
+    assert has_element?(view, "[data-testid=settings-trigger-kind-stand-in]", "channels plugin")
+    assert has_element?(view, "[data-testid=settings-trigger-kind-drawer]", "team: Newsroom")
   end
 
   test "a signal arrives live; Hold keeps it back and Follow again shows it", ctx do
