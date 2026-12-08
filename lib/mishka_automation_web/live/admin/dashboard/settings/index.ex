@@ -345,12 +345,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </Components.action_button>
       </section>
 
-      <div class="grid items-start gap-4 md:grid-cols-[228px_minmax(0,1fr)]">
-        <div class="flex min-w-0 flex-col gap-3">
+      <div class="grid items-start gap-4 min-[981px]:grid-cols-[228px_minmax(0,1fr)] max-[980px]:block!">
+        <div class="flex min-w-0 flex-col gap-3 max-[980px]:contents">
           <nav
             role="tablist"
             aria-label={gettext("Sections of the settings")}
-            class="flex gap-1 overflow-x-auto rounded-2xl border border-[#ecebe6] bg-white p-2 shadow-[0_1px_2px_rgba(30,28,24,0.04)] md:flex-col md:gap-0"
+            class={[
+              "flex flex-col rounded-2xl border border-[#ecebe6] bg-white p-2 shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+              "max-[980px]:sticky max-[980px]:top-0 max-[980px]:z-30 max-[980px]:-mx-[15px] max-[980px]:-mt-2 max-[980px]:mb-4 max-[980px]:flex-row max-[980px]:gap-2 max-[980px]:overflow-x-auto max-[980px]:overflow-y-hidden max-[980px]:rounded-none max-[980px]:border-0 max-[980px]:border-b max-[980px]:border-[#e6e4de] max-[980px]:bg-[#f6f5f2] max-[980px]:px-[15px] max-[980px]:py-2.5 max-[980px]:shadow-none max-[980px]:[scrollbar-width:none] max-[980px]:[&::-webkit-scrollbar]:hidden"
+            ]}
             data-testid="settings-menu"
           >
             <button
@@ -361,13 +364,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
               phx-click="section"
               phx-value-section={part.key}
               class={[
-                "flex h-[38px] w-full flex-none cursor-pointer items-center gap-[9px] whitespace-nowrap rounded-[10px] border-0 px-2.5 text-left text-[12.5px] font-bold max-md:w-auto",
-                (@section && @section.key == part.key && "bg-[#f2f1fc] text-[#4f4bcc]") ||
-                  "bg-transparent text-[#3a382f] hover:bg-[#f6f5f1]"
+                "flex h-[38px] w-full flex-none cursor-pointer items-center gap-[9px] whitespace-nowrap rounded-[10px] border-0 px-2.5 text-left text-[12.5px] font-bold",
+                "max-[980px]:h-auto max-[980px]:w-auto max-[980px]:gap-[13px] max-[980px]:rounded-xl max-[980px]:border max-[980px]:border-solid max-[980px]:px-[14px] max-[980px]:py-2.5 max-[980px]:text-[13.5px]",
+                (@section && @section.key == part.key &&
+                   "bg-[#f2f1fc] text-[#4f4bcc] max-[980px]:border-[#dcdbf5] max-[980px]:shadow-[0_6px_18px_rgba(79,75,204,0.12)]") ||
+                  "bg-transparent text-[#3a382f] hover:bg-[#f6f5f1] max-[980px]:border-[#ecebe6] max-[980px]:bg-white max-[980px]:shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
               ]}
               data-testid={"settings-menu-" <> part.key}
             >
-              <Components.glyph :if={part.icon} name={part.icon} size={15} />
+              <span
+                :if={part.icon}
+                class={[
+                  "min-[981px]:contents max-[980px]:flex max-[980px]:size-10 max-[980px]:shrink-0 max-[980px]:items-center max-[980px]:justify-center max-[980px]:rounded-xl",
+                  (@section && @section.key == part.key && "max-[980px]:bg-[#e4e2f7]") ||
+                    "max-[980px]:bg-[#f5f4f0] max-[980px]:text-[#8a877f]"
+                ]}
+              >
+                <Components.glyph name={part.icon} size={15} />
+              </span>
               <span class="flex-auto">{SiteLimits.text(part.label)}</span>
               <span
                 :if={@counts[part.key] != nil}
@@ -384,7 +398,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </nav>
 
           <section
-            class="rounded-2xl border border-[#ecebe6] bg-white p-3.5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+            class="rounded-2xl border border-[#ecebe6] bg-white p-3.5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[980px]:mb-4"
             data-testid="settings-site"
           >
             <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Settings for")}</div>
