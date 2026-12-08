@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 >
   <Components.design_styles nonce={assigns[:csp_nonce]} />
 
-  <div class={phone_deck?(@tab) && "max-sm:hidden"}>
+  <div class={@card_id && "max-[900px]:hidden"}>
     <Components.page_head
       title={gettext("Decisions")}
       crumbs={[
@@ -45,7 +45,11 @@ SPDX-License-Identifier: Apache-2.0
   </div>
 
   <div class="grid grid-cols-[360px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
-    <Components.card body_class="p-3.5" testid="decisions-deck">
+    <Components.card
+      body_class="p-3.5"
+      class={@card_id && "max-[900px]:hidden"}
+      testid="decisions-deck"
+    >
       <div
         role="group"
         aria-label={gettext("Cards")}
@@ -82,12 +86,15 @@ SPDX-License-Identifier: Apache-2.0
       </div>
 
       <div
-        class={[
-          "mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto",
-          phone_deck?(@tab) && "max-sm:hidden"
-        ]}
+        class="mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto max-[900px]:max-h-none max-[900px]:overflow-visible"
         data-testid="deck-list"
       >
+        <span
+          :if={!@card_id && @from_card}
+          id={"back-from-" <> @from_card}
+          class="hidden"
+          phx-mounted={JS.focus(to: "#open-" <> @from_card)}
+        ></span>
         <%= if @tab && @tab.key not in Parts.own_tabs() do %>
           <PageParts.part
             part={@tab}
@@ -103,6 +110,8 @@ SPDX-License-Identifier: Apache-2.0
               chosen={deck.chosen && deck.chosen.id == card.id}
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}
+              patch={address(%{"tab" => @tab && @tab.key, "card" => card.id})}
+              open_id={"open-" <> card.id}
               now={@now}
               me={@current_user.id}
             />
@@ -142,14 +151,9 @@ SPDX-License-Identifier: Apache-2.0
       </div>
     </Components.card>
 
-    <div :if={phone_deck?(@tab)} class="hidden max-sm:block" data-testid="decisions-phone">
+    <div class={!@card_id && "max-[900px]:hidden"} data-testid="decisions-card">
       <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
-        <.phone_card cards={deck.cards} chosen={deck.chosen} now={@now} choice={@choice} />
-      </Panel.panel>
-    </div>
-
-    <div class={phone_deck?(@tab) && "max-sm:hidden"} data-testid="decisions-card">
-      <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
+        <.phone_back :if={@card_id} tab={@tab} card_id={@card_id} at={position(deck)} />
         <%= if deck.chosen && deck.chosen.state != :expired do %>
           <.chosen_card
             card={deck.chosen}
@@ -161,9 +165,19 @@ SPDX-License-Identifier: Apache-2.0
             card_actions={@card_actions}
             context={@context}
           />
+          <.phone_bar
+            :if={deck.chosen.state == :open}
+            card={deck.chosen}
+            choice={@choice}
+            card_actions={@card_actions}
+          />
         <% else %>
+          <.phone_expired :if={deck.chosen} card={deck.chosen} />
           <section
-            class="rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
+            class={[
+              "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]",
+              deck.chosen && "max-[900px]:hidden"
+            ]}
             data-testid="card-none"
           >
             <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
@@ -200,11 +214,12 @@ SPDX-License-Identifier: Apache-2.0
   <section
     class={[
       "overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
-      phone_deck?(@tab) && "max-sm:hidden"
+      Components.card_mode(:sheet),
+      @card_id && "max-[900px]:hidden"
     ]}
     data-testid="answered-lately"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3 max-[980px]:px-0">
       <div>
         <h2 class={[
           "m-0 text-[16px] font-semibold tracking-[-0.01em] text-[#17161a]",
@@ -228,7 +243,10 @@ SPDX-License-Identifier: Apache-2.0
     </div>
     <Panel.panel :let={deck} async={@deck} key={:deck} rows={3}>
       <div role="table">
-        <Components.list_head cols={lately_cols()} class="leading-[1.45]">
+        <Components.list_head
+          cols={lately_cols()}
+          class={["leading-[1.45]", Components.card_mode(:head)]}
+        >
           <span>{gettext("Card")}</span>
           <span>{gettext("Workflow")}</span>
           <span>{gettext("Answer")}</span>
@@ -240,46 +258,77 @@ SPDX-License-Identifier: Apache-2.0
           :for={card <- deck.lately}
           id={"lately-" <> card.id}
           cols={lately_cols()}
-          class="bg-white leading-[normal] text-[#1b1a18]"
+          class={["bg-white leading-[normal] text-[#1b1a18]", Components.card_mode(:row)]}
           phx-click="open_card"
           phx-value-id={card.id}
           data-testid="lately-row"
         >
-          <span class="min-w-0 text-[12.5px] font-bold text-[#17161a]">{card.title}</span>
-          <span class="min-w-0 text-[12px] font-medium text-[#6f6d68]">
+          <Parts.phone_open
+            id={"lately-open-" <> card.id}
+            patch={address(%{"tab" => @tab && @tab.key, "card" => card.id})}
+            label={card.title}
+          />
+          <span class={[
+            "min-w-0 text-[12.5px] font-bold text-[#17161a]",
+            Components.card_mode(:cell),
+            Components.card_mode(:wide)
+          ]}>
+            <Components.card_label>{gettext("Card")}</Components.card_label>
+            {card.title}
+          </span>
+          <span class={[
+            "min-w-0 text-[12px] font-medium text-[#6f6d68]",
+            Components.card_mode(:cell)
+          ]}>
+            <Components.card_label>{gettext("Workflow")}</Components.card_label>
             {Parts.workflow_name(card)}
           </span>
-          <span><Parts.tag entry={lately_entry(card)} /></span>
-          <span class="flex min-w-0 items-center gap-[7px]">
-            <Components.avatar
-              :if={card.state == :answered}
-              name={by_name(card, @current_user.id)}
-              class={Parts.avatar_class(by_name(card, @current_user.id))}
-            />
-            <span
-              :if={card.state != :answered}
-              class="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#f2f1ec] text-[9.5px] font-extrabold text-[#5c5a54]"
-            >
-              ··
-            </span>
-            <span class="min-w-0">
-              <span class="block text-[12px] font-semibold text-[#3a382f]">
-                {if card.state == :answered,
-                  do: by_name(card, @current_user.id),
-                  else: gettext("nobody")}
+          <span class={Components.card_mode(:cell)}>
+            <Components.card_label>{gettext("Answer")}</Components.card_label>
+            <Parts.tag entry={lately_entry(card)} />
+          </span>
+          <span class={Components.card_mode(:cell)}>
+            <Components.card_label>{gettext("By")}</Components.card_label>
+            <span class="flex min-w-0 items-center gap-[7px]">
+              <Components.avatar
+                :if={card.state == :answered}
+                name={by_name(card, @current_user.id)}
+                class={Parts.avatar_class(by_name(card, @current_user.id))}
+              />
+              <span
+                :if={card.state != :answered}
+                class="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#f2f1ec] text-[9.5px] font-extrabold text-[#5c5a54]"
+              >
+                ··
               </span>
-              <span class="block text-[10.5px] font-medium text-[#8a877f]">
-                {via(card)}
+              <span class="min-w-0">
+                <span class="block text-[12px] font-semibold text-[#3a382f]">
+                  {if card.state == :answered,
+                    do: by_name(card, @current_user.id),
+                    else: gettext("nobody")}
+                </span>
+                <span class="block text-[10.5px] font-medium text-[#8a877f]">
+                  {via(card)}
+                </span>
               </span>
             </span>
           </span>
           <span class={[
             "text-right text-[11px] leading-[1.32] text-[#5c5a54]",
-            Components.mono_font()
+            Components.mono_font(),
+            Components.card_mode(:cell)
           ]}>
+            <Components.card_label>{gettext("Waited")}</Components.card_label>
             {lately_waited(card)}
           </span>
-          <span class="min-w-0 text-[12px] font-medium text-[#6f6d68]">{lately_then(card)}</span>
+          <span class={[
+            "min-w-0 text-[12px] font-medium text-[#6f6d68]",
+            Components.card_mode(:cell),
+            Components.card_mode(:wide)
+          ]}>
+            <Components.card_label>{gettext("Then")}</Components.card_label>
+            {lately_then(card)}
+          </span>
         </Components.list_row>
         <Components.list_state
           :if={deck.lately == []}

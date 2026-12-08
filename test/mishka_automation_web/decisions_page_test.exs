@@ -225,27 +225,143 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=drawer-answer]", "The run went on")
   end
 
-  test "on a phone the waiting deck is one card at a time, the next one a press away", ctx do
-    run!(ctx, "First", [ask("ask", "Approve the first post")])
-    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+  describe "below 900px, as a mail app" do
+    test "the list opens each card on its own view by its address, Back leads to the list",
+         ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
 
-    {:ok, view, _html} = live(ctx.conn, @path)
-    render_async(view)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
 
-    assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 2")
-    view |> element("[data-testid=phone-next]") |> render_click()
-    render_async(view)
-    assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
-    assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+      assert phone_list?(view)
+      [first_id, second_id] = deck_ids(view)
 
-    view |> element("[data-testid=phone-approve]") |> render_click()
-    assert render(view) =~ "Approved. The run goes on."
-    render_async(view)
-    assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+      assert has_element?(
+               view,
+               "#open-#{second_id}[data-testid=phone-open][href='#{address("waiting", second_id)}']"
+             )
 
-    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
-    refute has_element?(view, "[data-testid=phone-card]")
+      view |> element("#open-#{second_id}") |> render_click()
+      assert_patch(view, address("waiting", second_id))
+      render_async(view)
+
+      refute phone_list?(view)
+      assert has_element?(view, "#phone-back-#{second_id}[href='#{@path}?tab=waiting']")
+      assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+
+      for button <- ["phone-reject", "phone-approve", "phone-give"],
+          do: assert(has_element?(view, "[data-testid=phone-bar] [data-testid=#{button}]"))
+
+      view |> element("[data-testid=phone-back]") |> render_click()
+      assert_patch(view, @path <> "?tab=waiting")
+      render_async(view)
+
+      assert phone_list?(view)
+      assert has_element?(view, "#back-from-#{second_id}")
+
+      {:ok, reloaded, _html} = live(ctx.conn, address("waiting", first_id))
+      render_async(reloaded)
+      refute phone_list?(reloaded)
+      assert has_element?(reloaded, "[data-testid=phone-pos]", "Card 1 of 2")
+    end
+
+    test "an answer from the bar opens the next card, and the last one leads to the list", ctx do
+      first = run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      {:ok, view, _html} = live(ctx.conn, address("waiting", first_id))
+      render_async(view)
+      view |> element("[data-testid=phone-approve]") |> render_click()
+
+      assert render(view) =~ "Approved. The run goes on."
+      assert_patch(view, address("waiting", second_id))
+      render_async(view)
+      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+      drain()
+      assert reload_run(ctx, first).state == :succeeded
+
+      view |> element("[data-testid=phone-reject]") |> render_click()
+      reject(view, %{"reason_kind" => "not_now", "note" => "Not this week."})
+      assert_patch(view, @path <> "?tab=waiting")
+      render_async(view)
+
+      assert phone_list?(view)
+      assert has_element?(view, "[data-testid=deck-empty]", "Nothing waits for you")
+    end
+
+    test "an answered card and an ended one open on their own view, not in the drawer", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      ended = run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^ended.id)
+      |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+      |> Ash.Seed.update!(%{state: :expired, until: DateTime.add(DateTime.utc_now(), -60)})
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      approve(view)
+      render_async(view)
+
+      view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+      render_async(view)
+      [answered_id] = deck_ids(view)
+
+      assert has_element?(
+               view,
+               "#lately-open-#{answered_id}[href='#{address("answered", answered_id)}']"
+             )
+
+      view |> element("#open-#{answered_id}") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=result-box]")
+      refute has_element?(view, "[data-testid=phone-bar]")
+
+      view |> element("[data-testid=phone-back]") |> render_click()
+      view |> element("[data-testid=deck-tabs-expired]") |> render_click()
+      render_async(view)
+      [ended_id] = deck_ids(view)
+
+      view |> element("#open-#{ended_id}") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=phone-expired]", "Approve the second post")
+      assert has_element?(view, "[data-testid=phone-expired] [data-testid=drawer-expired]")
+      assert count(render(view), "[data-testid=drawer-expired]") == 1
+    end
   end
+
+  # Below 900px the list shows and the card is hidden while no card is in the address.
+  defp phone_list?(view) do
+    deck = view |> element("[data-testid=decisions-deck]") |> render()
+    card = view |> element("[data-testid=decisions-card]") |> render()
+
+    hidden? = fn html ->
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("class")
+      |> List.first("")
+      |> Kernel.||("")
+      |> String.contains?("max-[900px]:hidden")
+    end
+
+    not hidden?.(deck) and hidden?.(card)
+  end
+
+  defp deck_ids(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=deck-card]")
+    |> LazyHTML.attribute("data-card")
+  end
+
+  defp address(tab, card), do: @path <> "?" <> URI.encode_query(%{"card" => card, "tab" => tab})
 
   test "a risky card asks first; a refusal needs words; a question needs an option", ctx do
     plug_in(:card_classes, MishkaAutomation.Test.RiskyCards)

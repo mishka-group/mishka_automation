@@ -189,67 +189,100 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   One card of the deck: its kind pill and the time left, its title and its from line ("Given to
   {name}" first when it was given). An answered card shows its answer in the pill, how long it
   waited and who answered; an ended one "Ended" and "nobody answered". The chosen one has the
-  purple edge; one that just arrived is washed once.
+  purple edge from 900px up (below it no card is open beside the list); one that just arrived is
+  washed once.
+
+  Below 900px, where the list has the screen to itself, pressing a card follows `patch` (the
+  page's address with the card in it, `phone_open/1`), so every card opens on its own view.
   """
   attr(:card, :map, required: true)
   attr(:chosen, :boolean, default: false)
   attr(:fresh, :boolean, default: false)
   attr(:event, :string, default: "pick")
+  attr(:patch, :string, default: nil)
+  attr(:open_id, :string, default: nil, doc: "the id of the link `patch` draws")
   attr(:now, DateTime, required: true)
   attr(:me, :string, default: nil)
 
   def deck_card(assigns) do
     ~H"""
-    <button
-      type="button"
-      id={"card-#{@card.id}"}
-      phx-click={@event}
-      phx-value-id={@card.id}
-      data-testid="deck-card"
-      data-card={@card.id}
-      aria-pressed={to_string(@chosen)}
-      class={[
-        "mk-card box-border block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-left leading-[normal] text-[#1b1a18]",
-        @chosen && "border-[#8b87ea] bg-[#faf9ff]",
-        !@chosen && "border-[#ecebe6] bg-white",
-        @fresh && "mk-new"
-      ]}
+    <div class="relative rounded-[13px]">
+      <button
+        type="button"
+        id={"card-#{@card.id}"}
+        phx-click={@event}
+        phx-value-id={@card.id}
+        data-testid="deck-card"
+        data-card={@card.id}
+        aria-pressed={to_string(@chosen)}
+        class={[
+          "mk-card box-border block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-left leading-[normal] text-[#1b1a18]",
+          @chosen &&
+            "border-[#ecebe6] bg-white min-[900px]:border-[#8b87ea] min-[900px]:bg-[#faf9ff]",
+          !@chosen && "border-[#ecebe6] bg-white",
+          @fresh && "mk-new"
+        ]}
+      >
+        <span class="flex items-center justify-between gap-2">
+          <.tag entry={card_tag(@card)} testid="card-kind" />
+          <span
+            :if={@card.state == :open && @card.until}
+            class={[
+              "text-[11px] font-semibold leading-[1.32]",
+              Components.mono_font(),
+              hot?(@card, @now) && "text-[#8a5a00]",
+              !hot?(@card, @now) && "text-[#5c5a54]"
+            ]}
+            data-warning={hot?(@card, @now)}
+            data-testid="card-left"
+          >
+            {left(@card.until, @now)}
+          </span>
+          <span
+            :if={@card.state == :answered}
+            class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
+            data-testid="card-left"
+          >
+            {gettext("waited %{time}", time: waited(@card.waited_seconds))}
+          </span>
+          <span
+            :if={@card.state == :expired}
+            class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
+            data-testid="card-left"
+          >
+            {gettext("nobody answered")}
+          </span>
+        </span>
+        <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
+        <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
+          {deck_from(@card, @me)}
+        </span>
+      </button>
+      <.phone_open :if={@patch} id={@open_id} patch={@patch} label={@card.title} />
+    </div>
+    """
+  end
+
+  @doc """
+  A link over the whole of its row or card, shown only below 900px, where a decision opens on its
+  own view (the page's address with `?card=`) and not in the drawer or the side panel it opens in
+  from 900px up. Its parent is positioned (`relative`). Back from the card, the page focuses the
+  link by its `id`, which brings the card back into view in the list.
+  """
+  attr(:id, :string, default: nil)
+  attr(:patch, :string, required: true)
+  attr(:label, :string, required: true)
+
+  def phone_open(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      patch={@patch}
+      class="absolute inset-0 z-[2] hidden rounded-[inherit] outline-none focus-visible:outline-2 focus-visible:outline-[#5b57d6] max-[900px]:block"
+      data-testid="phone-open"
     >
-      <span class="flex items-center justify-between gap-2">
-        <.tag entry={card_tag(@card)} testid="card-kind" />
-        <span
-          :if={@card.state == :open && @card.until}
-          class={[
-            "text-[11px] font-semibold leading-[1.32]",
-            Components.mono_font(),
-            hot?(@card, @now) && "text-[#8a5a00]",
-            !hot?(@card, @now) && "text-[#5c5a54]"
-          ]}
-          data-warning={hot?(@card, @now)}
-          data-testid="card-left"
-        >
-          {left(@card.until, @now)}
-        </span>
-        <span
-          :if={@card.state == :answered}
-          class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
-          data-testid="card-left"
-        >
-          {gettext("waited %{time}", time: waited(@card.waited_seconds))}
-        </span>
-        <span
-          :if={@card.state == :expired}
-          class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
-          data-testid="card-left"
-        >
-          {gettext("nobody answered")}
-        </span>
-      </span>
-      <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
-      <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
-        {deck_from(@card, @me)}
-      </span>
-    </button>
+      <span class="sr-only">{@label}</span>
+    </.link>
     """
   end
 
