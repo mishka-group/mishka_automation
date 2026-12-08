@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Hooks.StepTypePage do
   extension's, so a step type's plugin adds a tab, a fact or a button the same way:
 
     * `:tab`: `overview` (10), `form` (20, counted by its fields), `used` (30, counted by the
-      workflows that hold it) and `hooks` (40). Each is a LiveComponent given the
+      workflows that hold it), `runs` (35, the latest steps of the type the site's runs made) and
+      `hooks` (40). Each is a LiveComponent given the
       `MishkaAutomation.StepType.Page.Record` as `record`;
     * `:header_action`: `try` (10), `turn_off` or `turn_on` (20) for a holder of the library area,
       and `new_workflow` (30). A missing step type has none of them;
@@ -56,6 +57,7 @@ defmodule MishkaAutomation.Hooks.StepTypePage do
         component: Tabs.UsedBy,
         count: {__MODULE__, :used_count}
       },
+      %{key: "runs", label: gettext_noop("Recent runs"), order: 35, component: Tabs.Runs},
       %{key: "hooks", label: gettext_noop("Hooks"), order: 40, component: Tabs.Hooks}
     ]
   end

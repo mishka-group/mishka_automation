@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert render_async(view) =~ "step-type-numbers"
     assert has_element?(view, "[data-testid=step-type-used-by]", "1")
 
-    for tab <- ~w(overview form used hooks),
+    for tab <- ~w(overview form used runs hooks),
         do: assert(has_element?(view, "[data-testid=record-tabs-#{tab}]"))
 
     assert has_element?(view, "[data-testid=fact-plugin]", "mishka_automation")
@@ -132,6 +132,76 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     render_async(view)
     assert has_element?(view, "[data-testid=step-type-runs-today]", "1")
+  end
+
+  test "Recent runs lists the steps of the type the site's runs made, each opening its run",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
+    render_async(view)
+    assert has_element?(view, "[data-testid=step-type-runs-empty]")
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
+      |> published_workflow!(ctx.opts)
+
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    Oban.drain_queue(queue: :automation)
+
+    other = create_site!()
+
+    other_admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    other_opts = [actor: other_admin, tenant: other.id]
+    project = create_project!(%{name: "Elsewhere"}, other_opts)
+
+    %{project_id: project.id, draft: draft("There", "delay", %{"seconds" => 60})}
+    |> published_workflow!(other_opts)
+    |> then(&start_run!(%{workflow_id: &1.id}, other_opts))
+
+    Oban.drain_queue(queue: :automation)
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
+    render_async(view)
+
+    assert [_one] = runs(view)
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-type-run][href="#{MishkaAutomationWeb.Routes.run_path(run.id)}"]),
+             "Pause"
+           )
+
+    refute has_element?(view, "[data-testid=step-type-runs-more]")
+
+    for n <- 1..12 do
+      MishkaAutomation.Repo.query!(
+        """
+        INSERT INTO mishka_automation_step_runs
+          (id, site_id, run_id, step_id, type, visit, attempt, key, execution_id, state, inserted_at)
+        VALUES (gen_random_uuid(), $1, $2, $3, 'delay', 1, 1, $3, $3, 'succeeded',
+          (now() AT TIME ZONE 'UTC') - make_interval(mins => $4))
+        """,
+        [Ecto.UUID.dump!(ctx.site.id), Ecto.UUID.dump!(run.id), "older_#{n}", n]
+      )
+    end
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
+    render_async(view)
+    assert length(runs(view)) == 12
+
+    view |> element("[data-testid=step-type-runs-more]") |> render_click()
+    render_async(view)
+    assert length(runs(view)) == 13
+    refute has_element?(view, "[data-testid=step-type-runs-more]")
+  end
+
+  defp runs(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=step-type-run]")
+    |> Enum.to_list()
   end
 
   test "its form's Connection field lists the site's connections, as Try its form does", ctx do

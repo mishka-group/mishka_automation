@@ -222,8 +222,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       <RecordPage.not_here
         title={gettext("This step type is not here")}
         text={gettext("A step type's key is small letters, digits and _, like http or seo.titles.")}
-        back={gettext("Back to Workflows")}
-        navigate="/admin/dashboard/automation/workflows"
+        back={gettext("Back to the Library")}
+        navigate={Routes.library_path()}
       />
     </div>
     """
@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         title_class={Components.serif_font()}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
-          %{label: gettext("Library")},
+          %{label: gettext("Library"), navigate: Routes.library_path()},
           %{label: gettext("Step type")}
         ]}
       >

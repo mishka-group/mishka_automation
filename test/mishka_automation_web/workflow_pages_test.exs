@@ -89,6 +89,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       {"/runs/#{ctx.run.id}", "run-page", "Run #1", "Weekly digest · Run"},
       {"/decisions", "decisions-page", "Decisions", "Automation · Decisions"},
       {"/templates", "templates-page", "Templates", "Workflows · Templates"},
+      {"/library", "automation-library-page", "Steps, tools and skills", "Automation · Library"},
       {"/library/steps/http", "step-type-page", "", "Library · Step type"},
       {"/settings", "automation-settings-page", "Settings", "Automation · Settings"}
     ]
@@ -107,7 +108,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
           {"/workflows/#{Ash.UUID.generate()}", "workflow-page", "/workflows"},
           {"/workflows/not-an-id", "workflow-page", "/workflows"},
           {"/runs/#{Ash.UUID.generate()}", "run-page", "/runs"},
-          {"/library/steps/NOPE", "step-type-page", "/workflows"}
+          {"/library/steps/NOPE", "step-type-page", "/library"}
         ] do
       {:ok, view, _html} = live(ctx.conn, @root <> path)
 
