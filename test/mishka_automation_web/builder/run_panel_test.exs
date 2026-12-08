@@ -263,6 +263,12 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
                "Dropped from level 2 to level 1"
              )
 
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-history-entry]",
+               "By you: A check started to fail"
+             )
+
       assert has_element?(view, "[data-testid=builder-level-lower]", "already at level 1")
       refute has_element?(view, "[data-testid=builder-level-lower-open]")
     end

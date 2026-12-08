@@ -1117,7 +1117,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
                   {Trust.entry_title(entry)}
                 </span>
                 <span class="block text-[11px] font-medium text-(--pb-text-hint)">
-                  {Trust.entry_note(entry)}
+                  {Trust.entry_note(entry, @current_user && @current_user.id)}
                 </span>
               </span>
               <span class={["text-[10.5px] text-(--pb-text-3)", Components.mono_font()]}>
