@@ -319,7 +319,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="tool-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <RecordPage.head
         title={@tool.name}

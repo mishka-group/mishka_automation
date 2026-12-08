@@ -559,7 +559,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       class={["flex flex-col gap-4", Components.design_text()]}
       data-testid="automation-person-page"
     >
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <Components.page_head
         title={gettext("Not here")}
         crumbs={[
@@ -608,7 +612,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       class={["flex flex-col gap-4", Components.design_text()]}
       data-testid="automation-person-page"
     >
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <Components.page_head
         title={(@person.me? && gettext("You")) || @person.name}

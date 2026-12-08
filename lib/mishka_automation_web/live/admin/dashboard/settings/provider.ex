@@ -398,7 +398,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   def render(%{provider: nil} = assigns) do
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="provider-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.not_here
         title={gettext("This provider is not here")}
         text={gettext("The model providers of this site are on the Settings page.")}
@@ -426,7 +430,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="provider-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <RecordPage.head
         title={@provider.name}

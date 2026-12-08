@@ -333,7 +333,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       class={["flex flex-col gap-4", Components.design_text()]}
       data-testid="automation-people-page"
     >
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <Components.page_head
         title={gettext("People")}

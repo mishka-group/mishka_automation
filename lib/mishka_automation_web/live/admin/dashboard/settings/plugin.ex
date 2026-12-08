@@ -235,7 +235,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   def render(%{plugin: nil} = assigns) do
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.not_here
         title={gettext("This plugin is not here")}
         text={
@@ -259,7 +263,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <RecordPage.head
         title={@plugin.title}

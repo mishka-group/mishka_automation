@@ -1,5 +1,9 @@
 <div data-testid="run-page">
-  <Components.design_styles nonce={assigns[:csp_nonce]} />
+  <Components.design_styles
+    nonce={assigns[:csp_nonce]}
+    page={__MODULE__}
+    user={@current_user}
+  />
 
   <RecordPage.not_here
     :if={is_nil(@run)}

@@ -8,7 +8,11 @@ SPDX-License-Identifier: Apache-2.0
   class="flex flex-col gap-4 text-[13px] leading-[1.45] text-[#1b1a18]"
   data-testid="decisions-page"
 >
-  <Components.design_styles nonce={assigns[:csp_nonce]} />
+  <Components.design_styles
+    nonce={assigns[:csp_nonce]}
+    page={__MODULE__}
+    user={@current_user}
+  />
 
   <div class={@card_id && "max-[900px]:hidden"}>
     <Components.page_head
