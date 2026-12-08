@@ -415,7 +415,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   "On top of the roles": what `person` may do beside their roles, from the CMS permissions the
-  policies read and the projects whose cards reach them. A master or the owner of the site may do
+  policies read, the projects whose cards reach them and how far they may raise the workflows of a
+  project (`raise_to`, "Raises Content up to level 3"). A master or the owner of the site may do
   all of it, and raises levels (`MishkaAutomation.Workflow.Trust.raiser?/1`).
   """
   @spec extras(map()) :: [String.t()]
@@ -451,7 +452,16 @@ defmodule MishkaAutomationWeb.People.Page do
           ]
       end
 
-    held ++ answering
+    raising =
+      for %{raise_to: to} = role <- person.roles,
+          is_integer(to),
+          do:
+            gettext("Raises %{project} up to level %{n}",
+              project: role.project || gettext("a project"),
+              n: to
+            )
+
+    held ++ answering ++ raising
   end
 
   defp area_words("workflow"), do: gettext("Opens and runs workflows")

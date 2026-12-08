@@ -28,8 +28,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       open.
     * `:raise_level` (`:master_raise_level`): a master or a person holding all of Automation
       (the site's owner) raises it one level until a day at most three months ahead
-      (`MishkaAutomation.Resources.Changes.RaiseLevel`). Approving a level card does it, as the
-      person who approved.
+      (`MishkaAutomation.Resources.Changes.RaiseLevel`), and a publisher of its project up to the
+      level their role allows (`raise_to`, `MishkaAutomation.Workflow.Trust.ceiling/2`).
+      Approving a level card does it, as the person who approved.
     * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it, as the undo of
       its request's answer (`MishkaAutomation.Wait :undo_level_answer`): back one level, with the
       end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
@@ -222,9 +223,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       authorize_if {ProjectRole, role: :publisher}
     end
 
-    policy action([:raise_level, :master_raise_level, :undo_raise, :master_undo_raise]) do
+    policy action([:raise_level, :master_raise_level]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     exists(project.members, user_id == ^actor(:id) and raise_to >= ^arg(:level))
+                   )
+    end
+
+    policy action([:undo_raise, :master_undo_raise]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     exists(project.members, user_id == ^actor(:id) and raise_to >= parent(level))
+                   )
     end
   end
 

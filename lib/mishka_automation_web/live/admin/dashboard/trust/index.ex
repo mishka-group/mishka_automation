@@ -487,9 +487,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   # The people a line may be put on record by: the person on the page first, then those who may
-  # raise the request's workflow.
+  # raise the request's workflow as far as it asks.
   defp people(user, request) do
-    raisers = Trust.raisers(request.card.site_id)
+    %{site_id: site_id, workflow: workflow} = request.card
+    raisers = Trust.raisers(site_id, workflow && workflow.project_id, request.to)
     [user | Enum.reject(raisers, &(&1.id == user.id))]
   end
 

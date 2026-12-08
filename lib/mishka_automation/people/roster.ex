@@ -328,7 +328,7 @@ defmodule MishkaAutomation.People.Roster do
 
   @doc """
   The roles in the projects of `site_id` (nil: every site), each `%{id:, user_id:, project_id:,
-  project:, role:, may_answer:, site_id:}`, the project's name in `project`. One query.
+  project:, role:, may_answer:, raise_to:, site_id:}`, the project's name in `project`. One query.
   """
   @spec members(String.t() | nil) :: [map()]
   def members(site_id) do
@@ -343,6 +343,7 @@ defmodule MishkaAutomation.People.Roster do
         project: member.calculations[:project_name],
         role: member.role,
         may_answer: member.may_answer,
+        raise_to: member.raise_to,
         site_id: member.site_id
       }
     end)

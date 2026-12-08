@@ -16,6 +16,10 @@ defmodule MishkaAutomation.ProjectMember do
   card that names them (`user:<id>`), or a permission they hold, still reaches them. It is on for a
   project's first publisher and for a member given a role without saying.
 
+  `raise_to` is how far a publisher may raise a workflow of the project ("May raise a workflow up
+  to", `MishkaAutomation.Workflow.Trust.ceiling/2`): only the site's owner and the masters give or
+  change it, and any other role clears it (`MishkaAutomation.Resources.Changes.RaiseCeiling`).
+
   Adding, changing and removing members is the project's publisher's, with the project area. A
   person never adds themselves; the first publisher is written by `MishkaAutomation.Project`'s
   create (`:first`, only through that relationship). The person must belong to the project's site.
@@ -84,8 +88,9 @@ defmodule MishkaAutomation.ProjectMember do
     create :add do
       description "Gives a person of the site a role in one of its projects."
       primary? true
-      accept [:project_id, :user_id, :role, :may_answer]
+      accept [:project_id, :user_id, :role, :may_answer, :raise_to]
       validate {TenantContext, require_master: false}
+      change MishkaAutomation.Resources.Changes.RaiseCeiling
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -102,11 +107,12 @@ defmodule MishkaAutomation.ProjectMember do
 
     create :master_add do
       description "Gives a person a role in a project of the site `site_id` (the project's): a master."
-      accept [:site_id, :project_id, :user_id, :role, :may_answer]
+      accept [:site_id, :project_id, :user_id, :role, :may_answer, :raise_to]
       multitenancy :allow_global
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change MishkaAutomation.Resources.Changes.RaiseCeiling
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -122,18 +128,21 @@ defmodule MishkaAutomation.ProjectMember do
     end
 
     update :change_role do
-      description "Gives the member another role, and says whether the project's cards reach them, on the person's own site."
-      accept [:role, :may_answer]
+      description "Gives the member another role, and says whether the project's cards reach them and how far they may raise a level, on the person's own site."
+      require_atomic? false
+      accept [:role, :may_answer, :raise_to]
       validate {TenantContext, require_master: false}
+      change MishkaAutomation.Resources.Changes.RaiseCeiling
     end
 
     update :master_change_role do
       description "Gives a member of any site another role: a master."
       require_atomic? false
-      accept [:role, :may_answer]
+      accept [:role, :may_answer, :raise_to]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change MishkaAutomation.Resources.Changes.RaiseCeiling
     end
 
     destroy :remove do
@@ -206,6 +215,13 @@ defmodule MishkaAutomation.ProjectMember do
       public? true
       default true
       description "Whether the project's decision cards that ask for a role reach the person."
+    end
+
+    attribute :raise_to, :integer do
+      public? true
+      constraints min: 2, max: 4
+
+      description "The highest level a publisher may raise a workflow of the project to; nil: they cannot raise one."
     end
 
     create_timestamp :inserted_at, public?: true

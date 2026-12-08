@@ -136,7 +136,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
 - [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
-- [ ] **May raise a workflow up to** (the design's role window): not offered. Raising a level stays the right of the owner of the site and the masters (`workflow/trust.ex` `raiser?/1`); a per-person ceiling comes when Trust keeps one. `people/access_form.ex`
+- [x] **May raise a workflow up to** (the design's role window): a publisher's ceiling in their project, given by the owner or a master, with Undo. Raise and the level card obey it; a request to go up goes only to people who may raise it that far. `people/access_form.ex`, `resources/__changes/raise_ceiling.ex`, `workflow/trust.ex`
 
 ## Overview
 

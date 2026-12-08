@@ -850,14 +850,16 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   What "Ask to raise …" opens with: the workflow, and the people who may raise it
-  (`MishkaAutomation.Workflow.Trust.raisers/1`), "Alex Brandt · site owner" first, the first chosen.
+  to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`), "Alex Brandt · site owner" first,
+  then "Mina Park · may raise to level 3", the first chosen.
   Read once, when the window opens.
   """
   @spec ask_defaults(map()) :: map()
-  def ask_defaults(%{id: id, site_id: site_id}) do
-    people =
-      for person <- MishkaAutomation.Workflow.Trust.raisers(site_id),
-          do: {raiser_label(person), person.id}
+  def ask_defaults(%{id: id, site_id: site_id} = workflow) do
+    raisers =
+      MishkaAutomation.Workflow.Trust.raisers(site_id, workflow.project_id, workflow.level + 1)
+
+    people = for person <- raisers, do: {raiser_label(person), person.id}
 
     %{workflow_id: id, to_id: people |> List.first({nil, nil}) |> elem(1), people: people}
   end
@@ -865,8 +867,22 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp raiser_label(%{site_id: nil, email: email}),
     do: gettext("%{name} · master", name: MishkaAutomation.People.display(email))
 
-  defp raiser_label(%{email: email}),
-    do: gettext("%{name} · site owner", name: MishkaAutomation.People.display(email))
+  defp raiser_label(%{email: email, __metadata__: %{raise_to: to}}) when to < 4,
+    do:
+      gettext("%{name} · may raise to level %{n}",
+        name: MishkaAutomation.People.display(email),
+        n: to
+      )
+
+  defp raiser_label(%{email: email} = person) do
+    case MishkaAutomation.Workflow.Trust.raiser?(person) do
+      true ->
+        gettext("%{name} · site owner", name: MishkaAutomation.People.display(email))
+
+      false ->
+        gettext("%{name} · may raise to level 4", name: MishkaAutomation.People.display(email))
+    end
+  end
 
   @doc """
   "Ask to raise … to level n" (#56): the evidence that goes with the request, why it should get

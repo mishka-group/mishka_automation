@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   run's project holding at least `role:<role>` whose membership lets the project's cards reach
   them (`MishkaAutomation.ProjectMember`'s `may_answer`), or a holder of `permission:<name>`. A
   master and a person holding all of Automation may answer any. A level card (a request to raise a workflow's
-  level) only a person who may raise levels answers (`MishkaAutomation.Workflow.Trust.raiser?/1`),
-  whoever it names. The membership is read as the actor, through
+  level) only a person who may raise the workflow that far answers
+  (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
+  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. The membership is read as the actor, through
   `MishkaAutomation.ProjectMember`'s own policies.
   """
 
@@ -24,6 +25,13 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @impl true
+  def validate(%{data: %{purpose: :level}} = changeset, _opts, context) do
+    case raising(changeset, Map.get(context, :actor)) do
+      :ok -> :ok
+      {:error, message} -> {:error, field: :answer, message: message}
+    end
+  end
+
   def validate(changeset, _opts, %{actor: actor}), do: allowed(changeset, may?(changeset, actor))
   def validate(changeset, _opts, _context), do: allowed(changeset, false)
 
@@ -34,8 +42,8 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @spec may?(Ash.Changeset.t(), map() | nil) :: boolean()
   def may?(_changeset, %{site_id: nil}), do: true
 
-  def may?(%{data: %{purpose: :level}}, person),
-    do: MishkaAutomation.Workflow.Trust.raiser?(person)
+  def may?(%{data: %{purpose: :level}} = changeset, person),
+    do: raising(changeset, person) == :ok
 
   def may?(changeset, %{id: _id} = person) do
     named = get_in(changeset.data.decision || %{}, ["answered_by"]) || []
@@ -45,6 +53,14 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   end
 
   def may?(_changeset, _person), do: false
+
+  defp raising(_changeset, nil),
+    do: {:error, gettext("This decision is not one you may answer.")}
+
+  defp raising(%{data: wait}, person) do
+    level = get_in(wait.decision || %{}, ["to"]) || 4
+    MishkaAutomation.Workflow.Trust.may_raise(person, wait, level)
+  end
 
   defp names?("user:" <> id, %{id: id}, _changeset), do: true
 

@@ -29,7 +29,12 @@ defmodule MishkaAutomation.Workflow.Trust do
   ## Who may raise
 
   A master, and a person of the site holding all of Automation (`admin:dashboard:automation:*`,
-  the site's owner), as `MishkaAutomation.Workflow`'s `:raise_level` policy says (`raisers/1`).
+  the site's owner), raise any workflow to any level (`raiser?/1`). A publisher of a workflow's
+  project raises it only up to the level the owner gave them in their role ("May raise a workflow
+  up to", `MishkaAutomation.ProjectMember`'s `raise_to`): `ceiling/2`. `MishkaAutomation.Workflow`'s
+  `:raise_level` policy and the level card's answer (`MishkaAutomation.Resources.Validations.MayAnswer`)
+  hold to it, and a request to go up is sent only to someone who may raise it that far
+  (`raisers/3`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -188,18 +193,113 @@ defmodule MishkaAutomation.Workflow.Trust do
   end
 
   @doc """
-  The people of `site_id` who may raise a level, by email: its users holding all of Automation
-  (the site's owners), then the masters. Read with no actor: who may raise is the rule, not the
-  reader's.
+  The people of `site_id` who may raise a workflow of `project_id` to `level`, by email: its users
+  holding all of Automation (the site's owners), then the publishers of the project whose
+  ceiling reaches `level`, then the masters. Each carries how far they may raise in its metadata
+  (`:raise_to`, 4 for an owner and a master). With no project, the owners and the masters. Read
+  with no actor: who may raise is the rule, not the reader's. Two queries.
   """
-  @spec raisers(String.t()) :: [map()]
-  def raisers(site_id) do
+  @spec raisers(String.t(), String.t() | nil, pos_integer()) :: [map()]
+  def raisers(site_id, project_id \\ nil, level \\ 4) do
+    capped = capped(site_id, project_id, level)
+
     MishkaCmsCore.Accounts.User
     |> Ash.Query.filter(site_id == ^site_id or is_nil(site_id))
     |> Ash.Query.load(permissions: [:name])
     |> Ash.read!(authorize?: false, tenant: nil)
-    |> Enum.filter(&(is_nil(&1.site_id) or AccessPermissions.match?(&1, %{}, permissions: @all)))
-    |> Enum.sort_by(&{is_nil(&1.site_id), to_string(&1.email)})
+    |> Enum.flat_map(&raising(&1, capped))
+    |> Enum.sort_by(&{order(&1), to_string(&1.email)})
+  end
+
+  defp capped(_site_id, nil, _level), do: %{}
+
+  defp capped(site_id, project_id, level) do
+    MishkaAutomation.ProjectMember
+    |> Ash.Query.filter(project_id == ^project_id and raise_to >= ^level)
+    |> Ash.Query.select([:user_id, :raise_to])
+    |> Ash.read!(authorize?: false, tenant: site_id)
+    |> Map.new(&{&1.user_id, &1.raise_to})
+  end
+
+  defp raising(person, capped) do
+    case raiser?(person) do
+      true -> [Ash.Resource.put_metadata(person, :raise_to, 4)]
+      false -> raising_capped(person, capped[person.id])
+    end
+  end
+
+  defp raising_capped(_person, nil), do: []
+  defp raising_capped(person, to), do: [Ash.Resource.put_metadata(person, :raise_to, to)]
+
+  defp order(%{site_id: nil}), do: 2
+
+  defp order(person) do
+    case raiser?(person) do
+      true -> 0
+      false -> 1
+    end
+  end
+
+  @doc """
+  How far `person` may raise `workflow` (its `site_id` and `project_id`, or a level card's
+  `site_id` and `workflow_id`): 4 for a master and the
+  site's owner, the ceiling of their role in the workflow's project (`raise_to`), else 0: they
+  cannot raise it. One query for a person who is neither.
+  """
+  @spec ceiling(map() | nil, map()) :: 0..4
+  def ceiling(person, workflow) do
+    case raiser?(person) do
+      true -> 4
+      false -> member_ceiling(person, workflow)
+    end
+  end
+
+  defp member_ceiling(%{id: id}, %{site_id: site_id, project_id: project_id})
+       when is_binary(id) and is_binary(project_id) do
+    MishkaAutomation.ProjectMember
+    |> Ash.Query.filter(user_id == ^id and project_id == ^project_id)
+    |> Ash.Query.select([:raise_to])
+    |> Ash.read_one(authorize?: false, tenant: site_id)
+    |> case do
+      {:ok, %{raise_to: to}} when is_integer(to) -> to
+      _none -> 0
+    end
+  end
+
+  defp member_ceiling(%{id: id}, %{site_id: site_id, workflow_id: workflow_id})
+       when is_binary(id) and is_binary(workflow_id) do
+    MishkaAutomation.ProjectMember
+    |> Ash.Query.filter(user_id == ^id and exists(project.workflows, id == ^workflow_id))
+    |> Ash.Query.select([:raise_to])
+    |> Ash.read_one(authorize?: false, tenant: site_id)
+    |> case do
+      {:ok, %{raise_to: to}} when is_integer(to) -> to
+      _none -> 0
+    end
+  end
+
+  defp member_ceiling(_person, _workflow), do: 0
+
+  @doc """
+  Why `person` may not raise `workflow` to `level`, as a sentence, or `:ok` when they may
+  (`ceiling/2`).
+  """
+  @spec may_raise(map() | nil, map(), pos_integer()) :: :ok | {:error, String.t()}
+  def may_raise(person, workflow, level) do
+    case ceiling(person, workflow) do
+      to when to >= level ->
+        :ok
+
+      0 ->
+        {:error, gettext("Only a person who may raise levels answers a request to go up.")}
+
+      to ->
+        {:error,
+         gettext("You may raise a workflow up to level %{to}. This request asks for level %{n}.",
+           to: to,
+           n: level
+         )}
+    end
   end
 
   @doc """

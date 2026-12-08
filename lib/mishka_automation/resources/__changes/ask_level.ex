@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   @moduledoc """
   Asks to raise a workflow one level (#56, "Ask to go up"): the workflow must be allowed to ask
   (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query) and `to_id`
-  must be a person who may raise it (`MishkaAutomation.Workflow.Trust.raisers/1`). Then, in the
+  must be a person who may raise it to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`:
+  the owner, a master, or a publisher of its project whose ceiling reaches it). Then, in the
   same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
   move, why, the measured evidence as the card's proof, and an empty record of the gate's lines a
   person fills in on Trust and budgets. The card names only that person, so the bell tells them
@@ -33,7 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     to_id = Changeset.get_argument(changeset, :to_id)
 
     with :ok <- may_ask(workflow),
-         {:ok, to} <- raiser(workflow.site_id, to_id) do
+         {:ok, to} <- raiser(workflow, to_id) do
       Changeset.after_action(changeset, fn _changeset, record ->
         open(record, workflow, to, actor, Changeset.get_argument(changeset, :reason))
       end)
@@ -56,10 +57,18 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     end
   end
 
-  defp raiser(site_id, to_id) do
-    case Enum.find(Trust.raisers(site_id), &(&1.id == to_id)) do
-      nil -> {:error, :to_id, gettext("Choose a person who may raise levels.")}
-      person -> {:ok, person}
+  defp raiser(workflow, to_id) do
+    to_level = workflow.level + 1
+
+    case Enum.find(
+           Trust.raisers(workflow.site_id, workflow.project_id, to_level),
+           &(&1.id == to_id)
+         ) do
+      nil ->
+        {:error, :to_id, gettext("Choose a person who may raise it to level %{n}.", n: to_level)}
+
+      person ->
+        {:ok, person}
     end
   end
 

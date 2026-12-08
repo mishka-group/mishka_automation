@@ -237,7 +237,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                  ctx.publisher
                )
 
-      assert Exception.message(error) =~ "may raise levels"
+      assert Exception.message(error) =~ "may raise it to level 3"
 
       assert {:error, %Ash.Error.Forbidden{}} =
                Scope.update(

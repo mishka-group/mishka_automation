@@ -329,7 +329,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             project_id: member.project_id,
             fixed_project: true,
             role: to_string(member.role),
-            may_answer: member.may_answer
+            may_answer: member.may_answer,
+            raise_to: to_string(member.raise_to || 0)
           }
 
           title =
