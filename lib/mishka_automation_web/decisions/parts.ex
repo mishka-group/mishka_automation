@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       seconds when seconds < 60 ->
         gettext("just now")
 
-      seconds when seconds < 259_200 ->
+      seconds when seconds < 86_400 ->
         gettext("%{time} ago", time: waited(seconds))
 
       seconds when seconds < 604_800 ->
