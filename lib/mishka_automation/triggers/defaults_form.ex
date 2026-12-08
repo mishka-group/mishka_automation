@@ -75,11 +75,9 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
 
         field :dedupe_hours, :number do
           ui do
-            label fn ->
-              dgettext("mishka_gervaz", "The same event twice starts one run, for (hours)")
-            end
-
+            label fn -> dgettext("mishka_gervaz", "The same event twice starts one run, for") end
             placeholder "24"
+            suffix fn -> dgettext("mishka_gervaz", "hours") end
           end
         end
 
@@ -87,14 +85,16 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Starts a minute, for one workflow") end
             placeholder "60"
+            suffix fn -> dgettext("mishka_gervaz", "runs") end
             description fn -> dgettext("mishka_gervaz", "More than this wait in the queue.") end
           end
         end
 
         field :signal_days, :number do
           ui do
-            label fn -> dgettext("mishka_gervaz", "Keep signals for (days)") end
+            label fn -> dgettext("mishka_gervaz", "Keep signals for") end
             placeholder "30"
+            suffix fn -> dgettext("mishka_gervaz", "days") end
           end
         end
       end
