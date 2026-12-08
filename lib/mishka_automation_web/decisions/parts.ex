@@ -338,12 +338,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_title(card, me) do
     who = if card.answered_by_id == me, do: gettext("You"), else: person(card.answered_by)
 
-    case card.answer_kind do
-      :approved -> gettext("%{who} approved it %{ago}", who: who, ago: ago(card.answered_at))
-      :rejected -> gettext("%{who} rejected it %{ago}", who: who, ago: ago(card.answered_at))
-      :changes -> gettext("%{who} sent it back %{ago}", who: who, ago: ago(card.answered_at))
-      _answered -> gettext("%{who} answered %{ago}", who: who, ago: ago(card.answered_at))
-    end
+    title =
+      case card.answer_kind do
+        :approved -> gettext("%{who} approved it %{ago}", who: who, ago: ago(card.answered_at))
+        :rejected -> gettext("%{who} rejected it %{ago}", who: who, ago: ago(card.answered_at))
+        :changes -> gettext("%{who} sent it back %{ago}", who: who, ago: ago(card.answered_at))
+        _answered -> gettext("%{who} answered %{ago}", who: who, ago: ago(card.answered_at))
+      end
+
+    {first, rest} = String.split_at(title, 1)
+    String.upcase(first) <> rest
   end
 
   defp done_text(%{answer_kind: :approved}),

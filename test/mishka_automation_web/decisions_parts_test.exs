@@ -10,4 +10,24 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
     kind: :tab,
     own: true,
     record: %{waiting: 2, answered: 5, expired: 1}
+
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
+  test "an answer by someone not named starts its sentence in capitals" do
+    card = %{
+      answer_kind: :approved,
+      answered_by_id: "master",
+      answered_by: %{name: "a master"},
+      answered_at: DateTime.utc_now(),
+      answer: nil
+    }
+
+    html =
+      render_component(&MishkaAutomationWeb.Decisions.Parts.result_box/1,
+        card: card,
+        me: "site-admin"
+      )
+
+    assert html =~ "A master approved it just now"
+  end
 end
