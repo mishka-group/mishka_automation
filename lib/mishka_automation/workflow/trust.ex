@@ -61,6 +61,14 @@ defmodule MishkaAutomation.Workflow.Trust do
   @spec latest_end(DateTime.t()) :: DateTime.t()
   def latest_end(now), do: now |> DateTime.shift(month: 3) |> DateTime.add(1, :day)
 
+  @doc """
+  How long, in seconds, the person who answered a request to go up may take the answer back
+  (`MishkaAutomation.Wait :undo_level_answer`): the toast's Undo shows for less, so a slow press
+  still lands.
+  """
+  @spec undo_seconds() :: pos_integer()
+  def undo_seconds, do: 30
+
   @doc "The eight lines of the gate, in their order."
   @spec lines() :: [String.t()]
   def lines, do: @lines

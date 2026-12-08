@@ -73,7 +73,7 @@ grep -rn "# TODO" lib
 
 ## Trust and budgets
 
-The ladder's workflow counts, the requests to go up with their gate, Raise, Refuse and the ledger read real data. The rest of the page is drawn from samples:
+The ladder's workflow counts, the requests to go up with their gate, Raise, Refuse (each with Undo) and the ledger read real data. The rest of the page is drawn from samples, each block marked with the "Sample" chip and its days counted from today:
 
 - [ ] **Bots on each level** (the ladder's second count): sample counts. Real once Automation has bots. `trust/sample.ex` `bots/0`
 - [ ] **What each level may do** (the kinds of step by level, their calls this month and their drawers): sample kinds and numbers. Real once the engine's level gate reads them and step records carry a risk class. `trust/sample.ex` `kinds/0`
@@ -86,6 +86,7 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **New budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/trust/index.ex` `handle_event("budget", ...)`
 - [ ] **Export the ledger**: a toast. Real once the ledger is exported as a CSV file, as a runs export is made. `live/admin/dashboard/trust/index.ex` `handle_event("export", ...)`
 - [ ] **Coding agents** (the link under By model): opens Settings, Models and providers. Real once Automation has a Coding agents page. `trust/parts.ex`
+- [ ] **The raise's confirm** leaves out the design's "It also drops by itself when a check fails three times in a row.": checks run on the AI side and are not recorded, so nothing drops a level for them yet. Say it once failed checks are recorded and drop the level. `live/admin/dashboard/trust/index.ex` `handle_event("raise", ...)`
 
 ## Settings
 

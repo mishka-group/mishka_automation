@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   ## Evidence
 
   `evidence` reads, in one grouped query, what the gate measures since the workflow's last level
-  change (its newest ledger entry that is not a refusal, `MishkaAutomation.LevelChange`): `runs`
+  change (its newest ledger entry that is not a refusal, an undo, or a raise taken back,
+  `MishkaAutomation.LevelChange`): `runs`
   at this level (sandbox runs never count), `clean` (the succeeded runs newer than its newest
   failed or cancelled one: the runs in a row that finished well), `days`, `people` and `sources`
   (the kinds of start) they came from, `failed_week` and `failed_steps_week` (failed runs and
@@ -29,6 +30,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       (the site's owner) raises it one level until a day at most three months ahead
       (`MishkaAutomation.Resources.Changes.RaiseLevel`). Approving a level card does it, as the
       person who approved.
+    * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it, as the undo of
+      its request's answer (`MishkaAutomation.Wait :undo_level_answer`): back one level, with the
+      end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
+      same people as `:raise_level` run it.
     * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every
       ten minutes (the `:level_ended` trigger), by itself. Only AshOban runs it and its read
       (the bypass sits first among the resource's own policies, so no other policy hides a row).
@@ -152,6 +157,48 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
         where: [changing(:level)]
     end
 
+    update :undo_raise do
+      description "Takes back a raise a moment after it: back one level, with the end of the raise that ran before it."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 3]
+      argument :until, :utc_datetime_usec
+      argument :evidence, :map, default: %{}
+      change Changes.UndoRaise
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [
+          from: previous(:level),
+          by_id: actor(:id),
+          kind: :undone,
+          evidence: arg(:evidence)
+        ],
+        where: [changing(:level)]
+    end
+
+    update :master_undo_raise do
+      description "Takes back a raise a moment after it: back one level, with the end of the raise that ran before it, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      argument :level, :integer, allow_nil?: false, constraints: [min: 1, max: 3]
+      argument :until, :utc_datetime_usec
+      argument :evidence, :map, default: %{}
+      change Changes.UndoRaise
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id],
+        values: [
+          from: previous(:level),
+          by_id: actor(:id),
+          kind: :undone,
+          evidence: arg(:evidence)
+        ],
+        where: [changing(:level)]
+    end
+
     update :drop_level do
       description "Its raise ended: it drops one level by itself."
       require_atomic? false
@@ -175,7 +222,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       authorize_if {ProjectRole, role: :publisher}
     end
 
-    policy action([:raise_level, :master_raise_level]) do
+    policy action([:raise_level, :master_raise_level, :undo_raise, :master_undo_raise]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
     end
@@ -234,7 +281,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
                                             AND b.state IN ('failed', 'cancelled') AND b.inserted_at >= s.since),
                                          '-infinity'::timestamp) AS bad_at
                          FROM (SELECT COALESCE((SELECT max(lc.inserted_at) FROM mishka_automation_level_changes AS lc
-                                                WHERE lc.workflow_id = ? AND lc.kind <> 'refused'),
+                                                WHERE lc.workflow_id = ? AND lc.kind NOT IN ('refused', 'undone')
+                                                  AND NOT EXISTS (SELECT 1 FROM mishka_automation_level_changes AS u
+                                                                  WHERE u.workflow_id = lc.workflow_id AND u.kind = 'undone'
+                                                                    AND u.evidence->>'undoes' = lc.id::text)),
                                                '-infinity'::timestamp) AS since) AS s) AS l
                    CROSS JOIN (SELECT
                        count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS approved,

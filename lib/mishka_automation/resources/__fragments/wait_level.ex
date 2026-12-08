@@ -19,6 +19,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     * Answering it (`:answer`) approves or refuses the raise
       (`MishkaAutomation.Resources.Changes.LevelAnswered`): only a person who may raise levels
       may (`MishkaAutomation.Resources.Validations.MayAnswer`).
+    * `:undo_level_answer` (`:master_undo_level_answer`) takes the answer back, for the person
+      who gave it and only for `MishkaAutomation.Workflow.Trust.undo_seconds/0` after: a raise
+      goes back down, and the request is open again with its evidence; the ledger keeps the undo
+      (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). Only a person who may raise levels
+      runs it, as only such a person answers it.
 
   It is the first of `MishkaAutomation.Wait`'s fragments, so its bypass for `:level_requests` is
   read before `MishkaAutomation.Resources.Fragments.RunRecordPolicies`, whose project check goes
@@ -79,12 +84,39 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       argument :off, :boolean, default: false
       change MishkaAutomation.Resources.Changes.PutEvidence
     end
+
+    update :undo_level_answer do
+      description "Takes back the answer of a request to go up, for its answerer, a moment after: the request is open again."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:purpose, :level)
+      validate attribute_equals(:state, :answered)
+      change MishkaAutomation.Resources.Changes.UndoLevelAnswer
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
+    end
+
+    update :master_undo_level_answer do
+      description "Takes back the answer of a request to go up, for its answerer, a moment after, on any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:purpose, :level)
+      validate attribute_equals(:state, :answered)
+      change MishkaAutomation.Resources.Changes.UndoLevelAnswer
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
+    end
   end
 
   policies do
     bypass action(:level_requests) do
       forbid_unless {AccessPermissions, permissions: @areas}
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+
+    policy action([:undo_level_answer, :master_undo_level_answer]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: @all}
     end
 
     policy action([:put_evidence, :master_put_evidence]) do

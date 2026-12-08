@@ -35,8 +35,8 @@ defmodule MishkaAutomation.Engine.Signals do
       (`MishkaAutomation.StepRun :skip`), inline; their open waits close after commit
       (`MishkaAutomation.Wait :close`, `AshOban.Signals`).
     * `:level_changed`: a `MishkaAutomation.Workflow` was made at a level, its level was raised,
-      lowered or dropped by itself, or a request to raise it was refused (a level card answered
-      with a refusal, `MishkaAutomation.Wait`). `MishkaAutomation.LevelChange :record` keeps it as
+      lowered or dropped by itself, a request to raise it was refused (a level card answered
+      with a refusal, `MishkaAutomation.Wait`), or the answer to such a request was taken back. `MishkaAutomation.LevelChange :record` keeps it as
       an entry of the ledger, inline.
 
   The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Engine.Signals do
 
       argument :kind, :atom,
         default: :created,
-        constraints: [one_of: [:created, :raised, :dropped, :refused]],
+        constraints: [one_of: [:created, :raised, :dropped, :refused, :undone]],
         description: "What happened: made at a level unless an emitter says otherwise."
 
       argument :evidence, :map, description: "The evidence on record at that moment."

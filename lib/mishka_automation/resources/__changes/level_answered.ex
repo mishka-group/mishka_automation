@@ -9,8 +9,10 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
 
     * approved: the workflow goes up one level until the request's expiry date
       (`MishkaAutomation.Workflow :raise_level`, its master twin for a master), with the evidence
-      on record kept in the ledger. With a line of the gate not on record the answer is refused:
-      a promotion without evidence is refused;
+      on record kept in the ledger, and the end of the raise that ran before it
+      (`evidence["until_before"]`), which taking the raise back gives back
+      (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). With a line of the gate not on
+      record the answer is refused: a promotion without evidence is refused;
     * rejected: the ledger keeps the refusal with its reason (`:level_changed`, kind `refused`),
       and the workflow stays where it is.
 
@@ -53,7 +55,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
           level: decision["to"],
           until: Trust.until(decision["evidence"]),
           reason: decision["prompt"],
-          evidence: snapshot
+          evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until))
         }
 
         with {:ok, _raised} <- Scope.update(workflow, :raise_level, params, actor),
@@ -81,6 +83,9 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
 
     with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields), do: {:ok, wait}
   end
+
+  defp until_text(nil), do: nil
+  defp until_text(until), do: DateTime.to_iso8601(until)
 
   defp workflow(wait) do
     Ash.get(MishkaAutomation.Workflow, wait.workflow_id,

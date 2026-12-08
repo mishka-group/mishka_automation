@@ -6,8 +6,11 @@ defmodule MishkaAutomation.LevelChange do
   @moduledoc """
   One entry of the ledger of levels (#37) and of a workflow's level history (#56, the Trust tab):
   the level it was made at (`created`), a raise a person approved (`raised`), a drop by a person
-  or by itself (`dropped`, with no `by` when nobody did it), or a request to go up that was
-  refused (`refused`: `from` is the level it stays at, `level` the one it asked for). Each keeps
+  or by itself (`dropped`, with no `by` when nobody did it), a request to go up that was
+  refused (`refused`: `from` is the level it stays at, `level` the one it asked for), or the
+  answer to a request taken back by its answerer (`undone`: for a raise `from` is the level it
+  went up to and `level` the one it is back at, for a refusal both are the level it stays at;
+  `evidence["undoes"]` is the entry it takes back). Each keeps
   why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`).
 
   A row is written only as the listener of `:level_changed` (`MishkaAutomation.Engine.Signals`),
@@ -122,7 +125,7 @@ defmodule MishkaAutomation.LevelChange do
       allow_nil? false
       public? true
       default :created
-      constraints one_of: [:created, :raised, :dropped, :refused]
+      constraints one_of: [:created, :raised, :dropped, :refused, :undone]
     end
 
     attribute :evidence, :map do

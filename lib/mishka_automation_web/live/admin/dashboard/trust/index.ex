@@ -18,6 +18,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       (`MishkaAutomation.Resources.Changes.LevelAnswered`). With a line not on record it says
       which ones are missing instead.
     * **Refuse** asks why, then refuses the card; the reason is kept in the ledger.
+    * The toast of a raise or a refusal has **Undo**, for
+      `MishkaAutomation.Workflow.Trust.undo_seconds/0` and only for the person who answered:
+      the card's `:undo_level_answer` puts the level back and opens the request again, and the
+      ledger keeps the undo.
     * A line of the gate opens its drawer: "Put the proof on record" (`MishkaAutomation.Trust.RecordForm`),
       "Set the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off the record" go through
       the card's `:put_evidence`.
@@ -37,6 +41,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     * `[:mishka_cms, :automation_card, :answered]` after a person raises or refuses here, as the
       Decisions page sends it, with the metadata `:wait_id`, `:kind` (`"approved"`,
       `"rejected"`) and `:user_id`; measurement `:count` (`1`).
+    * `[:mishka_cms, :automation_card, :undone]` after a person takes their answer back here,
+      with the same metadata (`:kind` the answer taken back); measurement `:count` (`1`).
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -61,10 +67,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @drawer "trust-drawer"
   @record "trust-record-window"
   @expiry "trust-expiry-window"
+  @undo_ms 10_000
   @views ~w(month today model)
   @kinds ~w(raised dropped refused)
   @scopes ~w(all workflow team project person)
   @answered_event [:mishka_cms, :automation_card, :answered]
+  @undone_event [:mishka_cms, :automation_card, :undone]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -77,7 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(params: %{}, view: "month", scope: "all", kind: nil, q: nil, chosen_id: nil)
       |> assign(ladder: Map.new(1..4, &{&1, 0}), counts: %{}, requests: [], chosen: nil)
       |> assign(shown: 0, more?: false, ledger_loading?: true, ledger_key: nil)
-      |> assign(drawer: nil, form: nil, form_round: 0)
+      |> assign(drawer: nil, form: nil, form_round: 0, answered: nil)
       |> stream(:ledger, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -240,6 +248,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_event("raise", _params, %{assigns: %{chosen: %{full?: true} = request}} = socket) do
+    # TODO: say "It also drops by itself when a check fails three times in a row." once the AI checks are recorded and drop the level
     confirm = [
       title: gettext(~s(Raise "%{name}" to level %{n}?), name: request.name, n: request.to),
       body:
@@ -387,7 +396,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       })
 
       socket
-      |> Toast.push(:ok, said.(request))
+      |> assign(:answered, %{card: done, request: request})
+      |> Toast.push(:ok, said.(request), undo: {:undo_answer, done.id}, ms: @undo_ms)
       |> push_patch(to: page_path(socket, %{"request" => nil}))
       |> refresh()
     else
@@ -395,6 +405,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       {:error, error} -> Toast.push(socket, :error, refusal(error), ms: 8000)
     end
   end
+
+  defp undone(:approved, request),
+    do:
+      gettext(~s(Taken back. "%{name}" is at level %{n} again, and its request is open.),
+        name: request.name,
+        n: request.from
+      )
+
+  defp undone(_rejected, request),
+    do: gettext(~s(Taken back. The request of "%{name}" is open again.), name: request.name)
 
   defp refusal(error) do
     case CardForm.refused(error, RecordForm) do
@@ -456,6 +476,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info(
+        {:toast_undo, {:undo_answer, id}},
+        %{assigns: %{answered: %{card: %{id: id} = card, request: request}}} = socket
+      ) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case Scope.update(card, :undo_level_answer, %{}, user) do
+        {:ok, _open} ->
+          :telemetry.execute(@undone_event, %{count: 1}, %{
+            wait_id: card.id,
+            kind: to_string(card.answer_kind),
+            user_id: user.id
+          })
+
+          socket
+          |> assign(:answered, nil)
+          |> Toast.push(:info, undone(card.answer_kind, request))
+          |> push_patch(to: page_path(socket, %{"request" => card.id}))
+          |> refresh()
+
+        {:error, error} ->
+          Toast.push(socket, :error, refusal(error), ms: 8000)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:undo_answer, _id}}, socket),
+    do: {:noreply, Toast.push(socket, :warn, gettext("It is too late to take this back."))}
 
   def handle_info({:trust_ledger_q, text}, socket) do
     new_socket =
