@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Sample, StandIns}
   alias MishkaAutomationWeb.Components
 
   @secret "wh-7d1e-secret-for-the-page"
@@ -254,7 +254,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       render_submit(view, "question_confirm", %{})
       settled(view)
 
-      refute StandIns.plugin_on?(plugin, ctx.site.id)
+      refute Installed.on?(Installed.fetch(plugin.id, ctx.site.id), ctx.site.id)
       assert has_element?(view, "[data-testid=plugin-on]")
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path("nope"))

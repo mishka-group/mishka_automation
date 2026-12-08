@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Engine.BeforeStart do
     4. **Plugins**, on the mishka_installer event `"automation:run:before_start"`, in priority
        order, with `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}`;
        a plugin refuses with a sentence in `refuse` (and `{:reply, :halt, data}`). A budget check
-       is such a plugin. One that raises refuses with a plain sentence.
+       is such a plugin. One that raises refuses with a plain sentence. A plugin whose package
+       the site switched off on the Settings page is skipped there
+       (`MishkaAutomation.Engine.Hooks.call/3`).
 
   ## Telemetry
 
@@ -33,8 +35,6 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaInstaller.Event.Hook
 
   @event MishkaAutomation.Events.run_before_start()
 
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   defp plugins(workflow, start) do
     data = Map.merge(start, %{workflow: workflow, site_id: workflow.site_id, refuse: nil})
 
-    case Hook.call(@event, data, raised: :raised) do
+    case MishkaAutomation.Engine.Hooks.call(@event, data, workflow.site_id) do
       %{refuse: refuse} when is_binary(refuse) and refuse != "" ->
         refused(workflow, :plugin, refuse)
 

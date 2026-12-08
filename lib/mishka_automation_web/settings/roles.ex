@@ -9,11 +9,12 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   read in one query), then the three permissions of the CMS that open Automation.
 
   Edit opens a window with a checkbox per ability (`MishkaAutomation.Settings.StandInForm`,
-  `role:<role>`), "Change who has it" one with a checkbox per CMS role (`permission:<id>`); the
-  site owner's row cannot change. "Give a role to a person" opens People and roles, "Open the bots"
-  the same page. What a role may do and who holds a permission are kept for the site
-  (`MishkaAutomation.Settings.StandIns`) until the project policies and the core's roles read
-  them.
+  `role:<role>`); the site owner's row cannot change. What a role may do is the site's
+  `MishkaAutomation.Settings.Roles` table, the one every project policy reads, so a save changes
+  what its people may do at once. A permission card lists the people of the site who hold it
+  (`MishkaAutomation.Settings.Roles.holders/3`, one query each), and "Change who has it" opens the
+  CMS's Users page, where a permission is granted. "Give a role to a person" opens People and
+  roles, "Open the bots" the same page.
   """
 
   use Phoenix.LiveComponent
@@ -21,13 +22,14 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   require Ash.Query
 
-  alias MishkaAutomation.Settings.{StandInForm, StandIns}
+  alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
   @window "settings-role-window"
+  @users "/admin/dashboard/account/users"
   @roles ~w(viewer runner editor publisher owner)
 
   @impl true
@@ -94,9 +96,6 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   def handle_event("edit", %{"role" => role}, socket) when role in @roles,
     do: {:noreply, open(socket, {:role, role})}
 
-  def handle_event("permission", %{"id" => id}, socket) when id in ~w(open api),
-    do: {:noreply, open(socket, {:permission, id})}
-
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp open(socket, editing) do
@@ -114,7 +113,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         form_id: "stand-in-#{assigns.round}",
         abilities: abilities(),
         roles: Enum.map(@roles, &role_row(&1, site_id, assigns.people)),
-        permissions: permissions(site_id)
+        permissions: permissions(site_id),
+        users: @users
       )
 
     ~H"""
@@ -207,9 +207,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             <div class="mt-2.5">
               <Components.action_button
                 :if={permission.id != "bots"}
-                phx-click="permission"
-                phx-value-id={permission.id}
-                phx-target={@myself}
+                navigate={@users}
                 class="h-[30px]! px-2.5! text-[11.5px]!"
                 data-testid={"settings-permission-" <> permission.id <> "-change"}
               >
@@ -230,7 +228,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
       <UIAdapter.window
         id={@window}
-        icon={(match?({:role, _role}, @editing) && "shield") || "key"}
+        icon="shield"
         title={window_title(@editing)}
         sub={window_sub(@editing)}
         request_close={Windows.ask_close(@window)}
@@ -298,7 +296,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       "settings" => gettext("Change these settings")
     }
 
-    Enum.map(StandIns.abilities(), &{&1, labels[&1]})
+    Enum.map(Roles.abilities(), &{&1, labels[&1]})
   end
 
   defp role_row(key, site_id, people) do
@@ -306,7 +304,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       key: key,
       name: role_name(key),
       sub: role_sub(key),
-      may: StandIns.role_abilities(key, site_id),
+      may: Roles.role_abilities(key, site_id),
       people: role_people(key, people || %{})
     }
   end
@@ -333,7 +331,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         id: "open",
         name: gettext("Open Automation"),
         key: "admin:dashboard:automation",
-        who: StandIns.permission_roles("open", site_id),
+        who: who(Roles.holders("admin:dashboard:automation", site_id)),
         icon: "eye",
         tone: :l
       },
@@ -342,7 +340,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         name: gettext("Use the API and the hub"),
         key: "admin:api:automation",
         # TODO: count the site's access keys once Automation issues them.
-        who: StandIns.permission_roles("api", site_id) ++ [gettext("4 access keys")],
+        who: who(Roles.holders("admin:api:automation", site_id)) ++ [gettext("4 access keys")],
         icon: "plug",
         tone: :b
       },
@@ -358,8 +356,15 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     ]
   end
 
+  defp who(%{count: 0}), do: [gettext("Nobody yet")]
+
+  defp who(%{count: count, names: names}) when count > length(names),
+    do: names ++ [gettext("%{count} more", count: count - length(names))]
+
+  defp who(%{names: names}), do: names
+
   defp form_defaults({:role, role}, site_id) do
-    may = StandIns.role_abilities(role, site_id)
+    may = Roles.role_abilities(role, site_id)
 
     keys =
       for {key, label} <- abilities(),
@@ -375,52 +380,18 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     }
   end
 
-  defp form_defaults({:permission, id}, site_id) do
-    held = StandIns.permission_roles(id, site_id)
-    keys = for role <- StandIns.cms_roles(), do: %{name: role, type: :checkbox, label: role}
-
-    %{
-      setting: "permission:" <> id,
-      label: gettext("Roles that have it"),
-      required: true,
-      keys: keys,
-      values: Map.new(keys, &{&1.name, &1.name in held})
-    }
-  end
-
   defp window_title({:role, role}),
     do: gettext(~s(What the role "%{role}" may do), role: role_name(role))
-
-  defp window_title({:permission, id}),
-    do: gettext(~s(Who has "%{permission}"), permission: permission_name(id))
 
   defp window_title(nil), do: gettext("Who may use it")
 
   defp window_sub({:role, _role}),
     do: gettext("It applies in every project where a person has this role.")
 
-  defp window_sub({:permission, _id}),
-    do:
-      gettext(
-        "These are roles of the CMS. The permission key is checked on every page and every API call."
-      )
-
   defp window_sub(nil), do: nil
-
-  defp permission_name("open"), do: gettext("Open Automation")
-  defp permission_name(_api), do: gettext("Use the API and the hub")
 
   defp saved_text("role:" <> role, _site_id),
     do: gettext(~s(The role "%{role}" was saved.), role: role_name(role))
-
-  defp saved_text("permission:" <> id, site_id) do
-    count = length(StandIns.permission_roles(id, site_id))
-
-    gettext(~s(Saved. %{count} roles have "%{permission}".),
-      permission: permission_name(id),
-      count: count
-    )
-  end
 
   defp saved_text(_setting, _site_id), do: gettext("Saved.")
 end

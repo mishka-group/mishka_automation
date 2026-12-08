@@ -4,17 +4,17 @@
 
 defmodule MishkaAutomation.Settings.StandInForm do
   @moduledoc """
-  The small windows of the Settings page (#31) and the Plugin page that set what a plugin still to
-  come will read (`MishkaAutomation.Settings.StandIns`): what a role may do, which CMS roles hold
-  one of Automation's permissions, one plugin's own settings. One gervaz form over a resource with
+  The small windows of the Settings page (#31) and the Plugin page: what a role may do (the
+  table the project policies read, `MishkaAutomation.Settings.Roles`), and what a plugin still to
+  come will read (`MishkaAutomation.Settings.StandIns`): one plugin's own settings, a provider's
+  limits. One gervaz form over a resource with
   no table: its field draws the keys the window hands it in `defaults` (`keys`) as the design
   draws a settings form (`MishkaAutomationWeb.FieldTypes.SettingFields`, with `label`, `required`
   and `columns` from `defaults` too), and its hidden `setting` names what is saved:
 
   | `setting` | Saves |
   |---|---|
-  | `role:<role>` | `MishkaAutomation.Settings.StandIns.save_role/4`, a checkbox per ability |
-  | `permission:<id>` | `MishkaAutomation.Settings.StandIns.save_permission/4`, a checkbox per CMS role |
+  | `role:<role>` | `MishkaAutomation.Settings.Roles.save/4`, a checkbox per ability |
   | `plugin:<id>` | `MishkaAutomation.Settings.StandIns.save_plugin_settings/4`, the plugin's keys |
   | `provider:<id>` | `MishkaAutomation.Settings.StandIns.save_provider_limits/4`, the provider's limits |
 
@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{Roles, StandIns}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -109,10 +109,7 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp save(actor, "role:" <> role, values),
-    do: StandIns.save_role(actor, actor.site_id, role, chosen(values))
-
-  defp save(actor, "permission:" <> id, values),
-    do: StandIns.save_permission(actor, actor.site_id, id, chosen(values))
+    do: Roles.save(actor, actor.site_id, role, chosen(values))
 
   defp save(actor, "plugin:" <> id, values),
     do: StandIns.save_plugin_settings(actor, actor.site_id, id, values)

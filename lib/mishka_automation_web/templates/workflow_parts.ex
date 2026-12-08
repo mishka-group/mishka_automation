@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def may?(workflow, user, role) do
     AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: @all) or
-      Map.get(workflow, :actor_role) in ProjectRole.at_least(role)
+      Map.get(workflow, :actor_role) in ProjectRole.at_least(role, Map.get(workflow, :site_id))
   end
 
   ## A bulk action's rows

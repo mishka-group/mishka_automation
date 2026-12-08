@@ -177,11 +177,13 @@ defmodule MishkaAutomation.Engine.Chunks do
     items =
       Enum.map(cursors, fn cursor ->
         key = Piece.key("#{state.branch.scope}:#{cursor.index}", id, 1)
-        stop = stop(Hooks.before_run(state.run, step, step_run, item(cursor)))
+
+        {stop, settings} =
+          before(Hooks.before_run(state.run, step, step_run, item(cursor)), step)
 
         %{
           type: step["type"],
-          settings: step["settings"],
+          settings: settings,
           data: %{
             "steps" => Map.merge(run_steps, cursor.steps),
             "input" => state.run.input,
@@ -247,8 +249,10 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp item(cursor), do: %{index: cursor.index, value: cursor.value}
 
-  defp stop(:go), do: nil
-  defp stop({:stop, sentence}), do: sentence
+  # The plugins before the step may stop an item, or change what the step is set to for it.
+  defp before(:go, step), do: {nil, step["settings"]}
+  defp before({:go, settings}, _step), do: {nil, settings}
+  defp before({:stop, sentence}, step), do: {sentence, step["settings"]}
 
   # The plugins after the step read each item's answer (one that raises fails the item); those on
   # error hear each failed item, a stopped one too.
@@ -264,6 +268,9 @@ defmodule MishkaAutomation.Engine.Chunks do
     case Hooks.after_run(run, step, step_run, outcome, output, item) do
       :ok ->
         result
+
+      {:ok, changed} ->
+        put_in(result, [:value, :output], changed)
 
       {:stop, message} ->
         told(%{status: :error, error: %{message: message}}, run, step, step_run, item)

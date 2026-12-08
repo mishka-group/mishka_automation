@@ -9,9 +9,18 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   | Event | When | Data | A plugin may |
   |---|---|---|---|
-  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, item:, stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain) |
-  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, outcome:, output:}` | read what it did |
+  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, item:, stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain); or change what the step is set to: a new `step["settings"]` |
+  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, outcome:, output:}` | read what it did, or change its `output` (the step's output is what the plugins answer) |
   | `"automation:step:on_error"` | the step failed | `%{run:, step:, step_run:, item:, error:}` | read why |
+
+  ## Each site's pipeline
+
+  Which plugins run, and in which order, is the site's step pipeline
+  (`MishkaAutomation.Settings.Pipeline.chain/2`): the installer's compiled chain as it is, until
+  the site moves a hook or switches one (or its whole package) off on the Settings page; then the
+  engine calls the remaining plugins itself, in the site's order, with the same rules as the
+  installer's chain (`{:reply, data}` goes on, `{:reply, :halt, data}` ends it, anything else or a
+  raise fails like a raise). A change applies from the next step of every run.
 
   `item` is nil for a step the walker runs (a branch's item is in its run's data). In the chunk
   lane of a for-each (`MishkaAutomation.Engine.Chunks`) each event is called once per item, with
@@ -48,18 +57,26 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   ## Telemetry
 
-  `[:mishka_cms, :automation_step_hook, :stopped]` when a plugin stops a step or raises, with
-  `:run_id`, `:step_id`, `:event` and `:why` (`:stopped` or `:raised`).
+    * `[:mishka_cms, :automation_step_hook, :ran]` (`ran_event/0`) each time the plugins of one
+      event ran for one step (or one start), with the measurement `:duration` (native units) and
+      the metadata `:event`, `:site_id`, `:chain` (`:installer` or `:site`) and `:outcome`
+      (`:go`, `:changed`, `:stopped` or `:raised`). An event with no plugin sends none.
+    * `[:mishka_cms, :automation_step_hook, :stopped]` when a plugin stops a step or raises, with
+      `:run_id`, `:step_id`, `:event` and `:why` (`:stopped` or `:raised`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Logger
+
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Settings.Pipeline
   alias MishkaInstaller.Event.Hook
 
   @before_run Events.step_before_run()
   @after_run Events.step_after_run()
   @on_error Events.step_on_error()
+  @ran [:mishka_cms, :automation_step_hook, :ran]
 
   @typedoc "One act around a step, as `of_event/1` lists it."
   @type hook :: %{
@@ -102,26 +119,111 @@ defmodule MishkaAutomation.Engine.Hooks do
     own(event) ++ plugins
   end
 
-  @doc "Asks the plugins before a step runs: `:go`, or `{:stop, sentence}`."
-  @spec before_run(map(), map(), map(), map() | nil) :: :go | {:stop, String.t()}
+  @doc "The telemetry event of each run of an event's plugins, see the moduledoc."
+  @spec ran_event() :: [atom()]
+  def ran_event, do: @ran
+
+  @doc """
+  Runs the plugins of `event` for `site_id` on `data`, in the site's pipeline
+  (`MishkaAutomation.Settings.Pipeline.chain/2`): what they answer, `data` when none is on, or
+  `:raised` when one raised or answered something else than `{:reply, data}` or
+  `{:reply, :halt, data}`. `MishkaAutomation.Engine.BeforeStart` asks it too.
+  """
+  @spec call(String.t(), map(), String.t() | nil) :: term()
+  def call(event, data, site_id) do
+    case Pipeline.chain(event, site_id) do
+      :none ->
+        data
+
+      :installer ->
+        timed(event, site_id, :installer, data, fn ->
+          Hook.call(event, data, raised: :raised)
+        end)
+
+      modules ->
+        timed(event, site_id, :site, data, fn -> chained(modules, data, event) end)
+    end
+  end
+
+  defp timed(event, site_id, chain, data, fun) do
+    started = System.monotonic_time()
+    reply = fun.()
+
+    :telemetry.execute(@ran, %{duration: System.monotonic_time() - started}, %{
+      event: event,
+      site_id: site_id,
+      chain: chain,
+      outcome: outcome(data, reply)
+    })
+
+    reply
+  end
+
+  defp outcome(_data, :raised), do: :raised
+  defp outcome(_data, %{stop: stop}) when is_binary(stop) and stop != "", do: :stopped
+  defp outcome(_data, %{refuse: refuse}) when is_binary(refuse) and refuse != "", do: :stopped
+  defp outcome(data, data), do: :go
+  defp outcome(_data, _reply), do: :changed
+
+  # The site's own chain, with the installer's rules: a plugin's raise is caught here as the
+  # installer's compiled chain catches it, so one plugin never stops the run's job.
+  defp chained(modules, data, event) do
+    Enum.reduce_while(modules, data, fn module, state ->
+      case module.call(state) do
+        {:reply, next} -> {:cont, next}
+        {:reply, :halt, next} -> {:halt, next}
+        other -> {:halt, refused(event, module, other)}
+      end
+    end)
+  rescue
+    exception ->
+      Logger.error(
+        "[mishka_automation] a plugin of #{event} raised: " <>
+          Exception.format(:error, exception, __STACKTRACE__)
+      )
+
+      :raised
+  end
+
+  defp refused(event, module, reply) do
+    Logger.error(
+      "[mishka_automation] #{inspect(module)} on #{event} answered #{inspect(reply, limit: 5)}, not {:reply, data}"
+    )
+
+    :raised
+  end
+
+  @doc """
+  Asks the plugins before a step runs: `:go`; `{:go, settings}` when they changed what the step
+  is set to (`step["settings"]`); or `{:stop, sentence}`.
+  """
+  @spec before_run(map(), map(), map(), map() | nil) ::
+          :go | {:go, map()} | {:stop, String.t()}
   def before_run(run, step, step_run, item \\ nil) do
     data = %{run: run, step: step, step_run: step_run, item: item, stop: nil}
+    settings = step["settings"]
 
-    case Hook.call(@before_run, data, raised: :raised) do
+    case call(@before_run, data, run.site_id) do
       %{stop: stop} when is_binary(stop) and stop != "" ->
         stopped(@before_run, run, step, :stopped, stop)
 
       :raised ->
         stopped(@before_run, run, step, :raised, raised())
 
+      %{step: %{"settings" => changed}} when changed != settings and is_map(changed) ->
+        {:go, changed}
+
       _go ->
         :go
     end
   end
 
-  @doc "Tells the plugins a step answered: `:ok`, or `{:stop, sentence}` when one of them raised."
+  @doc """
+  Tells the plugins a step answered: `:ok`; `{:ok, output}` when they changed its output; or
+  `{:stop, sentence}` when one of them raised.
+  """
   @spec after_run(map(), map(), map(), String.t(), term(), map() | nil) ::
-          :ok | {:stop, String.t()}
+          :ok | {:ok, term()} | {:stop, String.t()}
   def after_run(run, step, step_run, outcome, output, item \\ nil) do
     data = %{
       run: run,
@@ -132,8 +234,9 @@ defmodule MishkaAutomation.Engine.Hooks do
       output: output
     }
 
-    case Hook.call(@after_run, data, raised: :raised) do
+    case call(@after_run, data, run.site_id) do
       :raised -> stopped(@after_run, run, step, :raised, raised())
+      %{output: changed} when changed != output -> {:ok, changed}
       _told -> :ok
     end
   end
@@ -141,7 +244,12 @@ defmodule MishkaAutomation.Engine.Hooks do
   @doc "Tells the plugins a step failed; the step fails whatever they answer."
   @spec on_error(map(), map(), map(), String.t(), map() | nil) :: :ok
   def on_error(run, step, step_run, error, item \\ nil) do
-    Hook.call(@on_error, %{run: run, step: step, step_run: step_run, item: item, error: error})
+    call(
+      @on_error,
+      %{run: run, step: step, step_run: step_run, item: item, error: error},
+      run.site_id
+    )
+
     :ok
   end
 

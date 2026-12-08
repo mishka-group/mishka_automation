@@ -16,12 +16,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     * **Settings**: its own settings on this site, changed in a window
       (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`);
     * **Events and hooks**: the events it registers on and its hooks in the step pipeline
-      (`MishkaAutomation.Settings.StandIns.pipeline/1`), with the order the site saved;
+      (`MishkaAutomation.Settings.Pipeline.hooks/1`), with the order the site saved;
     * **Used by**: the site's workflows.
 
-  Automation is one package today, so the plugin is `MishkaAutomation.Settings.Sample`'s; its
-  switch and its settings are kept for the site (`MishkaAutomation.Settings.StandIns`), the
-  engine's hooks and the workflows are real.
+  The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: the engine, a package the
+  installer holds hooks of on Automation's events (its switch skips its hooks on the site's runs,
+  `MishkaAutomation.Settings.Installed.set/4`), or a plugin still to come, with the Sample chip,
+  whose own settings are kept for the site (`MishkaAutomation.Settings.StandIns`) until it ships.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -36,7 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   require Ash.Query
 
-  alias MishkaAutomation.Settings.{Sample, StandInForm, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, StandInForm, StandIns}
   alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{Frame, Plugins}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, RecordPage, Windows}
@@ -44,14 +45,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   @tabs ~w(adds settings events used)
   @window "plugin-settings-window"
-  @hooks %{
-    "mishka_automation" => ["automation.", "engine."],
-    "mishka_automation_ai" => ["ai."],
-    "mishka_automation_knowledge" => ["knowledge."],
-    "mishka_automation_channels" => ["channels."],
-    "mishka_automation_checks" => ["checks."],
-    "mishka_automation_trust" => ["trust."]
-  }
 
   @impl true
   def mount(_params, _session, socket) do
@@ -77,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   end
 
   defp load(socket, id) do
-    case Sample.plugin(id) do
+    case Installed.fetch(id, socket.assigns.current_user.site_id) do
       nil -> assign(socket, plugin: nil)
       plugin -> socket |> assign(plugin: plugin, page_title: plugin.title) |> fresh()
     end
@@ -89,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     count = Plugins.workflow_count(site_id)
 
     assign(socket,
-      on?: StandIns.plugin_on?(plugin, site_id),
+      on?: Installed.on?(plugin, site_id),
       used_text: Plugins.used(plugin, count),
       used_count: used_count(plugin, count),
       values: StandIns.plugin_settings(plugin, site_id),
@@ -104,11 +97,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @doc "The plugin's hooks in the site's step pipeline, each with its place and its priority."
   @spec hooks(map(), String.t() | nil) :: [map()]
   def hooks(plugin, site_id) do
-    prefixes = Map.get(@hooks, plugin.id, [])
-
-    for {place, list} <- Enum.sort_by(StandIns.pipeline(site_id), &place_order/1),
+    for {place, list} <- Enum.sort_by(Pipeline.hooks(site_id), &place_order/1),
         {hook, at} <- Enum.with_index(list),
-        prefixes != [] and String.starts_with?(hook.key, prefixes) do
+        hook.plugin == plugin.id do
       Map.merge(hook, %{place: place, priority: (at + 1) * 10})
     end
   end
@@ -198,7 +189,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp switch(socket, on?) do
     %{plugin: plugin, current_user: user} = socket.assigns
 
-    case StandIns.set_plugin(user, user.site_id, plugin.id, on?) do
+    case Installed.set(user, user.site_id, plugin.id, on?) do
       {:ok, _off} when on? ->
         socket
         |> fresh()
@@ -286,9 +277,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             testid="plugin-state"
           />
           <Components.chip><span class={Components.mono_font()}>{@plugin.id}</span></Components.chip>
-          <Components.chip>
+          <Components.chip :if={Plugins.version(@plugin) != ""}>
             {gettext("version %{version}", version: Plugins.version(@plugin))}
           </Components.chip>
+          <Components.sample_chip
+            :if={@plugin[:sample?]}
+            title={gettext("This plugin is still to come; what it shows is a sample.")}
+          />
         </:pill>
         <:sub>{head_sub(@plugin)}</:sub>
         <:actions>

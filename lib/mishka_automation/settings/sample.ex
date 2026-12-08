@@ -413,7 +413,7 @@ defmodule MishkaAutomation.Settings.Sample do
   a gervaz `:key_map`, kept in `MishkaAutomation.Settings.StandIns`), the `hooks` it adds and the
   `page` where it shows. The engine is Automation itself; the rest are the plugins still to come.
   """
-  # TODO: list the installed plugins from mishka_installer (MishkaInstaller.Event.Event) once Automation is split into them
+  # TODO: drop each plugin here once its package registers on an automation event; MishkaAutomation.Settings.Installed lists it from mishka_installer then
   @spec plugins() :: [map()]
   def plugins do
     [
@@ -908,7 +908,7 @@ defmodule MishkaAutomation.Settings.Sample do
   switched off). The engine's own acts come from `MishkaAutomation.Engine.Hooks`; these are the
   plugins' still to come.
   """
-  # TODO: list these from MishkaAutomation.Engine.Hooks.of_event/1 once the plugins register on the step events
+  # TODO: drop each hook here once its plugin registers on the step events; MishkaAutomation.Settings.Pipeline lists it from mishka_installer then
   @spec hooks() :: %{atom() => [map()]}
   def hooks do
     %{

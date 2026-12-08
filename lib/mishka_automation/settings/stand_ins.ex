@@ -13,63 +13,31 @@ defmodule MishkaAutomation.Settings.StandIns do
   |---|---|---|
   | `automation.models.jobs` | each job's model, effort (1 to 4) and fallback | the AI plugin, once it exists |
   | `automation.models.off` | the providers turned off | the AI plugin |
-  | `automation.plugins.off` | each plugin switched off (`true`) or on (`false`) | the installer, once Automation is split into plugins |
-  | `automation.pipeline` | the order of the hooks around a step, and the ones switched off | the engine's step events |
-  | `automation.roles` | what each project role may do | the project policies |
-  | `automation.permissions` | the CMS roles that hold each of Automation's permissions | the core's roles |
   | `automation.plugin.<id>` | one plugin's own settings | that plugin |
   | `automation.provider.<id>` | one model provider's limits | the AI plugin |
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
 
-  Each write goes through `MishkaCmsCore.Settings.put_as/4` with the person as the actor, so a
-  person without the settings area is refused; a setting saved here is announced as any other
-  (`setting:<site_id>:updated`), so an open Settings page follows it, and again as
-  `{:automation_settings, site_id, key}` on the site's own topic (`topics/1`), which the Library
+  Each is kept through `MishkaAutomation.Settings.Store`, as the person, so a person without the
+  settings area is refused, and announced on the site's own topic (`topics/1`), which the Library
   and a tool's page follow.
 
   The two tool keys are read key by key: a site's own value for a tool wins, and All sites' value
   holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`).
 
-  ## Telemetry
-
-    * `[:mishka_cms, :automation_stand_in, :saved]` when one of them was saved, with the
-      measurement `:count` (1) and the metadata `:key`, `:site_id`, `:actor_id` and `:outcome`
-      (`:saved` or `:refused`).
+  A save emits `MishkaAutomation.Settings.Store.saved_event/0`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.Sample
-  alias MishkaCmsCore.Settings
+  alias MishkaAutomation.Settings.{Sample, Store}
 
   @jobs "automation.models.jobs"
   @models_off "automation.models.off"
   @model_off "automation.models.one_off"
-  @plugins_off "automation.plugins.off"
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
   @policies ~w(alone ask never)
-  @pipeline "automation.pipeline"
-  @roles "automation.roles"
-  @permissions "automation.permissions"
-  @saved [:mishka_cms, :automation_stand_in, :saved]
-
-  @abilities ~w(see run answer edit publish raise settings)
-  @role_abilities %{
-    "viewer" => ~w(see),
-    "runner" => ~w(see run answer),
-    "editor" => ~w(see run answer edit),
-    "publisher" => ~w(see run answer edit publish),
-    "owner" => @abilities
-  }
-  @cms_roles ~w(Owners Editors Developers Authors Support)
-  @permission_roles %{"open" => ~w(Owners Editors Developers), "api" => ~w(Owners Developers)}
-  @places [:before, :after, :error]
-
-  @doc "The telemetry event of a save, see the moduledoc."
-  @spec saved_event() :: [atom()]
-  def saved_event, do: @saved
 
   ## Jobs
 
@@ -337,30 +305,6 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   ## Plugins
 
-  @doc "Whether the plugin `plugin` (a `MishkaAutomation.Settings.Sample.plugins/0` entry) is on for `site_id`."
-  @spec plugin_on?(map(), String.t() | nil) :: boolean()
-  def plugin_on?(%{core?: true}, _site_id), do: true
-
-  def plugin_on?(plugin, site_id) do
-    case Map.get(map(@plugins_off, site_id), plugin.id) do
-      off when is_boolean(off) -> not off
-      _unset -> not plugin.off?
-    end
-  end
-
-  @doc "Switches the plugin `id` on or off for `site_id`, as `actor`; the engine is always on."
-  @spec set_plugin(map(), String.t() | nil, String.t(), boolean()) ::
-          {:ok, map()} | {:error, term()}
-  def set_plugin(actor, site_id, id, on?) do
-    case Sample.plugin(id) do
-      %{core?: false} ->
-        put(actor, site_id, @plugins_off, Map.put(map(@plugins_off, site_id), id, not on?))
-
-      _engine_or_unknown ->
-        {:error, :refused}
-    end
-  end
-
   @doc "The settings of the plugin `plugin` for `site_id`: each of its keys, the saved value or its default."
   @spec plugin_settings(map(), String.t() | nil) :: map()
   def plugin_settings(plugin, site_id) do
@@ -369,199 +313,6 @@ defmodule MishkaAutomation.Settings.StandIns do
   end
 
   defp plugin_key(id), do: "automation.plugin." <> id
-
-  ## The step pipeline
-
-  @doc """
-  The hooks around a step for `site_id`, by place (`:before`, `:after`, `:error`): the engine's own
-  acts (`MishkaAutomation.Engine.Hooks`), each `lock?` and on, then the installed plugins and the
-  ones still to come (`MishkaAutomation.Settings.Sample.hooks/0`), in the order the site saved
-  and with the ones it switched off. The engine's first act before a step ("Permission and site")
-  is `pin?`: it always runs first.
-  """
-  @spec pipeline(String.t() | nil) :: %{atom() => [map()]}
-  def pipeline(site_id) do
-    saved = map(@pipeline, site_id)
-    shipped = shipped_pipeline()
-
-    Map.new(@places, fn place ->
-      {place, ordered(shipped[place], Map.get(saved, to_string(place)))}
-    end)
-  end
-
-  @doc "The hooks as they ship, before any site moved or switched one: see `pipeline/1`."
-  @spec shipped_pipeline() :: %{atom() => [map()]}
-  def shipped_pipeline do
-    engine = engine_hooks()
-    sample = Sample.hooks()
-    installed = installed_hooks()
-
-    Map.new(@places, fn place ->
-      {place, Map.get(engine, place, []) ++ Map.get(installed, place, []) ++ sample[place]}
-    end)
-  end
-
-  defp engine_hooks do
-    acts = MishkaAutomation.Engine.Hooks.all() |> Enum.filter(& &1.own?)
-
-    for act <- acts, reduce: %{} do
-      acc ->
-        place = place(act.event)
-        Map.update(acc, place, [engine_hook(act)], &(&1 ++ [engine_hook(act)]))
-    end
-  end
-
-  defp engine_hook(act) do
-    %{
-      key: act.key,
-      name: engine_name(act.key, act.label),
-      by: gettext("the engine"),
-      on?: true,
-      lock?: true,
-      pin?: act.key == "automation.act_as"
-    }
-  end
-
-  defp engine_name("automation.act_as", _label), do: gettext("Permission and site")
-  defp engine_name("automation.sandbox", _label), do: gettext("Sandbox: note it, do not send")
-  defp engine_name("automation.save_output", _label), do: gettext("Save the output")
-  defp engine_name("automation.retry", _label), do: gettext("Retry with backoff")
-  defp engine_name(_key, label), do: label
-
-  defp installed_hooks do
-    for hook <- MishkaAutomation.Engine.Hooks.all(), not hook.own?, reduce: %{} do
-      acc ->
-        entry = %{
-          key: hook.key,
-          name: hook.label,
-          by: gettext("a plugin"),
-          on?: true,
-          lock?: false,
-          pin?: false
-        }
-
-        Map.update(acc, place(hook.event), [entry], &(&1 ++ [entry]))
-    end
-  end
-
-  defp place("automation:step:before_run"), do: :before
-  defp place("automation:step:after_run"), do: :after
-  defp place(_on_error), do: :error
-
-  defp ordered(hooks, saved) when is_list(saved) do
-    hooks = Enum.map(hooks, &Map.merge(%{lock?: false, pin?: false}, &1))
-    by_key = Map.new(hooks, &{&1.key, &1})
-
-    kept =
-      for %{"key" => key} = entry <- saved, hook = by_key[key], hook != nil do
-        %{hook | on?: hook.lock? or entry["on"] != false}
-      end
-
-    keys = MapSet.new(kept, & &1.key)
-    pinned(kept ++ Enum.reject(hooks, &MapSet.member?(keys, &1.key)))
-  end
-
-  defp ordered(hooks, _saved),
-    do: hooks |> Enum.map(&Map.merge(%{lock?: false, pin?: false}, &1)) |> pinned()
-
-  defp pinned(hooks) do
-    {pin, rest} = Enum.split_with(hooks, & &1.pin?)
-    pin ++ rest
-  end
-
-  @doc """
-  Saves the order and the switches `hooks` (`%{place => [%{key:, on?:}]}`) for `site_id` as
-  `actor`. A hook the pipeline does not hold is dropped; an engine's act stays on and the pinned
-  one first.
-  """
-  @spec save_pipeline(map(), String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
-  def save_pipeline(actor, site_id, hooks) do
-    stored =
-      Map.new(@places, fn place ->
-        {to_string(place),
-         for(hook <- Map.get(hooks, place, []), do: %{"key" => hook.key, "on" => hook.on?})}
-      end)
-
-    put(actor, site_id, @pipeline, stored)
-  end
-
-  ## Who may use it
-
-  @doc "Every ability a role may hold, in the order of the role table."
-  @spec abilities() :: [String.t()]
-  def abilities, do: @abilities
-
-  @doc "What the role `role` may do on `site_id`."
-  @spec role_abilities(String.t(), String.t() | nil) :: [String.t()]
-  def role_abilities("owner", _site_id), do: @abilities
-
-  def role_abilities(role, site_id) do
-    case Map.get(map(@roles, site_id), role) do
-      [_ | _] = set -> Enum.filter(@abilities, &(&1 in set))
-      _unset -> Map.get(@role_abilities, role, ["see"])
-    end
-  end
-
-  @doc """
-  Saves what the role `role` may do on `site_id` as `actor`: it must at least see, a role that
-  publishes must also change a draft, and raising a level or changing these settings stay the
-  site owner's. Answers `{:ok, abilities}` or `{:error, sentence}`.
-  """
-  @spec save_role(map(), String.t() | nil, String.t(), [String.t()]) ::
-          {:ok, [String.t()]} | {:error, term()}
-  def save_role(_actor, _site_id, "owner", _abilities),
-    do: {:error, gettext("The site owner may do everything. This role cannot be changed.")}
-
-  def save_role(actor, site_id, role, abilities) when is_map_key(@role_abilities, role) do
-    kept = Enum.filter(@abilities -- ~w(raise settings), &(&1 in abilities))
-
-    cond do
-      "see" not in kept ->
-        {:error, gettext(~s(Without "See workflows and runs" nothing else can work.))}
-
-      "publish" in kept and "edit" not in kept ->
-        {:error, gettext("A role that may publish must also be able to change a draft.")}
-
-      true ->
-        with {:ok, _value} <-
-               put(actor, site_id, @roles, Map.put(map(@roles, site_id), role, kept)),
-             do: {:ok, kept}
-    end
-  end
-
-  def save_role(_actor, _site_id, _role, _abilities), do: {:error, :refused}
-
-  @doc "The CMS roles a site may give one of Automation's permissions to."
-  @spec cms_roles() :: [String.t()]
-  def cms_roles, do: @cms_roles
-
-  @doc "The CMS roles that hold the permission `id` (`open` or `api`) on `site_id`."
-  @spec permission_roles(String.t(), String.t() | nil) :: [String.t()]
-  def permission_roles(id, site_id) do
-    case Map.get(map(@permissions, site_id), id) do
-      [_ | _] = set -> Enum.filter(@cms_roles, &(&1 in set))
-      _unset -> Map.get(@permission_roles, id, ["Owners"])
-    end
-  end
-
-  @doc "Saves the CMS roles that hold the permission `id` on `site_id` as `actor`; Owners always keep it."
-  @spec save_permission(map(), String.t() | nil, String.t(), [String.t()]) ::
-          {:ok, [String.t()]} | {:error, term()}
-  def save_permission(actor, site_id, id, roles) when is_map_key(@permission_roles, id) do
-    kept = Enum.filter(@cms_roles, &(&1 in roles))
-
-    case "Owners" in kept do
-      false ->
-        {:error, gettext("Owners cannot lose this permission.")}
-
-      true ->
-        with {:ok, _value} <-
-               put(actor, site_id, @permissions, Map.put(map(@permissions, site_id), id, kept)),
-             do: {:ok, kept}
-    end
-  end
-
-  def save_permission(_actor, _site_id, _id, _roles), do: {:error, :refused}
 
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
@@ -666,59 +417,12 @@ defmodule MishkaAutomation.Settings.StandIns do
   defp merged(key, nil), do: own(key, nil)
   defp merged(key, site_id), do: Map.merge(own(key, nil), own(key, site_id))
 
-  defp own(key, site_id) do
-    case Settings.get_own(key, nil, site_id) do
-      %{} = value -> value
-      _unset -> %{}
-    end
-  end
-
-  @doc """
-  The topics a page of `site_id` follows to hear what is saved here: the site's own, and All
-  sites', whose values every site reads under its own. `put/4` broadcasts
-  `{:automation_settings, site_id, key}` on the topic of the site it saved for.
-  """
+  @doc "The topics a page of `site_id` follows to hear what is saved here (`MishkaAutomation.Settings.Store.topics/1`)."
   @spec topics(String.t() | nil) :: [String.t()]
-  def topics(nil), do: [topic(nil)]
-  def topics(site_id), do: [topic(site_id), topic(nil)]
+  defdelegate topics(site_id), to: Store
 
-  defp topic(nil), do: "automation:settings:all"
-  defp topic(site_id), do: "automation:settings:" <> site_id
-
-  ## Reading and writing
-
-  defp map(key, site_id) do
-    case Settings.get(key, nil, site_id) do
-      %{} = value -> value
-      _unset -> %{}
-    end
-  end
-
-  defp list(key, site_id) do
-    case Settings.get(key, nil, site_id) do
-      [_ | _] = value -> value
-      _unset -> []
-    end
-  end
-
-  defp put(actor, site_id, key, value) do
-    outcome = Settings.put_as(actor, key, value, site_id: site_id, category: "automation")
-
-    if match?({:ok, _value}, outcome),
-      do:
-        Phoenix.PubSub.broadcast(
-          MishkaCmsCore.PubSub,
-          topic(site_id),
-          {:automation_settings, site_id, key}
-        )
-
-    :telemetry.execute(@saved, %{count: 1}, %{
-      key: key,
-      site_id: site_id,
-      actor_id: actor && Map.get(actor, :id),
-      outcome: if(match?({:ok, _value}, outcome), do: :saved, else: :refused)
-    })
-
-    outcome
-  end
+  defp map(key, site_id), do: Store.map(key, site_id)
+  defp list(key, site_id), do: Store.list(key, site_id)
+  defp own(key, site_id), do: Store.own(key, site_id)
+  defp put(actor, site_id, key, value), do: Store.put(actor, site_id, key, value)
 end

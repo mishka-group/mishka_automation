@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Decisions.Notices do
       |> Enum.flat_map(fn role ->
         case Enum.find(ProjectRole.roles(), &(Atom.to_string(&1) == role)) do
           nil -> []
-          known -> ProjectRole.at_least(known)
+          known -> ProjectRole.answering(known, wait.site_id)
         end
       end)
       |> Enum.uniq()

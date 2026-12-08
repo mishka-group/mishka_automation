@@ -237,17 +237,34 @@ defmodule MishkaAutomation.StepType do
 
   @doc """
   The keys of the step types turned off on `site_id`, which a new version may not hold, read as
-  the system (one query).
+  the system (one query): each one the site switched off in the Library, and every one a plugin
+  brings whose package the site switched off on the Settings page
+  (`MishkaAutomation.Settings.Installed.off/1`, read from memory).
   """
   @spec off_keys(String.t() | nil) :: [String.t()]
   def off_keys(nil), do: []
 
   def off_keys(site_id) do
-    MishkaAutomation.StepTypeSwitch
-    |> Ash.Query.filter(off == true)
-    |> Ash.Query.select([:key])
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(& &1.key)
+    switched =
+      MishkaAutomation.StepTypeSwitch
+      |> Ash.Query.filter(off == true)
+      |> Ash.Query.select([:key])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.map(& &1.key)
+
+    Enum.uniq(switched ++ plugin_off(MishkaAutomation.Settings.Installed.off(site_id)))
+  end
+
+  defp plugin_off(off) do
+    case MapSet.size(off) do
+      0 ->
+        []
+
+      _some ->
+        for module <- Plugins.all(:step_types),
+            MapSet.member?(off, to_string(Application.get_application(module))),
+            do: Plugins.key(module)
+    end
   end
 
   @doc """

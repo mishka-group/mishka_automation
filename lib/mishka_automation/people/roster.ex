@@ -417,9 +417,9 @@ defmodule MishkaAutomation.People.Roster do
 
   defp names?("user:" <> id, _card, %{id: id}, _members), do: true
 
-  defp names?("role:" <> role, %{project_id: project_id}, %{id: id}, members)
+  defp names?("role:" <> role, %{project_id: project_id} = card, %{id: id}, members)
        when is_binary(project_id) do
-    roles = role |> known_role() |> ProjectRole.at_least()
+    roles = role |> known_role() |> ProjectRole.answering(card.site_id)
 
     Enum.any?(
       members,

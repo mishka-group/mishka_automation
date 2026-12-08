@@ -35,19 +35,22 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
     own_site = Ash.Query.filter(query, site_id == ^site_id)
 
     case AccessPermissions.match?(actor, %{}, permissions: @all) do
-      true -> own_site
-      false -> Ash.Query.filter(own_site, purpose != :level and ^may_answer(id, held(actor)))
+      true ->
+        own_site
+
+      false ->
+        Ash.Query.filter(own_site, purpose != :level and ^may_answer(id, site_id, held(actor)))
     end
   end
 
   def prepare(query, _opts, _context), do: Ash.Query.filter(query, false)
 
-  defp may_answer(id, {exact, patterns}) do
+  defp may_answer(id, site_id, {exact, patterns}) do
     named = "user:" <> id
 
     roles =
       for level <- ProjectRole.roles() do
-        roles = ProjectRole.at_least(level)
+        roles = ProjectRole.answering(level, site_id)
         name = "role:#{level}"
 
         Ash.Expr.expr(

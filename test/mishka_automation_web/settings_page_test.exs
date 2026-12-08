@@ -313,9 +313,41 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
                ~s([data-testid=settings-permission-bots-open][href="#{MishkaAutomationWeb.Routes.people_path()}"])
              )
 
-      view |> element("[data-testid=settings-permission-api-change]") |> render_click()
+      assert has_element?(
+               view,
+               "[data-testid=settings-permission-open]",
+               to_string(ctx.admin.email)
+             )
+
+      assert has_element?(view, "[data-testid=settings-permission-api]", "Nobody yet")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=settings-permission-api-change][href="/admin/dashboard/account/users"])
+             )
+    end
+
+    test "a role's window saves what the policies read", ctx do
+      view = open(ctx.site_conn, @path <> "?section=who")
+      view |> element("[data-testid=settings-role-runner-edit]") |> render_click()
       assert has_element?(view, "#stand-in-1-form")
-      assert has_element?(view, "#settings-role-window", "Use the API and the hub")
+
+      view
+      |> form("#stand-in-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "values" => %{
+            "see" => "true",
+            "run" => "false",
+            "answer" => "false",
+            "edit" => "false",
+            "publish" => "false"
+          }
+        }
+      })
+
+      assert MishkaAutomation.Settings.Roles.role_abilities("runner", ctx.site.id) == ["see"]
+      assert MishkaAutomation.Settings.Roles.holding("run", ctx.site.id) == [:editor, :publisher]
     end
   end
 

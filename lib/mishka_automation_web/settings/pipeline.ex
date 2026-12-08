@@ -9,16 +9,18 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   (ten apart, a lower one first), its name, who adds it and a dot that says whether it is on.
 
   The arrows move a hook in its list and the dot switches it; both change a draft only, which
-  "Save the order" keeps for the site (`MishkaAutomation.Settings.StandIns.save_pipeline/3`) and
-  Discard drops. The engine's own acts cannot be switched off, and "Permission and site" always
-  runs first. The hooks are `MishkaAutomation.Settings.StandIns.pipeline/1`'s: the engine's acts,
-  the installed plugins' hooks and the ones still to come.
+  "Save the order" keeps for the site (`MishkaAutomation.Settings.Pipeline.save/3`) and Discard
+  drops. The engine calls the installed plugins' hooks in the saved order and skips the ones
+  switched off, from the next step of every run (`MishkaAutomation.Settings.Pipeline.chain/2`).
+  The engine's own acts cannot be switched off, and "Permission and site" always runs first. The
+  hooks are `MishkaAutomation.Settings.Pipeline.hooks/1`'s: the engine's acts, the installed
+  plugins' hooks, and the ones still to come with the Sample chip.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.Pipeline, as: SitePipeline
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
@@ -47,7 +49,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   defp read(socket), do: socket
 
   defp fresh(socket),
-    do: assign(socket, :saved, StandIns.pipeline(socket.assigns.context[:site_id]))
+    do: assign(socket, :saved, SitePipeline.hooks(socket.assigns.context[:site_id]))
 
   defp lists(%{draft: nil, saved: saved}), do: saved
   defp lists(%{draft: draft}), do: draft
@@ -91,7 +93,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
     %{context: context, draft: draft} = socket.assigns
 
     new_socket =
-      case StandIns.save_pipeline(context.actor, context.site_id, draft) do
+      case SitePipeline.save(context.actor, context.site_id, draft) do
         {:ok, _saved} ->
           Toast.send_toast(
             :ok,
@@ -168,6 +170,24 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
         Toast.send_toast(
           :info,
           gettext(~s("%{hook}" is a hook of the engine. It cannot be switched off.), hook: name)
+        )
+
+        socket
+
+      %{plugin_off?: true, by: by} ->
+        Toast.send_toast(
+          :info,
+          gettext(~s(Its plugin "%{plugin}" is off on this site. Turn the plugin on first.),
+            plugin: by
+          )
+        )
+
+        socket
+
+      %{installer_off?: true} ->
+        Toast.send_toast(
+          :info,
+          gettext("The installer stopped this hook for every site. Turn it on there first.")
         )
 
         socket
@@ -350,10 +370,14 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
           </span>
           <span class="min-w-0 flex-auto">
             <span class={[
-              "block text-xs font-bold",
+              "flex items-center gap-1.5 text-xs font-bold",
               (row.hook.on? && "text-[#17161a]") || "text-[#8a877f]"
             ]}>
-              {row.hook.name}
+              <span class="truncate">{row.hook.name}</span>
+              <Components.sample_chip
+                :if={row.hook[:sample?]}
+                title={gettext("This hook comes with a plugin still to come; nothing runs it yet.")}
+              />
             </span>
             <span class={[
               "block truncate text-[10px] text-[#6f6d68]",

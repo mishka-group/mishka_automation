@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
         query
 
       false ->
-        roles = ProjectRole.at_least(:editor)
+        roles = ProjectRole.at_least(:editor, actor.site_id)
         Ash.Query.filter(query, exists(members, user_id == ^actor.id and role in ^roles))
     end
   end

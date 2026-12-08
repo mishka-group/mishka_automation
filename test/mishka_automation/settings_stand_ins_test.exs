@@ -75,68 +75,6 @@ defmodule MishkaAutomation.Settings.StandInsTest do
     assert {:error, :refused} = StandIns.save_provider_limits(ctx.admin, ctx.site.id, "nope", %{})
   end
 
-  test "a plugin is switched off for one site, and the engine cannot be", ctx do
-    plugin = Enum.find(Sample.plugins(), &(not &1.core? and not &1.off?))
-    engine = Enum.find(Sample.plugins(), & &1.core?)
-
-    assert {:ok, _off} = StandIns.set_plugin(ctx.admin, ctx.site.id, plugin.id, false)
-    refute StandIns.plugin_on?(plugin, ctx.site.id)
-    assert StandIns.plugin_on?(plugin, ctx.other.id)
-
-    assert {:error, :refused} = StandIns.set_plugin(ctx.admin, ctx.site.id, engine.id, false)
-    assert StandIns.plugin_on?(engine, ctx.site.id)
-  end
-
-  test "the pipeline keeps a new order and a switched-off hook, the pinned hook first", ctx do
-    %{before: [pinned | rest]} = StandIns.pipeline(ctx.site.id)
-    assert pinned.pin?
-
-    [first | others] = rest
-    moved = [pinned | others ++ [%{first | on?: false}]]
-
-    assert {:ok, _saved} = StandIns.save_pipeline(ctx.admin, ctx.site.id, %{before: moved})
-
-    %{before: saved} = StandIns.pipeline(ctx.site.id)
-    assert hd(saved).key == pinned.key
-    assert List.last(saved).key == first.key
-
-    assert StandIns.pipeline(ctx.other.id).before |> Enum.map(& &1.key) ==
-             Enum.map([pinned | rest], & &1.key)
-  end
-
-  test "a hook of the engine stays on, even when it is saved off", ctx do
-    %{error: hooks} = StandIns.pipeline(ctx.site.id)
-    ask = Enum.find(hooks, &(&1.key == "engine.ask"))
-    assert ask.lock?
-
-    off = Enum.map(hooks, &if(&1.key == "engine.ask", do: %{&1 | on?: false}, else: &1))
-    assert {:ok, _saved} = StandIns.save_pipeline(ctx.admin, ctx.site.id, %{error: off})
-
-    assert Enum.find(StandIns.pipeline(ctx.site.id).error, &(&1.key == "engine.ask")).on?
-  end
-
-  test "a role must see to do anything, may publish only when it edits, and the owner stays whole",
-       ctx do
-    assert {:ok, kept} = StandIns.save_role(ctx.admin, ctx.site.id, "editor", ["see", "edit"])
-    assert StandIns.role_abilities("editor", ctx.site.id) == kept
-
-    assert {:error, _sentence} = StandIns.save_role(ctx.admin, ctx.site.id, "editor", ["edit"])
-
-    assert {:error, _sentence} =
-             StandIns.save_role(ctx.admin, ctx.site.id, "editor", ["see", "publish"])
-
-    assert {:error, _sentence} = StandIns.save_role(ctx.admin, ctx.site.id, "owner", [])
-    assert StandIns.role_abilities("owner", ctx.site.id) == StandIns.abilities()
-  end
-
-  test "a permission always keeps Owners", ctx do
-    assert {:ok, ["Owners", "Editors"]} =
-             StandIns.save_permission(ctx.admin, ctx.site.id, "open", ["Editors", "Owners"])
-
-    assert StandIns.permission_roles("open", ctx.site.id) == ["Owners", "Editors"]
-    assert {:error, _sentence} = StandIns.save_permission(ctx.admin, ctx.site.id, "open", [])
-  end
-
   describe "tools" do
     setup do
       # All sites' values live in the settings cache outside the test's transaction.

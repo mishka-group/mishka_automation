@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     do: AccessPermissions.match?(actor, %{}, permissions: [name])
 
   defp names?("role:" <> role, actor, changeset) do
-    roles = role |> known_role() |> ProjectRole.at_least()
+    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
     run_id = changeset.data.run_id
 
     MishkaAutomation.ProjectMember

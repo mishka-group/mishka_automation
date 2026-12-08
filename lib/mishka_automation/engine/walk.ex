@@ -216,16 +216,21 @@ defmodule MishkaAutomation.Engine.Walk do
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
 
     case allowed(step_run, step, state) do
-      :go ->
+      {:stop, message} ->
+        answered({:failed, message}, step_run, piece, state)
+
+      go ->
+        piece = set_by_plugins(piece, go)
         started = System.monotonic_time(:millisecond)
         answer = Piece.run(piece)
         ran = System.monotonic_time(:millisecond) - started
         answered(answer, step_run, Map.put(piece, :ran_ms, ran), state)
-
-      {:stop, message} ->
-        answered({:failed, message}, step_run, piece, state)
     end
   end
+
+  # The plugins before the step may change what it is set to, for this call only.
+  defp set_by_plugins(piece, :go), do: piece
+  defp set_by_plugins(piece, {:go, settings}), do: put_in(piece, [:step, "settings"], settings)
 
   # A step past its own time limit fails; otherwise the plugins before it may stop it, once per
   # piece (a checkpointed call goes on unasked).
@@ -279,8 +284,14 @@ defmodule MishkaAutomation.Engine.Walk do
     output = Shapes.to_data(output)
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
-      :ok -> done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
-      {:stop, message} -> answered({:failed, message}, step_run, piece, state)
+      :ok ->
+        done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
+
+      {:ok, changed} ->
+        done(Map.get(done, :recorded, false), outcome, changed, step_run, piece, state)
+
+      {:stop, message} ->
+        answered({:failed, message}, step_run, piece, state)
     end
   end
 

@@ -9,19 +9,19 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   the site; All / On / Off. A name opens its page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin`).
 
-  Turning a plugin off asks first and then keeps it off for the site
-  (`MishkaAutomation.Settings.StandIns.set_plugin/4`), with Undo in the toast; turning it on asks
-  nothing. The engine is always on. A band says which plugins are off while workflows use them.
-  On All sites the switches set every site's.
-
-  Automation is one package today, so the plugins are `MishkaAutomation.Settings.Sample`'s; the
-  engine's "used by" is the site's real count of workflows.
+  The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: the engine, every package the
+  installer holds a hook of on Automation's events, then the plugins still to come, each of those
+  marked with the Sample chip. Turning one off asks first and then keeps it off for the site
+  (`MishkaAutomation.Settings.Installed.set/4`): its hooks are skipped on the site's runs from the
+  next step. Undo is in the toast; turning it on asks nothing. The engine is always on, and a
+  plugin the installer stopped has no switch here. A band says which plugins are off while
+  workflows use them. On All sites the switches set every site's.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
@@ -55,9 +55,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     workflows = workflow_count(site_id)
 
     plugins =
-      for plugin <- Sample.plugins() do
+      for plugin <- Installed.list(site_id) do
         Map.merge(plugin, %{
-          on?: StandIns.plugin_on?(plugin, site_id),
+          on?: Installed.on?(plugin, site_id),
           used_text: used(plugin, workflows)
         })
       end
@@ -79,6 +79,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     do: gettext("all %{count} workflows", count: Frame.number(workflows))
 
   def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
+  def used(%{used: nil}, _workflows), do: gettext("no workflow yet")
 
   def used(%{used: count}, _workflows),
     do: ngettext("1 workflow", "%{count} workflows", count, count: Frame.number(count))
@@ -91,6 +92,14 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     case Enum.find(socket.assigns.plugins, &(&1.id == id)) do
       %{core?: true} ->
         Toast.send_toast(:info, gettext("The engine is always on."))
+        {:noreply, socket}
+
+      %{installer_off?: true} ->
+        Toast.send_toast(
+          :info,
+          gettext("The installer stopped this plugin for every site. Turn it on there first.")
+        )
+
         {:noreply, socket}
 
       %{on?: false} ->
@@ -117,7 +126,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     ]
 
     off = fn page_socket ->
-      case StandIns.set_plugin(context.actor, context.site_id, plugin.id, false) do
+      case Installed.set(context.actor, context.site_id, plugin.id, false) do
         {:ok, _off} ->
           send_update(__MODULE__,
             id: part_id,
@@ -181,7 +190,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     %{context: context} = socket.assigns
     plugin = Enum.find(socket.assigns.plugins, &(&1.id == id))
 
-    case StandIns.set_plugin(context.actor, context.site_id, id, on?) do
+    case Installed.set(context.actor, context.site_id, id, on?) do
       {:ok, _off} ->
         Toast.send_toast(:ok, on_toast(context.site_id, plugin))
         fresh(socket)
@@ -276,6 +285,10 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
                 <span class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}>
                   {version(plugin)}
                 </span>
+                <Components.sample_chip
+                  :if={plugin[:sample?]}
+                  title={gettext("This plugin is still to come; what it shows is a sample.")}
+                />
               </div>
               <div class={[
                 "truncate text-[10.5px] text-[#6f6d68]",
@@ -331,10 +344,11 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp shown(plugins, "off"), do: Enum.reject(plugins, & &1.on?)
   defp shown(plugins, _all), do: plugins
 
-  @doc "A plugin's version: `core` for the engine, else the package's."
+  @doc "A plugin's version: `core` for the engine, else the package's (none for one still to come)."
   @spec version(map()) :: String.t()
   def version(%{core?: true}), do: gettext("core")
-  def version(_plugin), do: "0.0.1"
+  def version(%{version: version}) when is_binary(version), do: version
+  def version(_plugin), do: ""
 
   defp flip_label(%{on?: true, title: title}), do: gettext("Turn off %{plugin}", plugin: title)
   defp flip_label(%{title: title}), do: gettext("Turn on %{plugin}", plugin: title)

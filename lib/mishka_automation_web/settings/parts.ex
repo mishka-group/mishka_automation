@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.CountConnections
-  alias MishkaAutomation.Settings.{Sample, SiteLimits, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, Sample, SiteLimits, StandIns}
   alias MishkaAutomationWeb.Settings
 
   @page MishkaAutomation.Events.settings_page()
@@ -106,8 +106,8 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   @doc "How many plugins are on for the site, of how many, as `on/total`."
   @spec plugin_count(map()) :: String.t()
   def plugin_count(record) do
-    plugins = Sample.plugins()
-    on = Enum.count(plugins, &StandIns.plugin_on?(&1, record[:site_id]))
+    plugins = Installed.list(record[:site_id])
+    on = Enum.count(plugins, &Installed.on?(&1, record[:site_id]))
     "#{on}/#{length(plugins)}"
   end
 
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   @spec hook_count(map()) :: non_neg_integer()
   def hook_count(record) do
     record[:site_id]
-    |> StandIns.pipeline()
+    |> Pipeline.hooks()
     |> Map.values()
     |> Enum.map(&length/1)
     |> Enum.sum()
