@@ -88,11 +88,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
     ~H"""
     <div id={@static.id} data-testid="runs-table">
       <div class="overflow-x-auto">
-        <div class="min-w-[860px]">
+        <div class={["min-w-[860px] max-[980px]:px-4 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <div
             class={[
               "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-              @parts.row_action == [] && "pe-5"
+              @parts.row_action == [] && "pe-5",
+              Components.card_mode(:head)
             ]}
             style={"grid-template-columns: #{@grid}"}
           >
@@ -168,41 +169,85 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       data-state={@record.shown_state}
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
-        @parts.row_action == [] && "pe-5"
+        @parts.row_action == [] && "pe-5",
+        Components.card_mode(:row),
+        "max-[980px]:bg-white"
       ]}
       style={"grid-template-columns: #{@grid}"}
     >
-      <.link
-        navigate={@path}
-        class={[
-          "text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
-          Components.mono_font()
-        ]}
-        data-testid="run-number"
-      >
-        {Words.number(@record)}
-      </.link>
-      <span><Components.run_pill state={@record.shown_state} /></span>
-      <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-stands-at">
-        {stands_at(@record)}
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Run")}</Components.card_label>
+        <.link
+          navigate={@path}
+          class={[
+            "block text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
+            Components.mono_font()
+          ]}
+          data-testid="run-number"
+        >
+          {Words.number(@record)}
+        </.link>
       </span>
-      <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-started-by">
-        {started_by(@record, @state.current_user.id)}
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Result")}</Components.card_label>
+        <Components.run_pill state={@record.shown_state} />
       </span>
-      <span class="text-xs font-medium text-[#6f6d68]">{ago(@record.inserted_at)}</span>
-      <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Stopped or stands at")}</Components.card_label>
+        <span
+          class="block max-w-full truncate text-xs font-medium text-[#6f6d68]"
+          data-testid="run-stands-at"
+        >
+          {stands_at(@record)}
+        </span>
+      </span>
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Started by")}</Components.card_label>
+        <span
+          class="block max-w-full truncate text-xs font-medium text-[#6f6d68]"
+          data-testid="run-started-by"
+        >
+          {started_by(@record, @state.current_user.id)}
+        </span>
+      </span>
+      <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("When")}</Components.card_label>
+        {ago(@record.inserted_at)}
+      </span>
+      <span class={[
+        "text-right text-[11px] whitespace-nowrap text-[#5c5a54]",
+        Components.mono_font(),
+        Components.card_mode(:cell)
+      ]}>
+        <Components.card_label>{gettext("Time")}</Components.card_label>
         {time(@record)}
       </span>
       <span
-        class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}
+        class={[
+          "text-right text-[11px] text-[#5c5a54]",
+          Components.mono_font(),
+          Components.card_mode(:cell)
+        ]}
         data-testid="run-cost"
       >
+        <Components.card_label>{gettext("Cost")}</Components.card_label>
         {Sample.cost_of(@record)}
       </span>
-      <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
+      <span
+        :for={part <- @parts.column}
+        class={["relative z-[1] min-w-0", Components.card_mode(:cell)]}
+        data-testid="run-column"
+      >
+        <Components.card_label>
+          {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+        </Components.card_label>
         <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
       </span>
-      <span :if={@parts.row_action != []} class={[Components.pinned_actions(:tight), "gap-1.5"]}>
+      <span
+        :if={@parts.row_action != []}
+        class={[Components.pinned_actions(:tight), "gap-1.5"]}
+        data-role="run-row-actions"
+      >
         <button
           :for={part <- @parts.row_action}
           type="button"
@@ -249,8 +294,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
     <div id={@static.id} class="flex flex-col gap-4" data-testid="runs-table">
       {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
 
-      <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
-        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+      <section class={[
+        "overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+        Components.card_mode(:sheet)
+      ]}>
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3 max-[980px]:px-0">
           <div>
             <h2
               class={[
@@ -276,11 +324,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           </button>
         </div>
         <div class="overflow-x-auto">
-          <div class="min-w-[1000px]">
+          <div class={["min-w-[1000px]", Components.card_mode(:frame)]}>
             <div
               class={[
                 "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-                @parts.row_action == [] && "pe-5"
+                @parts.row_action == [] && "pe-5",
+                Components.card_mode(:head)
               ]}
               style={"grid-template-columns: #{@grid}"}
             >
@@ -353,7 +402,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         <div
           :if={@more_failed?}
           role="alert"
-          class="mk-in mx-5 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#f0d5dc] bg-[#fdf4f6] px-3.5 py-2.5"
+          class="mk-in mx-5 mt-3 max-[980px]:mx-0 flex flex-wrap items-center gap-3 rounded-xl border border-[#f0d5dc] bg-[#fdf4f6] px-3.5 py-2.5"
           data-testid="runs-more-error"
         >
           <span class="h-2 w-2 rounded-full bg-[#c8546d]"></span>
@@ -373,7 +422,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 max-[980px]:px-0">
           <span class="text-xs font-medium text-[#6f6d68]" data-testid="runs-foot">
             {foot(@counts, @state)}
           </span>
@@ -420,22 +469,31 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
         @parts.row_action == [] && "pe-5",
+        Components.card_mode(:row),
+        "max-[980px]:bg-white",
         @new? && "mk-new"
       ]}
       style={"grid-template-columns: #{@grid}"}
     >
-      <.link
-        navigate={@path}
-        class={[
-          "text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
-          Components.mono_font()
-        ]}
-        data-testid="run-number"
-      >
-        {Words.number(@record)}
-      </.link>
-      <span class="min-w-0">
-        <span class="block truncate text-[13px] font-bold text-[#17161a]" data-testid="run-workflow">
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Run")}</Components.card_label>
+        <.link
+          navigate={@path}
+          class={[
+            "block text-[11px] font-semibold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']",
+            Components.mono_font()
+          ]}
+          data-testid="run-number"
+        >
+          {Words.number(@record)}
+        </.link>
+      </span>
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Workflow")}</Components.card_label>
+        <span
+          class="block max-w-full truncate text-[13px] font-bold text-[#17161a]"
+          data-testid="run-workflow"
+        >
           {@workflow && @workflow.name}
         </span>
         <span class="block truncate text-[11px] font-medium text-[#6f6d68]">
@@ -448,8 +506,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           {@workflow && @workflow.project && @workflow.project.name}
         </span>
       </span>
-      <span><Components.run_pill state={@shown} /></span>
-      <span class="min-w-0">
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("State")}</Components.card_label>
+        <Components.run_pill state={@shown} />
+      </span>
+      <span class={["min-w-0", Components.card_mode(:cell), Components.card_mode(:wide)]}>
+        <Components.card_label>{gettext("Progress")}</Components.card_label>
         <Components.step_bar steps={@segments} />
         <span
           class={[
@@ -461,23 +523,53 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           {@line}
         </span>
       </span>
-      <span class="truncate text-xs font-medium text-[#6f6d68]" data-testid="run-started-by">
-        {started_by(@record, @state.current_user.id)}
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Started by")}</Components.card_label>
+        <span
+          class="block max-w-full truncate text-xs font-medium text-[#6f6d68]"
+          data-testid="run-started-by"
+        >
+          {started_by(@record, @state.current_user.id)}
+        </span>
       </span>
-      <span class="text-xs font-medium text-[#6f6d68]">{ago(@record.inserted_at)}</span>
-      <span class={["text-right text-[11px] whitespace-nowrap text-[#5c5a54]", Components.mono_font()]}>
+      <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Started")}</Components.card_label>
+        {ago(@record.inserted_at)}
+      </span>
+      <span class={[
+        "text-right text-[11px] whitespace-nowrap text-[#5c5a54]",
+        Components.mono_font(),
+        Components.card_mode(:cell)
+      ]}>
+        <Components.card_label>{gettext("Time")}</Components.card_label>
         {time(@record)}
       </span>
       <span
-        class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}
+        class={[
+          "text-right text-[11px] text-[#5c5a54]",
+          Components.mono_font(),
+          Components.card_mode(:cell)
+        ]}
         data-testid="run-cost"
       >
+        <Components.card_label>{gettext("Cost")}</Components.card_label>
         {Sample.cost_of(@record)}
       </span>
-      <span :for={part <- @parts.column} class="relative z-[1] min-w-0" data-testid="run-column">
+      <span
+        :for={part <- @parts.column}
+        class={["relative z-[1] min-w-0", Components.card_mode(:cell)]}
+        data-testid="run-column"
+      >
+        <Components.card_label>
+          {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+        </Components.card_label>
         <PageParts.part part={part} id={"#{@id}-#{part.key}"} record={@record} context={@context} />
       </span>
-      <span :if={@parts.row_action != []} class={[Components.pinned_actions(:tight), "gap-1.5"]}>
+      <span
+        :if={@parts.row_action != []}
+        class={[Components.pinned_actions(:tight), "gap-1.5"]}
+        data-role="run-row-actions"
+      >
         <button
           :for={part <- @parts.row_action}
           type="button"
@@ -502,7 +594,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   defp skeleton_row(assigns) do
     ~H"""
     <div
-      class="grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]"
+      class={[
+        "grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+        Components.card_mode(:row),
+        "max-[980px]:bg-white"
+      ]}
       style={"grid-template-columns: #{@grid}"}
     >
       <span class="mk-skel h-3.5 rounded-[7px]"></span>

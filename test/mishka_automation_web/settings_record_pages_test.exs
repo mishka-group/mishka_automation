@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaAutomationWeb.Components
 
   @secret "wh-7d1e-secret-for-the-page"
 
@@ -192,14 +193,18 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path)
       [model | _rest] = Sample.provider("anthropic").models
 
+      row = view |> element("[data-testid=provider-model]", model.name) |> render()
+      assert row =~ Components.card_mode(:row)
+      assert row =~ Components.pinned_actions(:row)
+
       assert has_element?(
                view,
-               "[data-role=provider-model-actions].sticky [data-testid=provider-model-switch-#{model.id}]"
+               "[data-role=provider-model-actions] [data-testid=provider-model-switch-#{model.id}]"
              )
 
       assert has_element?(
                view,
-               "[data-role=provider-model-actions].sticky [data-testid=provider-model-use-#{model.id}]"
+               "[data-role=provider-model-actions] [data-testid=provider-model-use-#{model.id}]"
              )
 
       view |> element("[data-testid=provider-model-open-#{model.id}]") |> render_click()

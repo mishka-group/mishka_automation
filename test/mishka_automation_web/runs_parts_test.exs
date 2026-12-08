@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaCmsCore.Test.Installer
+  alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @path "/admin/dashboard/automation/runs"
@@ -94,10 +95,13 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
     assert has_element?(view, "[data-testid=test-channel]", "Telegram")
     assert has_element?(view, "[data-testid=test-channel]", "GitHub")
 
-    assert has_element?(
-             view,
-             "[data-testid=run-row] span.sticky.end-0:has([data-testid=run-row-action])"
-           )
+    actions =
+      view
+      |> element("[data-testid=run-row]:first-child [data-role=run-row-actions]")
+      |> render()
+
+    assert actions =~ Components.pinned_actions(:tight)
+    assert actions =~ ~s(data-testid="run-row-action")
 
     [first | _rest] = ctx.runs
 

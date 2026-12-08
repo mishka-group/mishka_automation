@@ -77,13 +77,17 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
       <section
         :if={!@archived?}
-        class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        class={[
+          "overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+          Components.card_mode(:sheet)
+        ]}
       >
         <div class="overflow-x-auto">
-          <div class="min-w-[1060px]">
+          <div class={["min-w-[1060px]", Components.card_mode(:frame)]}>
             <div class={[
               "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]",
-              @grid
+              @grid,
+              Components.card_mode(:head)
             ]}>
               <button
                 type="button"
@@ -158,10 +162,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
       <section
         :if={@archived?}
-        class="mk-in overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        class={[
+          "mk-in overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+          Components.card_mode(:sheet)
+        ]}
         data-testid="workflows-archived"
       >
-        <div class="px-5 pt-4 pb-3">
+        <div class="px-5 pt-4 pb-3 max-[980px]:px-0">
           <h2 class={[
             "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]",
             Components.space_font()
@@ -176,7 +183,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </div>
         <div class={[
           "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-          @archived_grid
+          @archived_grid,
+          Components.card_mode(:head)
         ]}>
           <span>{gettext("Workflow")}</span>
           <span>{gettext("Archived")}</span>
@@ -250,7 +258,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
         @grid,
+        Components.card_mode(:row),
         @checked? && "bg-[#faf9ff]",
+        !@checked? && "max-[980px]:bg-white",
         @new? && "mk-new"
       ]}
     >
@@ -263,7 +273,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         aria-label={gettext("Select this workflow")}
         data-testid="workflow-tick"
         class={[
-          "relative z-[1] box-border flex h-4 w-4 cursor-pointer items-center justify-center rounded-[5px] border-[1.5px] p-0 text-white",
+          "box-border flex h-4 w-4 cursor-pointer items-center justify-center rounded-[5px] border-[1.5px] p-0 text-white",
+          Components.card_mode(:tick),
           @checked? && "border-[#5b57d6] bg-[#5b57d6]",
           !@checked? && "border-[#cfcdc6] bg-white"
         ]}
@@ -271,48 +282,55 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         <Components.glyph :if={@checked?} name="check" size={10} stroke="3.2" />
       </button>
 
-      <span class="flex min-w-0 items-center gap-[9px]">
-        <span
-          title={gettext("Owner: %{name}", name: @owner)}
-          class={[
-            "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
-            Parts.avatar_class(@owner)
-          ]}
-        >
-          {MishkaAutomation.People.initials(@owner)}
-        </span>
-        <span class="min-w-0">
-          <.link
-            navigate={@path}
-            class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
-            data-testid="workflow-name"
+      <span class={["min-w-0", Components.card_mode(:cell), Components.card_mode(:wide)]}>
+        <Components.card_label>{gettext("Workflow")}</Components.card_label>
+        <span class="flex w-full min-w-0 items-center gap-[9px]">
+          <span
+            title={gettext("Owner: %{name}", name: @owner)}
+            class={[
+              "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
+              Parts.avatar_class(@owner)
+            ]}
           >
-            {@record.name}
-          </.link>
-          <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
-            <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
-              {@record.project && @record.project.name}
+            {MishkaAutomation.People.initials(@owner)}
+          </span>
+          <span class="min-w-0">
+            <.link
+              navigate={@path}
+              class="block truncate text-[13.5px] font-bold text-[#17161a] no-underline after:absolute after:inset-0 after:content-['']"
+              data-testid="workflow-name"
+            >
+              {@record.name}
+            </.link>
+            <span class="mt-0.5 block truncate text-[11.5px] font-medium text-[#6f6d68]">
+              <span class="mr-1.5 inline-flex items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-px text-[10.5px] font-semibold text-[#3a382f]">
+                {@record.project && @record.project.name}
+              </span>
+              <Components.site_label
+                :if={SiteCell.shown?(@state)}
+                name={SiteCell.name(@record)}
+                testid="workflow-site"
+                class="mr-1.5"
+              />
+              {Parts.where(@record)} · {Parts.owner_short(@record)}
             </span>
-            <Components.site_label
-              :if={SiteCell.shown?(@state)}
-              name={SiteCell.name(@record)}
-              testid="workflow-site"
-              class="mr-1.5"
-            />
-            {Parts.where(@record)} · {Parts.owner_short(@record)}
           </span>
         </span>
       </span>
 
-      <.link
-        navigate={@path <> "?tab=trust"}
-        title={gettext("Open its level and evidence")}
-        class="relative z-[1] text-inherit no-underline"
-      >
-        <Chrome.level level={@record.level} />
-      </.link>
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Level")}</Components.card_label>
+        <.link
+          navigate={@path <> "?tab=trust"}
+          title={gettext("Open its level and evidence")}
+          class="relative z-[1] text-inherit no-underline"
+        >
+          <Chrome.level level={@record.level} />
+        </.link>
+      </span>
 
-      <span>
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("State")}</Components.card_label>
         <span
           class={[
             "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
@@ -326,39 +344,52 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </span>
       </span>
 
-      <.link
-        navigate={if @ran?, do: @run_path, else: @path}
-        title={
-          if @ran?,
-            do: gettext("Open its latest run"),
-            else: gettext("It has never run. Open the workflow")
-        }
-        class="relative z-[1] block min-w-0 text-inherit no-underline"
-        data-testid="workflow-latest"
-      >
-        <Chrome.segments segments={Parts.segments(@record)} />
-        <span class={[
-          "mt-[5px] block truncate text-[11px] font-semibold",
-          Parts.line_class(@record)
-        ]}>
-          {Parts.latest_line(@record, @state.current_user)}
-        </span>
-      </.link>
+      <span class={["min-w-0", Components.card_mode(:cell), Components.card_mode(:wide)]}>
+        <Components.card_label>{gettext("Latest run")}</Components.card_label>
+        <.link
+          navigate={if @ran?, do: @run_path, else: @path}
+          title={
+            if @ran?,
+              do: gettext("Open its latest run"),
+              else: gettext("It has never run. Open the workflow")
+          }
+          class="relative z-[1] block min-w-0 text-inherit no-underline"
+          data-testid="workflow-latest"
+        >
+          <Chrome.segments segments={Parts.segments(@record)} />
+          <span class={[
+            "mt-[5px] block truncate text-[11px] font-semibold",
+            Parts.line_class(@record)
+          ]}>
+            {Parts.latest_line(@record, @state.current_user)}
+          </span>
+        </.link>
+      </span>
 
-      <Chrome.history history={Parts.history(@record)} />
+      <span class={["min-w-0", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Last 20 runs")}</Components.card_label>
+        <Chrome.history history={Parts.history(@record)} />
+      </span>
 
       <span class={[
         "text-right text-[13.5px] font-semibold tracking-[-0.02em]",
         Components.space_font(),
+        Components.card_mode(:cell),
         (@record.shown_state == :failing && "text-[#a23a52]") || "text-[#17161a]"
       ]}>
+        <Components.card_label>{gettext("Well")}</Components.card_label>
         {Parts.well(@record)}
       </span>
 
       <span
-        class={[Components.mono_font(), "text-right text-[11px] text-[#5c5a54]"]}
+        class={[
+          Components.mono_font(),
+          "text-right text-[11px] text-[#5c5a54]",
+          Components.card_mode(:cell)
+        ]}
         data-testid="workflow-cost"
       >
+        <Components.card_label>{gettext("Cost")}</Components.card_label>
         {Parts.cost(@record)}
       </span>
 
@@ -399,16 +430,28 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     ~H"""
     <div
       id={@id}
-      class={["mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]", @grid]}
+      class={[
+        "mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+        @grid,
+        Components.card_mode(:row),
+        "max-[980px]:bg-white"
+      ]}
       data-testid="archived-row"
     >
-      <span>
+      <span class={[Components.card_mode(:cell), Components.card_mode(:wide)]}>
+        <Components.card_label>{gettext("Workflow")}</Components.card_label>
         <span class="block text-[13.5px] font-bold text-[#17161a]">{@record.name}</span>
         <span class="block text-[11.5px] font-medium text-[#6f6d68]">{@sub}</span>
       </span>
-      <span class="text-xs font-medium text-[#6f6d68]">{@archived_line}</span>
-      <span class="text-xs font-medium text-[#6f6d68]">{@record.archived_reason}</span>
-      <span class="flex justify-end">
+      <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Archived")}</Components.card_label>
+        {@archived_line}
+      </span>
+      <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+        <Components.card_label>{gettext("Why")}</Components.card_label>
+        {@record.archived_reason}
+      </span>
+      <span class="flex justify-end min-[641px]:max-[980px]:col-span-full">
         <button
           type="button"
           phx-click="restore"
@@ -430,7 +473,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
   defp skeleton_row(assigns) do
     ~H"""
-    <div class={["grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]", @grid]}>
+    <div class={[
+      "grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
+      @grid,
+      Components.card_mode(:row),
+      "max-[980px]:bg-white"
+    ]}>
       <span class="mk-skel h-4 w-4 rounded-[5px]"></span>
       <span class="mk-skel h-[30px] rounded-lg" style={"width: #{@a}"}></span>
       <span class="mk-skel h-3.5 rounded-md"></span>

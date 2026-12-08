@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{Template, Workflow}
+  alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
 
   @path "/admin/dashboard/automation/workflows"
@@ -107,10 +108,19 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
     assert has_element?(view, "[data-testid=workflows-evals]", ~r/Evals: \d+ of \d+ pass/)
 
+    row = view |> element("[data-testid=workflow-row]", "Newer") |> render()
+    assert row =~ Components.pinned_actions(:row)
+    assert row =~ Components.card_mode(:row)
+
+    for label <- ["Workflow", "Level", "State", "Latest run", "Last 20 runs", "Well", "Cost"],
+        do: assert(row =~ label)
+
     assert has_element?(
              view,
-             "[data-testid=workflow-row] [data-role=workflow-row-actions].sticky.end-0"
+             "[data-testid=workflow-row] [data-role=workflow-row-actions] button[phx-click]"
            )
+
+    assert has_element?(view, "[data-testid=workflow-row] [data-testid=workflow-tick]")
   end
 
   test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do

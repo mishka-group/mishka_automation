@@ -117,6 +117,12 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert has_element?(view, "[data-testid=run-started-by]", "by hand")
     assert has_element?(view, "a[href='/admin/dashboard/automation/runs/#{first.id}']", "#1")
     assert has_element?(view, "[data-testid=run-cost]")
+
+    row = view |> element("[data-testid=run-row]", "#1") |> render()
+    assert row =~ MishkaAutomationWeb.Components.card_mode(:row)
+
+    for label <- ["Run", "Workflow", "State", "Progress", "Started by", "Started", "Time", "Cost"],
+        do: assert(row =~ label)
   end
 
   test "the first page holds 14 rows and Load older runs adds 8", ctx do

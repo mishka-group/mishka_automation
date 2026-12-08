@@ -120,9 +120,12 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       </form>
 
       <div class="overflow-x-auto">
-        <div class="min-w-[760px]">
+        <div class={["min-w-[760px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <div
-            class="grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]"
+            class={[
+              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              Components.card_mode(:head)
+            ]}
             style={"grid-template-columns: #{@grid}"}
           >
             <span>{gettext("Name")}</span>
@@ -223,11 +226,13 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       data-health={@record.health}
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
+        Components.card_mode(:row),
+        "max-[980px]:bg-white",
         @new? && "mk-new"
       ]}
       style={"grid-template-columns: #{@grid}"}
     >
-      <span class="flex min-w-0 items-center gap-2.5">
+      <span class="flex min-w-0 items-center gap-2.5 min-[641px]:max-[980px]:col-span-full">
         <Frame.tile tone={@look.tone} icon={@look.icon} size={30} />
         <.link
           navigate={@path}
@@ -242,7 +247,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           testid="connection-site"
         />
       </span>
-      <span>
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Kind")}</Components.card_label>
         <span
           class="inline-flex items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold whitespace-nowrap text-[#3a382f]"
           data-testid="connection-service"
@@ -250,22 +256,31 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
           {@service}
         </span>
       </span>
-      <span class="text-xs font-semibold text-[#5c5a54]" data-testid="connection-used">
+      <span
+        class={["text-xs font-semibold text-[#5c5a54]", Components.card_mode(:cell)]}
+        data-testid="connection-used"
+      >
+        <Components.card_label>{gettext("Used by")}</Components.card_label>
         {ngettext("1 workflow", "%{count} workflows", @used)}
       </span>
-      <span class={[
-        "flex items-center gap-2 text-[11px] whitespace-nowrap text-[#5c5a54]",
-        Components.mono_font()
-      ]}>
-        <Components.glyph name="key" size={12} />{gettext("sealed")} ••••
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Secret")}</Components.card_label>
+        <span class={[
+          "flex items-center gap-2 text-[11px] whitespace-nowrap text-[#5c5a54]",
+          Components.mono_font()
+        ]}>
+          <Components.glyph name="key" size={12} />{gettext("sealed")} ••••
+        </span>
       </span>
       <span
-        class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}
+        class={["text-[11px] text-[#5c5a54]", Components.mono_font(), Components.card_mode(:cell)]}
         data-testid="connection-last-used"
       >
+        <Components.card_label>{gettext("Last used")}</Components.card_label>
         {ConnectionCells.last_used_text(@record.last_used_at)}
       </span>
-      <span>
+      <span class={Components.card_mode(:cell)}>
+        <Components.card_label>{gettext("Health")}</Components.card_label>
         <Components.pill
           entry={@health}
           class="px-[9px]! py-[3px]!"
@@ -282,7 +297,11 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   defp skeleton_row(assigns) do
     ~H"""
     <div
-      class="grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]"
+      class={[
+        "grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]",
+        Components.card_mode(:row),
+        "max-[980px]:bg-white"
+      ]}
       style={"grid-template-columns: #{@grid}"}
     >
       <span class="mk-skel h-7 rounded-[7px]" style={"width: #{@width}"}></span>

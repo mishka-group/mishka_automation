@@ -170,6 +170,23 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
     assert said ==
              ["Model provider", "Chat channel", "OAuth app", "Webhook secret", "HTTP key"]
+
+    [first | _rest] = made
+
+    row =
+      view
+      |> element("[data-testid=connection-row]:has([data-testid=connection-#{first.id}])")
+      |> render()
+
+    assert row =~ MishkaAutomationWeb.Components.card_mode(:row)
+
+    for label <- ["Kind", "Used by", "Secret", "Last used", "Health"],
+        do: assert(row =~ label)
+
+    assert has_element?(
+             view,
+             "a[href='#{MishkaAutomationWeb.Routes.connection_path(first.id)}'][data-testid=connection-#{first.id}]"
+           )
   end
 
   test "a connection saved, renamed or removed elsewhere reaches the open table without a reload",

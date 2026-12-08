@@ -49,27 +49,83 @@ defmodule MishkaAutomationWeb.Components do
   def serif_font, do: @serif
 
   # The classes MishkaGervaz's table pins its Actions cell with (`MishkaGervaz.Table.Templates.Table`),
-  # for a table that scrolls sideways at every width: stuck to the scroll frame's end above the cells
+  # from 980px up, where a table scrolls sideways: stuck to the scroll frame's end above the cells
   # that scroll under it, in its row's colour (hover and selected too) laid over white, with a
-  # 16px fade of that colour on its start side.
-  @pinned "sticky end-0 z-10 flex items-center justify-end self-stretch pe-5 " <>
-            "has-[[aria-expanded=true]]:z-[11] " <>
-            "bg-inherit bg-[linear-gradient(#fff,#fff)] bg-blend-multiply " <>
-            "before:pointer-events-none before:absolute before:inset-y-0 before:end-full before:w-4 " <>
-            "before:bg-inherit before:bg-[linear-gradient(#fff,#fff)] before:bg-blend-multiply " <>
-            "before:[mask-image:linear-gradient(to_left,#000,transparent)] " <>
-            "rtl:before:[mask-image:linear-gradient(to_right,#000,transparent)]"
+  # 16px fade of that colour on its start side. Below 980px the row is a card (`card_mode/1`) and
+  # the cell is a plain line of buttons at its end.
+  @pinned "flex items-center justify-end pe-5 max-[980px]:pe-0 " <>
+            "min-[980px]:sticky min-[980px]:end-0 min-[980px]:z-10 min-[980px]:self-stretch " <>
+            "min-[980px]:has-[[aria-expanded=true]]:z-[11] " <>
+            "min-[980px]:bg-inherit min-[980px]:bg-[linear-gradient(#fff,#fff)] min-[980px]:bg-blend-multiply " <>
+            "min-[980px]:before:pointer-events-none min-[980px]:before:absolute min-[980px]:before:inset-y-0 " <>
+            "min-[980px]:before:end-full min-[980px]:before:w-4 " <>
+            "min-[980px]:before:bg-inherit min-[980px]:before:bg-[linear-gradient(#fff,#fff)] " <>
+            "min-[980px]:before:bg-blend-multiply " <>
+            "min-[980px]:before:[mask-image:linear-gradient(to_left,#000,transparent)] " <>
+            "min-[980px]:rtl:before:[mask-image:linear-gradient(to_right,#000,transparent)] " <>
+            "relative z-[1] min-[641px]:max-[980px]:col-span-full"
 
   @doc """
   The classes of an Actions cell that stays at the end of a table that scrolls sideways, as
   MishkaGervaz's own tables keep theirs. `bleed` is the vertical padding of the row it sits in
   (`:header`, `:row`, `:tight`), which the cell reaches over so nothing shows above or below it.
-  The row gives up its end padding (`ps-5 pe-0`); the cell brings it back (`pe-5`).
+  The row gives up its end padding (`ps-5 pe-0`); the cell brings it back (`pe-5`). Below 980px,
+  where the table is cards (`card_mode/1`), the cell is the card's last line of buttons.
   """
   @spec pinned_actions(:header | :row | :tight) :: String.t()
-  def pinned_actions(:header), do: @pinned <> " -my-2.5 py-2.5"
-  def pinned_actions(:row), do: @pinned <> " -my-[13px] py-[13px]"
-  def pinned_actions(:tight), do: @pinned <> " -my-[11px] py-[11px]"
+  def pinned_actions(:header), do: @pinned <> " min-[980px]:-my-2.5 min-[980px]:py-2.5"
+  def pinned_actions(:row), do: @pinned <> " min-[980px]:-my-[13px] min-[980px]:py-[13px]"
+  def pinned_actions(:tight), do: @pinned <> " min-[980px]:-my-[11px] min-[980px]:py-[11px]"
+
+  ## Card mode
+
+  @card_mode %{
+    frame: "max-[980px]:min-w-0!",
+    sheet:
+      "max-[980px]:overflow-visible! max-[980px]:rounded-none! max-[980px]:border-0! " <>
+        "max-[980px]:bg-transparent! max-[980px]:shadow-none!",
+    head: "max-[980px]:hidden!",
+    row:
+      "max-[980px]:relative! max-[980px]:mb-3 max-[980px]:flex! max-[980px]:flex-col! " <>
+        "max-[980px]:items-stretch! max-[980px]:gap-3! max-[980px]:rounded-[14px] " <>
+        "max-[980px]:border! max-[980px]:border-[#ecebe6]! max-[980px]:p-4! " <>
+        "max-[980px]:shadow-[0_1px_3px_rgba(30,28,24,0.06)] " <>
+        "min-[641px]:max-[980px]:grid! min-[641px]:max-[980px]:grid-cols-2! " <>
+        "min-[641px]:max-[980px]:gap-x-6!",
+    cell:
+      "max-[980px]:flex! max-[980px]:min-w-0 max-[980px]:flex-col! max-[980px]:items-start! " <>
+        "max-[980px]:gap-1! max-[980px]:text-left!",
+    wide: "min-[641px]:max-[980px]:col-span-full",
+    tick: "relative z-[1] min-[641px]:max-[980px]:col-span-full"
+  }
+
+  @doc """
+  The classes that turn a list of Automation's own below 980px into the cards MishkaGervaz's
+  tables become there (`MishkaGervaz.Table.Templates.Table`): every row a white card with each
+  value under its column's label (`card_label/1`), in two columns on a tablet (641px to 980px) and
+  one on a phone, the tick and the Actions cell (`pinned_actions/1`) on lines of their own.
+
+    * `:frame`: the box that keeps the columns' least width, which lets go of it;
+    * `:sheet`: the white card around the list, which steps back so the cards sit on the page;
+    * `:head`: the head row, hidden;
+    * `:row`: one row, which becomes a card (the row keeps its own background);
+    * `:cell`: one value, under its label;
+    * `:wide`: a value that takes the card's whole width on a tablet;
+    * `:tick`: the row's tick, on a line of its own above the link that covers the card.
+  """
+  @spec card_mode(:frame | :sheet | :head | :row | :cell | :wide | :tick) :: String.t()
+  def card_mode(part), do: Map.fetch!(@card_mode, part)
+
+  @doc "The label of a value on a card (`card_mode/1`), shown only below 980px."
+  slot(:inner_block, required: true)
+
+  def card_label(assigns) do
+    ~H"""
+    <span class="hidden text-[10.5px] font-bold tracking-wide text-[#8a877f] uppercase max-[980px]:block">
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
 
   ## Motion
 

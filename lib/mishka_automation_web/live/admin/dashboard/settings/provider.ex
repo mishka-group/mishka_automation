@@ -627,8 +627,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.action_button>
         </:tools>
         <div :if={@provider.models != []} class="overflow-x-auto">
-          <div class="min-w-[900px]">
-            <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_228px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]">
+          <div class={[
+            "min-w-[900px] max-[980px]:px-5 max-[980px]:pt-1",
+            Components.card_mode(:frame)
+          ]}>
+            <div class={[
+              "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_228px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              Components.card_mode(:head)
+            ]}>
               <span>{gettext("Model")}</span>
               <span>{gettext("Used for")}</span>
               <span>{gettext("Price for 1M tokens")}</span>
@@ -639,6 +645,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               :for={model <- @provider.models}
               class={[
                 "mk-row grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_228px] items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
+                Components.card_mode(:row),
                 (model.id in @models_off && "bg-[#faf9f6]") || "bg-white"
               ]}
               data-testid="provider-model"
@@ -648,7 +655,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                 type="button"
                 phx-click="model"
                 phx-value-id={model.id}
-                class="block min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
+                class="block min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left max-[980px]:after:absolute max-[980px]:after:inset-0 max-[980px]:after:content-[''] min-[641px]:max-[980px]:col-span-full"
                 data-testid={"provider-model-open-" <> model.id}
               >
                 <span class={[
@@ -661,14 +668,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                   {model.id} · {model.good}
                 </span>
               </button>
-              <span class="text-xs font-medium text-[#6f6d68]">{used_for(model, @jobs)}</span>
-              <span class={["text-[11px] text-[#17161a]", Components.mono_font()]}>
+              <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+                <Components.card_label>{gettext("Used for")}</Components.card_label>
+                {used_for(model, @jobs)}
+              </span>
+              <span class={[
+                "text-[11px] text-[#17161a]",
+                Components.mono_font(),
+                Components.card_mode(:cell)
+              ]}>
+                <Components.card_label>{gettext("Price for 1M tokens")}</Components.card_label>
                 {price_text(model)}
               </span>
               <span class={[
                 "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
-                Components.space_font()
+                Components.space_font(),
+                Components.card_mode(:cell)
               ]}>
+                <Components.card_label>{gettext("Calls today")}</Components.card_label>
                 {Frame.number(model.calls)}
               </span>
               <span
