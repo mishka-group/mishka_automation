@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Settings.StandIns do
   | `automation.permissions` | the CMS roles that hold each of Automation's permissions | the core's roles |
   | `automation.plugin.<id>` | one plugin's own settings | that plugin |
   | `automation.provider.<id>` | one model provider's limits | the AI plugin |
+  | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
+  | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
 
   Each write goes through `MishkaCmsCore.Settings.put_as/4` with the person as the actor, so a
   person without the settings area is refused; a setting saved here is announced as any other
@@ -40,6 +42,9 @@ defmodule MishkaAutomation.Settings.StandIns do
   @models_off "automation.models.off"
   @model_off "automation.models.one_off"
   @plugins_off "automation.plugins.off"
+  @tool_policy "automation.tools.policy"
+  @tools_off "automation.tools.off"
+  @policies ~w(alone ask never)
   @pipeline "automation.pipeline"
   @roles "automation.roles"
   @permissions "automation.permissions"
@@ -572,6 +577,53 @@ defmodule MishkaAutomation.Settings.StandIns do
   end
 
   ## Reading and writing
+
+  ## Tools
+
+  @doc """
+  What each tool may do alone on `site_id`, as a site set it: `%{name => :alone | :ask | :never}`.
+  A tool no site set keeps its default (`MishkaAutomation.Tools`).
+  """
+  # TODO: let the AI steps, the bots and the MCP hub obey these once they call tools
+  @spec tool_policies(String.t() | nil) :: %{String.t() => atom()}
+  def tool_policies(site_id) do
+    for {name, policy} <- map(@tool_policy, site_id), policy in @policies, into: %{} do
+      {name, String.to_existing_atom(policy)}
+    end
+  end
+
+  @doc "The tools turned off on `site_id`, by name."
+  @spec tools_off(String.t() | nil) :: MapSet.t()
+  def tools_off(site_id) do
+    for {name, true} <- map(@tools_off, site_id), into: MapSet.new(), do: name
+  end
+
+  @doc """
+  Sets what the tool `tool` (a `MishkaAutomation.Tools` entry) may do alone on `site_id`, as
+  `actor`. A locked tool stays as it is.
+  """
+  @spec set_tool_policy(map(), String.t() | nil, map(), atom()) ::
+          {:ok, map()} | {:error, term()}
+  def set_tool_policy(_actor, _site_id, %{locked?: true}, _policy), do: {:error, :locked}
+
+  def set_tool_policy(actor, site_id, %{name: name, missing?: false}, policy)
+      when policy in [:alone, :ask, :never],
+      do:
+        put(
+          actor,
+          site_id,
+          @tool_policy,
+          Map.put(map(@tool_policy, site_id), name, Atom.to_string(policy))
+        )
+
+  def set_tool_policy(_actor, _site_id, _tool, _policy), do: {:error, :refused}
+
+  @doc "Turns the tool `tool` off or on for `site_id`, as `actor`."
+  @spec set_tool(map(), String.t() | nil, map(), boolean()) :: {:ok, map()} | {:error, term()}
+  def set_tool(actor, site_id, %{name: name, missing?: false}, on?),
+    do: put(actor, site_id, @tools_off, Map.put(map(@tools_off, site_id), name, not on?))
+
+  def set_tool(_actor, _site_id, _tool, _on?), do: {:error, :refused}
 
   defp map(key, site_id) do
     case Settings.get(key, nil, site_id) do

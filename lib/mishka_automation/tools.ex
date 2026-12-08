@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Tools do
+  @moduledoc """
+  The tools of the Library (#35, #64): what an AI step or a bot may call. They are not a list kept
+  here: each is an operation an installed extension declares on the core's `agent:operations`
+  event (`MishkaCmsCore.Agent.Operation.all/0`), an Ash action of one of its resources with the
+  permissions that read its receipts, so installing or stopping an extension adds or takes away
+  its tools at once. Nothing is cached.
+
+  What a tool is follows from its operation and its action, never from a typed list:
+
+    * `name`, the operation's name (`"blog:blog_post:publish"`), and `source`, the OTP
+      application of its resource, as its title ("Mishka Blog");
+    * `risk`: `:read` for a read action, `:person` ("Always a person") for one that deletes,
+      `:outside` for one that makes something public (its name says publish or schedule), else
+      `:change`; a `:person` tool is `locked?`: it stays with a person at every level;
+    * `default`, what it may do alone unless a site says otherwise: `:alone` for a read or a
+      change, `:ask` for an outside action, `:never` for a locked one;
+    * `takes`, the inputs of its action (what it accepts and its public arguments), and
+      `gives`, what comes back;
+    * `undo`, the operation of the same resource that takes it back, when there is one;
+    * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
+      to say it worked.
+
+  A name no extension declares is still a tool (`of/1`), `missing?: true`, so a link to it never
+  breaks.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.Agent.Operation
+
+  @enforce_keys [:name]
+  defstruct [
+    :name,
+    :resource,
+    :action,
+    :summary,
+    :source,
+    :app,
+    :risk,
+    :default,
+    :gives,
+    :undo,
+    missing?: false,
+    locked?: false,
+    takes: [],
+    needs: [],
+    checks: []
+  ]
+
+  @typedoc "One tool."
+  @type t :: %__MODULE__{}
+
+  @opposites %{
+    publish: [:unpublish],
+    unpublish: [:publish],
+    schedule: [:unpublish],
+    create: [:destroy],
+    destroy: [:unarchive],
+    unarchive: [:destroy],
+    update: [:restore_version]
+  }
+
+  @doc "Every tool the installed extensions declare, by source then name."
+  @spec all() :: [t()]
+  def all do
+    operations = Operation.all()
+    names = MapSet.new(operations, & &1.name)
+
+    operations
+    |> Enum.map(&tool(&1, names))
+    |> Enum.sort_by(&{&1.source, &1.name})
+  end
+
+  @doc "The tool named `name`, or a missing one built from the name."
+  @spec of(String.t()) :: t()
+  def of(name) when is_binary(name) do
+    operations = Operation.all()
+
+    case Enum.find(operations, &(&1.name == name)) do
+      nil -> %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+      operation -> tool(operation, MapSet.new(operations, & &1.name))
+    end
+  end
+
+  @doc "The sources of `tools`, each with how many tools it brings, in order: `[{source, count}]`."
+  @spec sources([t()]) :: [{String.t(), pos_integer()}]
+  def sources(tools) do
+    tools
+    |> Enum.frequencies_by(& &1.source)
+    |> Enum.sort()
+  end
+
+  defp tool(%Operation{} = operation, names) do
+    action = action(operation.resource, operation.action)
+    risk = risk(action, operation.action)
+
+    %__MODULE__{
+      name: operation.name,
+      resource: operation.resource,
+      action: operation.action,
+      summary: operation.description || sentence(operation),
+      app: app(operation.resource),
+      source: source(operation.resource),
+      risk: risk,
+      locked?: risk == :person,
+      default: default(risk),
+      takes: takes(operation.resource, action),
+      gives: gives(operation.resource, action),
+      undo: undo(operation, names),
+      needs: operation.visibility,
+      checks: Enum.map(operation.required, &to_string/1)
+    }
+  end
+
+  defp action(nil, _name), do: nil
+  defp action(_resource, nil), do: nil
+  defp action(resource, name), do: Ash.Resource.Info.action(resource, name)
+
+  defp risk(%{type: :read}, _name), do: :read
+  defp risk(%{type: :destroy}, _name), do: :person
+
+  defp risk(_action, name) when is_atom(name) and not is_nil(name) do
+    text = Atom.to_string(name)
+
+    cond do
+      String.contains?(text, ["destroy", "delete"]) -> :person
+      String.contains?(text, ["publish", "schedule"]) and not String.starts_with?(text, "un") ->
+        :outside
+
+      true ->
+        :change
+    end
+  end
+
+  defp risk(_action, _name), do: :change
+
+  defp default(:read), do: :alone
+  defp default(:change), do: :alone
+  defp default(:outside), do: :ask
+  defp default(:person), do: :never
+
+  defp app(nil), do: nil
+  defp app(resource), do: Application.get_application(resource)
+
+  defp source(nil), do: gettext("Mishka CMS")
+
+  defp source(resource) do
+    case app(resource) do
+      nil -> gettext("Mishka CMS")
+      :mishka_cms_core -> gettext("Mishka CMS")
+      app -> app |> Atom.to_string() |> String.split("_") |> Enum.map_join(" ", &title/1)
+    end
+  end
+
+  defp title("cms"), do: "CMS"
+  defp title(word), do: String.capitalize(word)
+
+  defp sentence(%Operation{resource: nil, name: name}), do: name
+
+  defp sentence(%Operation{resource: resource, action: action}) do
+    thing = thing(resource)
+
+    case action && Atom.to_string(action) do
+      nil -> thing
+      text -> String.capitalize(String.replace(text, "_", " ")) <> " " <> article(thing)
+    end
+  end
+
+  defp thing(resource) do
+    resource
+    |> Module.split()
+    |> List.last()
+    |> Macro.underscore()
+    |> String.replace("_", " ")
+  end
+
+  defp article(thing), do: gettext("a %{thing}", thing: thing)
+
+  defp takes(_resource, nil), do: []
+
+  defp takes(resource, action) do
+    accepted =
+      for name <- Map.get(action, :accept, []) || [],
+          attribute = Ash.Resource.Info.attribute(resource, name),
+          attribute && attribute.public?,
+          do: %{name: to_string(name), needed?: !attribute.allow_nil? and is_nil(attribute.default)}
+
+    arguments =
+      for argument <- Map.get(action, :arguments, []) || [],
+          argument.public?,
+          do: %{name: to_string(argument.name), needed?: !argument.allow_nil?}
+
+    accepted ++ arguments
+  end
+
+  defp gives(_resource, nil), do: nil
+
+  defp gives(resource, %{type: :read}),
+    do: gettext("the %{thing} rows it may read", thing: thing(resource))
+
+  defp gives(resource, %{type: :destroy}),
+    do: gettext("the %{thing} as it was", thing: thing(resource))
+
+  defp gives(resource, _action), do: gettext("the %{thing} as it is now", thing: thing(resource))
+
+  defp undo(%Operation{name: name, action: action}, names) when is_atom(action) do
+    stem = name |> String.split(":") |> Enum.drop(-1) |> Enum.join(":")
+
+    @opposites
+    |> Map.get(action, [])
+    |> Enum.map(&"#{stem}:#{&1}")
+    |> Enum.find(&MapSet.member?(names, &1))
+  end
+
+  defp undo(_operation, _names), do: nil
+
+  defp missing_summary,
+    do: gettext("No installed extension brings this tool. It is not in the list of this site yet.")
+
+  @doc "The risk class of a tool in words, as the Library's pill says it."
+  @spec risk_label(atom() | nil) :: String.t()
+  def risk_label(:read), do: gettext("Read")
+  def risk_label(:change), do: gettext("Change")
+  def risk_label(:outside), do: gettext("Outside")
+  def risk_label(:person), do: gettext("Always a person")
+  def risk_label(_risk), do: gettext("Unknown")
+
+  @doc "What a tool may do by default, in words."
+  @spec default_label(atom()) :: String.t()
+  def default_label(:alone), do: gettext("Runs alone")
+  def default_label(:ask), do: gettext("Asks first")
+  def default_label(:never), do: gettext("Never")
+end

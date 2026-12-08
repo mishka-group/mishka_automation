@@ -169,6 +169,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
     resource MishkaAutomation.Trust.LedgerSearch
+    resource MishkaAutomation.Library.Search
+    resource MishkaAutomation.Library.SourcePick
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm
 
