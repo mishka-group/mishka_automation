@@ -506,6 +506,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="provider-stats">
         <Frame.stat
           label={gettext("Spend this month")}
+          sample={sample_note()}
+          testid="provider-stat-spend"
           value={(@provider.on? && @provider.spend) || "$0.00"}
           note={
             (@provider.on? && gettext("of %{cap} for all models", cap: @provider.cap)) ||
@@ -514,16 +516,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         />
         <Frame.stat
           label={gettext("Calls today")}
+          sample={sample_note()}
+          testid="provider-stat-calls"
           value={Frame.number(@provider.calls)}
           note={calls_note(@provider)}
         />
         <Frame.stat
           label={gettext("Refused this week")}
+          sample={sample_note()}
+          testid="provider-stat-refused"
           value={@provider.refused}
           note={(@provider.refused > 0 && gettext("all fell back and finished")) || gettext("none")}
         />
         <Frame.stat
           label={gettext("Prompt cache hits")}
+          sample={sample_note()}
+          testid="provider-stat-cache"
           value={@provider.cache}
           note={(@provider.on? && gettext("of the input tokens")) || gettext("n/a")}
         />
@@ -566,6 +574,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           flush_top={16}
           title={gettext("Jobs that use it")}
           sub={gettext("A step names a job. The job names a model. Change it in Settings.")}
+          sample={gettext("A job's calls come with the AI steps. The counts are samples until then.")}
+          testid="provider-jobs"
         >
           <:tools>
             <.link
@@ -1091,6 +1101,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp add_text(%{needs: :address}), do: gettext("Set its address")
   defp add_text(_provider), do: gettext("Add a key")
+
+  # TODO: read the spend, calls, refusals and cache hits from the AI plugin's calls once it exists
+  defp sample_note,
+    do:
+      gettext(
+        "Spend, calls, refusals and cache hits come with the AI steps. This number is a sample until then."
+      )
 
   defp calls_note(%{on?: false}), do: gettext("it is not connected")
   defp calls_note(%{calls: calls}) when calls > 1000, do: gettext("most of the AI steps")

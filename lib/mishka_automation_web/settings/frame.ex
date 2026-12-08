@@ -21,10 +21,13 @@ defmodule MishkaAutomationWeb.Settings.Frame do
   then the body. `flush` draws the head padded and the body edge to edge, for a table, its head
   18px from the top (`flush_top` 16 on a record page's cards). The title
   takes the width its words need and the tools move under it when they do not fit; `wide` gives
-  the title at least 380px and keeps the tools at the top beside it.
+  the title at least 380px and keeps the tools at the top beside it. `sample` puts the "Sample"
+  chip (`MishkaAutomationWeb.Components.sample_chip/1`) after the title, its words saying what
+  makes the part real.
   """
   attr(:title, :string, required: true)
   attr(:sub, :string, default: nil)
+  attr(:sample, :string, default: nil)
   attr(:flush, :boolean, default: false)
   attr(:flush_top, :integer, default: 18, values: [16, 18])
   attr(:wide, :boolean, default: false)
@@ -51,13 +54,19 @@ defmodule MishkaAutomationWeb.Settings.Frame do
         <div class={["min-w-0", @wide && "flex-[1_1_380px]"]}>
           <h2 class={[
             "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]",
+            @sample && "flex flex-wrap items-center gap-2",
             Components.space_font()
           ]}>
             {@title}
+            <Components.sample_chip
+              :if={@sample}
+              title={@sample}
+              testid={(@testid && @testid <> "-sample") || "sample-chip"}
+            />
           </h2>
           <div :if={@sub} class="mt-[3px] text-xs font-medium text-[#6f6d68]">{@sub}</div>
         </div>
-        <div :if={@tools != []} class="flex flex-wrap items-center gap-2">
+        <div :if={@tools != []} class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {render_slot(@tools)}
         </div>
       </div>
@@ -191,9 +200,11 @@ defmodule MishkaAutomationWeb.Settings.Frame do
 
   @doc """
   A number tile at the top of a record's page: its name, the number, a note. `compact` draws the
-  number a size smaller on one line of its own, as a Library page's tiles are.
+  number a size smaller on one line of its own, as a Library page's tiles are. `sample` puts the
+  "Sample" chip beside its name, its words saying what makes the number real.
   """
   attr(:label, :string, required: true)
+  attr(:sample, :string, default: nil)
   attr(:value, :any, required: true)
   attr(:note, :string, default: nil)
   attr(:tone, :atom, default: nil)
@@ -206,7 +217,15 @@ defmodule MishkaAutomationWeb.Settings.Frame do
       class="rounded-2xl border border-[#ecebe6] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
       data-testid={@testid}
     >
-      <div class="text-[10.5px] font-bold text-[#6f6d68]">{@label}</div>
+      <div :if={!@sample} class="text-[10.5px] font-bold text-[#6f6d68]">{@label}</div>
+      <div :if={@sample} class="flex items-center justify-between gap-2">
+        <span class="min-w-0 truncate text-[10.5px] font-bold text-[#6f6d68]">{@label}</span>
+        <Components.sample_chip
+          title={@sample}
+          class="py-0! text-[10px]! leading-[13px]!"
+          testid={(@testid && @testid <> "-sample") || "sample-chip"}
+        />
+      </div>
       <div class={[
         "font-semibold tracking-[-0.02em]",
         (@compact && "mt-1 h-[27px] overflow-hidden text-[22px] leading-[27px]") ||
