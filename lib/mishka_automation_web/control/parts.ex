@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           <Components.sample_chip
             :if={tile.sample}
             title={tile.sample}
-            class="ml-auto"
+            class="ml-auto !py-0 !leading-[14px]"
             testid="control-vital-sample"
           />
         </div>
@@ -1193,7 +1193,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
               {@line.site}
             </span>
             <span
-              class="truncate text-[11.5px] font-medium"
+              class="truncate text-[11.5px] leading-[15px] font-medium"
               style={"color: #{if @line.level == :debug, do: "#6f6d68", else: "#17161a"}"}
               data-role="message"
             >
