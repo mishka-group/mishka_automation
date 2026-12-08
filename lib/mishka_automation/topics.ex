@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+  | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
   | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
   | `cards` | `cards/1` | `automation:wait:<site>:changed` |
@@ -49,6 +50,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The lines of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`)."
   @spec run_events(String.t()) :: String.t()
   def run_events(run_id), do: "automation:run_event:#{run_id}"
+
+  @doc "Every line the runs of a site write in their journals and logs: the Control room's log."
+  @spec log(String.t()) :: [String.t()]
+  def log(site_id), do: ["automation:run_event:#{site_id}:created"]
 
   @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."
   @spec workflows(String.t() | nil) :: [String.t()]
