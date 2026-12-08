@@ -25,8 +25,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
   once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
-  with "Open it"; one answered elsewhere leaves. The time left ticks in the browser
-  (`LivePage.countdown/1`).
+  with "Open it"; one answered elsewhere leaves. The time left is said as the design says it
+  ("54 min", "2 h 59 min") and moves with the page's clock (`:tick`, every 15 seconds, every
+  second while a card has less than two minutes left), which reads nothing.
+
+  ## Queries
+
+  One read of the deck (`deck/5`): the three tab counts, the tab's cards, the newest answered and
+  ended cards for "Answered lately" (the tab's own cards when it is one of them), the names on
+  them (one query), and for the chosen card the people who may answer it
+  (`MishkaAutomation.Decisions.People.may_answer/2`, two queries). The Answered tab with no card
+  chosen also reads how every answer went (`answer_kind` and `waited_seconds` only), for its
+  summary.
 
   ## Telemetry
 
@@ -65,7 +75,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @changes "changes-window"
   @give "give-window"
   @rules "rules-window"
-  @lately 6
+  @lately 5
+  @answered_page 20
   @answered_event [:mishka_cms, :automation_card, :answered]
 
   @impl true
@@ -80,10 +91,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
+      |> assign(now: DateTime.utc_now())
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
+
+    if connected?(socket), do: Process.send_after(self(), :tick, 15_000)
 
     {:ok, new_socket}
   end
@@ -122,22 +136,61 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       expired: count(:deck_expired, opts)
     }
 
-    cards = cards(tab, opts)
-    lately = read!(:deck_answered, opts, @lately + older)
+    cards = cards(tab, opts, older)
+    chosen = chosen(tab, cards, card_id, opts)
 
     %{
       counts: counts,
       cards: cards,
-      chosen: chosen(tab, cards, card_id, opts),
-      lately: lately,
-      summary: summary(lately)
+      chosen: chosen,
+      people: people(chosen),
+      lately: lately(tab, cards, opts),
+      summary: summary(tab, chosen, opts)
     }
   end
 
-  defp cards("waiting", opts), do: read!(:deck_waiting, opts, 50)
-  defp cards("answered", opts), do: read!(:deck_answered, opts, 50)
-  defp cards("expired", opts), do: read!(:deck_expired, opts, 50)
-  defp cards(_plugin_tab, _opts), do: []
+  defp cards("waiting", opts, _older), do: read!(:deck_waiting, opts, 50)
+  defp cards("answered", opts, older), do: read!(:deck_answered, opts, @answered_page + older)
+  defp cards("expired", opts, _older), do: read!(:deck_expired, opts, 50)
+  defp cards(_plugin_tab, _opts, _older), do: []
+
+  # The newest answered and ended cards, newest first: what "Answered lately" lists.
+  defp lately(tab, cards, opts) do
+    answered = if tab == "answered", do: cards, else: read!(:deck_answered, opts, @lately)
+    expired = if tab == "expired", do: cards, else: read!(:deck_expired, opts, @lately)
+
+    (Enum.take(answered, @lately) ++ Enum.take(expired, @lately))
+    |> Enum.sort_by(&(&1.answered_at || &1.until), {:desc, DateTime})
+    |> Enum.take(@lately)
+  end
+
+  defp people(nil), do: []
+
+  defp people(card) do
+    for user <- People.may_answer(card) do
+      name = MishkaAutomation.People.display(user.email)
+      %{id: user.id, name: name}
+    end
+  end
+
+  # How every answered card went, for the Answered tab with no card chosen: how many of each
+  # answer, and the time half of them were answered within.
+  defp summary("answered", nil, opts) do
+    answers =
+      Wait
+      |> Ash.Query.for_read(:deck_answered, %{}, Keyword.take(opts, [:actor, :tenant]))
+      |> Ash.Query.select([:answer_kind, :waited_seconds])
+      |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
+
+    waits = answers |> Enum.map(& &1.waited_seconds) |> Enum.reject(&is_nil/1) |> Enum.sort()
+
+    %{
+      kinds: Enum.frequencies_by(answers, & &1.answer_kind),
+      half: Enum.at(waits, div(length(waits) - 1, 2))
+    }
+  end
+
+  defp summary(_tab, _chosen, _opts), do: nil
 
   defp read!(action, opts, limit) do
     Wait
@@ -153,8 +206,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
-  # The card in the address, else the first of the tab; one answered or ended is still found
-  # by its id, so a link from the bell or a toast opens it.
+  # The card in the address, else the first waiting one on the Waiting tab; one answered or ended
+  # is still found by its id, so a link from the bell or a toast opens it.
+  defp chosen("waiting", cards, nil, _opts), do: Enum.find(cards, &(&1.state == :open))
   defp chosen(_tab, _cards, nil, _opts), do: nil
 
   defp chosen(_tab, cards, card_id, opts) do
@@ -184,8 +238,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]}
     end)
   end
-
-  defp summary(cards), do: Enum.frequencies_by(cards, & &1.answer_kind)
 
   ## The address
 
@@ -218,14 +270,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           approve(socket, card)
 
         confirm ->
+          d = card.decision || %{}
+
           body =
             gettext("%{risk} This cannot be undone from here.",
-              risk: (card.decision || %{})["why"] || ""
+              risk: Parts.risk(d) || d["why"] || ""
             )
 
           Ask.ask(
             socket,
-            [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :danger],
+            [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :info],
             card,
             "do_approve",
             %{"id" => card.id}
@@ -327,7 +381,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info({:toast_undo, {:take_back, id}}, socket),
     do: {:noreply, take_back(socket, id)}
 
+  def handle_info(:tick, socket) do
+    Process.send_after(self(), :tick, tick_after(socket))
+    {:noreply, assign(socket, :now, DateTime.utc_now())}
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # Every second while a card has less than two minutes left, else every 15 seconds.
+  defp tick_after(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}) do
+    now = DateTime.utc_now()
+
+    soon? =
+      Enum.any?(cards, fn card ->
+        card.state == :open and card.until != nil and DateTime.diff(card.until, now) < 120
+      end)
+
+    if soon?, do: 1000, else: 15_000
+  end
+
+  defp tick_after(_socket), do: 15_000
 
   # A change heard live reads the deck in place (no skeleton): a waiting card that was not on it
   # is washed once and told in a toast.
@@ -516,6 +589,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> Ash.Query.for_read(action, %{}, opts)
       |> Ash.Query.filter(id == ^id)
       |> Ash.read!(opts ++ [page: false])
+      |> with_people(user)
       |> List.first()
     end)
   end
@@ -524,18 +598,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp deck_counts(%{ok?: true, result: %{counts: counts}}), do: counts
   defp deck_counts(_deck), do: nil
-
-  defp chosen_id(deck) do
-    case deck.chosen || first_open(deck) do
-      nil -> nil
-      card -> card.id
-    end
-  end
-
-  defp first_open(%{cards: cards}), do: Enum.find(cards, &(&1.state == :open))
-
-  defp first_card(deck, %{key: "waiting"}, _me), do: first_open(deck)
-  defp first_card(_deck, _tab, _me), do: nil
 
   # A card of one's own opens in the panel; another person's answer and an ended card in a drawer.
   defp pick_event(%{state: :open}, _me), do: "pick"
@@ -558,9 +620,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp none_title(%{key: "expired"}, deck),
     do:
       ngettext(
-        "%{count} card ended without an answer",
-        "%{count} cards ended without an answer",
-        deck.counts.expired
+        "%{n} card ended without an answer",
+        "%{n} cards ended without an answer",
+        deck.counts.expired,
+        n: count_words(deck.counts.expired)
       )
 
   defp none_title(%{key: "answered"}, deck),
@@ -579,15 +642,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "Press one on the left to see what happened. An ended card is never approved, and its run was stopped."
       )
 
-  defp none_text(%{key: "answered"}, deck) do
-    counts = deck.summary
+  defp none_text(%{key: "answered"}, %{summary: %{kinds: kinds, half: half}}) do
+    counts =
+      gettext(
+        "%{approved} were approved, %{changes} went back for changes and %{rejected} were rejected.",
+        approved: Map.get(kinds, :approved, 0) + Map.get(kinds, :answered, 0),
+        changes: Map.get(kinds, :changes, 0),
+        rejected: Map.get(kinds, :rejected, 0)
+      )
 
-    gettext(
-      "%{approved} were approved, %{changes} went back for changes and %{rejected} were rejected. Press one on the left to see who answered, where, and what happened next.",
-      approved: Map.get(counts, :approved, 0) + Map.get(counts, :answered, 0),
-      changes: Map.get(counts, :changes, 0),
-      rejected: Map.get(counts, :rejected, 0)
-    )
+    within =
+      if half,
+        do: " " <> gettext("Half of them were answered within %{time}.", time: within(half)),
+        else: ""
+
+    counts <>
+      within <>
+      " " <>
+      gettext("Press one on the left to see who answered, where, and what happened next.")
   end
 
   defp none_text(_tab, _deck),
@@ -596,21 +668,83 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         "No run is waiting for a person right now. This page fills by itself when one asks."
       )
 
+  # "Two", not "2": the design spells a small count in the empty panel's title.
+  defp count_words(count) when count in 1..10,
+    do:
+      Enum.at(
+        [
+          gettext("One"),
+          gettext("Two"),
+          gettext("Three"),
+          gettext("Four"),
+          gettext("Five"),
+          gettext("Six"),
+          gettext("Seven"),
+          gettext("Eight"),
+          gettext("Nine"),
+          gettext("Ten")
+        ],
+        count - 1
+      )
+
+  defp count_words(count), do: to_string(count)
+
+  defp within(seconds) when seconds < 60, do: ngettext("1 second", "%{count} seconds", seconds)
+
+  defp within(seconds) when seconds < 3600,
+    do: ngettext("1 minute", "%{count} minutes", div(seconds, 60))
+
+  defp within(seconds), do: ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+
   defp lately_cols,
     do:
-      "grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_130px_minmax(0,1.4fr)_70px_minmax(0,1.6fr)] max-[900px]:grid-cols-[minmax(0,1fr)_130px]"
+      "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)] max-[900px]:grid-cols-[minmax(0,1fr)_150px]"
+
+  defp lately_entry(%{state: :expired}),
+    do: Map.merge(MishkaAutomationWeb.Design.tone(:mute), %{label: gettext("Expired")})
+
+  defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
+
+  defp via(%{state: :expired}), do: gettext("nobody answered")
+  defp via(%{card_class: "risk"}), do: gettext("in the admin, a risky action")
+  defp via(_card), do: gettext("in the admin")
+
+  defp lately_waited(%{state: :expired, until: %DateTime{} = until, inserted_at: at}),
+    do: Parts.waited(DateTime.diff(until, at))
+
+  defp lately_waited(card), do: Parts.waited(card.waited_seconds)
+
+  defp lately_then(%{state: :expired}),
+    do: gettext("Stopped. An expired card is never approved")
+
+  defp lately_then(card), do: card.then_text
 
   defp by_name(%{answered_by_id: me}, me), do: gettext("You")
   defp by_name(card, _me), do: Parts.person(card.answered_by)
 
+  defp drawer_title({:look, %{decision: %{"look" => %{"title" => title}}}}) when is_binary(title),
+    do: title
+
   defp drawer_title({_kind, card}), do: card.title
   defp drawer_title(_none), do: ""
 
-  defp drawer_icon({:look, _card}), do: "hero-document-text"
-  defp drawer_icon({:card, %{state: :expired}}), do: "hero-clock"
-  defp drawer_icon(_drawer), do: "hero-check-circle"
+  defp drawer_icon({:look, _card}), do: "doc"
+  defp drawer_icon({:card, %{state: :expired}}), do: "clock"
+  defp drawer_icon(_drawer), do: "checkc"
 
-  defp drawer_sub({:look, card}, _me), do: Parts.from(card)
+  defp drawer_tone({:card, %{state: :expired}}), do: :mute
+  defp drawer_tone({:card, %{answer_kind: kind}}) when kind in [:approved, :answered], do: :ok
+  defp drawer_tone({:card, %{answer_kind: :rejected}}), do: :danger
+  defp drawer_tone({:card, %{answer_kind: :changes}}), do: :info
+  defp drawer_tone({:card, _card}), do: :mute
+  defp drawer_tone(_drawer), do: :info
+
+  defp drawer_chips({:card, card} = drawer),
+    do: [{drawer_tone(drawer), Parts.answer_entry(card.answer_kind).label}]
+
+  defp drawer_chips(_drawer), do: []
+
+  defp drawer_sub({:look, card}, _me), do: card.title
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
     do: gettext("Answered by you %{ago}", ago: Parts.ago(card.answered_at))
@@ -629,26 +763,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:me, :string, required: true)
 
   defp drawer_body(%{drawer: {:look, card}} = assigns) do
-    assigns = assign(assigns, :look, (card.decision || %{})["look"] || %{})
+    assigns = assign(assigns, card: card, look: (card.decision || %{})["look"] || %{})
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="drawer-look">
-      <div :if={@look["title"]} class="text-sm font-bold text-[#17161a]">{@look["title"]}</div>
+    <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
       <p
         :if={@look["text"]}
-        class="m-0 whitespace-pre-wrap text-[13px] leading-relaxed text-[#3a382f]"
-      >
-        {@look["text"]}
-      </p>
-      <pre
-        :if={@look["code"]}
-        class="m-0 overflow-x-auto rounded-xl bg-[#17161a] p-4 text-xs text-white"
-      >{@look["code"]}</pre>
-      <Components.banner tone={:mute}>
+        class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-5 text-[#3a382f]"
+        phx-no-format
+      >{@look["text"]}</p>
+      <div :if={@look["code"]} class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+        <div class="mb-1.5 flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-bold leading-[1.45] text-[#a5a1ff]">
+            {@look["code_title"]}
+          </span>
+          <button
+            id={"look-copy-#{@card.id}"}
+            type="button"
+            phx-hook="CopyToClipboard"
+            data-copy={@look["code"]}
+            data-testid="drawer-look-copy"
+            class="group h-[22px] rounded-md border border-[#3a3840] px-2 text-[10.5px] font-bold text-[#c9c7d1] hover:text-white"
+          >
+            <span class="group-data-[copied]:hidden">{gettext("Copy")}</span>
+            <span class="hidden group-data-[copied]:inline">{gettext("Copied")}</span>
+          </button>
+        </div>
+        <div
+          class={[
+            Components.mono_font(),
+            "whitespace-pre-wrap text-[11.5px] leading-[1.6] text-[#e8e6f0]"
+          ]}
+          phx-no-format
+        >{@look["code"]}</div>
+      </div>
+      <.drawer_note>
         {gettext(
           "This is exactly what the run will use. Nothing changes between this view and the action."
         )}
-      </Components.banner>
+      </.drawer_note>
     </div>
     """
   end
@@ -657,31 +810,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     assigns = assign(assigns, :card, card)
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="drawer-expired">
-      <Components.pill entry={Parts.answer_entry(nil)} />
-      <section>
-        <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("What happened")}
-        </h3>
-        <p class="m-0 text-[13px] text-[#3a382f]">
+    <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
+      <.drawer_section title={gettext("What happened")}>
+        <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
           {gettext(
             "Nobody answered in time: it ended %{ago}, after %{waited}. The run was stopped. An ended card is never approved, so nothing it asked for was done.",
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
         </p>
-      </section>
-      <section>
-        <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("Who was asked")}
-        </h3>
-        <dl class="m-0 grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
-          <dt class="text-[#6f6d68]">{gettext("People")}</dt>
-          <dd class="m-0 text-[#17161a]">{People.who(@card)}</dd>
-          <dt class="text-[#6f6d68]">{gettext("Reminders sent")}</dt>
-          <dd class="m-0 text-[#17161a]" data-testid="drawer-reminders">{@card.reminders_sent}</dd>
-        </dl>
-      </section>
+      </.drawer_section>
+      <.drawer_section title={gettext("Who was asked")}>
+        <.drawer_rows rows={[
+          {gettext("People"), People.who(@card), nil},
+          {gettext("Reminders sent"), @card.reminders_sent, "drawer-reminders"}
+        ]} />
+      </.drawer_section>
     </div>
     """
   end
@@ -690,54 +834,89 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     assigns = assign(assigns, :card, card)
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="drawer-answer">
-      <Components.pill entry={Parts.answer_entry(@card.answer_kind)} />
-      <section>
-        <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("The answer")}
-        </h3>
-        <dl class="m-0 grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
-          <dt class="text-[#6f6d68]">{gettext("Answer")}</dt>
-          <dd class="m-0 text-[#17161a]">{Parts.answer_entry(@card.answer_kind).label}</dd>
-          <dt class="text-[#6f6d68]">{gettext("By")}</dt>
-          <dd class="m-0 text-[#17161a]">{by_name(@card, @me)}</dd>
-          <dt class="text-[#6f6d68]">{gettext("Where")}</dt>
-          <dd class="m-0 text-[#17161a]">{gettext("in the admin")}</dd>
-          <dt class="text-[#6f6d68]">{gettext("The run waited")}</dt>
-          <dd class="m-0 text-[#17161a]">{Parts.waited(@card.waited_seconds)}</dd>
-        </dl>
-      </section>
-      <section :if={(@card.answer || %{})["note"] not in [nil, ""]}>
-        <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {if @card.answer_kind == :rejected, do: gettext("The reason"), else: gettext("The words")}
-        </h3>
+    <div class="flex flex-col gap-[18px]" data-testid="drawer-answer">
+      <.drawer_section title={gettext("The answer")}>
+        <.drawer_rows rows={[
+          {gettext("Answer"), Parts.answer_entry(@card.answer_kind).label, nil},
+          {gettext("By"), by_name(@card, @me), nil},
+          {gettext("Where"), via(@card), nil},
+          {gettext("The run waited"), Parts.waited(@card.waited_seconds), nil}
+        ]} />
+      </.drawer_section>
+      <.drawer_section
+        :if={(@card.answer || %{})["note"] not in [nil, ""]}
+        title={
+          if @card.answer_kind == :rejected, do: gettext("The reason"), else: gettext("The words")
+        }
+      >
         <p
           :if={Parts.reason_word(@card.reason_kind)}
-          class="m-0 mb-1 text-xs font-bold text-[#a23a52]"
+          class="m-0 mb-1 text-[12px] font-bold text-[#a23a52]"
         >
           {Parts.reason_word(@card.reason_kind)}
         </p>
-        <p class="m-0 text-[13px] text-[#3a382f]" data-testid="drawer-note">{@card.answer["note"]}</p>
-      </section>
-      <section>
-        <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("What happened next")}
-        </h3>
-        <p class="m-0 text-[13px] text-[#3a382f]">{@card.then_text}.</p>
-      </section>
-      <Components.banner tone={:mute}>
+        <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]" data-testid="drawer-note">
+          {@card.answer["note"]}
+        </p>
+      </.drawer_section>
+      <.drawer_section title={gettext("What happened next")}>
+        <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">{@card.then_text}.</p>
+      </.drawer_section>
+      <.drawer_note>
         {gettext(
           "An answer is never changed afterwards. To undo its effect, start a new run or change the thing by hand."
         )}
-      </Components.banner>
+      </.drawer_note>
     </div>
     """
   end
 
   defp drawer_body(assigns), do: ~H""
 
+  attr(:title, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp drawer_section(assigns) do
+    ~H"""
+    <section>
+      <h3 class="m-0 mb-2 text-[10.5px] font-bold uppercase leading-[1.45] tracking-[0.1em] text-[#5c5a54]">
+        {@title}
+      </h3>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  attr(:rows, :list, required: true)
+
+  defp drawer_rows(assigns) do
+    ~H"""
+    <div class="overflow-hidden rounded-xl border border-[#ecebe6]">
+      <div
+        :for={{key, value, testid} <- @rows}
+        class="flex justify-between gap-3.5 border-b border-[#f4f3ef] px-3 py-[9px] text-[12.5px] leading-[1.45]"
+      >
+        <span class="font-semibold text-[#6f6d68]">{key}</span>
+        <span class="text-right font-bold text-[#17161a]" data-testid={testid}>{value}</span>
+      </div>
+    </div>
+    """
+  end
+
+  slot(:inner_block, required: true)
+
+  defp drawer_note(assigns) do
+    ~H"""
+    <div class="rounded-[11px] bg-[#f2f1ec] px-3 py-2.5 text-[12px] font-semibold leading-[1.55] text-[#5c5a54]">
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   attr(:card, :map, required: true)
+  attr(:people, :list, default: [])
   attr(:me, :string, required: true)
+  attr(:now, DateTime, required: true)
   attr(:choice, :string, default: nil)
   attr(:panels, :list, default: [])
   attr(:card_actions, :list, default: [])
@@ -746,7 +925,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp chosen_card(assigns) do
     card = assigns.card
     d = card.decision || %{}
-    class = CardClass.fetch(card.card_class).info()
     options = Parts.options(card)
 
     assigns =
@@ -757,45 +935,50 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"]),
-        confirm?: class.confirm != nil
+        workflow_id: d["workflow_id"]
       )
 
     ~H"""
-    <Components.card body_class="p-5" testid="chosen-card">
-      <div class="flex flex-wrap items-start gap-3">
-        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-[#fbf0e3] text-[#8a5a00]">
-          <Components.glyph name="user" size={18} />
+    <section
+      class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
+      data-testid="chosen-card"
+    >
+      <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-[22px] py-5">
+        <span class="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#fbf0e3] text-[#8a5a00]">
+          <Components.glyph name="user" size={20} />
         </span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-[1_1_260px]">
           <h2
-            class={["m-0 text-[19px] font-semibold text-[#17161a]", Components.serif_font()]}
+            class={["m-0 text-[19px] font-semibold text-[#17161a]", Components.space_font()]}
             data-testid="chosen-title"
           >
             {@card.title}
           </h2>
-          <div class="text-xs font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
+          <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
         <Components.action_button
           :if={@card.run_id}
-          icon="ext"
+          class="h-8!"
           navigate={Routes.run_path(@card.run_id)}
           data-testid="chosen-run"
         >
           {gettext("Open the run")}
         </Components.action_button>
+        <Components.action_button
+          :if={Parts.coding_job_path(@card)}
+          class="h-8!"
+          navigate={Parts.coding_job_path(@card)}
+          data-testid="chosen-job"
+        >
+          {gettext("Open the coding job")}
+        </Components.action_button>
         <span
           :if={@open}
-          class="inline-flex items-center gap-1.5 rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
           data-testid="chosen-status"
         >
           <span class="mk-pulse-a h-1.5 w-1.5 rounded-full bg-[#e0a23a]"></span>
-          {gettext("Waiting")} ·
-          <LivePage.countdown
-            :if={@card.until}
-            id={"status-left-#{@card.id}"}
-            at={@card.until}
-            done={gettext("ended")}
-          />
+          {status_left(@card, @now)}
         </span>
         <Components.pill
           :if={!@open}
@@ -804,41 +987,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         />
       </div>
 
-      <div class="mt-5 grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 max-[1100px]:grid-cols-1">
-        <div class="flex min-w-0 flex-col gap-4">
-          <section>
-            <h3 class="m-0 mb-2 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-              {gettext("What it wants to do")}
-            </h3>
-            <Components.soft class="p-4">
-              <div
-                class={["text-[18px] leading-snug text-[#17161a]", Components.serif_font()]}
-                data-testid="chosen-subject"
-              >
-                {@d["subject"]}
-              </div>
-              <p :if={@d["body"]} class="m-0 mt-2 text-[13px] text-[#3a382f]">{@d["body"]}</p>
-              <div :if={(@d["chips"] || []) != []} class="mt-3 flex flex-wrap gap-1.5">
-                <Components.chip :for={chip <- @d["chips"]}>{chip}</Components.chip>
-              </div>
+      <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
+        <div class="min-w-0 border-r border-[#f0efea] px-[22px] py-5 max-[1100px]:border-r-0">
+          <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("What it wants to do")}</div>
+          <div class="mt-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[18px] py-4">
+            <div
+              class={[
+                "text-[22px] font-medium leading-[1.2] text-[#17161a]",
+                Components.serif_font()
+              ]}
+              data-testid="chosen-subject"
+            >
+              {@d["subject"]}
+            </div>
+            <div
+              :if={@d["body"]}
+              class="mt-2 text-[13px] font-medium leading-[1.6] text-[#3a382f]"
+              data-testid="chosen-body"
+            >
+              {@d["body"]}
+            </div>
+            <div
+              :if={(@d["chips"] || []) != [] || @d["look"]}
+              class="mt-2.5 flex flex-wrap items-center gap-1.5"
+            >
+              <Components.chip :for={chip <- @d["chips"] || []} testid="chosen-chip">
+                {chip}
+              </Components.chip>
               <button
                 :if={@d["look"]}
                 type="button"
                 phx-click="look"
                 phx-value-id={@card.id}
-                class="mt-3 border-0 bg-transparent p-0 text-xs font-extrabold text-[#4f4bcc]"
+                class="cursor-pointer border-0 bg-transparent px-1 py-0 text-[12px] font-extrabold leading-[normal] text-[#4f4bcc]"
                 data-testid="chosen-look"
               >
                 {@d["look"]["label"]}
               </button>
-            </Components.soft>
-          </section>
+            </div>
+          </div>
 
-          <section :if={@question && @open && @options} data-testid="chosen-options">
-            <h3 class="m-0 mb-2 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-              {gettext("Your answer")}
-            </h3>
-            <div class="grid grid-cols-3 gap-2 max-[700px]:grid-cols-1">
+          <div :if={@question && @open && @options} class="mt-3.5" data-testid="chosen-options">
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Your answer")}</div>
+            <div class="mt-2 grid grid-cols-3 gap-[9px] max-[700px]:grid-cols-1">
               <button
                 :for={option <- elem(@options, 1)}
                 type="button"
@@ -847,44 +1038,53 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 aria-pressed={to_string(@choice == option.value)}
                 data-testid="chosen-option"
                 class={[
-                  "flex flex-col items-start gap-1 rounded-xl border bg-white p-3 text-left",
+                  "mk-card flex cursor-pointer items-start gap-[9px] rounded-[13px] border px-3 py-[11px] text-left leading-[normal]",
                   @choice == option.value && "border-[#5b57d6] bg-[#faf9ff]",
-                  @choice != option.value && "border-[#e2e0d9]"
+                  @choice != option.value && "border-[#e2e0d9] bg-white"
                 ]}
               >
                 <span class={[
-                  "h-3.5 w-3.5 rounded-full",
-                  @choice == option.value && "border-[5px] border-[#5b57d6]",
-                  @choice != option.value && "border-2 border-[#cfcdc6]"
+                  "mt-px box-border h-4 w-4 flex-none rounded-full bg-white",
+                  @choice == option.value && "border-[5px] border-solid border-[#5b57d6]",
+                  @choice != option.value && "border-2 border-solid border-[#cfcdc6]"
                 ]}></span>
-                <span class="text-[13px] font-bold text-[#17161a]">{option.label}</span>
-                <span :if={option.note} class="text-[11.5px] font-medium text-[#6f6d68]">{option.note}</span>
+                <span>
+                  <span class="block text-[12.5px] font-bold text-[#17161a]">{option.label}</span>
+                  <span
+                    :if={option.note}
+                    class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]"
+                  >
+                    {option.note}
+                  </span>
+                </span>
               </button>
             </div>
-          </section>
+          </div>
 
-          <section :if={(@d["next"] || []) != []}>
-            <h3 class="m-0 mb-2 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-              {if @question,
-                do: gettext("After your answer, this happens next"),
-                else: gettext("If you approve, this happens next")}
-            </h3>
-            <ol class="m-0 flex list-none flex-col gap-2 p-0" data-testid="chosen-next">
-              <li
-                :for={{step, n} <- Enum.with_index(@d["next"], 1)}
-                class="flex items-center gap-2.5 text-[13px] text-[#3a382f]"
-              >
-                <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[#f2f1ec] text-[10.5px] font-extrabold">{n}</span>
-                <span class="flex-1">{step["text"]}</span>
-                <Components.pill entry={
-                  Map.merge(MishkaAutomationWeb.Design.tone(Parts.effect_tone(step["effect"])), %{
-                    label: Parts.effect_word(step["effect"]),
-                    pulse: nil
-                  })
-                } />
-              </li>
-            </ol>
-          </section>
+          <div :if={(@d["next"] || []) != []} class="mt-4 text-[10.5px] font-bold text-[#6f6d68]">
+            {if @question,
+              do: gettext("After your answer, this happens next"),
+              else: gettext("If you approve, this happens next")}
+          </div>
+          <ol
+            :if={(@d["next"] || []) != []}
+            class="m-0 mt-2 flex list-none flex-col gap-[7px] p-0"
+            data-testid="chosen-next"
+          >
+            <li
+              :for={{step, n} <- Enum.with_index(@d["next"], 1)}
+              class="flex items-center gap-2.5 text-[12.5px] font-semibold text-[#3a382f]"
+            >
+              <span class={[
+                "flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-[#f2f1fc] text-[11px] font-bold text-[#4f4bcc]",
+                Components.mono_font()
+              ]}>
+                {n}
+              </span>
+              {step["text"]}
+              <Components.chip>{Parts.effect_word(step["effect"])}</Components.chip>
+            </li>
+          </ol>
 
           <.live_component
             :if={@open && @question && @fields != []}
@@ -896,14 +1096,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             defaults={%{card_id: @card.id, fields: @fields}}
           />
 
-          <div :if={@open} id={"answer-" <> @card.id} class="flex flex-col gap-3">
-            <div class="flex flex-wrap gap-2">
+          <div :if={@open} id={"answer-" <> @card.id}>
+            <div class="mt-5 flex flex-wrap gap-2.5">
               <button
                 :if={@question && @fields != []}
                 type="submit"
                 form={"question-#{@card.id}-form"}
                 data-testid="chosen-approve"
-                class="inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white"
+                class="mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)]"
               >
                 {@ok_text}
               </button>
@@ -914,7 +1114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 phx-value-card={@card.id}
                 data-testid="chosen-approve"
                 class={[
-                  "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white",
+                  "mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)]",
                   @question && @options && !@choice && "opacity-55"
                 ]}
               >
@@ -922,6 +1122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               </button>
               <Components.action_button
                 :if={may_send_back?(@card)}
+                class="h-10 leading-[normal]"
                 phx-click="open_changes"
                 phx-value-id={@card.id}
                 data-testid="chosen-changes"
@@ -929,6 +1130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {gettext("Ask for changes")}
               </Components.action_button>
               <Components.action_button
+                class="h-10 border-[#f0dcd8] bg-[#fdf3f1]! leading-[normal] text-[#c0473d]"
                 phx-click="open_reject"
                 phx-value-id={@card.id}
                 data-testid="chosen-reject"
@@ -936,6 +1138,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {gettext("Reject with a reason")}
               </Components.action_button>
               <Components.action_button
+                :for={action <- @card_actions}
+                class="h-10 leading-[normal]"
+                phx-click="card_action"
+                phx-value-key={action.key}
+                phx-value-id={@card.id}
+                data-testid={"card-action-" <> action.key}
+              >
+                {Gettext.gettext(MishkaCmsCore.Gettext, action.label)}
+              </Components.action_button>
+              <span class="flex-auto"></span>
+              <Components.action_button
+                class="h-10 leading-[normal]"
                 phx-click="open_give"
                 phx-value-id={@card.id}
                 data-testid="chosen-give"
@@ -944,59 +1158,111 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                   do: gettext("Give it to another person"),
                   else: gettext("Give it to someone else")}
               </Components.action_button>
+            </div>
+
+            <div
+              :if={@card.given_to_id}
+              class="mt-3 flex flex-wrap items-center gap-2.5 rounded-[13px] border border-[#dcdbf5] bg-[#faf9ff] px-[13px] py-2.5 [animation:mk-in_.25s]"
+              data-testid="chosen-given"
+            >
+              <Components.avatar
+                name={Parts.person(@card.given_to)}
+                class={Parts.avatar_class(Parts.person(@card.given_to))}
+              />
+              <span class="flex-[1_1_240px] text-[12.5px] font-semibold text-[#3a382f]">
+                {gettext(
+                  "You gave this card to %{name} %{ago}. They were told in the admin and in their chat. You can still answer it until they do.",
+                  name: Parts.person(@card.given_to),
+                  ago: Parts.ago(@card.given_at)
+                )}
+              </span>
               <Components.action_button
-                :for={action <- @card_actions}
-                phx-click="card_action"
-                phx-value-key={action.key}
+                class="h-[30px]!"
+                phx-click="take_back"
                 phx-value-id={@card.id}
-                data-testid={"card-action-" <> action.key}
+                data-testid="chosen-take-back"
               >
-                {Gettext.gettext(MishkaCmsCore.Gettext, action.label)}
+                {gettext("Take it back")}
               </Components.action_button>
             </div>
-            <p class="m-0 text-[11.5px] font-medium text-[#6f6d68]">
-              {gettext("This answer covers this one call. An answer cannot be changed afterwards.")}
-            </p>
-          </div>
 
-          <div
-            :if={@open && @card.given_to_id}
-            class="flex items-center gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-4 py-3"
-            data-testid="chosen-given"
-          >
-            <Components.avatar name={Parts.person(@card.given_to)} />
-            <span class="flex-1 text-[12.5px] font-medium text-[#3a382f]">
+            <div class="mt-2.5 text-[12px] font-medium text-[#6f6d68]">
               {gettext(
-                "You gave this card to %{name} %{ago}. They were told in the admin. You can still answer it until they do.",
-                name: Parts.person(@card.given_to),
-                ago: Parts.ago(@card.given_at)
+                "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
               )}
-            </span>
-            <Components.action_button
-              phx-click="take_back"
-              phx-value-id={@card.id}
-              data-testid="chosen-take-back"
-            >
-              {gettext("Take it back")}
-            </Components.action_button>
+            </div>
           </div>
 
           <Parts.result_box :if={!@open} card={@card} me={@me} />
         </div>
 
-        <div class="flex min-w-0 flex-col gap-4">
-          <section :if={@d["why"]} class="rounded-xl bg-[#fbf0e3] px-4 py-3">
-            <h3 class="m-0 mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#8a5a00]">
-              {gettext("Why it asks")}
-            </h3>
-            <p class="m-0 text-[13px] text-[#3a382f]" data-testid="chosen-why">{@d["why"]}</p>
-          </section>
-          <section>
-            <h3 class="m-0 mb-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-              {gettext("Who may answer")}
-            </h3>
-            <p class="m-0 text-[13px] text-[#3a382f]" data-testid="chosen-who">{People.who(@card)}</p>
-          </section>
+        <div class="flex min-w-0 flex-col gap-3.5 px-[22px] py-5">
+          <div :if={@d["why"]}>
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Why it asks")}</div>
+            <div
+              class="mt-[7px] rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-[13px] py-[11px] text-[12.5px] font-medium text-[#3a382f]"
+              data-testid="chosen-why"
+            >
+              {@d["why"]}
+            </div>
+          </div>
+
+          <div :if={(@d["proof"] || []) != []} data-testid="chosen-proof">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Evidence")}</span>
+              <.link
+                :if={@workflow_id}
+                navigate={Routes.workflow_path(@workflow_id, "checks")}
+                class="whitespace-nowrap text-[11px] font-extrabold text-[#4f4bcc] no-underline"
+                data-testid="chosen-checks"
+              >
+                {gettext("Its checks")}
+              </.link>
+            </div>
+            <div class="mt-[7px] flex flex-col gap-[7px]">
+              <div
+                :for={proof <- @d["proof"]}
+                class="flex items-center gap-[9px] text-[12.5px] font-semibold text-[#3a382f]"
+              >
+                <span class={[
+                  "h-2 w-2 flex-none rounded-full",
+                  MishkaAutomationWeb.Design.tone(proof_tone(proof["tone"])).dot
+                ]}></span>
+                <span class="flex-auto">{proof["text"]}</span>
+                <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+                  {proof["value"]}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Who may answer")}</div>
+            <div
+              :if={@people != []}
+              class="mt-[7px] flex items-center gap-1"
+              data-testid="chosen-people"
+            >
+              <.link
+                :for={person <- @people}
+                navigate={Routes.person_path(person.id)}
+                title={person.name}
+                class={[
+                  "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold no-underline",
+                  Parts.avatar_class(person.name)
+                ]}
+              >
+                {MishkaAutomation.People.initials(person.name)}
+              </.link>
+            </div>
+            <div class="mt-1.5 text-[12.5px] font-semibold text-[#3a382f]" data-testid="chosen-who">
+              {People.who(@card)}
+            </div>
+            <div :if={@d["workflow_name"]} class="mt-[3px] text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext("Asked by %{name}", name: @d["workflow_name"])}
+            </div>
+          </div>
+
           <PageParts.part
             :for={panel <- @panels}
             part={panel}
@@ -1004,11 +1270,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             record={@card}
             context={@context}
           />
+
+          <.link
+            :if={@workflow_id}
+            navigate={Routes.workflow_path(@workflow_id, "trust")}
+            class="mk-card block rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[13px] py-[11px] text-[12px] font-medium text-[#3a382f] no-underline"
+            data-testid="chosen-trust"
+          >
+            {gettext(
+              "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
+              n: trust_streak()
+            )}
+            <span class="font-extrabold text-[#4f4bcc]">{gettext("Open its level")}</span>
+          </.link>
         </div>
       </div>
-    </Components.card>
+    </section>
     """
   end
+
+  # TODO: read the streak from the workflow's trust settings once a workflow asks for a higher level by its record
+  defp trust_streak, do: 20
+
+  defp status_left(%{until: %DateTime{} = until}, now),
+    do: gettext("Waiting · %{left} left", left: Parts.left(until, now))
+
+  defp status_left(_card, _now), do: gettext("Waiting")
+
+  defp proof_tone("warn"), do: :warn
+  defp proof_tone("bad"), do: :bad
+  defp proof_tone(_ok), do: :ok
 
   # "Ask for changes" is offered on an approval with a step to go back to and a round left.
   defp may_send_back?(%{decision: %{"kind" => "approval", "back_to" => [_ | _]} = d}),

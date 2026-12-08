@@ -146,7 +146,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   defp reload_run(ctx, run), do: MishkaAutomation.get_run!(run.id, ctx.opts)
 
-  test "a card's time left turns amber in the browser under an hour", ctx do
+  test "a card's time left is amber under an hour and in the design's words", ctx do
     soon = run!(ctx, "Soon", [ask("ask", "Approve the soon post")])
     run!(ctx, "Later", [ask("ask", "Approve the later post")])
 
@@ -158,25 +158,20 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
 
-    soon_card = element(view, "[data-testid=deck-card]", "soon post")
-    later_card = element(view, "[data-testid=deck-card]", "later post")
+    soon = element(view, "[data-testid=deck-card]", "soon post") |> render()
+    later = element(view, "[data-testid=deck-card]", "later post") |> render()
 
-    assert render(soon_card) =~ ~s(data-warn="3600")
-
-    assert soon_card
-           |> render()
-           |> LazyHTML.from_fragment()
-           |> LazyHTML.query("time[data-warning]")
-           |> Enum.count() == 1
-
-    assert render(later_card) =~ ~s(data-warn="3600")
-
-    assert later_card
-           |> render()
-           |> LazyHTML.from_fragment()
-           |> LazyHTML.query("time[data-warning]")
-           |> Enum.empty?()
+    assert count(soon, "[data-testid=card-left][data-warning]") == 1
+    assert soon |> left() |> LazyHTML.text() |> String.trim() == "10 min"
+    assert count(later, "[data-testid=card-left][data-warning]") == 0
+    assert later |> left() |> LazyHTML.text() =~ ~r/\d+ h \d+ min/
   end
+
+  defp left(html),
+    do: html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=card-left]")
+
+  defp count(html, selector),
+    do: html |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> Enum.count()
 
   test "the first waiting card is chosen; a tab change clears it; each tab says when it is empty",
        ctx do

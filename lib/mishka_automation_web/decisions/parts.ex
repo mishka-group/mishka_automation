@@ -23,7 +23,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.CardClass
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @page MishkaAutomation.Events.decisions_page()
   @areas [
@@ -125,36 +124,76 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def person(%{email: email}) when not is_nil(email), do: MishkaAutomation.People.display(email)
   def person(_none), do: gettext("someone")
 
-  @doc "A duration in words: 6 min, 2 h, 3 d."
+  @doc "A duration in words, as the design says how long a run waited: 45 s, 6 min, 2 h, 72 h."
   @spec waited(integer() | nil) :: String.t()
   def waited(nil), do: "—"
   def waited(seconds) when seconds < 60, do: gettext("%{n} s", n: seconds)
   def waited(seconds) when seconds < 3600, do: gettext("%{n} min", n: div(seconds, 60))
-  def waited(seconds) when seconds < 86_400, do: gettext("%{n} h", n: div(seconds, 3600))
-  def waited(seconds), do: gettext("%{n} d", n: div(seconds, 86_400))
+  def waited(seconds), do: gettext("%{n} h", n: div(seconds, 3600))
 
-  @doc "How long ago `at` was, in words."
-  @spec ago(DateTime.t() | nil) :: String.t()
-  def ago(nil), do: ""
+  @doc """
+  How long ago `at` was, in the design's words: "12 min ago" and "3 h ago" within a day, "2 days
+  ago" within a week, and the day ("9 Nov") before that.
+  """
+  @spec ago(DateTime.t() | nil, DateTime.t()) :: String.t()
+  def ago(at, now \\ DateTime.utc_now())
+  def ago(nil, _now), do: ""
 
-  def ago(at) do
-    seconds = max(DateTime.diff(DateTime.utc_now(), at), 0)
-    gettext("%{time} ago", time: waited(seconds))
+  def ago(at, now) do
+    case max(DateTime.diff(now, at), 0) do
+      seconds when seconds < 86_400 ->
+        gettext("%{time} ago", time: waited(seconds))
+
+      seconds when seconds < 604_800 ->
+        ngettext("1 day ago", "%{count} days ago", div(seconds, 86_400))
+
+      _older ->
+        Calendar.strftime(at, "%-d %b")
+    end
   end
 
-  @doc "Seconds left under which a card's time left turns amber, in the browser as it ticks."
+  @doc "Seconds left under which a card's time left turns amber."
   @spec warn() :: pos_integer()
   def warn, do: 3600
 
+  @doc "Whether the card's time left is under `warn/0` at `now`."
+  @spec hot?(map(), DateTime.t()) :: boolean()
+  def hot?(%{until: %DateTime{} = until}, now), do: DateTime.diff(until, now) < warn()
+  def hot?(_card, _now), do: false
+
+  @avatar_tones [
+    "bg-[#eeedfb] text-[#4f4bcc]",
+    "bg-[#e9f6ef] text-[#177a53]",
+    "bg-[#fbf0e3] text-[#8a5a00]",
+    "bg-[#eef1fb] text-[#3d55b8]",
+    "bg-[#fbeef1] text-[#a23a52]",
+    "bg-[#f2f1ec] text-[#5c5a54]"
+  ]
+
   @doc """
-  One card of the deck: its kind pill, the time left (or the answer), its title and its from line
-  ("Given to {name}" first when it was given). The chosen one has the purple edge; one that just
-  arrived is washed once.
+  The colours of a person's avatar, picked from the name as the design picks them, so the same
+  person has the same colours on every page.
+  """
+  @spec avatar_class(String.t()) :: String.t()
+  def avatar_class(name) when is_binary(name) do
+    n = name |> String.to_charlist() |> Enum.reduce(0, &rem(&2 * 31 + &1, 997))
+    Enum.at(@avatar_tones, rem(n, length(@avatar_tones)))
+  end
+
+  def avatar_class(_name), do: List.last(@avatar_tones)
+
+  @doc """
+  One card of the deck: its kind pill and the time left, its title and its from line ("Given to
+  {name}" first when it was given). An answered card shows its answer in the pill, how long it
+  waited and who answered; an ended one "Ended" and "nobody answered". The chosen one has the
+  purple edge; one that just arrived is washed once.
   """
   attr(:card, :map, required: true)
   attr(:chosen, :boolean, default: false)
   attr(:fresh, :boolean, default: false)
   attr(:event, :string, default: "pick")
+  attr(:now, DateTime, required: true)
+  attr(:me, :string, default: nil)
 
   def deck_card(assigns) do
     ~H"""
@@ -167,54 +206,86 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       data-card={@card.id}
       aria-pressed={to_string(@chosen)}
       class={[
-        "flex w-full flex-col gap-1.5 rounded-xl border px-3.5 py-3 text-left",
+        "mk-card box-border block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-left leading-[normal] text-[#1b1a18]",
         @chosen && "border-[#8b87ea] bg-[#faf9ff]",
-        !@chosen && "border-[#ecebe6] bg-white hover:bg-[#faf9f6]",
+        !@chosen && "border-[#ecebe6] bg-white",
         @fresh && "mk-new"
       ]}
     >
       <span class="flex items-center justify-between gap-2">
-        <Components.pill
-          :if={@card.state != :expired}
-          entry={class_entry(@card.card_class)}
-          testid="card-kind"
-        />
-        <Components.pill
-          :if={@card.state == :expired}
-          entry={entry(:mute, gettext("Ended"))}
-          testid="card-kind"
-        />
+        <.tag entry={card_tag(@card)} testid="card-kind" />
         <span
           :if={@card.state == :open && @card.until}
-          class="text-[11px] font-bold"
+          class={[
+            "text-[11px] font-semibold leading-[1.32]",
+            Components.mono_font(),
+            hot?(@card, @now) && "text-[#8a5a00]",
+            !hot?(@card, @now) && "text-[#5c5a54]"
+          ]}
+          data-warning={hot?(@card, @now)}
           data-testid="card-left"
         >
-          <LivePage.countdown
-            id={"left-#{@card.id}"}
-            at={@card.until}
-            done={gettext("ended")}
-            warn={warn()}
-            class="text-[#5c5a54] data-warning:text-[#8a5a00]"
-          />
+          {left(@card.until, @now)}
         </span>
         <span
           :if={@card.state == :answered}
-          class={["text-[11px] font-bold", answer_entry(@card.answer_kind).fg]}
+          class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
+          data-testid="card-left"
         >
-          {answer_entry(@card.answer_kind).label}
+          {gettext("waited %{time}", time: waited(@card.waited_seconds))}
         </span>
-        <span :if={@card.state == :expired} class="text-[11px] font-bold text-[#5c5a54]">
+        <span
+          :if={@card.state == :expired}
+          class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
+          data-testid="card-left"
+        >
           {gettext("nobody answered")}
         </span>
       </span>
-      <span class="text-[13px] font-semibold text-[#17161a]">{@card.title}</span>
-      <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
-        <span :if={@card.state == :open && @card.given_to_id}>
-          {gettext("Given to %{name}", name: person(@card.given_to))} ·
-        </span>
-        {from(@card)}
+      <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
+      <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
+        {deck_from(@card, @me)}
       </span>
     </button>
+    """
+  end
+
+  defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
+  defp card_tag(%{state: :expired}), do: entry(:mute, gettext("Ended"))
+  defp card_tag(card), do: class_entry(card.card_class)
+
+  defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
+    do: gettext("Given to %{name}", name: person(card.given_to)) <> " · " <> from(card)
+
+  defp deck_from(%{state: :answered} = card, me) do
+    who = if card.answered_by_id == me, do: gettext("you"), else: person(card.answered_by)
+    workflow_name(card) <> " · " <> gettext("by %{name}", name: who)
+  end
+
+  defp deck_from(%{state: :expired} = card, _me), do: workflow_name(card)
+  defp deck_from(card, _me), do: from(card)
+
+  @doc "The name of the card's workflow, as the card keeps it."
+  @spec workflow_name(map()) :: String.t()
+  def workflow_name(%{decision: %{"workflow_name" => name}}) when is_binary(name), do: name
+  def workflow_name(_card), do: ""
+
+  @doc "A pill with no dot, as the design draws a card's kind and an answer: words in a tone."
+  attr(:entry, :map, required: true)
+  attr(:testid, :string, default: nil)
+
+  def tag(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold leading-[normal]",
+        @entry.bg,
+        @entry.fg
+      ]}
+      data-testid={@testid}
+    >
+      {@entry.label}
+    </span>
     """
   end
 
@@ -237,14 +308,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     ~H"""
     <div
       class={[
-        "rounded-xl border px-4 py-3",
-        @rejected && "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]",
-        !@rejected && "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"
+        "mt-5 rounded-[13px] border px-3.5 py-3 [animation:mk-in_.25s]",
+        @rejected && "border-[#f0d5dc] bg-[#fdf4f6]",
+        !@rejected && "border-[#cfe9dc] bg-[#f3f8f4]"
       ]}
       data-testid="result-box"
     >
-      <div class="text-[13px] font-bold">{done_title(@card, @me)}</div>
-      <div class="mt-1 text-[12.5px] font-medium">
+      <div class={[
+        "text-[13px] font-extrabold",
+        @rejected && "text-[#a23a52]",
+        !@rejected && "text-[#177a53]"
+      ]}>
+        {done_title(@card, @me)}
+      </div>
+      <div class="mt-[3px] text-[12.5px] font-medium text-[#3a382f]">
         <span :if={note(@card)}>{gettext("Your words: \"%{note}\".", note: note(@card))}</span>
         {done_text(@card)}
       </div>
@@ -278,10 +355,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_text(_card), do: gettext("The run went on with the answer.")
 
   @doc """
-  What answering yes leads to, as one sentence from the card's next steps (`decision["next"]`):
-  the first that makes something public, cannot be taken back or reaches outside the site, else nil.
+  What answering yes leads to: the card's own sentence (`decision["risk"]`), else one sentence
+  from its next steps (`decision["next"]`), the first that makes something public, cannot be taken
+  back or reaches outside the site, else nil.
   """
   @spec risk(map() | nil) :: String.t() | nil
+  def risk(%{"risk" => "" <> _ = risk}), do: risk
+
   def risk(%{"next" => [_ | _] = next}) do
     Enum.find_value(next, fn
       %{"effect" => "public", "text" => step} ->
@@ -300,7 +380,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def risk(_decision), do: nil
 
-  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "3 days".)
+  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "50 h 3 min".)
   @spec left(DateTime.t(), DateTime.t()) :: String.t()
   def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
     case max(DateTime.diff(until, now), 0) do
@@ -310,11 +390,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       seconds when seconds < 3600 ->
         gettext("%{n} min", n: div(seconds + 59, 60))
 
-      seconds when seconds < 86_400 ->
-        gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
-
       seconds ->
-        ngettext("1 day", "%{count} days", div(seconds, 86_400))
+        gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
     end
   end
 
@@ -332,6 +409,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def effect_tone("outside"), do: :info
   def effect_tone("risky"), do: :bad
   def effect_tone(_other), do: :mute
+
+  @doc """
+  The page of the coding job a card came from, for its "Open the coding job" button: the job's
+  address the card keeps as `decision["job_path"]`, else nil and the button is not drawn. No card
+  keeps one while Automation has no coding jobs.
+  """
+  # TODO: link the coding job a card came from (its task page, by the job's id) once Automation has coding agents and their jobs
+  @spec coding_job_path(map()) :: String.t() | nil
+  def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path
+  def coding_job_path(_card), do: nil
 
   @doc "The word of a refusal's kind of reason."
   @spec reason_word(atom() | nil) :: String.t() | nil

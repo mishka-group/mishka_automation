@@ -4,7 +4,10 @@ SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishk
 SPDX-License-Identifier: Apache-2.0
 --%>
 
-<div class="flex flex-col gap-4" data-testid="decisions-page">
+<div
+  class="flex flex-col gap-4 text-[13px] leading-[1.45] text-[#1b1a18]"
+  data-testid="decisions-page"
+>
   <Components.design_styles nonce={assigns[:csp_nonce]} />
 
   <Components.page_head
@@ -20,32 +23,63 @@ SPDX-License-Identifier: Apache-2.0
       )}
     </:sub>
     <:actions>
-      <Components.action_button icon="clock" phx-click="open_rules" data-testid="decisions-rules">
+      <Components.action_button
+        icon="clock"
+        class="h-10"
+        phx-click="open_rules"
+        data-testid="decisions-rules"
+      >
         {gettext("Reminders and end times")}
+      </Components.action_button>
+      <Components.action_button
+        icon="users"
+        class="h-10"
+        navigate={Routes.people_path()}
+        data-testid="decisions-people"
+      >
+        {gettext("Who answers what")}
       </Components.action_button>
     </:actions>
   </Components.page_head>
 
   <div class="grid grid-cols-[360px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
     <Components.card body_class="p-3.5" testid="decisions-deck">
-      <Components.segmented
-        label={gettext("Cards")}
-        options={
-          for tab <- @tabs do
-            %{
-              value: tab.key,
-              label: Gettext.gettext(MishkaCmsCore.Gettext, tab.label),
-              count: deck_counts(@deck) && PageParts.count(tab, deck_counts(@deck))
-            }
-          end
-        }
-        value={@tab && @tab.key}
-        event="tab"
-        param="tab"
-        testid="deck-tabs"
-      />
+      <div
+        role="group"
+        aria-label={gettext("Cards")}
+        class="flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+        data-testid="deck-tabs"
+      >
+        <button
+          :for={tab <- @tabs}
+          type="button"
+          phx-click="tab"
+          phx-value-tab={tab.key}
+          aria-pressed={to_string(@tab && @tab.key == tab.key)}
+          data-testid={"deck-tabs-" <> tab.key}
+          class={[
+            "flex h-7 flex-[1_1_0] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-2 text-[11.5px] font-bold leading-[normal]",
+            @tab && @tab.key == tab.key &&
+              "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
+            !(@tab && @tab.key == tab.key) && "bg-transparent text-[#5c5a54]"
+          ]}
+        >
+          {Gettext.gettext(MishkaCmsCore.Gettext, tab.label)}
+          <span
+            :if={deck_counts(@deck) && PageParts.count(tab, deck_counts(@deck)) != nil}
+            class={[
+              "rounded-[20px] px-1.5 text-[10px] font-extrabold",
+              @tab && @tab.key == tab.key && "bg-[#eeedfb] text-[#4f4bcc]",
+              !(@tab && @tab.key == tab.key) && "bg-[#eceae4] text-[#5c5a54]"
+            ]}
+            data-testid="deck-tab-count"
+          >
+            {PageParts.count(tab, deck_counts(@deck))}
+          </span>
+        </button>
+      </div>
 
-      <div class="mt-3 flex max-h-[620px] flex-col gap-2 overflow-y-auto">
+      <div class="mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto" data-testid="deck-list">
         <%= if @tab && @tab.key not in Parts.own_tabs() do %>
           <PageParts.part
             part={@tab}
@@ -58,27 +92,42 @@ SPDX-License-Identifier: Apache-2.0
             <Parts.deck_card
               :for={card <- deck.cards}
               card={card}
-              chosen={chosen_id(deck) == card.id}
+              chosen={deck.chosen && deck.chosen.id == card.id}
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}
-            />
-            <Components.list_state
-              :if={deck.cards == []}
-              status={:empty}
-              title={empty_list_title(@tab)}
-              text={empty_list_text(@tab)}
-              testid="deck-empty"
+              now={@now}
+              me={@current_user.id}
             />
             <div
-              :if={@tab && @tab.key == "answered" && deck.cards != []}
-              class="flex items-center justify-between gap-2 px-1 pt-1 text-[11.5px] font-semibold text-[#6f6d68]"
+              :if={deck.cards == []}
+              class="flex flex-col items-center gap-1.5 px-3 py-[30px] text-center"
+              data-testid="deck-empty"
             >
-              <span>
+              <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#edf7f1] text-[#177a53]">
+                <Components.glyph name="check" size={18} stroke="2.2" />
+              </span>
+              <div class="text-[13.5px] font-bold text-[#17161a]">{empty_list_title(@tab)}</div>
+              <div class="text-[12px] font-medium text-[#6f6d68]">{empty_list_text(@tab)}</div>
+            </div>
+            <div
+              :if={@tab && @tab.key == "answered" && deck.cards != []}
+              class="flex flex-wrap items-center justify-between gap-2 px-0.5 pt-1"
+              data-testid="deck-foot"
+            >
+              <span class="text-[11.5px] font-medium text-[#6f6d68]">
                 {gettext("The newest %{n} of %{total}",
                   n: length(deck.cards),
                   total: deck.counts.answered
                 )}
               </span>
+              <Components.action_button
+                :if={length(deck.cards) < deck.counts.answered}
+                class="h-7! text-[11.5px]"
+                phx-click="older"
+                data-testid="deck-older"
+              >
+                {gettext("Show older answers")}
+              </Components.action_button>
             </div>
           </Panel.panel>
         <% end %>
@@ -87,112 +136,152 @@ SPDX-License-Identifier: Apache-2.0
 
     <div data-testid="decisions-card">
       <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
-        <% card = deck.chosen || first_card(deck, @tab, @current_user.id) %>
-        <%= if card && card.state != :expired do %>
+        <%= if deck.chosen && deck.chosen.state != :expired do %>
           <.chosen_card
-            card={card}
+            card={deck.chosen}
+            people={deck.people}
             me={@current_user.id}
+            now={@now}
             choice={@choice}
             panels={@panels}
             card_actions={@card_actions}
             context={@context}
           />
         <% else %>
-          <Components.card testid="card-none">
-            <Components.list_state
-              status={:empty}
-              title={none_title(@tab, deck)}
-              text={none_text(@tab, deck)}
-            >
-              <:action>
-                <Components.action_button
-                  :if={@tab && @tab.key in ["waiting", "answered"]}
-                  phx-click="tab"
-                  phx-value-tab={if @tab.key == "waiting", do: "answered", else: "waiting"}
-                  data-testid="card-none-switch"
-                >
-                  {if @tab.key == "waiting",
-                    do: gettext("See what was answered"),
-                    else: gettext("See what waits")}
-                </Components.action_button>
-              </:action>
-            </Components.list_state>
-          </Components.card>
+          <section
+            class="rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
+            data-testid="card-none"
+          >
+            <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
+              <span class="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-[#edf7f1] text-[#177a53]">
+                <Components.glyph name="checkc" size={26} />
+              </span>
+              <div class={[
+                "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
+                Components.space_font()
+              ]}>
+                {none_title(@tab, deck)}
+              </div>
+              <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
+                {none_text(@tab, deck)}
+              </div>
+              <Components.action_button
+                :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
+                class="mt-2"
+                phx-click="tab"
+                phx-value-tab={if @tab.key == "waiting", do: "answered", else: "waiting"}
+                data-testid="card-none-switch"
+              >
+                {if @tab.key == "waiting",
+                  do: gettext("See what was answered"),
+                  else: gettext("See what waits")}
+              </Components.action_button>
+            </div>
+          </section>
         <% end %>
       </Panel.panel>
     </div>
   </div>
 
-  <Components.card
-    title={gettext("Answered lately")}
-    icon="checkc"
-    sub={
-      gettext(
-        "Who answered, how long the run waited, and what happened next. Press a row for the whole answer."
-      )
-    }
-    body_class="pb-2"
-    testid="answered-lately"
+  <section
+    class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+    data-testid="answered-lately"
   >
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
+      <div>
+        <h2 class={[
+          "m-0 text-[16px] font-semibold tracking-[-0.01em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {gettext("Answered lately")}
+        </h2>
+        <div class="mt-[3px] text-[12px] font-medium text-[#6f6d68]">
+          {gettext(
+            "Who answered, how long the run waited, and what happened next. Press a row for the whole answer."
+          )}
+        </div>
+      </div>
+      <.link
+        navigate={Routes.people_path()}
+        class="whitespace-nowrap text-[12px] font-extrabold text-[#4f4bcc] no-underline"
+        data-testid="answered-lately-people"
+      >
+        {gettext("Who answers what")}
+      </.link>
+    </div>
     <Panel.panel :let={deck} async={@deck} key={:deck} rows={3}>
       <div role="table">
-        <Components.list_head cols={lately_cols()}>
+        <Components.list_head cols={lately_cols()} class="leading-[1.45]">
           <span>{gettext("Card")}</span>
           <span>{gettext("Workflow")}</span>
           <span>{gettext("Answer")}</span>
           <span>{gettext("By")}</span>
-          <span>{gettext("Waited")}</span>
+          <span class="text-right">{gettext("Waited")}</span>
           <span>{gettext("Then")}</span>
         </Components.list_head>
         <Components.list_row
           :for={card <- deck.lately}
           id={"lately-" <> card.id}
           cols={lately_cols()}
+          class="bg-white leading-[normal] text-[#1b1a18]"
           phx-click="open_card"
           phx-value-id={card.id}
           data-testid="lately-row"
         >
-          <span class="truncate text-[13px] font-semibold text-[#17161a]">{card.title}</span>
-          <span class="truncate text-xs font-medium text-[#5c5a54]">
-            {(card.decision || %{})["workflow_name"]}
+          <span class="min-w-0 text-[12.5px] font-bold text-[#17161a]">{card.title}</span>
+          <span class="min-w-0 text-[12px] font-medium text-[#6f6d68]">
+            {Parts.workflow_name(card)}
           </span>
-          <span><Components.pill entry={Parts.answer_entry(card.answer_kind)} /></span>
-          <span class="flex min-w-0 items-center gap-2">
-            <Components.avatar name={by_name(card, @current_user.id)} />
+          <span><Parts.tag entry={lately_entry(card)} /></span>
+          <span class="flex min-w-0 items-center gap-[7px]">
+            <Components.avatar
+              :if={card.state == :answered}
+              name={by_name(card, @current_user.id)}
+              class={Parts.avatar_class(by_name(card, @current_user.id))}
+            />
+            <span
+              :if={card.state != :answered}
+              class="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#f2f1ec] text-[9.5px] font-extrabold text-[#5c5a54]"
+            >
+              ··
+            </span>
             <span class="min-w-0">
-              <span class="block truncate text-xs font-bold text-[#17161a]">
-                {by_name(card, @current_user.id)}
+              <span class="block text-[12px] font-semibold text-[#3a382f]">
+                {if card.state == :answered,
+                  do: by_name(card, @current_user.id),
+                  else: gettext("nobody")}
               </span>
-              <span class="block truncate text-[11px] font-medium text-[#6f6d68]">
-                {gettext("in the admin")}, {Parts.ago(card.answered_at)}
+              <span class="block text-[10.5px] font-medium text-[#8a877f]">
+                {via(card)}
               </span>
             </span>
           </span>
-          <span class="text-xs font-semibold text-[#3a382f]">
-            {Parts.waited(card.waited_seconds)}
+          <span class={[
+            "text-right text-[11px] leading-[1.32] text-[#5c5a54]",
+            Components.mono_font()
+          ]}>
+            {lately_waited(card)}
           </span>
-          <span class="truncate text-xs font-medium text-[#5c5a54]">{card.then_text}</span>
+          <span class="min-w-0 text-[12px] font-medium text-[#6f6d68]">{lately_then(card)}</span>
         </Components.list_row>
         <Components.list_state
           :if={deck.lately == []}
           status={:empty}
-          title={gettext("You answered nothing yet today")}
-          text={gettext("Cards you answer show here with what happened next.")}
+          title={gettext("Nothing was answered yet")}
+          text={gettext("Cards show here with what happened next once they are answered.")}
         />
-        <div :if={length(deck.lately) < deck.counts.answered} class="flex justify-center pt-3">
-          <Components.action_button phx-click="older" data-testid="lately-older">
-            {gettext("Show older answers")}
-          </Components.action_button>
-        </div>
       </div>
     </Panel.panel>
-  </Components.card>
+  </section>
 
   <Windows.drawer
     id={window_ids().drawer}
     title={drawer_title(@drawer)}
     sub={drawer_sub(@drawer, @current_user.id)}
     icon={drawer_icon(@drawer)}
+    tone={drawer_tone(@drawer)}
+    chips={drawer_chips(@drawer)}
+    ui={UIAdapter}
   >
     <.drawer_body drawer={@drawer} me={@current_user.id} />
     <:footer>
@@ -201,7 +290,7 @@ SPDX-License-Identifier: Apache-2.0
         type="button"
         phx-click="close_drawer"
         data-testid="drawer-close"
-        class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        class="h-[38px] rounded-[10px] border border-[#ecebe6] bg-white px-[15px] text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
       >
         {gettext("Close")}
       </button>
@@ -209,7 +298,7 @@ SPDX-License-Identifier: Apache-2.0
         :if={drawer_workflow(@drawer)}
         navigate={Routes.workflow_path(drawer_workflow(@drawer))}
         data-testid="drawer-workflow"
-        class="inline-flex h-10 items-center rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white no-underline"
+        class="inline-flex h-[38px] items-center rounded-[10px] border border-transparent bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[15px] text-[12.5px] font-bold text-white no-underline"
       >
         {gettext("Open the workflow")}
       </.link>
@@ -236,13 +325,17 @@ SPDX-License-Identifier: Apache-2.0
     />
     <:footer>
       <span class="flex-auto"></span>
-      <Components.action_button phx-click={Windows.ask_close(window_ids().reject)}>
+      <Components.action_button
+        phx-click={Windows.ask_close(window_ids().reject)}
+        class="h-10! rounded-[11px]! px-3.5! text-[12.5px]!"
+      >
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
-        variant={:danger}
+        variant={:primary}
         type="submit"
         form={"reject-form-#{@round}-form"}
+        class="px-[18px]!"
         data-testid="reject-submit"
       >
         {gettext("Reject and stop the run")}
@@ -270,13 +363,17 @@ SPDX-License-Identifier: Apache-2.0
     />
     <:footer>
       <span class="flex-auto"></span>
-      <Components.action_button phx-click={Windows.ask_close(window_ids().changes)}>
+      <Components.action_button
+        phx-click={Windows.ask_close(window_ids().changes)}
+        class="h-10! rounded-[11px]! px-3.5! text-[12.5px]!"
+      >
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
         variant={:primary}
         type="submit"
         form={"changes-form-#{@round}-form"}
+        class="px-[18px]!"
         data-testid="changes-submit"
       >
         {gettext("Send it back")}
@@ -312,7 +409,10 @@ SPDX-License-Identifier: Apache-2.0
     />
     <:footer>
       <span class="flex-auto"></span>
-      <Components.action_button phx-click={Windows.ask_close(window_ids().give)}>
+      <Components.action_button
+        phx-click={Windows.ask_close(window_ids().give)}
+        class="h-10! rounded-[11px]! px-3.5! text-[12.5px]!"
+      >
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
@@ -320,6 +420,7 @@ SPDX-License-Identifier: Apache-2.0
         variant={:primary}
         type="submit"
         form={"give-form-#{@round}-form"}
+        class="px-[18px]!"
         data-testid="give-submit"
       >
         {gettext("Give it")}
@@ -347,13 +448,17 @@ SPDX-License-Identifier: Apache-2.0
     />
     <:footer>
       <span class="flex-auto"></span>
-      <Components.action_button phx-click={Windows.ask_close(window_ids().rules)}>
+      <Components.action_button
+        phx-click={Windows.ask_close(window_ids().rules)}
+        class="h-10! rounded-[11px]! px-3.5! text-[12.5px]!"
+      >
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
         variant={:primary}
         type="submit"
         form={"rules-form-#{@round}-form"}
+        class="px-[18px]!"
         data-testid="rules-submit"
       >
         {gettext("Save")}
@@ -361,6 +466,6 @@ SPDX-License-Identifier: Apache-2.0
     </:footer>
   </UIAdapter.window>
 
-  <Ask.window question={@question} />
+  <MishkaGervaz.Question.window question={@question} id="admin-question" ui={UIAdapter} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

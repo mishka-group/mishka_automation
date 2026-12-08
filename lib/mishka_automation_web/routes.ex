@@ -91,6 +91,15 @@ defmodule MishkaAutomationWeb.Routes do
   def person_path(user_id),
     do: workflows_path() <> "?" <> URI.encode_query(%{"owner" => user_id})
 
+  @doc """
+  Where "Who answers what" goes: who may answer which cards. For now the Projects page, whose
+  members and roles say who may answer a project's cards, the closest page there is to the
+  design's People page.
+  """
+  # TODO: open the People page (who made what, who must answer, how much each uses) once Automation has one
+  @spec people_path() :: String.t()
+  def people_path, do: projects_path()
+
   @doc "The address of the Runs list of one workflow (its `workflow` filter)."
   @spec workflow_runs_path(String.t()) :: String.t()
   def workflow_runs_path(workflow_id),
