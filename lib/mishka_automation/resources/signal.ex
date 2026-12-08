@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Signal do
     custom_indexes do
       index [:site_id, :inserted_at]
       index [:trigger_id, :event_id]
+      index [:run_id], all_tenants?: true
     end
   end
 

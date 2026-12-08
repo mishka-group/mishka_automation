@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Wait do
 
     custom_indexes do
       index [:site_id, :state]
+      index [:run_id], all_tenants?: true
 
       index [:until],
         name: "mishka_automation_waits_open_until_index",
