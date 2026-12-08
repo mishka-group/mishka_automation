@@ -135,13 +135,13 @@ defmodule MishkaAutomationWeb.Routes do
     do: with_tab("/admin/dashboard/automation/settings/plugins/#{URI.encode(id)}", tab)
 
   @doc """
-  Where "Levels and budgets" goes: what a workflow may do alone and how much it may spend. For now
-  the Workflows list, whose rows carry each workflow's level, the closest page there is to the
-  design's Trust page.
+  The address of Trust and budgets: levels, the requests to go up, budgets and the ledger, on the
+  budgets' view `view` (`"month"`, `"today"` or `"model"`) or the ledger's `kind` when given.
   """
-  # TODO: open the Trust page (levels, budgets, the ledger) once Automation has one
-  @spec levels_path() :: String.t()
-  def levels_path, do: workflows_path()
+  @spec trust_path(keyword()) :: String.t()
+  def trust_path(query \\ [])
+  def trust_path([]), do: "/admin/dashboard/automation/trust"
+  def trust_path(query), do: "/admin/dashboard/automation/trust?" <> URI.encode_query(query)
 
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()

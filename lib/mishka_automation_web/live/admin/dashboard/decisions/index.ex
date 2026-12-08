@@ -152,6 +152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       cards: cards,
       chosen: chosen,
       people: people(chosen),
+      streak: streak(chosen, opts),
       lately: lately(tab, cards, opts),
       summary: summary(tab, chosen, opts)
     }
@@ -171,6 +172,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Enum.sort_by(&(&1.answered_at || &1.until), {:desc, DateTime})
     |> Enum.take(@lately)
   end
+
+  # The approvals in a row of the chosen card's workflow, for "Tired of this card?": one read of
+  # its evidence (`MishkaAutomation.Workflow.Trust.numbers/1`), none for a level card.
+  defp streak(%{purpose: purpose, decision: %{"workflow_id" => id}}, opts)
+       when purpose != :level and is_binary(id) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.load(:evidence)
+    |> Ash.read_one(Keyword.take(opts, [:actor, :tenant]))
+    |> case do
+      {:ok, %{evidence: evidence}} -> MishkaAutomation.Workflow.Trust.numbers(evidence).streak
+      _not_read -> nil
+    end
+  end
+
+  defp streak(_card, _opts), do: nil
 
   defp people(nil), do: []
 
@@ -451,7 +469,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       {:ok, done} ->
         after_answer(
           socket,
-          %{card_id: done.id, run_id: done.run_id},
+          %{card_id: done.id, run_id: done.run_id, workflow_id: done.workflow_id},
           answer_kind(answer),
           words.()
         )
@@ -465,7 +483,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # windows close, a toast offers to follow the run and the next waiting card is chosen. The next
   # card takes the answered card's place in the browser history (`replace: true`), so Back from it
   # leads to the list and not through the cards already answered.
-  defp after_answer(socket, %{card_id: id, run_id: run_id}, kind, words) do
+  defp after_answer(socket, %{card_id: id} = done, kind, words) do
     :telemetry.execute(@answered_event, %{count: 1}, %{
       wait_id: id,
       kind: kind,
@@ -478,12 +496,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Windows.close(@reject)
     |> Windows.close(@changes)
     |> assign(:choice, nil)
-    |> Toast.push(:ok, words,
-      navigate: Routes.run_path(run_id),
-      link_label: gettext("Follow the run")
-    )
+    |> Toast.push(:ok, words, follow(done))
     |> push_patch(to: address(%{"tab" => "waiting", "card" => next}), replace: true)
   end
+
+  # Where the answer's toast leads: the run, or the workflow's level for a level card.
+  defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
+    do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
+
+  defp follow(%{run_id: run_id}),
+    do: [navigate: Routes.run_path(run_id), link_label: gettext("Follow the run")]
 
   defp answer_kind(%{"answer" => kind}) when is_binary(kind), do: kind
   defp answer_kind(_form), do: "answered"
@@ -1047,6 +1069,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   attr(:card, :map, required: true)
   attr(:people, :list, default: [])
+  attr(:streak, :integer, default: nil)
   attr(:me, :string, required: true)
   attr(:now, DateTime, required: true)
   attr(:choice, :string, default: nil)
@@ -1095,6 +1118,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-run"
         >
           {gettext("Open the run")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@card.purpose == :level}
+          class="h-8!"
+          navigate={Routes.trust_path()}
+          data-testid="chosen-request"
+        >
+          {gettext("Open the request")}
         </Components.action_button>
         <Components.action_button
           :if={Parts.coding_job_path(@card)}
@@ -1409,10 +1440,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             class="mk-card block rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[13px] py-[11px] text-[12px] font-medium text-[#3a382f] no-underline"
             data-testid="chosen-trust"
           >
-            {gettext(
-              "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
-              n: trust_streak()
-            )}
+            {tired(@card, @streak)}
             <span class="font-extrabold text-[#4f4bcc]">{gettext("Open its level")}</span>
           </.link>
         </div>
@@ -1421,8 +1449,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
-  # TODO: read the streak from the workflow's trust settings once a workflow asks for a higher level by its record
-  defp trust_streak, do: 20
+  # Under a level card: what approving it does. Under a run's card: how many of its cards in a row
+  # were approved, and the rule its workflow earns the next level by.
+  defp tired(%{purpose: :level}, _streak),
+    do:
+      gettext(
+        "Approving raises it one level until the day on record. Refusing keeps the reason in the ledger."
+      )
+
+  defp tired(_card, streak) do
+    rule =
+      gettext(
+        "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
+        n: MishkaAutomation.Workflow.Trust.rule().in_a_row
+      )
+
+    case streak do
+      n when is_integer(n) and n > 0 ->
+        ngettext(
+          "Its last card was approved.",
+          "Its last %{count} cards were approved in a row.",
+          n
+        ) <> " " <> rule
+
+      _none ->
+        rule
+    end
+  end
 
   defp status_left(%{until: %DateTime{} = until}, now),
     do: gettext("Waiting · %{left} left", left: Parts.left(until, now))

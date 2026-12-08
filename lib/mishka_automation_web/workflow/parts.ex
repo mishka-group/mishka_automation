@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @step_drawer "workflow-step-drawer"
   @version_drawer "workflow-version-drawer"
   @lower_window "workflow-lower-window"
+  @ask_window "workflow-ask-window"
 
   @doc "The id of the \"Run now\" window."
   @spec run_window_id() :: String.t()
@@ -43,6 +44,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   @doc "The id of the \"Lower the level\" window."
   @spec lower_window_id() :: String.t()
   def lower_window_id, do: @lower_window
+
+  @doc "The id of the \"Ask to go up\" window."
+  @spec ask_window_id() :: String.t()
+  def ask_window_id, do: @ask_window
 
   @doc "The id of the publish drawer."
   @spec publish_drawer_id() :: String.t()
@@ -836,6 +841,96 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         >
           <Tailwind.working label={gettext("Lowering…")}>
             {gettext("Lower the level")}
+          </Tailwind.working>
+        </button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  @doc """
+  What "Ask to raise …" opens with: the workflow, and the people who may raise it
+  (`MishkaAutomation.Workflow.Trust.raisers/1`), "Alex Brandt · site owner" first, the first chosen.
+  Read once, when the window opens.
+  """
+  @spec ask_defaults(map()) :: map()
+  def ask_defaults(%{id: id, site_id: site_id}) do
+    people =
+      for person <- MishkaAutomation.Workflow.Trust.raisers(site_id),
+          do: {raiser_label(person), person.id}
+
+    %{workflow_id: id, to_id: people |> List.first({nil, nil}) |> elem(1), people: people}
+  end
+
+  defp raiser_label(%{site_id: nil, email: email}),
+    do: gettext("%{name} · master", name: MishkaAutomation.People.display(email))
+
+  defp raiser_label(%{email: email}),
+    do: gettext("%{name} · site owner", name: MishkaAutomation.People.display(email))
+
+  @doc """
+  "Ask to raise … to level n" (#56): the evidence that goes with the request, why it should get
+  more freedom, and the person asked. `defaults` is `ask_defaults/1`, read when it opened.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:defaults, :map, required: true)
+  attr(:evidence, :map, required: true)
+  attr(:form_id, :string, required: true)
+  attr(:user, :map, required: true)
+
+  def ask_window(assigns) do
+    assigns = assign(assigns, :id, @ask_window)
+
+    ~H"""
+    <UIAdapter.window
+      id={@id}
+      icon="shield"
+      title={
+        gettext("Ask to raise \"%{name}\" to level %{n}",
+          name: @workflow.name,
+          n: @workflow.level + 1
+        )
+      }
+      sub={gettext("A person who may raise levels decides. The evidence goes with the request.")}
+      request_close={Windows.ask_close(@id)}
+      class="sm:w-[min(640px,calc(100vw-48px))]"
+    >
+      <p
+        class="m-0 mb-3.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-[1.55] text-[#177a53]"
+        data-testid="ask-evidence"
+      >
+        {@evidence.text}
+      </p>
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={MishkaAutomation.Workflow.Page.AskForm}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={@defaults}
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <button
+          type="button"
+          phx-click={Windows.ask_close(@id)}
+          data-testid="ask-cancel"
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Cancel")}
+        </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="ask-send"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Sending…")}>
+            {gettext("Send the request")}
           </Tailwind.working>
         </button>
       </:footer>

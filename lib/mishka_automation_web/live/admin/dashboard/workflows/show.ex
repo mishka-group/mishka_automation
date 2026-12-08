@@ -55,11 +55,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Run, Scope, Topics}
-  alias MishkaAutomation.Workflow.Page.{LowerForm, SettingsForm}
+  alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts, Sample}
+  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -85,7 +85,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         step: nil,
         step_numbers: nil,
         version: nil,
-        moving: nil
+        moving: nil,
+        ask: nil
       )
       |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
       |> Toast.attach()
@@ -300,10 +301,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_event("raise", _params, %{assigns: %{workflow: workflow}} = socket)
       when workflow != nil do
-    evidence = Sample.evidence(workflow, Page.lane(workflow))
-
-    # TODO: open the request to raise the level, sent with its evidence to a person who may raise it, once level requests exist
-    {:noreply, Toast.push(socket, toast_tone(evidence.tone), evidence.text)}
+    {:noreply, open_ask(socket, workflow, Page.evidence(workflow))}
   end
 
   def handle_event("archive", _params, socket),
@@ -517,6 +515,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:form_cancelled, LowerForm}, socket),
     do: {:noreply, Windows.close(socket, Parts.lower_window_id())}
 
+  def handle_info({:form_saved, :create, %AskForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Parts.ask_window_id())
+      |> assign(:ask, nil)
+      |> Toast.push(
+        :ok,
+        gettext("The request was sent to the person you chose. You hear back in Decisions."),
+        navigate: MishkaAutomationWeb.Routes.trust_path(),
+        link_label: gettext("See all requests")
+      )
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, AskForm}, socket),
+    do: {:noreply, Windows.close(socket, Parts.ask_window_id())}
+
   def handle_info({:workflow_settings_move, values}, socket),
     do: {:noreply, ask_move(socket, values)}
 
@@ -681,6 +698,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         form_id={"workflow-lower-form-#{@form_round}"}
         user={@current_user}
       />
+      <Parts.ask_window
+        :if={@ask}
+        workflow={@workflow}
+        defaults={@ask}
+        evidence={Page.evidence(@workflow)}
+        form_id={"workflow-ask-form-#{@form_round}"}
+        user={@current_user}
+      />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
       <Parts.version_drawer workflow={@workflow} open={@version} />
       <Ask.window question={@question} />
@@ -688,6 +713,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     </div>
     """
   end
+
+  # "Ask to go up": the window when the rule holds, else what is missing, in a toast.
+  defp open_ask(socket, workflow, %{ask?: true}) do
+    socket
+    |> update(:form_round, &(&1 + 1))
+    |> assign(:ask, Parts.ask_defaults(workflow))
+    |> Windows.open(Parts.ask_window_id())
+  end
+
+  defp open_ask(socket, _workflow, %{tone: tone, text: text}),
+    do: Toast.push(socket, toast_tone(tone), text, ms: 6000)
 
   defp toast_tone(:ok), do: :info
   defp toast_tone(_not_ready), do: :warn

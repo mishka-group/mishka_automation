@@ -179,16 +179,30 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Parts.risk(nil) == nil
   end
 
-  test "a level history entry names who made, raised or lowered it" do
+  test "a level history entry names who made, raised, refused, lowered or dropped it" do
     alias MishkaAutomationWeb.Workflow.Tabs.Trust
 
     made = %{from: nil, level: 2, reason: nil, by_text: "Omid Rahimi"}
-    raised = %{from: 1, level: 2, reason: nil, by_text: "Alex Brandt"}
+    raised = %{from: 1, level: 2, reason: nil, by_text: "Alex Brandt", evidence: %{"clean" => 34}}
+
+    refused = %{
+      kind: :refused,
+      from: 2,
+      level: 3,
+      reason: "No tested undo",
+      by_text: "Alex Brandt"
+    }
+
     lowered = %{from: 2, level: 1, reason: "Three runs failed", by_text: "Jonas Weber"}
+    dropped = %{from: 3, level: 2, by_id: nil, reason: "By itself: the raise ended on 9 Dec."}
 
     assert Trust.entry_note(made) == "By Omid Rahimi"
-    assert Trust.entry_note(raised) == "Approved by Alex Brandt"
+    assert Trust.entry_note(raised) == "Approved by Alex Brandt after 34 clean runs"
+    assert Trust.entry_note(Map.delete(raised, :evidence)) == "Approved by Alex Brandt"
+    assert Trust.entry_note(refused) == "Refused by Alex Brandt: No tested undo"
+    assert Trust.entry_title(refused) == "Asked for level 3, refused"
     assert Trust.entry_note(lowered) == "Three runs failed · Jonas Weber"
+    assert Trust.entry_note(dropped) =~ "By itself"
   end
 
   test "the run's words: its number, state, progress and duration" do

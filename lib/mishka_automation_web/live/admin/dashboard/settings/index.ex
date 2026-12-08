@@ -311,7 +311,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </Components.action_button>
           <Components.action_button
             icon="shield"
-            navigate={Routes.levels_path()}
+            navigate={Routes.trust_path()}
             class="h-10"
             data-testid="settings-levels"
           >

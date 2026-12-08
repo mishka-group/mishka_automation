@@ -10,8 +10,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   history (`MishkaAutomation.LevelChange`).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
-  says so. "Ask to go up" is the page's too (`raise`): it says the evidence in a toast. The
-  evidence and the budget come from `MishkaAutomationWeb.Workflow.Sample`.
+  says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
+  raise it, when the rule holds, else what is missing in a toast. The evidence is measured from
+  its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`); the budget comes from
+  `MishkaAutomationWeb.Workflow.Sample`.
 
   What it may do alone (`rows/0`, `cell_word/1`) and the words of a level history entry
   (`entry_title/1`, `entry_note/1`, `entry_dot/1`) are shared with the builder's Level drawer
@@ -62,7 +64,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
     assigns =
       assign(assigns,
-        evidence: Sample.evidence(assigns.workflow, assigns.lane),
+        evidence: Page.evidence(assigns.workflow),
         budget: Sample.budget(assigns.workflow, assigns.lane),
         budget_rows: Sample.budget_rows(assigns.workflow, assigns.lane)
       )
@@ -96,10 +98,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 {gettext("Lower it")}
               </Components.action_button>
               <Components.action_button
+                :if={@may?}
                 variant={:primary}
                 phx-click="raise"
-                class={@evidence.tone != :ok && "opacity-50"}
+                class={!@evidence.ask? && "opacity-50"}
                 data-testid="trust-raise"
+                data-ready={to_string(@evidence.ask?)}
               >
                 {gettext("Ask to go up")}
               </Components.action_button>
@@ -315,14 +319,21 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp who(%{by_text: text}) when is_binary(text), do: text
   defp who(_entry), do: gettext("someone")
 
-  @doc "The dot of a level history entry: grey when made, green when raised, rose when lowered."
+  @doc """
+  The dot of a level history entry: grey when made, green when raised, amber when a raise was
+  refused, rose when lowered or dropped.
+  """
   @spec entry_dot(map()) :: String.t()
+  def entry_dot(%{kind: :refused}), do: "bg-[#e0a23a]"
   def entry_dot(%{from: nil}), do: "bg-[#a8a5a0]"
   def entry_dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
   def entry_dot(_lowered), do: "bg-[#c8546d]"
 
   @doc ~s(What a level history entry did: "Dropped from level 3 to level 2".)
   @spec entry_title(map()) :: String.t()
+  def entry_title(%{kind: :refused, level: level}),
+    do: gettext("Asked for level %{n}, refused", n: level)
+
   def entry_title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
 
   def entry_title(%{from: from, level: level}) when level > from,
@@ -333,18 +344,30 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   @doc """
   Why and by whom, under a level history entry (its `by_text` loaded): "By Omid Rahimi" when it
-  was made, "Approved by Alex Brandt" when raised, the reason and who when lowered.
+  was made, "Approved by Alex Brandt after 34 clean runs" when raised, who refused and why, the
+  reason and who when lowered, and the reason alone when it dropped by itself.
   """
   @spec entry_note(map()) :: String.t()
   def entry_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
 
-  # TODO: add "after N clean runs" from the evidence a raise keeps, once raising a level is built
-  def entry_note(%{from: from, level: level} = entry) when level > from do
+  def entry_note(%{kind: :refused} = entry) do
     case entry.reason do
-      reason when reason in [nil, ""] -> gettext("Approved by %{who}", who: who(entry))
-      reason -> gettext("Approved by %{who}. %{reason}", who: who(entry), reason: reason)
+      reason when reason in [nil, ""] -> gettext("Refused by %{who}", who: who(entry))
+      reason -> gettext("Refused by %{who}: %{reason}", who: who(entry), reason: reason)
     end
   end
+
+  def entry_note(%{from: from, level: level} = entry) when level > from do
+    approved = approved(entry, Map.get(entry, :evidence))
+
+    case entry.reason do
+      reason when reason in [nil, ""] -> approved
+      reason -> gettext("%{approved}. %{reason}", approved: approved, reason: reason)
+    end
+  end
+
+  def entry_note(%{by_id: nil, reason: reason}) when is_binary(reason) and reason != "",
+    do: reason
 
   def entry_note(entry) do
     who = who(entry)
@@ -354,4 +377,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       reason -> gettext("%{reason} · %{who}", reason: reason, who: who)
     end
   end
+
+  defp approved(entry, %{"clean" => clean}) when is_integer(clean),
+    do: gettext("Approved by %{who} after %{n} clean runs", who: who(entry), n: clean)
+
+  defp approved(entry, _evidence), do: gettext("Approved by %{who}", who: who(entry))
 end

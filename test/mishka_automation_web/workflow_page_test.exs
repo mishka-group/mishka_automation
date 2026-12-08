@@ -32,6 +32,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Repo
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
@@ -835,16 +837,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
 
+      rule = MishkaAutomation.Workflow.Trust.rule()
+
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=mute]",
-               "So far: 0 of 30 runs."
+               "So far: 0 of #{rule.runs} runs"
              )
 
       assert has_element?(view, "[data-testid=trust-budget]", "It calls no model.")
 
-      view |> element("[data-testid=trust-raise]") |> render_click()
-      assert render(view) =~ "To ask for the next level it needs 30 runs at this level"
+      view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
+      assert render(view) =~ "To ask for the next level it needs #{rule.runs} runs at this level"
+      refute has_element?(view, "[data-testid=ask-evidence]")
 
       view |> element("[data-testid=trust-lower]") |> render_click()
 
@@ -865,6 +870,52 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       view |> element("[data-testid=trust-lower]") |> render_click()
       assert render(view) =~ "It is already at level 1, the lowest."
+    end
+
+    test "Ask to go up sends the request with its evidence to the person chosen, once", ctx do
+      workflow = live!(ctx)
+      rule = MishkaAutomation.Workflow.Trust.rule()
+
+      for number <- 1..rule.runs do
+        Repo.query!(
+          """
+          INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+          VALUES ($1, $2, 'succeeded', false, $3, clock_timestamp() AT TIME ZONE 'UTC', clock_timestamp() AT TIME ZONE 'UTC')
+          """,
+          [Ecto.UUID.dump!(workflow.site_id), Ecto.UUID.dump!(workflow.id), number]
+        )
+      end
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-evidence][data-tone=ok]",
+               "Evidence for level 3"
+             )
+
+      view |> element("[data-testid=trust-raise][data-ready=true]") |> render_click()
+      assert has_element?(view, "[data-testid=ask-evidence]", "#{rule.runs} runs at this level")
+
+      view
+      |> form("[id^=workflow-ask-form] form")
+      |> render_submit(%{
+        "form" => %{"reason" => "Weeks without a wrong action", "to_id" => ctx.admin.id}
+      })
+
+      assert render(view) =~ "The request was sent to the person you chose."
+
+      [card] =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(workflow_id == ^workflow.id and purpose == :level)
+        |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+
+      assert card.asked == ["user:" <> ctx.admin.id]
+      assert card.decision["prompt"] == "Weeks without a wrong action"
+
+      assert has_element?(view, "[data-testid=trust-evidence]", "It asked to go up.")
+      view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
+      refute render(view) =~ "workflow-ask-form-"
     end
 
     test "the may-do pills of its own level carry a thin border in their tone, never a ring",

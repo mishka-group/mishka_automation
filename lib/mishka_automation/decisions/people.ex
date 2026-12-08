@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Decisions.People do
   may answer this kind of card are listed."), and the names its page shows.
 
   The candidates are the users of the card's site who hold the decision or the workflow area of
-  Automation, and the members of the run's project; each is asked the card's own rule
+  Automation, and the members of the run's project (a level card has no run, so no members); each
+  is asked the card's own rule
   (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`). Read with no actor: who may answer
   is the card's rule, not the reader's.
   """
@@ -39,6 +40,8 @@ defmodule MishkaAutomation.Decisions.People do
     end)
     |> Enum.sort_by(&to_string(&1.email))
   end
+
+  defp members(%{run_id: nil}), do: []
 
   defp members(wait) do
     run_id = wait.run_id

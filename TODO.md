@@ -32,9 +32,9 @@ grep -rn "# TODO" lib
 ### Trust and budget tab
 
 - [ ] **Budget rows** and its **Change** button. Needs stored budgets and their form. `workflow/sample.ex` `budget_rows`, `budget_path`
-- [ ] **Evidence for the next level** (runs at this level, failed checks in the last 7 days). Needs recorded level changes and checks. `workflow/sample.ex` `evidence`
-- [ ] **Ask to go up:** only shows the evidence in a toast. Needs level requests sent to a person who may raise it. `live/admin/dashboard/workflows/show.ex`
-- [ ] **Level history** "Approved by … after N clean runs". Needs a raise-the-level action. `workflow/tabs/trust.ex`
+- [x] **Evidence for the next level** (runs at this level, failed checks in the last 7 days). Needs recorded level changes and checks. `workflow/sample.ex` `evidence`
+- [x] **Ask to go up:** only shows the evidence in a toast. Needs level requests sent to a person who may raise it. `live/admin/dashboard/workflows/show.ex`
+- [x] **Level history** "Approved by … after N clean runs". Needs a raise-the-level action. `workflow/tabs/trust.ex`
 
 ### Checks and evals tab
 
@@ -68,7 +68,7 @@ grep -rn "# TODO" lib
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
 - [ ] **Who answers what:** opens the Projects page, whose members and roles say who answers. Real once a People page exists. `routes.ex` `people_path/0`
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
-- [ ] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
+- [x] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
 
 ## Settings

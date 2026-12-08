@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   What One workflow (#56) reads and says about its workflow, apart from how it draws it
   (`MishkaAutomationWeb.Workflow.Parts`): the one read of the page (the workflow, its newest run,
   that run's step records and the card it waits on), the lane of its steps with each step's state
-  in that run, the banner of its state, and the words of its version chip.
+  in that run, the banner of its state, the words of its version chip, and the evidence for its
+  next level (`evidence/1`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -15,8 +16,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   require Ash.Query
 
   alias MishkaAutomation.Resources.Calculations.VersionChanges
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.{Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -70,6 +72,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :step_count,
       :owner_text,
       :paused_by_text,
+      :evidence,
+      :open_request_id,
       site: [:name],
       project: [:name],
       owner: [:email],
@@ -579,4 +583,74 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp paused_reason(reason, true) when reason in [nil, ""], do: gettext("You paused it.")
   defp paused_reason(reason, _mine?) when reason in [nil, ""], do: gettext("No reason was given.")
   defp paused_reason(reason, _mine?), do: sentence(reason)
+
+  ## The evidence for the next level
+
+  @doc """
+  The evidence for its next level (#56, the Trust tab), `%{text:, tone:, ask?:}`: what its runs
+  at this level show against the rule (`MishkaAutomation.Workflow.Trust`), in `tone` `:ok`,
+  `:mute` or `:bad`, and whether it may ask to go up now. `workflow` carries `evidence`,
+  `shown_state` and `open_request_id` (`read/2` loads them).
+  """
+  @spec evidence(map()) :: %{text: String.t(), tone: :ok | :mute | :bad, ask?: boolean()}
+  def evidence(workflow) do
+    numbers = Trust.numbers(workflow.evidence)
+
+    case Trust.may_ask(workflow) do
+      :ok -> %{text: ready(workflow.level, numbers), tone: :ok, ask?: true}
+      {:error, why} -> %{text: not_ready(why, workflow, numbers), tone: tone(why), ask?: false}
+    end
+  end
+
+  defp tone(why) when why in [:failing, :failed], do: :bad
+  defp tone(why) when why in [:top, :asked], do: :ok
+  defp tone(_why), do: :mute
+
+  defp ready(level, numbers),
+    do:
+      gettext(
+        "Evidence for level %{next}: %{runs} runs at this level, the last %{clean} in a row finished well, and no run failed in the last %{days} days.",
+        next: level + 1,
+        runs: numbers.runs,
+        clean: numbers.clean,
+        days: Trust.rule().days
+      )
+
+  defp not_ready(:top, %{level_until: %DateTime{} = until}, _numbers),
+    do:
+      gettext(
+        "It stands on the highest level. Its raise ends on %{day}, then it drops one level by itself.",
+        day: Words.day(until)
+      )
+
+  defp not_ready(:top, _workflow, _numbers),
+    do: gettext("It stands on the highest level. It reports after each run.")
+
+  defp not_ready(:asked, _workflow, _numbers),
+    do:
+      gettext("It asked to go up. The request waits for an answer of a person who may raise it.")
+
+  defp not_ready(why, _workflow, _numbers) when why in [:draft, :paused, :archived],
+    do: AskLevel.refusal(why)
+
+  defp not_ready(:failing, _workflow, numbers),
+    do:
+      gettext("It cannot ask to go up now.") <>
+        " " <> AskLevel.refusal(:runs) <> " " <> so_far(numbers)
+
+  defp not_ready(why, _workflow, numbers), do: AskLevel.refusal(why) <> " " <> so_far(numbers)
+
+  defp so_far(numbers) do
+    rule = Trust.rule()
+
+    gettext(
+      "So far: %{runs} of %{need} runs, %{clean} of %{in_a_row} in a row, %{failed} failed in %{days} days.",
+      runs: numbers.runs,
+      need: rule.runs,
+      clean: numbers.clean,
+      in_a_row: rule.in_a_row,
+      failed: numbers.failed_week,
+      days: rule.days
+    )
+  end
 end
