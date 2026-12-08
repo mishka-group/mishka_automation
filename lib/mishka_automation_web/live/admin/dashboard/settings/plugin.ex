@@ -1,0 +1,753 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
+  @moduledoc """
+  One plugin's page at `/admin/dashboard/automation/settings/plugins/:id`, its tab in the address
+  (`?tab=adds|settings|events|used`). It opens from a plugin's name in the Settings page's Plugins
+  part, a chat platform and the coding agents, and keeps Settings marked.
+
+  The head says whether the plugin is on for the site, with All plugins, Where it shows (the page
+  that draws what it adds) and Turn it off or Turn it on; the engine is always on. Four numbers
+  follow, then the tabs:
+
+    * **What it adds**: what comes in through its installer events, and the facts about it;
+    * **Settings**: its own settings on this site, changed in a window
+      (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`);
+    * **Events and hooks**: the events it registers on and its hooks in the step pipeline
+      (`MishkaAutomation.Settings.StandIns.pipeline/1`), with the order the site saved;
+    * **Used by**: the site's workflows.
+
+  Automation is one package today, so the plugin is `MishkaAutomation.Settings.Sample`'s; its
+  switch and its settings are kept for the site (`MishkaAutomation.Settings.StandIns`), the
+  engine's hooks and the workflows are real.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission,
+      MishkaAutomationWeb.SidebarMenu.permissions("automation.settings.plugin")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  require Ash.Query
+
+  alias MishkaAutomation.Settings.{Sample, StandInForm, StandIns}
+  alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Settings.{Frame, Plugins}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, RecordPage, Windows}
+  alias MishkaGervaz.Toast
+
+  @tabs ~w(adds settings events used)
+  @window "plugin-settings-window"
+  @hooks %{
+    "mishka_automation" => ["automation.", "engine."],
+    "mishka_automation_ai" => ["ai."],
+    "mishka_automation_knowledge" => ["knowledge."],
+    "mishka_automation_channels" => ["channels."],
+    "mishka_automation_checks" => ["checks."],
+    "mishka_automation_trust" => ["trust."]
+  }
+
+  @impl true
+  def mount(_params, _session, socket) do
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Plugin"), plugin: nil, tab: "adds", params: %{}, round: 0)
+      |> Windows.attach(start_over: :round)
+      |> Toast.attach()
+
+    {:ok, new_socket}
+  end
+
+  @impl true
+  def handle_params(%{"id" => id} = params, _uri, socket) do
+    tab = if params["tab"] in @tabs, do: params["tab"], else: "adds"
+
+    new_socket =
+      socket
+      |> assign(tab: tab, params: Map.take(params, ["tab"]))
+      |> load(id)
+
+    {:noreply, new_socket}
+  end
+
+  defp load(socket, id) do
+    case Sample.plugin(id) do
+      nil -> assign(socket, plugin: nil)
+      plugin -> socket |> assign(plugin: plugin, page_title: plugin.title) |> fresh()
+    end
+  end
+
+  defp fresh(socket) do
+    %{plugin: plugin, current_user: user} = socket.assigns
+    site_id = user.site_id
+    count = Plugins.workflow_count(site_id)
+
+    assign(socket,
+      on?: StandIns.plugin_on?(plugin, site_id),
+      used_text: Plugins.used(plugin, count),
+      used_count: used_count(plugin, count),
+      values: StandIns.plugin_settings(plugin, site_id),
+      hooks: hooks(plugin, site_id),
+      workflows: workflows(site_id)
+    )
+  end
+
+  defp used_count(%{used: :all}, count), do: count
+  defp used_count(%{used: count}, _workflows), do: count
+
+  @doc "The plugin's hooks in the site's step pipeline, each with its place and its priority."
+  @spec hooks(map(), String.t() | nil) :: [map()]
+  def hooks(plugin, site_id) do
+    prefixes = Map.get(@hooks, plugin.id, [])
+
+    for {place, list} <- Enum.sort_by(StandIns.pipeline(site_id), &place_order/1),
+        {hook, at} <- Enum.with_index(list),
+        prefixes != [] and String.starts_with?(hook.key, prefixes) do
+      Map.merge(hook, %{place: place, priority: (at + 1) * 10})
+    end
+  end
+
+  defp place_order({:before, _list}), do: 0
+  defp place_order({:after, _list}), do: 1
+  defp place_order({:error, _list}), do: 2
+
+  # TODO: list the workflows whose steps use what the plugin adds, once each plugin counts them.
+  defp workflows(site_id) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(state != :archived)
+    |> Ash.Query.sort(updated_at: :desc)
+    |> Ash.Query.limit(5)
+    |> Ash.Query.load([:shown_state, project: [:name]])
+    |> read_workflows(site_id)
+  end
+
+  defp read_workflows(query, nil),
+    do: Ash.read!(query, action: :master_read, authorize?: false, page: false)
+
+  defp read_workflows(query, site_id),
+    do: Ash.read!(query, tenant: site_id, authorize?: false, page: false)
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("off", _params, socket) do
+    %{plugin: plugin, used_text: used_text, used_count: count} = socket.assigns
+
+    body =
+      case count do
+        0 ->
+          gettext("Nothing uses it yet.")
+
+        _some ->
+          gettext(
+            ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish.),
+            used: String.capitalize(used_text)
+          )
+      end
+
+    confirm = [
+      title: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title),
+      body: body <> " " <> gettext("Nothing is deleted, and the other sites are not touched."),
+      tone: (count == 0 && :warn) || :danger,
+      confirm_label: gettext("Turn it off"),
+      cancel_label: gettext("Cancel")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, &switch(&1, false))}
+  end
+
+  def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
+
+  def handle_event("why", _params, socket) do
+    {:noreply,
+     Toast.push(
+       socket,
+       :info,
+       gettext(
+         "The engine is the core. The other plugins build on it, so it cannot be switched off. To stop everything on this site, switch Automation off in Settings."
+       )
+     )}
+  end
+
+  def handle_event("edit", _params, %{assigns: %{on?: false}} = socket) do
+    {:noreply,
+     Toast.push(
+       socket,
+       :warn,
+       gettext("Turn the plugin on first. Its settings are kept while it is off.")
+     )}
+  end
+
+  def handle_event("edit", _params, socket) do
+    new_socket =
+      socket
+      |> update(:round, &(&1 + 1))
+      |> Windows.open(@window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp switch(socket, on?) do
+    %{plugin: plugin, current_user: user} = socket.assigns
+
+    case StandIns.set_plugin(user, user.site_id, plugin.id, on?) do
+      {:ok, _off} when on? ->
+        socket
+        |> fresh()
+        |> Toast.push(:ok, gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title))
+
+      {:ok, _off} ->
+        socket
+        |> fresh()
+        |> Toast.push(:warn, gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title),
+          undo: :plugin_on
+        )
+
+      {:error, _refused} ->
+        Toast.push(socket, :error, gettext("You may not change the plugins of this site."))
+    end
+  end
+
+  @impl true
+  def handle_info({:toast_undo, :plugin_on}, socket), do: {:noreply, switch(socket, true)}
+
+  def handle_info({:form_saved, :create, %StandInForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@window)
+      |> fresh()
+      |> Toast.push(
+        :ok,
+        gettext(~s(The settings of "%{plugin}" are saved.), plugin: socket.assigns.plugin.title)
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, StandInForm}, socket),
+    do: {:noreply, Windows.close(socket, @window)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  ## Drawing
+
+  @impl true
+  def render(%{plugin: nil} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="plugin-page">
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <RecordPage.not_here
+        title={gettext("This plugin is not here")}
+        text={
+          gettext("No plugin of this install has this name. The plugins are on the Settings page.")
+        }
+        back={gettext("All plugins")}
+        navigate={Routes.settings_path("plugins")}
+      />
+    </div>
+    """
+  end
+
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        window: @window,
+        form_id: "plugin-settings-form-#{assigns.round}",
+        tabs: tabs(assigns),
+        page: page(assigns.plugin.page)
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="plugin-page">
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+      <RecordPage.head
+        title={@plugin.title}
+        title_class={Components.serif_font()}
+        trail={[
+          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+          %{label: gettext("Settings"), navigate: Routes.settings_path("plugins")},
+          %{label: gettext("Plugin")}
+        ]}
+      >
+        <:pill>
+          <Frame.pill
+            tone={(@on? && :ok) || :mute}
+            label={state_text(@plugin, @on?)}
+            big
+            testid="plugin-state"
+          />
+          <Components.chip><span class={Components.mono_font()}>{@plugin.id}</span></Components.chip>
+          <Components.chip>{Plugins.version(@plugin)}</Components.chip>
+        </:pill>
+        <:sub>{@plugin.adds}</:sub>
+        <:actions>
+          <Components.action_button
+            icon="back"
+            navigate={Routes.settings_path("plugins")}
+            class="h-10"
+            data-testid="plugin-all"
+          >
+            {gettext("All plugins")}
+          </Components.action_button>
+          <Components.action_button
+            icon="ext"
+            navigate={elem(@page, 1)}
+            class="h-10"
+            data-testid="plugin-page-link"
+          >
+            {elem(@page, 0)}
+          </Components.action_button>
+          <Components.action_button
+            :if={!@plugin.core? and @on?}
+            icon="pause"
+            phx-click="off"
+            class="h-10 border-[#f0d5dc]! text-[#a23a52]!"
+            data-testid="plugin-off"
+          >
+            {gettext("Turn it off")}
+          </Components.action_button>
+          <Components.action_button
+            :if={!@plugin.core? and !@on?}
+            variant={:primary}
+            icon="play"
+            phx-click="on"
+            data-testid="plugin-on"
+          >
+            {gettext("Turn it on")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@plugin.core?}
+            icon="lock"
+            phx-click="why"
+            class="h-10"
+            data-testid="plugin-locked"
+          >
+            {gettext("Always on")}
+          </Components.action_button>
+        </:actions>
+      </RecordPage.head>
+
+      <section
+        :if={!@on?}
+        class={[
+          "mk-in flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-[13px]",
+          (@used_count > 0 && "border-[#f0e1b8] bg-[#fffdf6]") || "border-[#e4e2dc] bg-[#f7f6f3]"
+        ]}
+        data-testid="plugin-band"
+      >
+        <Frame.tile
+          tone={(@used_count > 0 && :a) || :n}
+          icon="pause"
+          size={36}
+          radius="rounded-[10px]"
+        />
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("It is off on this site")}
+          </div>
+          <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
+            {off_text(@plugin, @used_count, @used_text)}
+          </div>
+        </div>
+        <Components.action_button variant={:primary} phx-click="on" class="h-9! text-[12.5px]!">
+          {gettext("Turn it on")}
+        </Components.action_button>
+      </section>
+
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="plugin-stats">
+        <Frame.stat
+          label={gettext("Used by")}
+          value={Frame.number(@used_count)}
+          note={used_note(@plugin)}
+        />
+        <Frame.stat
+          label={gettext("It adds")}
+          value={length(@plugin.gives)}
+          note={gettext("kinds of parts")}
+        />
+        <Frame.stat
+          label={gettext("Events")}
+          value={length(@plugin.events)}
+          note={gettext("it registers on")}
+        />
+        <Frame.stat
+          label={gettext("Hooks")}
+          value={length(@hooks)}
+          note={gettext("in the step pipeline")}
+        />
+      </div>
+
+      <RecordPage.tabs tabs={@tabs} tab={@tab} />
+
+      <div
+        :if={@tab == "adds"}
+        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+        data-testid="plugin-adds"
+      >
+        <Frame.part
+          title={gettext("What it adds")}
+          sub={
+            gettext(
+              "Everything a plugin adds comes in through an installer event. Switch the plugin off and these go away, nothing else."
+            )
+          }
+        >
+          <div class="mt-3.5 flex flex-col gap-2">
+            <div
+              :for={{{kind, what}, at} <- Enum.with_index(@plugin.gives)}
+              class="flex items-start gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[13px] py-[11px]"
+            >
+              <Frame.tile tone={give_tone(at)} icon={give_icon(at)} size={30} />
+              <span class="min-w-0 flex-auto">
+                <span class="block text-[12.5px] font-bold text-[#17161a]">{kind}</span>
+                <span class="mt-0.5 block text-xs leading-normal font-medium text-[#5c5a54]">
+                  {what}
+                </span>
+              </span>
+            </div>
+          </div>
+        </Frame.part>
+        <Frame.part title={gettext("About it")}>
+          <Frame.facts
+            mono={[gettext("Package")]}
+            rows={[
+              {gettext("Package"), @plugin.id},
+              {gettext("Version"),
+               (@plugin.core? && gettext("core, with the engine")) || Plugins.version(@plugin)},
+              {gettext("Kind"), kind_text(@plugin)},
+              {gettext("On this site"), state_text(@plugin, @on?)},
+              {gettext("On other sites"), gettext("Each site has its own switch")}
+            ]}
+          />
+          <Frame.note>
+            {gettext(
+              "A plugin is a package of the install. A master installs and updates it. Here you only switch it on or off for this site and change its settings."
+            )}
+          </Frame.note>
+        </Frame.part>
+      </div>
+
+      <Frame.part
+        :if={@tab == "settings"}
+        title={gettext("Its settings on this site")}
+        sub={settings_sub(@plugin)}
+        testid="plugin-settings"
+      >
+        <:tools>
+          <Components.action_button
+            :if={@plugin.settings != []}
+            variant={:primary}
+            icon="sliders"
+            phx-click="edit"
+            class="h-9! text-[12.5px]!"
+            data-testid="plugin-settings-edit"
+          >
+            {gettext("Edit the settings")}
+          </Components.action_button>
+        </:tools>
+        <div :if={@plugin.settings != []} class="mt-3.5 flex flex-col">
+          <div
+            :for={key <- @plugin.settings}
+            class="flex items-baseline justify-between gap-4 border-t border-[#f0efea] py-[11px]"
+            data-testid="plugin-setting"
+          >
+            <span class="min-w-0 flex-auto">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{key[:label]}</span>
+              <span :if={key[:help]} class="block text-[11.5px] font-medium text-[#6f6d68]">{key[
+                :help
+              ]}</span>
+            </span>
+            <span class="flex-none text-right text-[12.5px] font-bold text-[#17161a]">
+              {value_text(key, @values[key[:name]])}
+            </span>
+          </div>
+        </div>
+        <div
+          :if={@plugin.settings == []}
+          class="flex flex-col items-center gap-1.5 px-5 py-7 text-center"
+        >
+          <div class="text-sm font-bold text-[#17161a]">
+            {gettext("It has no setting of its own")}
+          </div>
+          <div class="max-w-[400px] text-xs font-medium text-[#6f6d68]">
+            {(@plugin.core? && gettext("The settings of the engine are the limits of the site.")) ||
+              gettext("It works with what it ships.")}
+          </div>
+          <Components.action_button
+            :if={@plugin.core?}
+            patch={Routes.settings_path("limits")}
+            class="mt-1.5"
+          >
+            {gettext("Open the limits")}
+          </Components.action_button>
+        </div>
+      </Frame.part>
+
+      <div
+        :if={@tab == "events"}
+        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+        data-testid="plugin-events"
+      >
+        <Frame.part
+          title={gettext("Events it registers on")}
+          sub={
+            gettext(
+              "These are installer events of Automation. Any other extension can register on the same ones."
+            )
+          }
+        >
+          <div :if={@plugin.events != []} class="mt-3 flex flex-col gap-1.5">
+            <div
+              :for={event <- @plugin.events}
+              class="flex items-center justify-between gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+            >
+              <span class={["text-[11.5px] font-semibold text-[#4f4bcc]", Components.mono_font()]}>
+                {event}
+              </span>
+              <span class="text-[11.5px] font-medium text-[#6f6d68]">{event_text(event)}</span>
+            </div>
+          </div>
+          <p :if={@plugin.events == []} class="mt-3 mb-0 text-xs font-medium text-[#6f6d68]">
+            {gettext("It registers on no event of another plugin. It is the one that offers them.")}
+          </p>
+        </Frame.part>
+        <Frame.part
+          flush
+          title={gettext("Its hooks in the step pipeline")}
+          sub={gettext("A lower number runs first. The order is set in Settings.")}
+        >
+          <:tools>
+            <.link
+              navigate={Routes.settings_path("pipeline")}
+              class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+            >
+              {gettext("Open the step pipeline")}
+            </.link>
+          </:tools>
+          <div
+            :for={hook <- @hooks}
+            class="grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_70px] items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]"
+            data-testid="plugin-hook"
+          >
+            <span class={["text-[11px] font-semibold text-[#4f4bcc]", Components.mono_font()]}>
+              {hook.priority}
+            </span>
+            <span class="text-[13px] font-bold text-[#17161a]">{hook.name}</span>
+            <span class="text-xs font-medium text-[#6f6d68]">{place_text(hook.place)}</span>
+            <span>
+              <Frame.pill
+                tone={((@on? and hook.on?) && :ok) || :mute}
+                label={hook_state(@on?, hook.on?)}
+              />
+            </span>
+          </div>
+          <div :if={@hooks == []} class="flex flex-col items-center gap-1.5 px-5 py-7 text-center">
+            <div class="text-sm font-bold text-[#17161a]">{gettext("It adds no hook")}</div>
+            <div class="text-xs font-medium text-[#6f6d68]">
+              {gettext("It does not touch the way a step runs.")}
+            </div>
+          </div>
+        </Frame.part>
+      </div>
+
+      <Frame.part
+        :if={@tab == "used"}
+        flush
+        title={gettext("Used by")}
+        sub={
+          (@on? && gettext("Workflows that use what it adds. Press one to open it.")) ||
+            gettext(~s(These show "missing step type" while the plugin is off. Press one to open it.))
+        }
+        testid="plugin-used"
+      >
+        <div :if={@used_count > 0 and @workflows != []} class="overflow-x-auto">
+          <div class="min-w-[620px]">
+            <div class="grid grid-cols-[minmax(0,1.5fr)_130px_minmax(0,1.3fr)_150px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
+              <span>{gettext("Workflow")}</span>
+              <span>{gettext("Project")}</span>
+              <span>{gettext("It uses")}</span>
+              <span>{gettext("State")}</span>
+            </div>
+            <.link
+              :for={workflow <- @workflows}
+              navigate={Routes.workflow_path(workflow.id)}
+              class="mk-row grid grid-cols-[minmax(0,1.5fr)_130px_minmax(0,1.3fr)_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline"
+              data-testid="plugin-used-row"
+            >
+              <span class="text-[13px] font-bold text-[#17161a]">{workflow.name}</span>
+              <span>
+                <Components.chip :if={workflow.project}>{workflow.project.name}</Components.chip>
+              </span>
+              <span class="text-xs font-medium text-[#6f6d68]">{uses_text(@plugin)}</span>
+              <span>
+                <Components.pill
+                  :if={@on?}
+                  entry={Design.workflow_state(workflow.shown_state)}
+                />
+                <Frame.pill :if={!@on?} tone={:warn} label={gettext("Missing step type")} />
+              </span>
+            </.link>
+          </div>
+        </div>
+        <div
+          :if={@used_count == 0 or @workflows == []}
+          class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center"
+        >
+          <div class="text-sm font-bold text-[#17161a]">{gettext("No workflow uses it")}</div>
+          <div class="text-xs font-medium text-[#6f6d68]">
+            {gettext("Pick one of its step types in the builder to use it.")}
+          </div>
+        </div>
+        <div
+          :if={@used_count > length(@workflows) and @workflows != []}
+          class="px-5 py-3 text-xs font-medium text-[#6f6d68]"
+        >
+          {gettext("And %{count} more. The list shows the ones changed last.",
+            count: Frame.number(@used_count - length(@workflows))
+          )}
+        </div>
+      </Frame.part>
+
+      <UIAdapter.window
+        :if={@plugin.settings != []}
+        id={@window}
+        icon="sliders"
+        title={gettext("Settings of %{plugin}", plugin: @plugin.title)}
+        sub={gettext("For this site only. Other sites keep their own.")}
+        request_close={Windows.ask_close(@window)}
+        class="sm:w-[min(680px,calc(100vw-48px))]"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form_id}
+          resource={StandInForm}
+          current_user={@current_user}
+          submit={:external}
+          notify_dirty
+          defaults={%{setting: "plugin:" <> @plugin.id, keys: @plugin.settings, values: @values}}
+        />
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button phx-click={Windows.ask_close(@window)}>
+            {gettext("Cancel")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={@form_id <> "-form"}
+            data-testid="plugin-settings-save"
+          >
+            {gettext("Save the settings")}
+          </Components.action_button>
+        </:footer>
+      </UIAdapter.window>
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  defp tabs(assigns) do
+    path = Routes.plugin_path(assigns.plugin.id)
+
+    [
+      {"adds", gettext("What it adds"), length(assigns.plugin.gives)},
+      {"settings", gettext("Settings"), length(assigns.plugin.settings)},
+      {"events", gettext("Events and hooks"),
+       length(assigns.plugin.events) + length(assigns.hooks)},
+      {"used", gettext("Used by"), assigns.used_count}
+    ]
+    |> Enum.map(fn {key, label, count} ->
+      %{
+        key: key,
+        label: label,
+        count: count,
+        patch: RecordPage.tab_path(path, assigns.params, key)
+      }
+    end)
+  end
+
+  defp page(:models), do: {gettext("Where it shows"), Routes.settings_path("models")}
+  defp page(:channels), do: {gettext("Where it shows"), Routes.settings_path("channels")}
+  defp page(:people), do: {gettext("Where it shows"), Routes.people_path()}
+  defp page(_workflows), do: {gettext("Where it shows"), Routes.workflows_path()}
+
+  defp state_text(%{core?: true}, _on?), do: gettext("Always on")
+  defp state_text(_plugin, true), do: gettext("On")
+  defp state_text(_plugin, false), do: gettext("Off")
+
+  defp kind_text(%{core?: true}), do: gettext("Core")
+  defp kind_text(%{off?: true}), do: gettext("Optional")
+  defp kind_text(_plugin), do: gettext("Plugin")
+
+  defp off_text(%{off?: true}, 0, _used),
+    do: gettext("It is optional and off by default. Nothing uses it yet. Turn it on to try it.")
+
+  defp off_text(_plugin, 0, _used),
+    do: gettext("Nothing uses it. Turn it on to use what it adds.")
+
+  defp off_text(_plugin, _count, used),
+    do:
+      gettext(
+        ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Nothing crashes, and nothing was deleted.),
+        used: String.capitalize(used)
+      )
+
+  defp used_note(%{used: :all}), do: gettext("workflows, all of them")
+  defp used_note(%{used: 0}), do: gettext("no workflow yet")
+  defp used_note(_plugin), do: gettext("workflows")
+
+  defp settings_sub(%{settings: []}), do: gettext("This plugin has nothing to set here.")
+
+  defp settings_sub(_plugin),
+    do:
+      gettext(
+        "What this plugin does on this site. A change applies from the next step of every run."
+      )
+
+  defp value_text(%{type: type}, value) when type in [:toggle, :checkbox],
+    do: (value in [true, "true"] && gettext("On")) || gettext("Off")
+
+  defp value_text(key, value) when is_list(key) and key != [],
+    do: value_text(Map.new(key), value)
+
+  defp value_text(%{type: :select, options: options}, value) do
+    case Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end) do
+      {label, _key} -> label
+      nil -> to_string(value)
+    end
+  end
+
+  defp value_text(_key, value), do: to_string(value)
+
+  defp give_tone(at), do: Enum.at([:l, :b, :g, :a], rem(at, 4))
+  defp give_icon(at), do: Enum.at(["layers", "bolt", "plug", "layout"], rem(at, 4))
+
+  defp event_text("automation:steps"), do: gettext("adds step types")
+  defp event_text("automation:triggers"), do: gettext("adds triggers")
+  defp event_text("automation:models"), do: gettext("adds model providers")
+  defp event_text("automation:channels"), do: gettext("adds chat platforms")
+  defp event_text("automation:step:" <> _place), do: gettext("a hook around a step")
+  defp event_text(_event), do: gettext("an installer event")
+
+  defp place_text(:before), do: gettext("Before the step")
+  defp place_text(:after), do: gettext("After the step")
+  defp place_text(:error), do: gettext("If it fails")
+
+  defp hook_state(false, _on?), do: gettext("Plugin off")
+  defp hook_state(true, true), do: gettext("On")
+  defp hook_state(true, false), do: gettext("Off")
+
+  defp uses_text(%{core?: true}), do: gettext("Its runs and steps")
+  defp uses_text(plugin), do: plugin.adds
+end

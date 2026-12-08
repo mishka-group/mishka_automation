@@ -38,6 +38,12 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
+      {:live, "/automation/settings/connections/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection, :show},
+      {:live, "/automation/settings/providers/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider, :show},
+      {:live, "/automation/settings/plugins/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin, :show},
       {:live, "/automation/projects", MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
        :index},
       # Track A: the file of a runs export, for the person who asked for it (the core's
@@ -105,9 +111,37 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_runs_path(workflow_id),
     do: "/admin/dashboard/automation/runs?" <> URI.encode_query(%{"workflow" => workflow_id})
 
-  @doc "The address of Automation's Settings page."
-  @spec settings_path() :: String.t()
-  def settings_path, do: "/admin/dashboard/automation/settings"
+  @doc "The address of Automation's Settings page, on its part `section` when one is given."
+  @spec settings_path(String.t() | nil) :: String.t()
+  def settings_path(section \\ nil)
+  def settings_path(nil), do: "/admin/dashboard/automation/settings"
+
+  def settings_path(section),
+    do: "/admin/dashboard/automation/settings?" <> URI.encode_query(%{"section" => section})
+
+  @doc "The address of one connection's page, on its tab `tab` when one is given."
+  @spec connection_path(String.t(), String.t() | nil) :: String.t()
+  def connection_path(id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/settings/connections/#{id}", tab)
+
+  @doc "The address of one model provider's page, on its tab `tab` when one is given."
+  @spec provider_path(String.t(), String.t() | nil) :: String.t()
+  def provider_path(id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/settings/providers/#{URI.encode(id)}", tab)
+
+  @doc "The address of one plugin's page, on its tab `tab` when one is given."
+  @spec plugin_path(String.t(), String.t() | nil) :: String.t()
+  def plugin_path(id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/settings/plugins/#{URI.encode(id)}", tab)
+
+  @doc """
+  Where "Levels and budgets" goes: what a workflow may do alone and how much it may spend. For now
+  the Workflows list, whose rows carry each workflow's level, the closest page there is to the
+  design's Trust page.
+  """
+  # TODO: open the Trust page (levels, budgets, the ledger) once Automation has one
+  @spec levels_path() :: String.t()
+  def levels_path, do: workflows_path()
 
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()

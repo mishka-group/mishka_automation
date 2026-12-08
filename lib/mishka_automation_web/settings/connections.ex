@@ -98,8 +98,8 @@ defmodule MishkaAutomationWeb.Settings.Connections do
     ]
 
     remove = fn page_socket ->
-      with {:ok, connection} <- get(context.actor, id),
-           :ok <- destroy(context.actor, connection) do
+      with {:ok, connection} <- fetch(context.actor, id),
+           :ok <- remove(context.actor, connection) do
         send_update(__MODULE__, id: part_id, heard: :removed)
 
         Toast.push(
@@ -119,17 +119,36 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
 
-  # A master on All sites through the master's actions, anyone else through the site's own.
-  defp get(%{site_id: nil} = actor, id),
-    do: Ash.get(Connection, id, action: :master_get, actor: actor)
+  @doc """
+  Reads the connection `id` for `actor`, its health loaded: a master on All sites through the
+  master's action, anyone else in their own site.
+  """
+  @spec fetch(map(), String.t()) :: {:ok, Connection.t()} | {:error, term()}
+  def fetch(%{site_id: nil} = actor, id),
+    do: Ash.get(Connection, id, action: :master_get, actor: actor, load: [:health])
 
-  defp get(actor, id),
-    do: MishkaAutomation.get_connection(id, actor: actor, tenant: actor.site_id)
+  def fetch(actor, id),
+    do: MishkaAutomation.get_connection(id, actor: actor, tenant: actor.site_id, load: [:health])
 
-  defp destroy(%{site_id: nil} = actor, connection),
+  @doc "Changes `connection` with `params` (`paused`, say) as `actor`, as `fetch/2` reads it."
+  @spec change(map(), Connection.t(), map()) :: {:ok, Connection.t()} | {:error, term()}
+  def change(%{site_id: nil} = actor, connection, params),
+    do: Ash.update(connection, params, action: :master_update, actor: actor, load: [:health])
+
+  def change(actor, connection, params),
+    do:
+      MishkaAutomation.update_connection(connection, params,
+        actor: actor,
+        tenant: actor.site_id,
+        load: [:health]
+      )
+
+  @doc "Removes `connection` as `actor`, as `fetch/2` reads it."
+  @spec remove(map(), Connection.t()) :: :ok | {:error, term()}
+  def remove(%{site_id: nil} = actor, connection),
     do: Ash.destroy(connection, action: :master_destroy, actor: actor)
 
-  defp destroy(actor, connection),
+  def remove(actor, connection),
     do: MishkaAutomation.destroy_connection(connection, actor: actor, tenant: actor.site_id)
 
   defp form_id(round), do: "connection-form-#{round}"

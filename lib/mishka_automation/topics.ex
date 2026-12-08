@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Topics do
   | `signals` | `signals/1` | `automation:signal:<site>:created` (written by the triggers' signals) |
   | `projects` | `projects/1` | `automation:project:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
+  | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
@@ -75,6 +76,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The saved and featured templates a site's gallery shows: made, changed or removed."
   @spec templates(String.t()) :: [String.t()]
   def templates(site_id), do: ["automation:template:#{site_id}:changed"]
+
+  @doc "The connections of a site: updated and destroyed. `nil` is every site's."
+  @spec connections(String.t() | nil) :: [String.t()]
+  def connections(site_id), do: site(site_id, "automation:connection", ~w(updated destroyed))
 
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
