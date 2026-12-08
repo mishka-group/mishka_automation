@@ -36,6 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   It follows the site's settings live (the core's `setting:<site>:updated`, `setting:updated` on
   All sites): a switch turned elsewhere shows at once, and a saved limit reaches the part, which
   says so instead of overwriting what is being typed.
+
+  `/admin/dashboard/automation/settings/connections`, the address above a connection's own page,
+  sends the person here, to the Connections part.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -62,6 +65,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   @path "/admin/dashboard/automation/settings"
 
   @impl true
+  def mount(_params, _session, %{assigns: %{live_action: :connections}} = socket),
+    do: {:ok, redirect(socket, to: Routes.settings_path("connections"))}
+
   def mount(_params, _session, socket) do
     user = socket.assigns.current_user
     site_id = user.site_id

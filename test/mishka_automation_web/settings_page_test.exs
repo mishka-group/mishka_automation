@@ -89,6 +89,13 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert has_element?(view, "[data-testid=settings-limits]")
   end
 
+  test "the address above a connection's page opens the Connections part", ctx do
+    assert {:error, {:redirect, %{to: to}}} = live(ctx.site_conn, @path <> "/connections")
+    assert to == MishkaAutomationWeb.Routes.settings_path("connections")
+
+    assert ctx.site_conn |> get(@path <> "/connections") |> redirected_to() == to
+  end
+
   test "each part is drawn with an id of its own, so switching parts back and forth swaps them",
        ctx do
     view = open(ctx.site_conn, @path <> "?section=who")

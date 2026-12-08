@@ -43,6 +43,8 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
+      {:live, "/automation/settings/connections",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index, :connections},
       {:live, "/automation/settings/connections/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection, :show},
       {:live, "/automation/settings/providers/:id",
