@@ -23,6 +23,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | Translate new docs pages | Content | a draft, never published |
   | Welcome email | Marketing | healthy, with a sandbox run among its runs |
   | Old newsletter signup | Marketing | archived, with why |
+  | Open an issue from a ticket | Support | names the connection "GitHub · mishka-group"; its calls are kept by `connection_calls/0` |
+  | Tell the team on Telegram | Operations | names the connection "Telegram bot", with its calls |
+  | Read the billing totals | Commerce | a draft that names the paused "Internal billing API" |
 
   ## The workflows of the Decisions page
 
@@ -249,7 +252,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       weekly_audit(),
       translate_docs(people),
       welcome_email(),
-      newsletter_signup()
+      newsletter_signup(),
+      issue_from_ticket(),
+      tell_the_team(),
+      billing_totals()
     ]
   end
 
@@ -875,6 +881,100 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       }
     )
   end
+
+  ## The workflows that use a connection
+
+  # Each names a sample connection in an HTTP step, so the connection's Used by lists it. They are
+  # not run: their calls are kept from `connection_calls/0`, since a sample run would send a sample
+  # secret to a real service.
+
+  defp issue_from_ticket do
+    spec(
+      "Open an issue from a ticket",
+      "Opens a GitHub issue when a ticket names a bug.",
+      "Support",
+      :tara,
+      %{
+        draft_parts:
+          {[
+             group("open", "Open", [
+               has("auto_bug", "Is it a bug?", "input.ticket"),
+               connected(
+                 "github_issue",
+                 "Open the issue",
+                 "GitHub · mishka-group",
+                 "POST",
+                 "/repos/mishka-group/mishka_cms/issues"
+               )
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  defp tell_the_team do
+    spec(
+      "Tell the team on Telegram",
+      "Sends the team a short note when a release is out.",
+      "Operations",
+      :alex,
+      %{
+        draft_parts:
+          {[
+             group("tell", "Tell", [
+               connected("telegram_send", "Send the note", "Telegram bot", "POST", "/sendMessage")
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  defp billing_totals do
+    spec(
+      "Read the billing totals",
+      "Reads the month's invoices and refunds for the report.",
+      "Commerce",
+      :sara,
+      %{
+        versions: [],
+        draft_parts:
+          {[
+             group("read", "Read", [
+               connected(
+                 "billing_totals",
+                 "Read the totals",
+                 "Internal billing API",
+                 "GET",
+                 "/v1/totals"
+               )
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  @doc """
+  The calls kept for the sample connections, as the HTTP steps of the workflows that name them
+  would make them: each `{connection, workflow, step_id, method, path, calls}`, every call
+  `{minutes_ago, status, ms}` (a status of nil got no answer).
+  """
+  @spec connection_calls() :: [tuple()]
+  def connection_calls do
+    [
+      {"GitHub · mishka-group", "Open an issue from a ticket", "github_issue", "POST",
+       "/repos/mishka-group/mishka_cms/issues",
+       for(n <- 0..27, do: {div(n * 1430, 28) + 6, github_status(n), 180 + rem(n * 37, 260)})},
+      {"Telegram bot", "Tell the team on Telegram", "telegram_send", "POST", "/sendMessage",
+       for(n <- 0..11, do: {n * 115 + 20, telegram_status(n), 90 + rem(n * 23, 120)})}
+    ]
+  end
+
+  defp github_status(n) when n in [9, 10], do: 401
+  defp github_status(17), do: 422
+  defp github_status(_n), do: 201
+
+  defp telegram_status(7), do: nil
+  defp telegram_status(_n), do: 200
 
   ## The workflows of the Decisions page
 
@@ -1531,6 +1631,15 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp condition(id, name, rule),
     do: %{"id" => id, "type" => "condition", "name" => name, "settings" => %{"rules" => [rule]}}
+
+  defp connected(id, name, connection, method, path),
+    do: %{
+      "id" => id,
+      "type" => "http",
+      "name" => name,
+      "settings" => %{"connection" => connection, "method" => method, "url" => path},
+      "retry" => %{"max_attempts" => 1}
+    }
 
   defp noted(step, nil), do: step
   defp noted(step, note), do: Map.put(step, "note", note)

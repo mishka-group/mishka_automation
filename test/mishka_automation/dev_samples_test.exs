@@ -39,8 +39,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
-    assert Enum.take(ctx.made.workflows, 12) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 28
+    assert Enum.take(ctx.made.workflows, 15) == SampleWorkflows.names()
+    assert length(ctx.made.workflows) == 31
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -56,12 +56,16 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              "Weekly site audit" => :paused,
              "Translate new docs pages" => :draft,
              "Welcome email" => :healthy,
-             "Old newsletter signup" => :archived
+             "Old newsletter signup" => :archived,
+             "Open an issue from a ticket" => :healthy,
+             "Tell the team on Telegram" => :healthy,
+             "Read the billing totals" => :draft
            }
 
     counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
     healths = connections(ctx)
     signals = Ash.count!(MishkaAutomation.Signal, tenant: ctx.site.id, authorize?: false)
+    calls = Ash.count!(MishkaAutomation.ConnectionCall, tenant: ctx.site.id, authorize?: false)
 
     projects = Ash.read!(Project, tenant: ctx.site.id, authorize?: false)
     assert Samples.seed(ctx.site.id, ctx.master, @small) == %{workflows: []}
@@ -69,6 +73,9 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert Map.new(workflows(ctx), fn {name, w} -> {name, w.run_count} end) == counts
     assert connections(ctx) == healths
     assert Ash.count!(MishkaAutomation.Signal, tenant: ctx.site.id, authorize?: false) == signals
+
+    assert Ash.count!(MishkaAutomation.ConnectionCall, tenant: ctx.site.id, authorize?: false) ==
+             calls
   end
 
   @tag :capture_log
@@ -134,6 +141,35 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert refused.last_used_at == refused.refused_at
   end
 
+  @tag :capture_log
+  test "the connections a workflow names are used by it, with their calls over the last day",
+       ctx do
+    used =
+      MishkaAutomation.Connection
+      |> Ash.Query.load(:used_by)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Map.new(&{to_string(&1.name), &1})
+
+    assert used["GitHub · mishka-group"].used_by == 1
+    assert used["Telegram bot"].used_by == 1
+    assert used["Internal billing API"].used_by == 1
+    assert used["Warehouse API"].used_by == 0
+
+    github = MishkaAutomation.Connection.Calls.page(used["GitHub · mishka-group"], "all")
+    assert length(github.calls) == 20
+    assert github.more?
+
+    assert MishkaAutomation.ConnectionCall
+           |> Ash.Query.filter(source == :test)
+           |> Ash.count!(tenant: ctx.site.id, authorize?: false) == 1
+
+    numbers = MishkaAutomation.Connection.Calls.numbers(used["GitHub · mishka-group"])
+    assert numbers.bars |> Enum.map(&(elem(&1, 0) + elem(&1, 1))) |> Enum.sum() == 29
+
+    assert %{calls: [_ | _]} =
+             MishkaAutomation.Connection.Calls.page(used["GitHub · mishka-group"], "bad")
+  end
+
   defp connections(ctx) do
     MishkaAutomation.Connection
     |> Ash.Query.load(:health)
@@ -149,11 +185,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     cards = fn -> Ash.count!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) end
     before = %{workflows: map_size(workflows(ctx)), cards: cards.()}
 
-    assert Samples.clear(ctx.site.id, @small) == 28
+    assert Samples.clear(ctx.site.id, @small) == 31
     assert Map.keys(workflows(ctx)) == ["Not a sample"]
     assert cards.() == 0
 
-    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 28
+    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 31
     assert map_size(workflows(ctx)) == before.workflows
     assert cards.() == before.cards
     assert workflows(ctx)["Not a sample"].id == other.id

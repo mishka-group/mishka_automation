@@ -31,7 +31,11 @@ defmodule MishkaAutomation.Dev.Samples do
 
   The site's sample connections (`MishkaAutomation.Dev.SampleWorkflows.connections/0`) are made
   with `:create` as the master, then used (`:used`) so each shows its state: in use, refused by the
-  service, paused, or ending in a few days; the last use is moved back by the sample's age. Every
+  service, paused, or ending in a few days; the last use is moved back by the sample's age. The
+  workflows that name a connection in an HTTP step are not run (a sample run would send a sample
+  secret to a real service): their calls are kept as the step keeps them
+  (`MishkaAutomation.Connection.Calls.record/4`, from `SampleWorkflows.connection_calls/0`), with
+  one test by the master, and moved back over the last day. Every
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
   `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals.
 
@@ -60,8 +64,11 @@ defmodule MishkaAutomation.Dev.Samples do
 
   alias MishkaAutomation.Dev.SampleWorkflows
 
+  alias MishkaAutomation.Connection.Calls
+
   alias MishkaAutomation.{
     Connection,
+    ConnectionCall,
     Project,
     ProjectMember,
     Provision,
@@ -112,6 +119,7 @@ defmodule MishkaAutomation.Dev.Samples do
       end
 
     connections(site_id, master)
+    connection_calls(site_id, master)
     signals(site_id, made)
 
     %{workflows: made}
@@ -618,6 +626,86 @@ defmodule MishkaAutomation.Dev.Samples do
       end
 
     repo.query!("UPDATE mishka_automation_connections SET #{set} WHERE id = $1", [id | values])
+  end
+
+  # The calls of the sample connections, kept as the HTTP step keeps them
+  # (`MishkaAutomation.Connection.Calls.record/4`), with the workflow and step that would make them,
+  # then moved back over the last day; one test of GitHub by the master, as Test it keeps it. A
+  # connection that already has calls gets none, so a second seed adds nothing.
+  defp connection_calls(site_id, master) do
+    connections =
+      Connection
+      |> Ash.Query.load(:calls)
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+      |> Map.new(&{to_string(&1.name), &1})
+
+    workflows =
+      Workflow
+      |> Ash.Query.select([:id, :name])
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+      |> Map.new(&{&1.name, &1.id})
+
+    for {name, workflow, step_id, method, path, calls} <- SampleWorkflows.connection_calls(),
+        connection = connections[name],
+        connection && connection.calls == [] do
+      for {_minutes, status, ms} <- calls do
+        response = if status, do: {:ok, %{status: status}}, else: {:error, "timeout"}
+        answer = if status in [nil, 401, 403, 422], do: {:error, "HTTP #{status}"}, else: :ok
+
+        Calls.record(connection, response, answer, %{
+          workflow_id: workflows[workflow],
+          step_id: step_id,
+          method: method,
+          url: (connection.base_url || "") <> path,
+          ms: ms
+        })
+      end
+
+      if name == "GitHub · mishka-group", do: tested(connection, master)
+      called_at(connection, [{40, nil, nil} | calls])
+    end
+
+    :ok
+  end
+
+  defp tested(connection, master) do
+    ConnectionCall
+    |> Ash.Changeset.for_create(
+      :record,
+      %{
+        connection_id: connection.id,
+        by_id: master.id,
+        source: :test,
+        method: "GET",
+        path: "/",
+        status: 200,
+        outcome: :answered,
+        ms: 212
+      },
+      tenant: connection.site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
+    |> Ash.create!()
+  end
+
+  # The calls were kept just now, the test last: each is moved back by its own minutes, the
+  # test by 40.
+  defp called_at(connection, calls) do
+    repo = AshPostgres.DataLayer.Info.repo(ConnectionCall, :mutate)
+
+    ids =
+      ConnectionCall
+      |> Ash.Query.filter(connection_id == ^connection.id)
+      |> Ash.Query.sort(source: :desc, at: :asc, id: :asc)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(tenant: connection.site_id, authorize?: false, page: false)
+
+    for {%{id: id}, {minutes, _status, _ms}} <- Enum.zip(ids, calls) do
+      repo.query!(
+        "UPDATE mishka_automation_connection_calls SET at = now() - make_interval(mins => $2) WHERE id = $1",
+        [Ecto.UUID.dump!(id), minutes]
+      )
+    end
   end
 
   ## Signals
