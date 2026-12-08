@@ -463,6 +463,25 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       end)
     end
 
+    test "Export with no matching entry says there is nothing to export and makes no file", ctx do
+      lower!(ctx.workflow, ctx.admin)
+
+      view = open(as(ctx.admin), @path <> "?kind=refused")
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+
+      assert render(view) =~ "There is nothing to export."
+      refute has_element?(view, "[data-testid=trust-ledger-download]")
+      assert has_element?(view, "[data-testid=trust-ledger-export]")
+      assert [] = Ash.read!(MishkaAutomation.LedgerExport, ctx.opts)
+
+      assert [] =
+               MishkaCmsCore.Notify.Notification
+               |> Ash.Query.filter(
+                 user_id == ^ctx.admin.id and type == "automation:trust:ledger_export_ready"
+               )
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
     test "the foot says older entries are in the export", ctx do
       lower!(ctx.workflow, ctx.admin)
       view = open(as(ctx.admin))
@@ -523,6 +542,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     end
 
     test "a file is swept after 7 days", ctx do
+      lower!(ctx.workflow, ctx.admin)
       kept = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
       old = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
       Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})

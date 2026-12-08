@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
   Makes the file of a `MishkaAutomation.LedgerExport` there and then, as the person who asks
   (`MishkaAutomation.Trust.LedgerFile.make/2`), and once it is written tells them in the bell,
   "The ledger is exported", with its link marked a download (`MishkaCmsCore.Notify.download?/1`).
-  A site user asks only in their own site.
+  A site user asks only in their own site. When no entry matches, it is refused with "There is
+  nothing to export.", so no file is kept and the bell says nothing.
   """
 
   use Ash.Resource.Change
@@ -50,6 +51,17 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
     {:ok, export} = Ash.Changeset.apply_attributes(changeset)
     {body, count} = LedgerFile.make(export, actor)
 
+    kept(changeset, export, body, count)
+  end
+
+  defp kept(changeset, _export, _body, 0) do
+    Ash.Changeset.add_error(changeset,
+      field: :kind,
+      message: gettext("There is nothing to export.")
+    )
+  end
+
+  defp kept(changeset, export, body, count) do
     :telemetry.execute(@made, %{entries: count, bytes: byte_size(body)}, %{
       site_id: export.site_id
     })

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   Makes the file of a `MishkaAutomation.RunExport` (`MishkaAutomation.Run.Export.make/2`).
 
   In `:make` a site user may ask only in their own site. Today and the last 7 days are made there
-  and then, as the person who asks. The last 30 days are left `making`, and once the request is
+  and then, as the person who asks, and refused with "There is nothing to export." when no run
+  matches, so no file is kept. The last 30 days are left `making`, and once the request is
   written its `:build` job is queued (`AshOban.run_trigger/3`).
 
   In `:build` the job makes the file as the person who asked (read again with their permissions,
@@ -70,7 +71,17 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   defp made(changeset, maker) do
     {:ok, export} = Ash.Changeset.apply_attributes(changeset)
     {body, count} = Export.make(export, maker)
+    kept(changeset, export, body, count)
+  end
 
+  defp kept(%{action: %{name: :make}} = changeset, _export, _body, 0) do
+    Ash.Changeset.add_error(changeset,
+      field: :range,
+      message: gettext("There is nothing to export.")
+    )
+  end
+
+  defp kept(changeset, export, body, count) do
     :telemetry.execute(@made, %{runs: count, bytes: byte_size(body)}, %{
       range: export.range,
       format: export.format,
