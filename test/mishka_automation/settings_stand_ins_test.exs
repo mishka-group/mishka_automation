@@ -103,6 +103,17 @@ defmodule MishkaAutomation.Settings.StandInsTest do
              Enum.map([pinned | rest], & &1.key)
   end
 
+  test "a hook of the engine stays on, even when it is saved off", ctx do
+    %{error: hooks} = StandIns.pipeline(ctx.site.id)
+    ask = Enum.find(hooks, &(&1.key == "engine.ask"))
+    assert ask.lock?
+
+    off = Enum.map(hooks, &if(&1.key == "engine.ask", do: %{&1 | on?: false}, else: &1))
+    assert {:ok, _saved} = StandIns.save_pipeline(ctx.admin, ctx.site.id, %{error: off})
+
+    assert Enum.find(StandIns.pipeline(ctx.site.id).error, &(&1.key == "engine.ask")).on?
+  end
+
   test "a role must see to do anything, may publish only when it edits, and the owner stays whole",
        ctx do
     assert {:ok, kept} = StandIns.save_role(ctx.admin, ctx.site.id, "editor", ["see", "edit"])

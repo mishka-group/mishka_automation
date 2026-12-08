@@ -904,8 +904,9 @@ defmodule MishkaAutomation.Settings.Sample do
 
   @doc """
   The hooks plugins add around a step, by place (`:before`, `:after`, `:error`): `key`, `name`,
-  `by` (the plugin), `on?` as it ships. The engine's own acts come from
-  `MishkaAutomation.Engine.Hooks`; these are the plugins' still to come.
+  `by` (the plugin), `on?` as it ships and `lock?` (an `engine.` one is the engine's and cannot be
+  switched off). The engine's own acts come from `MishkaAutomation.Engine.Hooks`; these are the
+  plugins' still to come.
   """
   # TODO: list these from MishkaAutomation.Engine.Hooks.of_event/1 once the plugins register on the step events
   @spec hooks() :: %{atom() => [map()]}
@@ -935,7 +936,8 @@ defmodule MishkaAutomation.Settings.Sample do
     }
   end
 
-  defp hook(key, name, by, on? \\ true), do: %{key: key, name: name, by: by, on?: on?}
+  defp hook(key, name, by, on? \\ true),
+    do: %{key: key, name: name, by: by, on?: on?, lock?: String.starts_with?(key, "engine.")}
 
   ## A connection
 
