@@ -96,7 +96,7 @@ SPDX-License-Identifier: Apache-2.0
             context={@context}
           />
         <% else %>
-          <Panel.panel :let={deck} async={@deck} key={:deck} rows={3}>
+          <Panel.panel :let={deck} async={@deck} key={:deck} rows={3} class="flex flex-col gap-2">
             <Parts.deck_card
               :for={card <- deck.cards}
               card={card}
