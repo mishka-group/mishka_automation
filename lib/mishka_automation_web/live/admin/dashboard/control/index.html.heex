@@ -41,6 +41,15 @@ SPDX-License-Identifier: Apache-2.0
           {gettext("All runs")}
         </Components.action_button>
         <Components.action_button
+          phx-click="new_alert"
+          icon="bell"
+          icon_size={14}
+          class="h-10 text-[13px]"
+          data-testid="control-new-alert"
+        >
+          {gettext("New alert")}
+        </Components.action_button>
+        <Components.action_button
           phx-click="export"
           icon="download"
           icon_size={14}
@@ -159,7 +168,15 @@ SPDX-License-Identifier: Apache-2.0
       older={older_words(@filters.window)}
       page={Page.page_size()}
     />
+    <div :if={@data} class="px-5 pb-3.5 max-[640px]:px-0">
+      <Alerts.foot alerts={@data.alerts} />
+    </div>
   </section>
+
+  <Alerts.window :if={@alerting?} round={@alert_round} user={@current_user} />
+
+  <Alerts.drawer entry={Alerts.entry(@data, @alert_open)} user={@current_user} zone={@zone} />
+  <Ask.window question={@question} />
 
   <iframe
     :if={@download}

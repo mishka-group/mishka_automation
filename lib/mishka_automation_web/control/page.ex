@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in twelve queries whatever the number of workflows
+  `read/2`, the vital signs and the map, reads in at most sixteen queries whatever the number of workflows
   and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Control.Page do
     * the requests to go up a level: one count, as Trust and budgets lists them.
     * the step types the site may use (`MishkaAutomation.StepType.usable/1`): one query.
     * the people of the projects: one count.
+    * the alerts on the log (`alerts/2`): their read with who made them (and, on All sites,
+      their sites), and one aggregate of the lines each matches now; none when no alert is made.
 
   `log/3` reads one page of the log, newest first, in one query (the lines and what each names of
   its run and workflow, `MishkaAutomation.Resources.Fragments.RunEventLog`), `log_counts/3` every
@@ -41,9 +43,11 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait, Workflow}
+  alias MishkaAutomation.{Alert, ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait}
+  alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -56,6 +60,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   @projects 5
   @per_project 5
   @states [:healthy, :running, :waiting, :failing, :paused, :draft]
+  @alerts 20
   @run_states [:running, :waiting, :failing]
 
   @doc "How many lines a page of the log reads, and \"Show 40 more\" adds."
@@ -76,7 +81,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       connections: connections(user),
       asks: asks(user),
       step_types: length(MishkaAutomation.StepType.usable(user.site_id)),
-      people: people(user)
+      people: people(user),
+      alerts: alerts(user, now)
     }
   end
 
@@ -473,6 +479,55 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> case do
       {:ok, %{people: count}} -> count || 0
       {:error, _error} -> 0
+    end
+  end
+
+  ## The alerts
+
+  @doc """
+  The alerts on the log `user` reads at `now`, by name, at most 20: each `%{alert:, count:,
+  hot?:}`, `count` the lines it matches in its window now (`MishkaAutomation.Alert.Watch`) and
+  `hot?` whether that is over its line. Their read (with who made them, and on All sites their
+  sites) and one aggregate of every count; none when there is no alert.
+  """
+  @spec alerts(map(), DateTime.t()) :: [map()]
+  def alerts(user, now \\ DateTime.utc_now()) do
+    Alert
+    |> Ash.Query.for_read(Scope.action(user, :list), %{}, reader(user))
+    |> Ash.Query.load(alert_loads(user))
+    |> Ash.Query.limit(@alerts)
+    |> Ash.read(reader(user))
+    |> ok_list()
+    |> with_counts(user, now)
+  end
+
+  defp alert_loads(user) do
+    if Scope.master?(user),
+      do: [user: [:name, :email], site: [:name]],
+      else: [user: [:name, :email]]
+  end
+
+  defp with_counts([], _user, _now), do: []
+
+  defp with_counts(alerts, user, now) do
+    numbered = Enum.with_index(alerts)
+    longest = alerts |> Enum.map(& &1.within) |> Enum.max()
+    since = DateTime.add(now, -longest * 60, :second)
+
+    aggregates =
+      for {alert, index} <- numbered,
+          do: {:"alert_#{index}", :count, query: Watch.matching(alert, now)}
+
+    counts =
+      user
+      |> log_query(%{since: since})
+      |> Ash.Query.unset([:sort])
+      |> Ash.aggregate(aggregates, reader(user))
+      |> counted()
+
+    for {alert, index} <- numbered do
+      count = Map.get(counts, :"alert_#{index}") || 0
+      %{alert: alert, count: count, hot?: count > alert.more_than}
     end
   end
 

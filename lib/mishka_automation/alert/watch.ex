@@ -30,17 +30,30 @@ defmodule MishkaAutomation.Alert.Watch do
   @doc "How many lines of the alert's site match its rule within its window up to `now`."
   @spec count(map(), DateTime.t()) :: non_neg_integer()
   def count(alert, now \\ DateTime.utc_now()) do
-    since = DateTime.add(now, -alert.within * 60, :second)
-
-    MishkaAutomation.RunEvent
+    alert
+    |> matching(now)
     |> Ash.Query.set_tenant(alert.site_id)
-    |> Log.filter(%{since: since, level: alert.level, source: alert.source})
-    |> contains(alert.contains)
     |> Ash.count(authorize?: false)
     |> case do
       {:ok, count} -> count
       {:error, _error} -> 0
     end
+  end
+
+  @doc """
+  The lines of the log the alert counts at `now`: of its site, within its window, of its level
+  and up, of its source and holding its words. A query of `MishkaAutomation.RunEvent`, no tenant
+  set, so the Control room counts every alert it shows in one aggregate.
+  """
+  @spec matching(map(), DateTime.t()) :: Ash.Query.t()
+  def matching(alert, now \\ DateTime.utc_now()) do
+    since = DateTime.add(now, -alert.within * 60, :second)
+
+    MishkaAutomation.RunEvent
+    |> Ash.Query.new()
+    |> Log.filter(%{since: since, level: alert.level, source: alert.source})
+    |> Ash.Query.filter(site_id == ^alert.site_id)
+    |> contains(alert.contains)
   end
 
   defp contains(query, words) when is_binary(words) and words != "" do
@@ -147,7 +160,9 @@ defmodule MishkaAutomation.Alert.Watch do
   @doc "The Control room's address params that keep the log to the alert's rule."
   @spec log_params(map()) :: map()
   def log_params(alert) do
-    %{"level" => alert.level, "source" => alert.source, "q" => alert.contains, "window" => "hour"}
+    window = if alert.within > 60, do: "day", else: "hour"
+
+    %{"level" => alert.level, "source" => alert.source, "q" => alert.contains, "window" => window}
     |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
   end
 

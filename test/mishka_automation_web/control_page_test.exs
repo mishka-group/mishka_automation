@@ -603,7 +603,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 12
+      assert length(many) <= 13
 
       work = read.work
       assert work.total == 1_006
@@ -836,6 +836,185 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert [%{id: id}] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
       assert id == kept.id
+    end
+  end
+
+  describe "Alerts on the log" do
+    setup ctx do
+      run = ran!(ctx, workflow!(ctx, "Restock shelves"))
+      %{run: run}
+    end
+
+    defp alert!(ctx, attrs \\ %{}) do
+      %{name: "Step errors", source: "step", level: "error", more_than: 2, within: 5}
+      |> Map.merge(%{people: [ctx.admin.id], quiet: false})
+      |> Map.merge(attrs)
+      |> MishkaAutomation.create_alert!(opts(ctx))
+    end
+
+    defp failed_lines!(ctx, count, message \\ "The shop answered 401") do
+      for _line <- 1..count//1 do
+        Ash.Seed.seed!(RunEvent, %{
+          site_id: ctx.site.id,
+          run_id: ctx.run.id,
+          kind: "step_failed",
+          message: message
+        })
+      end
+    end
+
+    defp chip(_view, alert), do: "[data-testid=control-alert-chip][data-id='#{alert.id}']"
+
+    defp alert_names(view), do: all(view, "[data-testid=control-alert-chip]", "data-id")
+
+    test "New alert makes an alert of the site, shows its chip under the log, and Undo takes it away",
+         ctx do
+      view = open(ctx.admin)
+      assert text(view, "[data-testid=control-alerts-text]") == "No alert watches this log"
+
+      view |> element("[data-testid=control-alerts-new]") |> render_click()
+      assert has_element?(view, "#control-alert-form-1-form")
+      send(view.pid, {:form_cancelled, MishkaAutomation.Alert})
+      render(view)
+      refute has_element?(view, "#control-alert-form-1-form")
+
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      assert has_element?(view, "#control-alert-form-2-form")
+      refute has_element?(view, "#control-alert-window [phx-value-filter=site_id]")
+
+      view
+      |> form("#control-alert-form-2-form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Shop 401",
+          "source" => "step",
+          "level" => "error",
+          "contains" => "401",
+          "more_than" => "1",
+          "within" => "10"
+        }
+      })
+
+      render_async(view)
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert alert.name == "Shop 401"
+      assert alert.site_id == ctx.site.id
+      assert alert.people == [ctx.admin.id]
+      assert render(view) =~ "watches the log now"
+      assert text(view, "[data-testid=control-alerts-text]") == "1 alert watches this log"
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+
+      send(view.pid, {:toast_undo, {:alert_gone, alert.id}})
+      render_async(view)
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      assert alert_names(view) == []
+    end
+
+    test "a chip counts its matching lines and turns red over its line", ctx do
+      over = alert!(ctx, %{contains: "401"})
+      under = alert!(ctx, %{name: "Timeouts", contains: "timeout", more_than: 5})
+      failed_lines!(ctx, 3)
+      failed_lines!(ctx, 2, "A timeout of the shop")
+
+      view = open(ctx.admin)
+      assert text(view, "[data-testid=control-alerts-text]") == "2 alerts watch this log"
+      assert text(view, chip(view, over) <> " [data-role=count]") == "3 now"
+      assert has_element?(view, chip(view, over) <> "[data-hot=true]")
+      assert text(view, chip(view, under) <> " [data-role=count]") == "2 now"
+      assert has_element?(view, chip(view, under) <> "[data-hot=false]")
+    end
+
+    test "its drawer mutes, snoozes and wakes it, and keeps the log to its rule", ctx do
+      alert = alert!(ctx, %{contains: "401", within: 120})
+      view = open(ctx.admin)
+
+      view |> element(chip(view, alert)) |> render_click()
+      assert render(view) =~ "Its rule"
+
+      view |> element("[data-testid=control-alert-mute]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "muted"
+      assert Ash.get!(MishkaAutomation.Alert, alert.id, opts(ctx)).muted
+
+      view |> element("[data-testid=control-alert-mute]") |> render_click()
+      render_async(view)
+      refute Ash.get!(MishkaAutomation.Alert, alert.id, opts(ctx)).muted
+
+      view |> element("[data-testid=control-alert-snooze-hour]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "snoozed"
+
+      view |> element("[data-testid=control-alert-wake]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+
+      view |> element("[data-testid=control-alert-show]") |> render_click()
+      to = assert_patch(view)
+      params = to |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+      assert params == %{"level" => "error", "source" => "step", "q" => "401", "window" => "day"}
+    end
+
+    test "Delete asks first, and Undo on its toast makes the alert again", ctx do
+      alert = alert!(ctx)
+      view = open(ctx.admin)
+
+      view |> element(chip(view, alert)) |> render_click()
+      view |> element("[data-testid=control-alert-delete]") |> render_click()
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) != []
+
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      assert alert_names(view) == []
+
+      send(
+        view.pid,
+        {:toast_undo,
+         {:alert_back,
+          Map.take(alert, [
+            :name,
+            :source,
+            :level,
+            :contains,
+            :more_than,
+            :within,
+            :people,
+            :quiet
+          ]), ctx.site.id}}
+      )
+
+      render_async(view)
+      assert [back] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert back.name == alert.name
+      assert alert_names(view) == [back.id]
+    end
+
+    test "a site admin sees only their site's alerts; a master on All sites sees every site's",
+         ctx do
+      ours = alert!(ctx)
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      theirs = alert!(%{site: other, admin: other_admin}, %{name: "Theirs"})
+
+      view = open(ctx.admin)
+      assert alert_names(view) == [ours.id]
+      refute has_element?(view, "[data-testid=control-alert-chip] [data-role=site]")
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master)
+      assert MapSet.new(alert_names(view)) == MapSet.new([ours.id, theirs.id])
+      assert text(view, chip(view, theirs) <> " [data-role=site]") == "· elsewhere"
+
+      view |> element(chip(view, theirs)) |> render_click()
+      assert render(view) =~ "An alert on the log of elsewhere"
+      assert render(view) =~ "Made by"
+      refute render(view) =~ "Made by someone who left"
+
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      assert has_element?(view, "#control-alert-window [role=combobox][phx-value-filter=site_id]")
     end
   end
 end

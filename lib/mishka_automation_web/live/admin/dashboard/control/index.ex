@@ -53,18 +53,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   use MishkaCmsCore.ExtensionLiveView
 
+  alias MishkaAutomation.{Alert, Scope}
+  alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Control.{Alerts, Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
-  alias MishkaAutomationWeb.Control.{Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
@@ -112,11 +114,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
       |> assign(download: nil, sheet: nil)
+      |> assign(alerting?: false, alert_round: 0, alert_open: nil)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
       |> stream(:lines, [])
       |> LivePage.follow(&topics/1)
       |> MishkaGervaz.Toast.attach()
+      |> Ask.attach()
+      |> Windows.attach(start_over: :alert_round)
 
     {:ok, new_socket}
   end
@@ -124,7 +129,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp topics(site_id),
     do:
       Topics.runs(site_id) ++
-        Topics.workflows(site_id) ++ Topics.cards(site_id) ++ Topics.log(site_id)
+        Topics.workflows(site_id) ++
+        Topics.cards(site_id) ++ Topics.log(site_id) ++ Topics.alerts(site_id)
 
   defp sites(%{all_sites: true}),
     do:
@@ -452,6 +458,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_info(:read_top, socket), do: {:noreply, read_top(socket)}
 
+  def handle_info({:form_saved, :create, %Alert{} = alert}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Alerts.window_id())
+      |> assign(:alerting?, false)
+      |> MishkaGervaz.Toast.push(
+        :ok,
+        gettext(~s(The alert "%{name}" watches the log now.), name: alert.name),
+        undo: {:alert_gone, alert.id}
+      )
+      |> read_top()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, Alert}, socket),
+    do: {:noreply, socket |> Windows.close(Alerts.window_id()) |> assign(:alerting?, false)}
+
+  def handle_info({:toast_undo, {:alert_gone, id}}, socket) do
+    user = socket.assigns.current_user
+    action = if Scope.master?(user), do: :master_list, else: :list
+
+    new_socket =
+      with {:ok, alert} <- Ash.get(Alert, id, action: action, actor: user, tenant: user.site_id),
+           :ok <- Scope.destroy(alert, :destroy, user) do
+        read_top(socket)
+      else
+        _gone -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:alert_back, attrs, site_id}}, socket) do
+    {_changed, new_socket} = Alerts.restore(socket, attrs, site_id)
+    {:noreply, read_top(new_socket)}
+  end
+
   def handle_info({:gervaz_filter, "control-log-filters", values}, socket) do
     q = String.slice(String.trim(values[:q] || ""), 0, 120)
     patch(socket, %{"q" => q, "by" => values[:by], "site" => values[:site]})
@@ -616,6 +660,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       end
 
     {:noreply, new_socket}
+  end
+
+  def handle_event("new_alert", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:alerting?, true)
+      |> update(:alert_round, &(&1 + 1))
+      |> Windows.open(Alerts.window_id())
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("alert", %{"id" => id}, socket) do
+    new_socket =
+      case Alerts.entry(socket.assigns.data, id) do
+        nil -> socket
+        _entry -> socket |> assign(:alert_open, id) |> Windows.open(Alerts.drawer_id(), :drawer)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("show_alert", %{"id" => id}, socket) do
+    case Alerts.entry(socket.assigns.data, id) do
+      nil ->
+        {:noreply, socket}
+
+      %{alert: alert} ->
+        socket
+        |> Windows.close(Alerts.drawer_id())
+        |> assign(:alert_open, nil)
+        |> patch(Map.merge(%{"q" => nil, "source" => nil}, Watch.log_params(alert)))
+    end
+  end
+
+  def handle_event(event, params, socket)
+      when event in ~w(mute_alert snooze_alert delete_alert do_delete_alert) do
+    case Alerts.press(event, params, socket) do
+      {:ok, new_socket} -> {:noreply, read_top(new_socket)}
+      {:same, new_socket} -> {:noreply, new_socket}
+    end
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
