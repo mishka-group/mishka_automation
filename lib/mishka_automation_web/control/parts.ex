@@ -1079,11 +1079,19 @@ defmodule MishkaAutomationWeb.Control.Parts do
           [clock.(0), clock.(14), clock.(29), clock.(44), now_word(assigns.held, clock.(last))]
       end
 
-    assigns = assign(assigns, top: top, last: last, axis: axis)
+    quiet? = Enum.all?(assigns.bars, &(&1.info + &1.warn + &1.error == 0))
+    assigns = assign(assigns, top: top, last: last, axis: axis, quiet?: quiet?)
 
     ~H"""
     <div class="px-5 pt-3.5 max-[640px]:hidden" data-testid="control-bars">
-      <div class="flex h-10 items-end gap-0.5 border-b border-[#ecebe6]">
+      <div class="relative flex h-10 items-end gap-0.5 border-b border-[#ecebe6]">
+        <span
+          :if={@quiet?}
+          class="absolute inset-x-0 bottom-2 text-center text-[11px] text-[#6f6d68]"
+          data-testid="control-bars-quiet"
+        >
+          {gettext("Nothing happened in the last two minutes.")}
+        </span>
         <span
           :for={{bar, index} <- Enum.with_index(@bars)}
           class="flex flex-[1_1_0] flex-col-reverse"

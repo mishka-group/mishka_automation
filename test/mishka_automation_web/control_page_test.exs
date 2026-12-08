@@ -318,9 +318,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert Enum.all?(shown, &(run_of(ctx, &1) == run.id))
     assert shown == Enum.sort_by(shown, &String.to_integer/1, :desc)
     assert value(view, "today") == "1"
+    refute has_element?(view, "[data-testid=control-bars-quiet]")
   end
 
-  test "an empty site reads zeros, an empty map column and no line", ctx do
+  test "an empty site reads zeros, an empty map column, quiet bars and no line", ctx do
     view = open(ctx.admin)
 
     assert value(view, "running") == "0"
@@ -328,6 +329,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert value(view, "waiting") == "0"
     assert lines(view) == []
     assert has_element?(view, "[data-testid=control-log-empty]", "No event matches")
+    assert has_element?(view, "[data-testid=control-bars-quiet]")
 
     refute Enum.any?(
              all(view, "[data-testid=control-node]", "data-id"),
