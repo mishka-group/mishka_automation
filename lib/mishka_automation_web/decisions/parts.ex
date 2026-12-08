@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       seconds when seconds < 60 ->
         gettext("just now")
 
-      seconds when seconds < 86_400 ->
+      seconds when seconds < 259_200 ->
         gettext("%{time} ago", time: waited(seconds))
 
       seconds when seconds < 604_800 ->
@@ -420,7 +420,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def risk(_decision), do: nil
 
-  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "50 h 3 min".)
+  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "50 h 3 min", and whole days from three days on: "3 days".)
   @spec left(DateTime.t(), DateTime.t()) :: String.t()
   def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
     case max(DateTime.diff(until, now), 0) do
@@ -430,8 +430,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       seconds when seconds < 3600 ->
         gettext("%{n} min", n: div(seconds + 59, 60))
 
-      seconds ->
+      seconds when seconds < 259_200 ->
         gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
+
+      seconds ->
+        ngettext("1 day", "%{count} days", div(seconds, 86_400))
     end
   end
 
