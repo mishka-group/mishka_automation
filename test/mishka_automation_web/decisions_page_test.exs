@@ -242,6 +242,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                "#open-#{second_id}[data-testid=phone-open][href='#{address("waiting", second_id)}']"
              )
 
+      assert has_element?(view, "#open-#{second_id}[data-phx-link-state=push]")
       view |> element("#open-#{second_id}") |> render_click()
       assert_patch(view, address("waiting", second_id))
       render_async(view)
@@ -280,7 +281,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       view |> element("[data-testid=phone-approve]") |> render_click()
 
       assert render(view) =~ "Approved. The run goes on."
-      assert_patch(view, address("waiting", second_id))
+      assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
       assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
       drain()
@@ -288,7 +289,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       view |> element("[data-testid=phone-reject]") |> render_click()
       reject(view, %{"reason_kind" => "not_now", "note" => "Not this week."})
-      assert_patch(view, @path <> "?tab=waiting")
+      assert_patch_kind(view, @path <> "?tab=waiting", :replace)
       render_async(view)
 
       assert phone_list?(view)
@@ -352,6 +353,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     not hidden?.(deck) and hidden?.(card)
   end
+
+  # Waits for the patch the page made on its own to `to` and checks how the browser history takes
+  # it: `:replace` swaps the current entry (the next card after an answer), `:push` adds one.
+  defp assert_patch_kind(%{proxy: {ref, topic, _}}, to, kind),
+    do: assert_receive({^ref, {:patch, ^topic, %{to: ^to, kind: ^kind}}})
 
   defp deck_ids(view) do
     view

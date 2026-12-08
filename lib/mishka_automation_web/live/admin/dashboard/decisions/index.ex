@@ -462,7 +462,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # What follows an answer, given on the card or in one of its windows' forms: it is counted, the
-  # windows close, a toast offers to follow the run and the next waiting card is chosen.
+  # windows close, a toast offers to follow the run and the next waiting card is chosen. The next
+  # card takes the answered card's place in the browser history (`replace: true`), so Back from it
+  # leads to the list and not through the cards already answered.
   defp after_answer(socket, %{card_id: id, run_id: run_id}, kind, words) do
     :telemetry.execute(@answered_event, %{count: 1}, %{
       wait_id: id,
@@ -480,7 +482,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       navigate: Routes.run_path(run_id),
       link_label: gettext("Follow the run")
     )
-    |> push_patch(to: address(%{"tab" => "waiting", "card" => next}))
+    |> push_patch(to: address(%{"tab" => "waiting", "card" => next}), replace: true)
   end
 
   defp answer_kind(%{"answer" => kind}) when is_binary(kind), do: kind
