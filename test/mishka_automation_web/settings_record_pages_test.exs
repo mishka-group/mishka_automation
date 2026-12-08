@@ -192,6 +192,16 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path)
       [model | _rest] = Sample.provider("anthropic").models
 
+      assert has_element?(
+               view,
+               "[data-role=provider-model-actions].sticky [data-testid=provider-model-switch-#{model.id}]"
+             )
+
+      assert has_element?(
+               view,
+               "[data-role=provider-model-actions].sticky [data-testid=provider-model-use-#{model.id}]"
+             )
+
       view |> element("[data-testid=provider-model-open-#{model.id}]") |> render_click()
       assert has_element?(view, "[data-testid=provider-model-drawer]", "Price for 1M tokens in")
 

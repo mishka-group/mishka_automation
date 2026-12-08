@@ -628,18 +628,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:tools>
         <div :if={@provider.models != []} class="overflow-x-auto">
           <div class="min-w-[900px]">
-            <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px_46px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
+            <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_228px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]">
               <span>{gettext("Model")}</span>
               <span>{gettext("Used for")}</span>
               <span>{gettext("Price for 1M tokens")}</span>
               <span class="text-right">{gettext("Calls today")}</span>
-              <span class="text-right">{gettext("Actions")}</span>
-              <span></span>
+              <span class={Components.pinned_actions(:header)}>{gettext("Actions")}</span>
             </div>
             <div
               :for={model <- @provider.models}
               class={[
-                "mk-row grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px_46px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+                "mk-row grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_228px] items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
                 (model.id in @models_off && "bg-[#faf9f6]") || "bg-white"
               ]}
               data-testid="provider-model"
@@ -672,7 +671,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               ]}>
                 {Frame.number(model.calls)}
               </span>
-              <span class="flex justify-end">
+              <span
+                class={[Components.pinned_actions(:row), "gap-3"]}
+                data-role="provider-model-actions"
+              >
                 <Components.action_button
                   phx-click="use_model"
                   phx-value-id={model.id}
@@ -681,8 +683,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                 >
                   {gettext("Use it for a job")}
                 </Components.action_button>
-              </span>
-              <span class="flex justify-end">
                 <button
                   type="button"
                   role="switch"
