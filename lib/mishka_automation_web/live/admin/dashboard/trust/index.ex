@@ -26,6 +26,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       "Set the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off the record" go through
       the card's `:put_evidence`.
 
+  **Export** makes a CSV file of the ledger as it is kept on the page (kind, words, alone, period)
+  at once (`MishkaAutomation.LedgerExport`); the page downloads it in a hidden frame and the bell
+  keeps its link for 7 days.
+
   The request chosen, the budgets' view, the ledger's kind, whether it keeps only what nobody made
   (`alone=true`, a level dropped by itself), its period (`today`, `month`: what the ladder's pills
   and the Overview count) and its words are in the address. The
@@ -90,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(alone: false, period: nil)
       |> assign(ladder: Map.new(1..4, &{&1, 0}), counts: %{}, requests: [], chosen: nil)
       |> assign(shown: 0, more?: false, ledger_loading?: true, ledger_key: nil)
-      |> assign(drawer: nil, form: nil, form_round: 0, answered: nil)
+      |> assign(drawer: nil, form: nil, form_round: 0, answered: nil, download: nil)
       |> stream(:ledger, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -400,11 +404,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_event("export", _params, socket) do
-    # TODO: export the ledger as a CSV file, as a runs export is made (MishkaAutomation.RunExport)
-    text =
-      gettext("The ledger cannot be exported yet. Every entry is here, and it is never changed.")
+    user = socket.assigns.current_user
 
-    {:noreply, Toast.push(socket, :info, text, ms: 7000)}
+    new_socket =
+      case MishkaAutomation.make_ledger_export(ledger_args(socket.assigns),
+             actor: user,
+             tenant: user.site_id
+           ) do
+        {:ok, export} ->
+          text =
+            ngettext(
+              "The ledger was exported: 1 entry as a CSV file. A link is in your notifications.",
+              "The ledger was exported: %{count} entries as a CSV file. A link is in your notifications.",
+              export.count
+            )
+
+          socket
+          |> assign(:download, Routes.ledger_export_path(export.id))
+          |> Toast.push(:info, text, ms: 7000)
+
+        {:error, error} ->
+          Toast.push(socket, :error, refusal(error), ms: 8000)
+      end
+
+    {:noreply, new_socket}
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
@@ -660,6 +683,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       </Windows.drawer>
 
       <.record_window :if={@form} form={@form} round={@form_round} user={@current_user} />
+
+      <iframe
+        :if={@download}
+        id={"trust-download-" <> Path.basename(@download)}
+        src={@download}
+        class="hidden"
+        title={gettext("Download")}
+        data-testid="trust-ledger-download"
+      ></iframe>
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

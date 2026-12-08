@@ -1188,7 +1188,8 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   defp foot(shown, counts, kind, _kept) do
     total = counts[(kind && String.to_existing_atom(kind)) || :all] || shown
 
-    gettext("Showing %{shown} of %{total} entries since the site began.",
+    gettext(
+      "Showing %{shown} of %{total} entries since the site began. Older ones are in the export.",
       shown: shown,
       total: total
     )

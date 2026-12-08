@@ -243,7 +243,15 @@ defmodule MishkaAutomation.Run.Export do
     end)
   end
 
-  defp encode(_csv, header, lines) do
+  defp encode(_csv, header, lines), do: csv(header, lines)
+
+  @doc """
+  A CSV body of `header` and `lines`, each line ended with CRLF: a cell with a comma, a quote or a
+  line break is quoted, a date is ISO 8601, and a cell a spreadsheet would run as a formula gets a
+  `'` before it. The ledger's file is written with it too (`MishkaAutomation.Trust.LedgerFile`).
+  """
+  @spec csv([String.t()], [list()]) :: binary()
+  def csv(header, lines) do
     Enum.map_join([header | lines], fn line ->
       Enum.map_join(line, ",", &(&1 |> plain() |> cell())) <> "\r\n"
     end)

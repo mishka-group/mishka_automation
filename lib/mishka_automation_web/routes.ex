@@ -63,6 +63,11 @@ defmodule MishkaAutomationWeb.Routes do
         "/automation/runs/exports/:id",
         MishkaAutomation.RunExport,
         {MishkaAutomation.Run.Export, :file}
+      ),
+      MishkaCmsCoreWeb.DownloadController.route(
+        "/automation/trust/ledger/exports/:id",
+        MishkaAutomation.LedgerExport,
+        {MishkaAutomation.Trust.LedgerFile, :file}
       )
     ]
   end
@@ -207,6 +212,11 @@ defmodule MishkaAutomationWeb.Routes do
   @doc "The address of the file of a runs export (`MishkaAutomation.RunExport`)."
   @spec export_path(String.t()) :: String.t()
   def export_path(export_id), do: "/admin/dashboard/automation/runs/exports/#{export_id}"
+
+  @doc "The address of the file of a ledger export (`MishkaAutomation.LedgerExport`)."
+  @spec ledger_export_path(String.t()) :: String.t()
+  def ledger_export_path(export_id),
+    do: "/admin/dashboard/automation/trust/ledger/exports/#{export_id}"
 
   @doc """
   The address of the Library: step types, tools and skills, with its words, filters and page in

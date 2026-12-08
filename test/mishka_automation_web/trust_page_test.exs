@@ -404,4 +404,135 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert request(ctx.workflow).state == :answered
     assert [%{kind: :raised}] = ledger(ctx.workflow)
   end
+
+  describe "Export the ledger" do
+    defp lower!(workflow, person) do
+      fresh = Ash.get!(Workflow, workflow.id, tenant: workflow.site_id, authorize?: false)
+
+      {:ok, lowered} =
+        Scope.update(fresh, :lower_level, %{level: 1, reason: "Quiet week"}, person)
+
+      lowered
+    end
+
+    defp csv(body), do: String.split(body, "\r\n", trim: true)
+
+    defp download_src(view) do
+      [src] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=trust-ledger-download]")
+        |> LazyHTML.attribute("src")
+
+      src
+    end
+
+    test "Export downloads the ledger as the page keeps it and the bell keeps the link", ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin) |> refuse!(ctx.admin)
+      lower!(ctx.workflow, ctx.admin)
+
+      view = open(as(ctx.admin), @path <> "?kind=dropped")
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+
+      assert render(view) =~
+               "The ledger was exported: 1 entry as a CSV file. A link is in your notifications."
+
+      src = download_src(view)
+      conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
+      [header, row] = conn |> response(200) |> csv()
+
+      assert header == "when,kind,level,what,by,why,evidence"
+      assert row =~ ",dropped,1,Nightly check dropped 2 to 1,"
+      assert row =~ People.display(ctx.admin.email)
+      refute row =~ "You"
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "ledger-"
+
+      assert [%{link: ^src} = notice] =
+               MishkaCmsCore.Notify.Notification
+               |> Ash.Query.filter(
+                 user_id == ^ctx.admin.id and type == "automation:trust:ledger_export_ready"
+               )
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert MishkaCmsCore.Notify.download?(notice)
+
+      assert_error_sent(404, fn ->
+        build_conn_for_host() |> log_in(raiser!(ctx.site)) |> get(src)
+      end)
+    end
+
+    test "the foot says older entries are in the export", ctx do
+      lower!(ctx.workflow, ctx.admin)
+      view = open(as(ctx.admin))
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-ledger-foot]",
+               "Showing 1 of 1 entries since the site began. Older ones are in the export."
+             )
+    end
+
+    test "a site admin exports only their site; a master on All sites every site, with its name",
+         ctx do
+      lower!(ctx.workflow, ctx.admin)
+      other = create_site!(name: "shop")
+      %{admin: other_admin, workflow: there} = live_workflow(%{"type" => "manual"}, site: other)
+      lower!(there, other_admin)
+
+      own = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      assert own.count == 1
+      refute own.body =~ "shop"
+
+      assert {:error, %Ash.Error.Invalid{} = error} =
+               MishkaAutomation.make_ledger_export(%{}, actor: ctx.admin, tenant: other.id)
+
+      assert Exception.message(error) =~ "only the ledger of your own site"
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(as(master))
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+      assert render(view) =~ "2 entries as a CSV file"
+
+      [header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert String.starts_with?(header, "site,when,")
+      assert Enum.any?(rows, &String.starts_with?(&1, "shop,"))
+      assert length(rows) == 2
+
+      picker = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(picker, ctx.site.id)
+      view = open(as(picker))
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+      assert render(view) =~ "1 entry as a CSV file"
+
+      [header, _row] =
+        build_conn_for_host()
+        |> log_in(picker)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      refute header =~ "site"
+    end
+
+    test "a file is swept after 7 days", ctx do
+      kept = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      old = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+      AshOban.Test.schedule_and_run_triggers({MishkaAutomation.LedgerExport, :sweep},
+        with_recursion: true
+      )
+
+      assert [%{id: id}] = Ash.read!(MishkaAutomation.LedgerExport, ctx.opts)
+      assert id == kept.id
+    end
+  end
 end

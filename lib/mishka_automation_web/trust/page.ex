@@ -142,6 +142,18 @@ defmodule MishkaAutomationWeb.Trust.Page do
           %{entries: [map()], more?: boolean()}
   def ledger(user, args, offset, limit \\ @per) do
     now = DateTime.utc_now()
+    %{entries: entries, more?: more?} = ledger_records(user, args, offset, limit)
+    %{entries: Enum.map(entries, &entry(&1, user, now)), more?: more?}
+  end
+
+  @doc """
+  The ledger entries of `ledger/4` as records, with the workflow's name, who (`by_text`, as the
+  reader may see them) and, for a master on All sites, the site loaded: what the ledger's file
+  writes (`MishkaAutomation.Trust.LedgerFile`).
+  """
+  @spec ledger_records(map(), map(), non_neg_integer(), pos_integer()) ::
+          %{entries: [struct()], more?: boolean()}
+  def ledger_records(user, args, offset, limit) do
     opts = reader(user)
     loads = [workflow: [:name]] ++ person_load(user) ++ site_load(user)
 
@@ -150,11 +162,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
     |> Ash.Query.load(loads)
     |> Ash.read(opts ++ [page: [limit: limit, offset: offset]])
     |> case do
-      {:ok, %{results: entries, more?: more?}} ->
-        %{entries: entries |> named(user) |> Enum.map(&entry(&1, user, now)), more?: more?}
-
-      {:error, _error} ->
-        %{entries: [], more?: false}
+      {:ok, %{results: entries, more?: more?}} -> %{entries: named(entries, user), more?: more?}
+      {:error, _error} -> %{entries: [], more?: false}
     end
   end
 

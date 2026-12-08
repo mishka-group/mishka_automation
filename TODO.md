@@ -84,7 +84,7 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Today** (spend by the hour and who spent it): sample numbers. Real with the usage rows. `trust/sample.ex` `today/0`
 - [ ] **By model** (spend by model and its drawer): sample numbers. Real with the usage rows and the providers' prices. `trust/sample.ex` `models/0`
 - [ ] **New budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/trust/index.ex` `handle_event("budget", ...)`
-- [ ] **Export the ledger**: a toast. Real once the ledger is exported as a CSV file, as a runs export is made. `live/admin/dashboard/trust/index.ex` `handle_event("export", ...)`
+- [x] **Export the ledger**: a CSV file of the ledger as filtered (kind, words, alone, period), made as a runs export is made, with its link in the bell; All sites adds a Site column. The foot says "Older ones are in the export." `resources/ledger_export.ex`, `trust/ledger_file.ex`
 - [ ] **Coding agents** (the link under By model): opens Settings, Models and providers. Real once Automation has a Coding agents page. `trust/parts.ex`
 - [ ] **The raise's confirm** leaves out the design's "It also drops by itself when a check fails three times in a row.": checks run on the AI side and are not recorded, so nothing drops a level for them yet. Say it once failed checks are recorded and drop the level. `live/admin/dashboard/trust/index.ex` `handle_event("raise", ...)`
 
