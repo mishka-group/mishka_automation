@@ -168,13 +168,14 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
            ] = MishkaAutomationWeb.SidebarMenu.items()
 
     # A page with a record in its address is declared by the part before it, which keeps its
-    # entry marked while it is open.
+    # entry marked while it is open. An address that only opens a part of a page, such as
+    # /settings/connections, is gated by the entry of that page.
     for {:live, path, module, _action} <- MishkaAutomationWeb.Routes.routes(:admin) do
-      static = path |> String.split("/:") |> hd()
+      static = "/admin/dashboard" <> (path |> String.split("/:") |> hd())
 
       assert Enum.any?(
                MishkaAutomationWeb.SidebarMenu.items(),
-               &(&1.module == module and &1.path == "/admin/dashboard" <> static)
+               &(&1.module == module and String.starts_with?(static, &1.path))
              ),
              path
     end
