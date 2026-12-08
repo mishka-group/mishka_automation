@@ -268,11 +268,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_info({:form_saved, :create, %AccessForm{} = saved}, socket) do
     name = person_name(socket, saved.user_id)
 
+    text =
+      case {saved.created?, socket.assigns.top} do
+        {false, %{members: members}} -> Page.saved_text(saved, name, members)
+        _given -> gettext("%{name} has a role in Automation now.", name: name)
+      end
+
     new_socket =
       socket
       |> Windows.close(@window)
       |> update(:form_round, &(&1 + 1))
-      |> Toast.push(:ok, gettext("%{name} has a role in Automation now.", name: name),
+      |> Toast.push(:ok, text,
         undo: {:access, saved},
         navigate: Routes.person_path(saved.user_id),
         link_label: gettext("Open them"),
@@ -403,6 +409,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   defp stats(nil, _all_sites), do: nil
 
+  # The table lists the people removed from Automation and those who show only in its records
+  # too; the note of "People with access" says how many, so it and the table's All add up.
   defp stats(%{stats: stats}, all_sites) do
     where =
       case all_sites do
@@ -410,7 +418,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         _one -> gettext("on this site")
       end
 
-    Map.put(stats, :where, where)
+    others = [
+      stats.removed > 0 && ngettext("1 removed", "%{count} removed", stats.removed),
+      stats.without > 0 && ngettext("1 without access", "%{count} without access", stats.without)
+    ]
+
+    Map.put(stats, :where, Enum.join([where | Enum.filter(others, & &1)], " · "))
   end
 
   attr(:round, :integer, required: true)
@@ -471,6 +484,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     """
   end
 
-  defp defaults(%{site_id: nil}, true), do: %{role: "runner", may_answer: false}
-  defp defaults(user, _all_sites), do: %{site_id: user.site_id, role: "runner", may_answer: false}
+  # Runner, the role offered first, answers the cards sent to them, so its cards start on.
+  defp defaults(%{site_id: nil}, true), do: %{role: "runner", may_answer: true}
+  defp defaults(user, _all_sites), do: %{site_id: user.site_id, role: "runner", may_answer: true}
 end

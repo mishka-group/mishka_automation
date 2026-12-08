@@ -137,19 +137,17 @@ defmodule MishkaAutomationWeb.People.Parts do
           <Components.glyph name={tile.icon} size={18} />
         </span>
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-[#6f6d68]">
-            {tile.label}
-            <Components.sample_chip :if={tile[:sample]} title={tile.sample} />
-          </div>
+          <div class="text-[10.5px] font-bold text-[#6f6d68]">{tile.label}</div>
           <div class={[
-            "h-[26px] overflow-hidden text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
+            "flex h-[26px] items-center gap-1.5 overflow-hidden text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
             Components.space_font()
           ]}>
             <span class="mk-tick" id={"people-tick-#{tile.key}-#{tile.value}"} data-role="value">
               {tile.value}
             </span>
+            <Components.sample_chip :if={tile[:sample]} title={tile.sample} />
           </div>
-          <div class="truncate text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
+          <div class="text-[11px] font-medium text-[#6f6d68]" data-role="note">{tile.note}</div>
         </div>
       </div>
     </div>
@@ -252,9 +250,11 @@ defmodule MishkaAutomationWeb.People.Parts do
           <span>{gettext("Person")}</span>
           <span>{gettext("Made")}</span>
           <span>{gettext("Runs started")}</span>
-          <span class="flex items-center gap-1.5">
+          <span
+            class="truncate underline decoration-[#e8c674] decoration-dashed underline-offset-4"
+            title={Sample.why(:spend)}
+          >
             {gettext("Spend this month")}
-            <Components.sample_chip title={Sample.why(:spend)} />
           </span>
           <span>{gettext("Cards")}</span>
         </div>
@@ -311,7 +311,9 @@ defmodule MishkaAutomationWeb.People.Parts do
                     data-role="role"
                   >
                     <Components.site_label :if={@all_sites and row.site} name={row.site} class="mr-1" />
-                    {row.role_text}
+                    {(row.masked? &&
+                        gettext("%{role} · last seen %{seen}", role: row.role_text, seen: row.seen)) ||
+                      row.role_text}
                   </span>
                 </span>
               </span>
@@ -359,11 +361,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Cards")}</Components.card_label>
-              <span data-role="answered">
-                {(row.approver? &&
-                    ngettext("1 answered", "%{count} answered", row.answered)) ||
-                  gettext("cannot answer")}
-              </span>
+              <span data-role="answered">{answered_text(row)}</span>
               <span
                 :if={row.waiting > 0 or row.approver?}
                 class={[
@@ -400,6 +398,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-[11px] max-[980px]:px-0">
         <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="people-foot">
+          <Components.sample_chip title={Sample.why(:spend)} class="mr-1" />
           {gettext(
             "%{shown} of %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
             shown: @shown,
@@ -419,6 +418,13 @@ defmodule MishkaAutomationWeb.People.Parts do
     </section>
     """
   end
+
+  # A person whose roles send them no card still answers a card that names them (`user:<id>`).
+  defp answered_text(%{approver?: true, answered: answered}),
+    do: ngettext("1 answered", "%{count} answered", answered)
+
+  defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
+  defp answered_text(_row), do: gettext("cannot answer")
 
   # TODO: add the person's bots and notes beside their workflows once Automation has bots and notes
   defp made_chips(%{made: 0}), do: [gettext("nothing yet")]
@@ -740,7 +746,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         <span class="text-xs font-medium text-[#6f6d68] max-[640px]:col-span-full">
           {role.text}
           <span :if={role[:quiet?]} class="font-semibold text-[#8a5a00]" data-role="no-cards">
-            {gettext("Cards of this project are not sent to them.")}
+            {gettext("Cards of this project reach them only when a card names them.")}
           </span>
         </span>
         <span class="flex justify-end max-[640px]:col-start-2 max-[640px]:row-start-1">
@@ -873,7 +879,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         data-testid="person-no-cards"
       >
         {(@person.approver? && gettext("Nothing waits for %{name}.", name: @first)) ||
-          gettext("Cards are never sent to %{name}. Turn it on in a role.", name: @first)}
+          gettext("No role sends cards to %{name}. Turn it on in a role.", name: @first)}
       </div>
       <button
         :if={@more?}
@@ -888,8 +894,11 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
+  defp cards_sub(%{approver?: false}, 0, _time),
+    do: gettext("No role sends them cards. Only a card that names them reaches them.")
+
   defp cards_sub(%{approver?: false}, _shown, _time),
-    do: gettext("This person may not answer decision cards.")
+    do: gettext("No role sends them cards. These cards name them.")
 
   defp cards_sub(_person, shown, _time) when shown > 0,
     do: gettext("Nothing runs while a card waits. The first answer counts.")

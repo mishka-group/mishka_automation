@@ -12,12 +12,13 @@ defmodule MishkaAutomationWeb.People.Page do
 
     * `top/2`: everyone with their numbers (one query, one for their permissions), the roles of the
       site's projects (one) and its waiting cards (one): the numbers at the top, the segment counts,
-      "Waiting on people" and "What a role allows". Each person's waiting cards are counted from
+      "Waiting on people" and "What a role allows", and one for who asked a level card when one
+      waits. Each person's waiting cards are counted from
       these rows (`MishkaAutomation.People.Roster.waits_for?/3`), with no query each.
     * `table/4`: one page of the table (one query, one for their permissions).
     * `person/2`: one person with their numbers (one query, one for their permissions).
-    * `waiting/4`: one page of the cards waiting for a person, the deck of Decisions read as them
-      (one query, and one count).
+    * `waiting/5`: one page of the cards waiting for a person, the deck of Decisions read as them
+      (one query, and one count; one more for who asked a level card, when one is on the page).
     * `made/4`: one page of the workflows a person owns, as the reader reads them (one query and
       its loads).
     * `activity/5`: one page of what a person did: cards answered, levels changed, versions
@@ -83,6 +84,35 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec role_text(atom()) :: String.t()
   def role_text(role), do: Enum.find(roles(), &(&1.key == role)).text
 
+  @doc """
+  What a save of `MishkaAutomation.People.AccessForm` (`saved`) did to the person `name`, for its
+  toast: a role given; a role in a project the person held already, replaced by another ("Changed
+  Jonas from Publisher to Runner in Marketing."), the project named from `members`
+  (`MishkaAutomation.People.Roster.members/1`); or the role kept with its cards changed.
+  """
+  @spec saved_text(struct(), String.t(), [map()]) :: String.t()
+  def saved_text(%{created?: true, role: role}, _name, _members),
+    do: gettext("The role is given: %{role}.", role: role_name(role))
+
+  def saved_text(%{was_role: was, role: role} = saved, name, members)
+      when not is_nil(was) and was != role do
+    project =
+      case Enum.find(members, &(&1.project_id == saved.project_id)) do
+        %{project: project} when is_binary(project) -> project
+        _unknown -> gettext("the project")
+      end
+
+    gettext("Changed %{name} from %{was} to %{role} in %{project}.",
+      name: name,
+      was: role_name(was),
+      role: role_name(role),
+      project: project
+    )
+  end
+
+  def saved_text(%{role: role}, _name, _members),
+    do: gettext("The role is saved: %{role}.", role: role_name(role))
+
   ## The top of People
 
   @doc """
@@ -100,12 +130,16 @@ defmodule MishkaAutomationWeb.People.Page do
     waited =
       for card <- cards, person <- shown, Roster.waits_for?(card, person, members), do: person.id
 
+    askers = askers(cards, user)
+
     %{
       everyone: shown,
       members: members,
       cards: cards,
       stats: %{
         access: Enum.count(shown, & &1.access?),
+        removed: Enum.count(shown, & &1.removed?),
+        without: Enum.count(shown, &(not &1.access? and not &1.removed?)),
         makers: Enum.count(shown, &(&1.made > 0)),
         approvers: Enum.count(shown, & &1.approver?),
         waiting: length(cards),
@@ -117,8 +151,18 @@ defmodule MishkaAutomationWeb.People.Page do
         "approvers" => Enum.count(shown, & &1.approver?)
       },
       roles: role_counts(members),
-      waits: Enum.map(cards, &wait(&1, shown, members, now))
+      waits: Enum.map(cards, &wait(&1, shown, members, askers, now))
     }
+  end
+
+  # Who asked each level card, named as `MishkaAutomation.People.by_id/2` names them for the
+  # reader (a master as "a master" to a site's people): one query, none when no level card waits.
+  defp askers(cards, user) do
+    cards
+    |> Enum.map(&(&1.level? && &1[:asked_by_id]))
+    |> Enum.filter(&is_binary/1)
+    |> People.by_id(user)
+    |> Map.new(fn {id, %{name: name}} -> {id, name} end)
   end
 
   defp role_counts(members) do
@@ -128,7 +172,7 @@ defmodule MishkaAutomationWeb.People.Page do
     end
   end
 
-  defp wait(card, everyone, members, now) do
+  defp wait(card, everyone, members, askers, now) do
     # The people the card names come first; the owners and the masters, whom every card reaches,
     # after them.
     who =
@@ -139,7 +183,7 @@ defmodule MishkaAutomationWeb.People.Page do
     %{
       id: card.id,
       title: card.title || gettext("A decision"),
-      from: card_from(card, everyone),
+      from: card_from(card, askers),
       who: who,
       left: card.until && DecisionParts.left(card.until, now),
       hot?: DecisionParts.hot?(card, now),
@@ -147,15 +191,24 @@ defmodule MishkaAutomationWeb.People.Page do
     }
   end
 
-  @doc ~s(Where a card comes from and who asked: "Publish a post · asked by Lena Fischer".)
-  @spec card_from(map(), [map()]) :: String.t()
-  def card_from(%{level?: true} = card, _everyone) do
-    gettext("%{workflow} · asks to go up a level",
-      workflow: card.workflow || gettext("A workflow")
-    )
+  @doc """
+  Where a card comes from and who asked: "Publish a post · asked by Lena Fischer". A level card
+  names who asked for it from `askers` (their id to their name, as the reader may read it).
+  """
+  @spec card_from(map(), %{String.t() => String.t()}) :: String.t()
+  def card_from(%{level?: true} = card, askers) do
+    workflow = card.workflow || gettext("A workflow")
+
+    case Map.get(askers, card[:asked_by_id]) do
+      nil ->
+        gettext("%{workflow} · asks to go up a level", workflow: workflow)
+
+      who ->
+        gettext("%{workflow} · go up a level · asked by %{who}", workflow: workflow, who: who)
+    end
   end
 
-  def card_from(card, _everyone) do
+  def card_from(card, _askers) do
     case card.asked_by do
       by when is_binary(by) and by != "" ->
         gettext("%{workflow} · asked by %{who}",
@@ -254,6 +307,7 @@ defmodule MishkaAutomationWeb.People.Page do
       name: name(person, user),
       me?: user && person.id == user.id,
       master?: master?,
+      masked?: masked?(person, user),
       roles: roles,
       approver?: Roster.approver?(person, members),
       access?: not person.removed? and (person.owner? or roles != [] or holds_part?(person)),
@@ -272,17 +326,29 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc "The name of `person` for the reader `user`, as `MishkaAutomation.People` names a master."
   @spec name(map(), map() | nil) :: String.t()
-  def name(%{site_id: nil, id: id, email: email}, user) do
-    cond do
-      user && user.id == id -> People.display(email)
-      People.may_read_masters?(user) -> People.display(email)
+  def name(%{email: email} = person, user) do
+    case masked?(person, user) do
       true -> gettext("a master")
+      false -> People.display(email)
     end
   end
 
-  def name(%{email: email}, _user), do: People.display(email)
+  # A master's name is hidden from the reader unless it is their own or they may read masters.
+  defp masked?(%{site_id: nil, id: id}, %{id: id}), do: false
+  defp masked?(%{site_id: nil}, user), do: not People.may_read_masters?(user)
+  defp masked?(_person, _user), do: false
 
-  defp role_words(_person, _roles, true), do: gettext("A master of every site")
+  # A master's words carry what they made, so two masters whose names are hidden still differ.
+  defp role_words(%{made: 0}, _roles, true), do: gettext("A master of every site · no workflow")
+
+  defp role_words(%{made: made}, _roles, true),
+    do:
+      ngettext(
+        "A master of every site · 1 workflow",
+        "A master of every site · %{count} workflows",
+        made
+      )
+
   defp role_words(%{removed?: true}, _roles, _master?), do: gettext("Removed from Automation")
   defp role_words(%{owner?: true}, _roles, _master?), do: gettext("Owner of the site")
 
@@ -428,11 +494,12 @@ defmodule MishkaAutomationWeb.People.Page do
   @doc """
   One page of the cards that wait for `person`, as the deck of Decisions lists them for them
   (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), the oldest first, each with
-  what its row shows: `%{cards: [...], more?: boolean()}`.
+  what its row shows, who asked a level card named as `reader` may read them:
+  `%{cards: [...], more?: boolean()}`.
   """
-  @spec waiting(map(), String.t() | nil, non_neg_integer(), DateTime.t()) ::
+  @spec waiting(map(), String.t() | nil, non_neg_integer(), map(), DateTime.t()) ::
           %{cards: [map()], more?: boolean()}
-  def waiting(person, site_id, offset, now \\ DateTime.utc_now()) do
+  def waiting(person, site_id, offset, reader, now \\ DateTime.utc_now()) do
     Wait
     |> Ash.Query.for_read(:deck_waiting, %{},
       actor: person.user,
@@ -447,24 +514,37 @@ defmodule MishkaAutomationWeb.People.Page do
     |> Ash.read(page: [limit: @per, offset: offset], authorize?: false)
     |> case do
       {:ok, %{results: cards, more?: more?}} ->
-        %{cards: Enum.map(cards, &card_row(&1, now)), more?: more?}
+        shaped = Enum.map(cards, &card_source/1)
+        askers = askers(shaped, reader)
+
+        rows =
+          cards
+          |> Enum.zip(shaped)
+          |> Enum.map(fn {card, source} -> card_row(card, source, askers, now) end)
+
+        %{cards: rows, more?: more?}
 
       _error ->
         %{cards: [], more?: false}
     end
   end
 
-  defp card_row(card, now) do
-    shaped = %{
+  defp card_source(card) do
+    decision = card.decision || %{}
+
+    %{
       level?: card.purpose == :level,
       workflow: card.calculations[:workflow_name],
-      asked_by: (card.decision || %{})["asked_by"]
+      asked_by: decision["asked_by"],
+      asked_by_id: decision["asked_by_id"]
     }
+  end
 
+  defp card_row(card, source, askers, now) do
     %{
       id: card.id,
       title: card.title || gettext("A decision"),
-      from: card_from(shaped, []),
+      from: card_from(source, askers),
       left: card.until && DecisionParts.left(card.until, now),
       hot?: DecisionParts.hot?(card, now)
     }

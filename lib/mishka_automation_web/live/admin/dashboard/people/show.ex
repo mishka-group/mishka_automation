@@ -17,10 +17,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     * **Activity** merges the cards they answered, the levels they changed, the versions they
       published and the runs they started, a page at a time; an entry opens its drawer.
     * **Add a role** and a role's **Edit** open `MishkaAutomation.People.AccessForm` (one role in
-      one project and "May answer decision cards of this project"), with **Undo**.
+      one project and "May answer decision cards of this project", on for a new role), with
+      **Undo**; a role that replaces another in the same project says which it replaced.
     * **Remove from Automation** asks why, then keeps the person's roles and takes them away, and
       hands what they own to the first publisher of each project (`MishkaAutomation.Removal`);
-      its toast's **Undo** and **Give the roles back** give it all back.
+      its toast's **Undo** and **Give the roles back** give it all back. It is not offered for
+      the owner of the site, a master or the reader themselves, whom Removal refuses.
 
   Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
 
@@ -140,7 +142,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
     socket
     |> assign(cards_loading?: true, made_loading?: true)
-    |> start_async(:cards, fn -> Page.waiting(person, site_id, 0) end)
+    |> start_async(:cards, fn -> Page.waiting(person, site_id, 0, user) end)
     |> start_async(:made, fn -> Page.made(user, person, 0) end)
     |> start_async(:numbers, fn ->
       {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)}
@@ -260,10 +262,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
        push_patch(socket, to: page_path(socket, %{"act" => pick(act, Page.kinds(), "all")}))}
 
   def handle_event("cards_more", _params, %{assigns: %{found: %{} = found}} = socket) do
-    shown = socket.assigns.cards_shown
+    %{current_user: user, cards_shown: shown} = socket.assigns
 
     {:noreply,
-     start_async(socket, :cards_more, fn -> Page.waiting(found.person, found.site_id, shown) end)}
+     start_async(socket, :cards_more, fn ->
+       Page.waiting(found.person, found.site_id, shown, user)
+     end)}
   end
 
   def handle_event("made_more", _params, %{assigns: %{found: %{} = found}} = socket) do
@@ -306,7 +310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       site_id: found.site_id,
       user_id: found.person.id,
       role: "runner",
-      may_answer: false
+      may_answer: true
     }
 
     {:noreply, open_form(socket, %{title: gettext("Add a role"), defaults: defaults})}
@@ -497,11 +501,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
 
   def handle_info({:form_saved, :create, %AccessForm{} = saved}, socket) do
+    text =
+      case socket.assigns.found do
+        %{person: person, members: members} -> Page.saved_text(saved, person.name, members)
+        nil -> Page.saved_text(saved, gettext("They"), [])
+      end
+
     new_socket =
       socket
       |> Windows.close(@window)
       |> assign(:form, nil)
-      |> Toast.push(:ok, saved_text(saved), undo: {:access, saved}, ms: @undo_ms)
+      |> Toast.push(:ok, text, undo: {:access, saved}, ms: @undo_ms)
       |> refresh()
 
     {:noreply, new_socket}
@@ -538,12 +548,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
-
-  defp saved_text(%AccessForm{created?: true, role: role}),
-    do: gettext("The role is given: %{role}.", role: Page.role_name(role))
-
-  defp saved_text(%AccessForm{role: role}),
-    do: gettext("The role is saved: %{role}.", role: Page.role_name(role))
 
   ## The page
 
@@ -665,7 +669,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
                 {gettext("Open their decisions")}
               </button>
               <button
-                :if={@manage? and not @person.removed?}
+                :if={@manage? and not @person.removed? and not @person.owner? and not @person.me?}
                 type="button"
                 phx-click={JS.hide(to: "#person-menu") |> JS.push("remove")}
                 class="mk-row block w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12.5px] font-bold text-[#a23a52]"
@@ -842,15 +846,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       %{
         key: "answered",
         label: gettext("Cards answered"),
-        value: (person.approver? && person.answered) || gettext("n/a"),
-        note:
-          (person.approver? &&
-             ngettext(
-               "last 7 days · 1 waits now",
-               "last 7 days · %{count} wait now",
-               found.waiting
-             )) ||
-            gettext("cannot answer cards"),
+        value: answered_value(person, found.waiting),
+        note: answered_note(person, found.waiting),
         class: "bg-[#fbf1df] text-[#8a5a00]"
       },
       %{
@@ -870,6 +867,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       }
     ]
   end
+
+  defp answered_value(%{approver?: false, answered: 0}, 0), do: gettext("n/a")
+  defp answered_value(person, _waiting), do: person.answered
+
+  # A person whose roles send them no card still answers a card that names them (`user:<id>`).
+  defp answered_note(%{approver?: true}, 0), do: gettext("last 7 days · none waits now")
+
+  defp answered_note(%{approver?: true}, waiting),
+    do:
+      ngettext("last 7 days · 1 card waits now", "last 7 days · %{count} cards wait now", waiting)
+
+  defp answered_note(_person, 0), do: gettext("no role sends them cards")
+
+  defp answered_note(_person, waiting),
+    do:
+      ngettext(
+        "no role sends them cards · 1 names them",
+        "no role sends them cards · %{count} name them",
+        waiting
+      )
 
   defp drawer_icon(%{kind: "card"}), do: "checkc"
   defp drawer_icon(%{kind: "run"}), do: "play"

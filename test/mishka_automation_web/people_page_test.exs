@@ -90,6 +90,26 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> Ash.create!()
   end
 
+  defp level_card!(ctx, asker) do
+    Wait
+    |> Ash.Changeset.for_create(
+      :open_level,
+      %{
+        workflow_id: ctx.workflow.id,
+        title: "Raise the digest to L2",
+        asked: ["user:" <> ctx.admin.id],
+        decision: %{
+          "kind" => "approval",
+          "asked_by_id" => asker.id,
+          "asked_by" => People.display(asker.email)
+        }
+      },
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
   defp name(user), do: People.display(user.email)
 
   describe "the table" do
@@ -141,6 +161,81 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     test "with nobody waited on says so", ctx do
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=people-waits-empty]")
+    end
+
+    test "says who asked a level card, a master as \"a master\" to a site's admin", ctx do
+      publisher = person!(ctx, :publisher, true)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      level_card!(ctx, publisher)
+      level_card!(ctx, master)
+
+      froms = ctx.admin |> as() |> open() |> texts("[data-testid=people-wait]")
+
+      assert Enum.any?(froms, &(&1 =~ "asked by " <> name(publisher)))
+      assert Enum.any?(froms, &(&1 =~ "asked by a master"))
+      refute Enum.any?(froms, &(&1 =~ name(master)))
+    end
+
+    test "a person whose role sends them no card, named on a card, may answer that card", ctx do
+      named = person!(ctx, :viewer, false)
+      card!(ctx, ["user:" <> named.id])
+
+      rows = ctx.admin |> as() |> open() |> texts("[data-testid=people-row]")
+      row = Enum.find(rows, &(&1 =~ name(named)))
+      assert row =~ "only cards naming them"
+      assert row =~ "1 waiting"
+      refute row =~ "cannot answer"
+
+      view = open(as(ctx.admin), @path <> "/" <> named.id)
+      assert has_element?(view, "[data-testid=person-stat-answered]", "1 names them")
+      refute has_element?(view, "[data-testid=person-stat-answered]", "cannot answer")
+      assert has_element?(view, "[data-testid=person-card]", "Send the newsletter")
+    end
+
+    test "the access tile's note counts the removed people the table lists", ctx do
+      leaver = person!(ctx, :editor, true)
+
+      {:ok, _removal} =
+        MishkaAutomation.Scope.create(
+          Removal,
+          :remove,
+          %{user_id: leaver.id, reason: "Left"},
+          ctx.admin,
+          ctx.site.id
+        )
+
+      view = open(as(ctx.admin))
+      assert has_element?(view, "[data-testid=people-stat-access] [data-role=note]", "1 removed")
+      assert has_element?(view, "[data-testid=people-row]", name(leaver))
+    end
+
+    test "two masters a site's admin cannot name differ by what they made", ctx do
+      maker = create_user_with_permissions!(["admin:dashboard:*"])
+      runner = create_user_with_permissions!(["admin:dashboard:*"])
+
+      for master <- [maker, runner] do
+        {:ok, _run} =
+          MishkaAutomation.Scope.create(
+            MishkaAutomation.Run,
+            :start,
+            %{workflow_id: ctx.workflow.id},
+            master,
+            ctx.site.id
+          )
+      end
+
+      live_workflow(%{"type" => "manual"}, site: ctx.site, admin: maker)
+
+      masters =
+        ctx.admin
+        |> as()
+        |> open()
+        |> texts("[data-testid=people-row] [data-role=role]")
+        |> Enum.filter(&(&1 =~ "A master of every site"))
+
+      assert length(masters) == 2
+      assert length(Enum.uniq(masters)) == 2
+      assert Enum.all?(masters, &(&1 =~ "last seen"))
     end
   end
 
@@ -200,6 +295,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view = open(as(ctx.admin))
 
       view |> element("[data-testid=people-give]") |> render_click()
+      assert may_answer_on?(view)
 
       send(
         view.pid,
@@ -230,6 +326,14 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   end
 
   defp last_saved, do: Process.get(:last_saved)
+
+  defp may_answer_on?(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("input[type=checkbox][name$='[may_answer]']")
+    |> Enum.any?(&(LazyHTML.attribute(&1, "checked") != []))
+  end
 
   defp member(ctx, person) do
     ProjectMember
@@ -312,15 +416,53 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert removal.given_back_at
     end
 
-    test "the owner of the site cannot be removed", ctx do
+    test "Remove is not offered for the owner of the site or for oneself", ctx do
       owner =
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-      card!(ctx, ["user:" <> owner.id])
+      leaver = person!(ctx, :editor, true)
+
+      refute has_element?(
+               open(as(ctx.admin), @path <> "/" <> owner.id),
+               "[data-testid=person-remove]"
+             )
+
+      refute has_element?(
+               open(as(ctx.admin), @path <> "/" <> ctx.admin.id),
+               "[data-testid=person-remove]"
+             )
+
+      assert has_element?(
+               open(as(ctx.admin), @path <> "/" <> leaver.id),
+               "[data-testid=person-remove]"
+             )
 
       view = open(as(ctx.admin), @path <> "/" <> owner.id)
-      view |> element("[data-testid=person-remove]") |> render_click()
+      render_click(view, "remove", %{})
       assert render(view) =~ Removal.owner_text()
+    end
+
+    test "Add a role starts with its cards on; a role that replaces another says so", ctx do
+      holder = person!(ctx, :publisher, true)
+      view = open(as(ctx.admin), @path <> "/" <> holder.id)
+
+      view |> element("[data-testid=person-add-role]") |> render_click()
+      assert may_answer_on?(view)
+
+      send(
+        view.pid,
+        {:form_saved, :create, saved(ctx, %{user_id: holder.id, role: :runner, may_answer: true})}
+      )
+
+      render_async(view)
+
+      project =
+        Ash.get!(MishkaAutomation.Project, ctx.project_id, tenant: ctx.site.id, authorize?: false)
+
+      assert render(view) =~
+               "Changed #{name(holder)} from Publisher to Runner in #{project.name}."
+
+      assert %{role: :runner} = member(ctx, holder)
     end
 
     test "Activity reads the same 30 days its counts do, each entry with a readable reference",

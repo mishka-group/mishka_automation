@@ -352,8 +352,8 @@ defmodule MishkaAutomation.People.Roster do
   @doc """
   The decision cards of `site_id` (nil: every site) that wait for an answer, the soonest to end
   first, each with what the page shows: its title, who may answer (`asked`), the project of its
-  run (`project_id`), the workflow that asked (`workflow`), whether it is a level card, its site and
-  when it ends. One query.
+  run (`project_id`), the workflow that asked (`workflow`), whether it is a level card and who asked
+  for it (`asked_by_id`), its site and when it ends. One query.
   """
   @spec waiting(String.t() | nil) :: [map()]
   def waiting(site_id) do
@@ -391,6 +391,7 @@ defmodule MishkaAutomation.People.Roster do
         until: card.until,
         inserted_at: card.inserted_at,
         asked_by: (card.decision || %{})["asked_by"],
+        asked_by_id: (card.decision || %{})["asked_by_id"],
         project_id: card.calculations[:project_id],
         workflow: card.calculations[:workflow_name]
       }
