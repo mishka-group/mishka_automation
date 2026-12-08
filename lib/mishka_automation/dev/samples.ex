@@ -17,7 +17,10 @@ defmodule MishkaAutomation.Dev.Samples do
   that runs by itself, lowers a level and archives; a workflow's owner, a publisher of its project,
   publishes it (a new version for each change note, after `save_draft`), starts its runs by hand,
   answers its cards (approved, rejected, sent back for changes) and pauses it (`MishkaAutomation.Scope`). A run is stopped with
-  `:cancel` and started again from its failed step with `:start_from`.
+  `:cancel` and started again from its failed step with `:start_from`. On the Decisions page's
+  workflows the people answer their cards themselves, after the card waited a while, give a card
+  to someone else (`:give`) and take it back (`:take_back`); a card nobody answers is reminded
+  (`:remind`) and ended (`:expire`), as the engine's triggers do.
 
   The engine runs every run. The seed runs the engine's queued jobs itself
   (`MishkaAutomation.Test.Engine.drain/1`) and reads each run again until it stops moving, since a
@@ -27,7 +30,9 @@ defmodule MishkaAutomation.Dev.Samples do
   ## The dates
 
   The engine stamps everything it writes with the time it runs, so a run made today says today.
-  The one thing written around the actions is the date: once a workflow's runs are made, its
+  The one thing written around the actions is the date: a card that waits before it is answered,
+  or ends, has its run moved back by as long (`{:answer, who, seconds, answer}`, `{:age, seconds}`,
+  `:expire`), and once a workflow's runs are made, its
   older runs (a sample's `history`) are moved back over the last fourteen days, each with its step
   runs, cards, branches and journal by the same amount (`backdate/3`), and its versions and the
   day it was made back before them. Its newest runs (`now`) stay where they are.
@@ -35,7 +40,8 @@ defmodule MishkaAutomation.Dev.Samples do
   ## Again
 
   Running it again adds nothing: a person, a project or a membership already there is reused, and
-  a workflow whose name is already on the site is left as it is.
+  a workflow whose name is already on the site is left as it is. To make the samples again,
+  `clear/2` first.
 
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
   and `:history`, the most older runs one workflow gets (all of its pattern by default).
@@ -78,12 +84,32 @@ defmodule MishkaAutomation.Dev.Samples do
           not MapSet.member?(there, spec.name) do
         spec
         |> cut(Keyword.get(opts, :history))
-        |> make(projects[spec.project], site_id, master, people[spec.owner])
+        |> make(projects[spec.project], site_id, master, people)
 
         spec.name
       end
 
     %{workflows: made}
+  end
+
+  @doc """
+  Removes the sample workflows of `site_id`, the ones `seed/3` makes (by name, with the same
+  `:many`), and with them their versions, runs, cards and journal, whose rows go with their
+  workflow in the database. The site's people, projects and any other workflow stay. A seed after
+  it makes them again, so a changed sample shows. Answers how many workflows went.
+  """
+  @spec clear(String.t(), keyword()) :: non_neg_integer()
+  def clear(site_id, opts \\ []) do
+    names = %{} |> SampleWorkflows.all(Keyword.get(opts, :many, 36)) |> Enum.map(& &1.name)
+    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+
+    %{num_rows: removed} =
+      repo.query!(
+        "DELETE FROM mishka_automation_workflows WHERE site_id = $1 AND name = ANY($2)",
+        [Ecto.UUID.dump!(site_id), names]
+      )
+
+    removed
   end
 
   defp cut(spec, nil), do: spec
@@ -144,7 +170,9 @@ defmodule MishkaAutomation.Dev.Samples do
 
   ## One workflow
 
-  defp make(spec, project_id, site_id, master, owner) do
+  defp make(spec, project_id, site_id, master, people) do
+    owner = people[spec.owner]
+
     params = %{
       name: spec.name,
       project_id: project_id,
@@ -155,7 +183,14 @@ defmodule MishkaAutomation.Dev.Samples do
 
     {:ok, workflow} = Scope.create(Workflow, :create, params, master, site_id)
     workflow = publish(workflow, spec, owner)
-    who = %{master: master, owner: owner, site_id: site_id, by_hand?: spec.by_hand?}
+
+    who = %{
+      master: master,
+      owner: owner,
+      people: people,
+      site_id: site_id,
+      by_hand?: spec.by_hand?
+    }
 
     old = Enum.flat_map(spec.history, &act(&1, workflow, who))
     Enum.each(spec.now, &act(&1, workflow, who))
@@ -246,15 +281,86 @@ defmodule MishkaAutomation.Dev.Samples do
     settled(stopped, who.site_id)
   end
 
+  defp answer(run, {:answer, person, seconds, answer}, who) do
+    age(run, seconds)
+
+    {:ok, _answered} =
+      Scope.update(card(run, who), :answer, %{answer: answer}, person(person, who))
+
+    settled(run, who.site_id)
+  end
+
+  defp answer(run, {:age, seconds}, _who) do
+    age(run, seconds)
+    run
+  end
+
+  defp answer(run, {:give, from, to, note}, who) do
+    params = %{to_id: who.people[to].id, note: note}
+    {:ok, _given} = Scope.update(card(run, who), :give, params, person(from, who))
+    run
+  end
+
+  defp answer(run, {:take_back, person}, who) do
+    {:ok, _back} = Scope.update(card(run, who), :take_back, %{}, person(person, who))
+    run
+  end
+
+  defp answer(run, {:remind, times}, who) do
+    for _time <- 1..times//1 do
+      run
+      |> card(who)
+      |> Ash.Changeset.for_update(:remind, %{},
+        context: %{now: noon()},
+        tenant: who.site_id,
+        authorize?: false
+      )
+      |> Ash.update!(authorize?: false)
+    end
+
+    run
+  end
+
+  # Its time comes: the card is moved back past its end, then ended as the engine's `:expire`
+  # trigger ends it; a running server of the same database may have ended it first.
+  defp answer(run, :expire, who) do
+    card = card(run, who)
+    age(run, max(DateTime.diff(card.until, DateTime.utc_now()), 0) + 60)
+
+    with %{state: :open} = open <- Ash.get!(Wait, card.id, tenant: who.site_id, authorize?: false) do
+      open
+      |> Ash.Changeset.for_update(:expire, %{}, tenant: who.site_id, authorize?: false)
+      |> Ash.update!(authorize?: false)
+    end
+
+    settled(run, who.site_id)
+  end
+
   defp answer(run, answer, who) do
+    {:ok, _answered} = Scope.update(card(run, who), :answer, %{answer: answer}, who.owner)
+    settled(run, who.site_id)
+  end
+
+  defp card(run, who) do
     [card] =
       Wait
       |> Ash.Query.filter(run_id == ^run.id and state == :open and kind == :decision)
       |> Ash.read!(tenant: who.site_id, authorize?: false)
 
-    {:ok, _answered} = Scope.update(card, :answer, %{answer: answer}, who.owner)
-    settled(run, who.site_id)
+    card
   end
+
+  defp person(:owner, who), do: who.owner
+  defp person(key, who), do: Map.fetch!(who.people, key)
+
+  # A run and its open card are moved back by `seconds`, so the card has waited that long.
+  defp age(run, seconds) do
+    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+    move(repo, Ecto.UUID.dump!(run.id), seconds)
+  end
+
+  # A reminder is sent at noon of today, outside any quiet hours.
+  defp noon, do: %{DateTime.utc_now() | hour: 12, minute: 0, second: 0, microsecond: {0, 6}}
 
   # The engine's jobs are run here; a job another node of the same database took is waited for,
   # by reading the run again, until the run stops moving (or after about ten seconds).

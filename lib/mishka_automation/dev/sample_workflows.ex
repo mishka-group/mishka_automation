@@ -24,6 +24,22 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | Welcome email | Marketing | healthy, with a sandbox run among its runs |
   | Old newsletter signup | Marketing | archived, with why |
 
+  ## The workflows of the Decisions page
+
+  | workflow | project | its cards |
+  | --- | --- | --- |
+  | Docs translator | Content | a question with three answers; picked by Mina or Lena, one rejected, one ended |
+  | Digest writer | Operations | Alex approves the weekly summary; one ended after two reminders |
+  | Fix a reported bug | Engineering | Omid gives one card to Ben, gives another and takes it back; one sent back, one rejected, one ended |
+  | Close solved tickets | Support | Tara approves; one waits two days |
+  | Newsletter issue | Marketing | Jonas approves, rejects one for "not now" |
+
+  With "Publish a post from a URL" (Lena and Mina, a Public change) and "Refund helper" (Sara, a
+  Risky action, one about to end) every kind of card waits, each with its own end time, and every
+  sample person has answered some. Each run's input carries what its card shows under `"card"`
+  (`title`, `subject`, `body`, `chips`, `look`, `proof`), read once by
+  `MishkaAutomation.Decisions.Card` when the card opens.
+
   Besides them, `all/2` makes `many` more from a list of verbs and things, as the design's list
   does: most healthy, some failing, waiting, running, paused or drafts, in every project and of
   every owner.
@@ -37,9 +53,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   `{:pause, why}`, `{:archive, why}`); `by_hand?` says whether its owner starts its runs (a
   workflow that starts by itself is started by the seed's master).
 
-  A run is `{:run, input}`, `{:run, input, answers}` (each answer given to its open card in turn,
-  or `:stop` to stop it), `{:sandbox, input}` or `{:again, input}` (it fails, then it is started
-  again from the step it failed at). `pattern/2` turns a line of letters into runs, as the design
+  A run is `{:run, input}`, `{:run, input, answers}`, `{:sandbox, input}` or `{:again, input}` (it
+  fails, then it is started again from the step it failed at). Its answers are done to its open
+  card in turn: an answer map (its owner answers at once), `:stop` (the run is stopped),
+  `{:answer, who, seconds, answer}` (the card waits `seconds`, then `who`, a person's key or
+  `:owner`, answers), `{:age, seconds}` (the card has waited that long), `{:give, from, to, note}`,
+  `{:take_back, who}`, `{:remind, times}` and `:expire` (nobody answered in time). `pattern/2` turns a line of letters into runs, as the design
   draws the last 20: `g` ended well, `a` asked a person, `r` failed, `x` stopped, `s` sandbox.
 
   Only the steps meant to fail reach the network: they call an `.invalid` address (RFC 6761), so
@@ -47,6 +66,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   """
 
   @people [:lena, :omid, :sara, :jonas, :mina, :alex, :tara, :ben]
+  @hour 3600
 
   @accounts %{
     lena: "lena.fischer",
@@ -91,9 +111,17 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   @spec names() :: [String.t()]
   def names, do: Enum.map(named(%{}), & &1.name)
 
-  @doc "Every workflow: the named ones, then `many` generated ones; `people` names the answerers."
+  @doc "The names of the workflows made for the Decisions page, in the order they are made."
+  @spec decision_names() :: [String.t()]
+  def decision_names, do: Enum.map(decisions(%{}), & &1.name)
+
+  @doc """
+  Every workflow: the named ones, the ones of the Decisions page, then `many` generated ones;
+  `people` names the answerers.
+  """
   @spec all(map(), non_neg_integer()) :: [map()]
-  def all(people, many), do: named(people) ++ Enum.map(0..(many - 1)//1, &generated(&1, people))
+  def all(people, many),
+    do: named(people) ++ decisions(people) ++ Enum.map(0..(many - 1)//1, &generated(&1, people))
 
   defp named(people) do
     [
@@ -206,16 +234,30 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     )
   end
 
-  defp publish_post(people) do
-    url = %{"url" => "https://example.com/multi-site"}
-    approve = {:run, url, [%{"answer" => "approved", "note" => "Good to go."}]}
-    reject = {:run, url, [%{"answer" => "rejected", "note" => "The title promises too much."}]}
+  @posts [
+    "What is new in the installer",
+    "How we test extensions",
+    "Five things about Gervaz tables",
+    "Installer events, explained",
+    "A CMS without a build step",
+    "What a site admin can change",
+    "Faster tables with streams"
+  ]
 
+  defp publish_post(people) do
     back = %{
       "answer" => "changes",
       "back_to" => "ai_write",
       "note" => "One link returns 404. Fix it and send it again."
     }
+
+    now =
+      post(
+        "Why we built a multi-site CMS",
+        "One install that serves many sites, each with its own domain, pages and users. The draft explains the choice, the cost of the alternatives, and what we would do differently.",
+        ["1,180 words", "5 sources", "Draft 4183"],
+        "Most teams that run more than one site end up with more than one install. Each install has its own users, its own updates and its own bugs.\n\nWe wanted one install that serves many sites. Each site keeps its own domain, pages, media and people, and a master can see all of them."
+      )
 
     spec(
       "Publish a post from a URL",
@@ -231,8 +273,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
           "Shares to the channel after publishing",
           "The check reads every link"
         ],
-        history: pattern("aaaaxaaaaaaxaaaa", %{?a => approve, ?x => reject}),
-        now: [{:run, url, [back]}],
+        history: Enum.map(0..15, &post_run/1),
+        now: [{:run, now, [{:answer, :mina, 2460, back}, {:age, 7 * @hour + 6 * 60}]}],
         draft_parts:
           {[
              group("post", "Write and publish", [
@@ -245,10 +287,21 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  "approve",
                  "Approve the post",
                  "Publish \"Why we built a multi-site CMS\"?",
-                 people[:lena]
+                 people[:lena],
+                 8
                ),
-               has("tool_publish", "Publish on the blog", "input.url", "an outside action"),
-               has("tool_share", "Share to the channel", "input.url", "an outside action"),
+               has(
+                 "tool_publish",
+                 "Publish on Mishka Blog as you",
+                 "input.url",
+                 "a public change"
+               ),
+               has(
+                 "tool_share",
+                 "Send the link to the Telegram channel",
+                 "input.url",
+                 "a public change"
+               ),
                has("auto_learn", "Save what was learned", "input.url")
              ])
            ], [], manual()}
@@ -256,10 +309,83 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     )
   end
 
+  # One older run of "Publish a post from a URL": most approved by Lena or Mina after a few
+  # minutes, two rejected with their reason, one sent back once.
+  defp post_run(index) do
+    title = Enum.at(@posts, rem(index, length(@posts)))
+    who = if rem(index, 3) == 1, do: :mina, else: :lena
+    waited = (2 + rem(index * 5, 37)) * 60
+    input = post(title, nil, ["#{900 + index * 37} words"], nil)
+
+    case index do
+      4 ->
+        {:run, input,
+         [
+           {:answer, :mina, 7200,
+            rejected("Too early. The release is not tagged yet.", "not_now")}
+         ]}
+
+      11 ->
+        {:run, input, [{:answer, :lena, 1500, rejected("The title promises too much.", "wrong")}]}
+
+      7 ->
+        back = %{
+          "answer" => "changes",
+          "back_to" => "ai_write",
+          "note" => "Shorter, and without the exclamation mark."
+        }
+
+        {:run, input, [{:answer, :lena, 900, back}, {:answer, :lena, 300, approved()}]}
+
+      _approved ->
+        {:run, input, [{:answer, who, waited, approved()}]}
+    end
+  end
+
+  defp post(title, summary, facts, draft) do
+    %{"url" => "https://example.com/" <> slug(title)}
+    |> carded(%{
+      "title" => ~s(Approve the post "#{title}"),
+      "subject" => title,
+      "body" => summary,
+      "chips" => facts,
+      "risk" => "It will be public on mishka.tools/blog.",
+      "look" =>
+        draft && %{"label" => "Read the draft", "title" => "Draft: " <> title, "text" => draft},
+      "proof" => [
+        {"Links resolve", "passed", "ok"},
+        {"Grammar and spelling", "passed", "ok"},
+        {"Rubric judge, another model", "8.6 of 10", "ok"},
+        {"Fix rounds used", "1 of 2", "warn"}
+      ]
+    })
+  end
+
+  # What the run's card shows, under "card" in its input (`MishkaAutomation.Decisions.Card`):
+  # each check of `proof` a `{text, value, tone}`.
+  defp carded(input, card) do
+    proof =
+      for {text, value, tone} <- card["proof"] || [],
+          do: %{"text" => text, "value" => value, "tone" => tone}
+
+    shown =
+      card
+      |> Map.put("proof", proof)
+      |> Map.reject(fn {_key, value} -> value in [nil, []] end)
+
+    Map.put(input, "card", shown)
+  end
+
+  defp slug(title),
+    do: title |> String.downcase() |> String.replace(~r/[^a-z0-9]+/, "-") |> String.trim("-")
+
+  defp approved, do: %{"answer" => "approved"}
+
+  defp rejected(note, reason),
+    do: %{"answer" => "rejected", "note" => note, "reason_kind" => reason}
+
   defp refund_helper(people) do
-    small = {:run, %{"ticket" => "88190", "amount" => 40}}
-    above = %{"ticket" => "88213", "amount" => 240}
-    approved = {:run, above, [%{"answer" => "approved"}]}
+    small = {:run, refund("88190", "20376", 40, nil)}
 
     spec(
       "Refund helper",
@@ -269,8 +395,32 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       %{
         versions: ["First version", "The limit is $100", "The card shows the order"],
         history:
-          pattern("ggaggxggagggag", %{?g => small, ?a => approved, ?x => {:run, above, [:stop]}}),
-        now: [{:run, above}],
+          Enum.map(0..13, fn index ->
+            refund_run(index, small)
+          end),
+        now: [
+          {:run,
+           refund(
+             "88205",
+             "20391",
+             138,
+             "Arrived late, the customer asks for the delivery fee back."
+           ), [{:age, 22 * @hour}, {:answer, :sara, 720, approved()}]},
+          {:run,
+           refund(
+             "88229",
+             "20433",
+             180,
+             "Two of the three cups arrived broken. Photos attached."
+           ), [{:age, 21 * @hour}]},
+          {:run,
+           refund(
+             "88213",
+             "20418",
+             240,
+             "The lamp arrived with a cracked base. Photos attached. I would like my money back."
+           ), [{:age, 19 * @hour}]}
+        ],
         draft_parts:
           {[
              group("refund", "Refund", [
@@ -281,14 +431,75 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  "ask",
                  "Ask about a refund above the limit",
                  "Refund $240.00 for order 20418?",
-                 people[:sara]
+                 people[:sara],
+                 24
                ),
-               has("tool_refund", "Refund", "input.ticket", "a risky action"),
-               has("ai_answer", "Answer the customer", "input.ticket")
+               has(
+                 "tool_refund",
+                 "Refund through the payment provider",
+                 "input.ticket",
+                 "a risky action"
+               ),
+               has("ai_answer", "Answer the customer", "input.ticket", "an outside action")
              ])
            ], [], manual()}
       }
     )
+  end
+
+  # The older runs of "Refund helper": small ones go on alone; above the limit Sara approves,
+  # rejects one, one is stopped and one ended with nobody answering.
+  defp refund_run(index, _small) when index in [2, 5, 8, 10, 12] do
+    order = "#{20_300 + index * 7}"
+    amount = 120 + rem(index * 37, 200)
+
+    case index do
+      5 ->
+        {:run, refund("#{88_100 + index}", order, amount, nil), [:stop]}
+
+      8 ->
+        {:run, refund("#{88_100 + index}", order, amount, nil),
+         [
+           {:answer, :sara, 2400,
+            rejected("The refund is right, but the customer already got a replacement.", "wrong")}
+         ]}
+
+      10 ->
+        {:run, refund("#{88_100 + index}", order, amount, nil), [{:remind, 2}, :expire]}
+
+      _approved ->
+        {:run, refund("#{88_100 + index}", order, amount, nil),
+         [{:answer, :sara, 300 + index * 140, approved()}]}
+    end
+  end
+
+  defp refund_run(_index, small), do: small
+
+  defp refund(ticket, order, amount, words) do
+    above? = amount > 100
+
+    carded(%{"ticket" => ticket, "amount" => amount}, %{
+      "title" => "Refund above the limit: order #{order}",
+      "subject" => "Refund $#{amount}.00 to the customer",
+      "body" =>
+        (words || "The customer asks for the money back.") <>
+          " The limit for refunds without a person is $100.",
+      "chips" => ["$#{amount}.00", "photos attached", "order #{order}"],
+      "risk" => "A refund of $#{amount}.00. The limit of the workflow is $100.00.",
+      "look" =>
+        words &&
+          %{
+            "label" => "See the ticket",
+            "title" => "Ticket #{ticket}",
+            "text" => ~s("#{words}"\n\nOrder #{order} · 1 item · $#{amount}.00 · paid by card.)
+          },
+      "proof" => [
+        {"Order found", "yes", "ok"},
+        {"Within policy", if(above?, do: "above the limit", else: "yes"),
+         if(above?, do: "warn", else: "ok")},
+        {"Photos match the product", "yes", "ok"}
+      ]
+    })
   end
 
   defp nightly_cve do
@@ -549,6 +760,363 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     )
   end
 
+  ## The workflows of the Decisions page
+
+  defp decisions(people) do
+    [
+      docs_translator(people),
+      digest_writer(people),
+      fix_a_bug(people),
+      close_tickets(people),
+      newsletter_issue(people)
+    ]
+  end
+
+  @tags [
+    {"Install on Coolify", "guides"},
+    {"The settings of a site", "reference"},
+    {"Move from WordPress", "guides"},
+    {"Every installer event", "reference"},
+    {"Make your first workflow", "guides"},
+    {"What a master may do", "reference"}
+  ]
+
+  defp docs_translator(people) do
+    tag = %{
+      "name" => "tag",
+      "label" => "Tag",
+      "type" => "select",
+      "required" => true,
+      "options" => [
+        %{"value" => "guides", "label" => "Guides", "note" => "Step by step, for a task"},
+        %{"value" => "reference", "label" => "Reference", "note" => "Facts to look up"},
+        %{
+          "value" => "none",
+          "label" => "Neither",
+          "note" => "Leave it without a tag and tell the owner"
+        }
+      ]
+    }
+
+    history =
+      for {{page, pick}, index} <- Enum.with_index(@tags ++ @tags) do
+        input = docs_page(page, 0.4 + rem(index * 7, 30) / 100)
+
+        case index do
+          3 ->
+            {:run, input,
+             [
+               {:answer, :lena, 5400,
+                rejected("This page is a draft. Leave it until it is reviewed.", "not_now")}
+             ]}
+
+          8 ->
+            {:run, input, [{:remind, 1}, :expire]}
+
+          _picked ->
+            who = if rem(index, 2) == 0, do: :mina, else: :lena
+            {:run, input, [{:answer, who, 240 + index * 410, %{"answer" => %{"tag" => pick}}}]}
+        end
+      end
+
+    spec(
+      "Docs translator",
+      "Translates a new docs page, and asks a person for its tag when it is unsure.",
+      "Content",
+      :mina,
+      %{
+        versions: ["First version", "Asks for the tag when unsure"],
+        history: history,
+        now: [{:run, docs_page("Install on Coolify", 0.52), [{:age, 3 * @hour}]}],
+        draft_parts:
+          {[
+             group("translate", "Translate", [
+               has("auto_read", "Read the page", "input.page"),
+               has("ai_translate", "Translate it", "input.page"),
+               has("ai_classify", "Pick a tag", "input.page", "a classifier"),
+               question(
+                 "tag",
+                 "Which tag fits this page?",
+                 "Pick one tag for this page.",
+                 people[:mina],
+                 12,
+                 tag
+               ),
+               has("auto_save", "Save the tag and go on", "input.page", "a change")
+             ])
+           ], [], event()}
+      }
+    )
+  end
+
+  defp docs_page(page, confidence) do
+    sure = :erlang.float_to_binary(confidence, decimals: 2)
+
+    carded(%{"page" => slug(page)}, %{
+      "title" => ~s(Which tag fits "#{page}"?),
+      "subject" => ~s(Pick one tag for "#{page}"),
+      "body" => "The classifier was not sure (#{sure}). It asks rather than guess.",
+      "chips" => ["low confidence"],
+      "proof" => [{"Confidence", sure, "warn"}]
+    })
+  end
+
+  defp digest_writer(people) do
+    history =
+      for index <- 0..7 do
+        week = digest(index)
+
+        case index do
+          5 -> {:run, week, [{:remind, 2}, :expire]}
+          _approved -> {:run, week, [{:answer, :alex, 600 + index * 1300, approved()}]}
+        end
+      end
+
+    spec(
+      "Digest writer",
+      "Writes the weekly summary of the runs and posts it to the team's channel after a person says yes.",
+      "Operations",
+      :alex,
+      %{
+        by_hand?: false,
+        versions: ["First version", "Counts the spend too"],
+        history: history,
+        now: [{:run, digest(8), [{:age, 2 * @hour}]}],
+        draft_parts:
+          {[
+             group("digest", "Digest", [
+               has("auto_count", "Count the week's runs", "input.week"),
+               has("ai_write", "Write the summary", "input.week"),
+               has("check_numbers", "Check the numbers", "input.week", "against the ledger"),
+               approval(
+                 "ask",
+                 "Post the weekly summary",
+                 "Post the weekly summary to Slack #general?",
+                 people[:alex],
+                 24
+               ),
+               has("tool_post", "Post the message", "input.week", "an outside action")
+             ])
+           ], [], schedule("0 8 * * 1")}
+      }
+    )
+  end
+
+  defp digest(index) do
+    runs = 26_000 + index * 310
+
+    carded(%{"week" => "#{index + 1}"}, %{
+      "title" => "Post the weekly summary to Slack #general",
+      "subject" => "Weekly summary, week #{index + 1}",
+      "body" =>
+        "#{runs} runs, #{80 + index * 2} failed, $#{90 + index}.20 spent. Three workflows ask for a higher level.",
+      "chips" => ["Slack #general"],
+      "look" => %{
+        "label" => "Read the message",
+        "title" => "Message for Slack #general",
+        "text" =>
+          "Weekly summary, week #{index + 1}\n#{runs} runs finished, #{80 + index * 2} failed.\n$#{90 + index}.20 spent of $150."
+      },
+      "proof" => [{"Numbers match the ledger", "yes", "ok"}]
+    })
+  end
+
+  defp fix_a_bug(people) do
+    back = %{
+      "answer" => "changes",
+      "back_to" => "agent_write",
+      "note" => "The test only covers the signed-out reader. Add one for an editor."
+    }
+
+    history =
+      for index <- 0..9 do
+        input = bug(200 + index * 3, 2, 10 + index)
+
+        case index do
+          2 ->
+            {:run, input, [{:answer, :omid, 2460, back}, {:answer, :ben, 600, approved()}]}
+
+          4 ->
+            {:run, input,
+             [{:answer, :omid, 3000, rejected("It touches the release workflow.", "should_not")}]}
+
+          6 ->
+            {:run, input, [{:remind, 3}, :expire]}
+
+          7 ->
+            {:run, input,
+             [
+               {:give, :omid, :ben, "You know the feed better than I do."},
+               {:answer, :ben, 1800, approved()}
+             ]}
+
+          _approved ->
+            who = if rem(index, 2) == 0, do: :omid, else: :ben
+            {:run, input, [{:answer, who, 360 + index * 290, approved()}]}
+        end
+      end
+
+    spec(
+      "Fix a reported bug",
+      "A coding agent reproduces a bug with a failing test, fixes it, and opens a draft pull request after a person says yes.",
+      "Engineering",
+      :ben,
+      %{
+        versions: ["First version", "The agent writes the failing test first"],
+        history: history,
+        now: [
+          {:run, bug(212, 2, 17, "Let the coding agent open a draft pull request"),
+           [
+             {:give, :omid, :ben, "You know the feed better than I do."},
+             {:age, 3 * @hour}
+           ]},
+          {:run, bug(338, 2, 22),
+           [{:give, :omid, :ben, nil}, {:take_back, :omid}, {:age, 2 * @hour}]}
+        ],
+        draft_parts:
+          {[
+             group("fix", "Fix it", [
+               has("auto_read", "Read the report", "input.issue"),
+               has("agent_write", "Write the fix and a test", "input.issue", "a coding agent"),
+               has("check_code", "Run the checks", "input.issue", "tests, format, a reviewer"),
+               approval(
+                 "ask",
+                 "Let the coding agent open a pull request",
+                 "Push the branch and open a draft pull request?",
+                 people[:ben],
+                 6
+               ),
+               has("tool_push", "Push the branch", "input.issue", "an outside action"),
+               has("tool_open", "Open a draft pull request", "input.issue", "an outside action")
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  defp bug(issue, files, lines, title \\ "Let the coding agent open a pull request") do
+    carded(%{"issue" => "#{issue}"}, %{
+      "title" => title,
+      "subject" => "mishka_blog #{issue}: the feed shows drafts to signed-out readers",
+      "body" =>
+        "The agent reproduced the bug with a failing test, changed #{files} files and #{lines} lines, and all 5 server checks pass.",
+      "chips" => ["#{files} files", "+#{lines - 3} −3", "5 of 5 checks"],
+      "look" => %{
+        "label" => "See the changes",
+        "title" => "Branch auto/fix-#{issue}",
+        "code" =>
+          "lib/mishka_blog/feed.ex   +9 −2\n- |> Ash.Query.filter(status != :archived)\n+ |> Ash.Query.filter(status == :published)\n+ |> Ash.Query.filter(published_at <= now())\n\ntest/mishka_blog/feed_test.exs   +5 −1\n+ test \"a signed-out reader never sees a draft\""
+      },
+      "proof" => [
+        {"Failing test first", "yes", "ok"},
+        {"Server checks", "5 of 5 passed", "ok"},
+        {"Reviewer on another model", "no findings", "ok"}
+      ]
+    })
+  end
+
+  defp close_tickets(people) do
+    history =
+      for index <- 0..6 do
+        {:run, ticket(88_250 + index * 9), [{:answer, :tara, 900 + index * 2100, approved()}]}
+      end
+
+    spec(
+      "Close solved tickets",
+      "Finds tickets the customer has not answered for a week and closes them after a person says yes.",
+      "Support",
+      :tara,
+      %{
+        versions: ["First version"],
+        history: history,
+        now: [{:run, ticket(88_301), [{:age, 20 * @hour}]}],
+        draft_parts:
+          {[
+             group("close", "Close", [
+               has("auto_read", "Read the ticket", "input.ticket"),
+               has("ai_check", "Check the customer's last reply", "input.ticket"),
+               approval(
+                 "ask",
+                 "Close the ticket",
+                 "Close this ticket and tell the customer?",
+                 people[:tara],
+                 72
+               ),
+               has("tool_send", "Tell the customer", "input.ticket", "an outside action"),
+               has("auto_close", "Close it", "input.ticket")
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  defp ticket(number) do
+    carded(%{"ticket" => "#{number}"}, %{
+      "title" => "Close ticket #{number} and tell the customer",
+      "subject" => "Close ticket #{number}",
+      "body" =>
+        "The customer said thanks eight days ago and wrote nothing since. The answer was marked as the solution.",
+      "chips" => ["8 days quiet", "marked solved"],
+      "proof" => [{"Last reply", "a thank-you", "ok"}, {"Days quiet", "8", "ok"}]
+    })
+  end
+
+  defp newsletter_issue(people) do
+    history =
+      for index <- 0..5 do
+        case index do
+          3 ->
+            {:run, issue(40 + index),
+             [
+               {:answer, :jonas, 9000,
+                rejected("Not this week. The campaign starts on Monday.", "not_now")}
+             ]}
+
+          _approved ->
+            {:run, issue(40 + index), [{:answer, :jonas, 1200 + index * 3000, approved()}]}
+        end
+      end
+
+    spec(
+      "Newsletter issue",
+      "Picks the week's posts, writes the newsletter and sends it after a person approves.",
+      "Marketing",
+      :jonas,
+      %{
+        by_hand?: false,
+        versions: ["First version", "Checks every link"],
+        history: history,
+        now: [{:run, issue(48), [{:age, 23 * @hour}]}],
+        draft_parts:
+          {[
+             group("issue", "Issue", [
+               has("ai_pick", "Pick this week's posts", "input.issue"),
+               has("ai_write", "Write the issue", "input.issue"),
+               has("check_links", "Check the links", "input.issue"),
+               approval(
+                 "ask",
+                 "Send the newsletter",
+                 "Send this issue to 4,210 readers?",
+                 people[:jonas],
+                 48
+               ),
+               has("tool_send", "Send it to the readers", "input.issue", "an outside action")
+             ])
+           ], [], schedule("0 9 * * 4")}
+      }
+    )
+  end
+
+  defp issue(number) do
+    carded(%{"issue" => "#{number}"}, %{
+      "title" => "Send newsletter issue #{number} to 4,210 readers",
+      "subject" => "Newsletter issue #{number}",
+      "body" => "Four posts of this week, one release note and the events of next month.",
+      "chips" => ["4,210 readers", "4 posts"],
+      "proof" => [{"Links resolve", "passed", "ok"}, {"Unsubscribe link", "present", "ok"}]
+    })
+  end
+
   ## The generated workflows
 
   @verbs ~w(Tag Summarize Translate Check Sync Archive Report Clean Answer Draft Review Index)
@@ -667,18 +1235,25 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   defp kind(:waiting, runs, owner, index, thing) do
-    item = %{"item" => "#{index}"}
-    approved = {:run, item, [%{"answer" => "approved"}]}
-
     %{
-      history: List.duplicate(approved, runs),
-      now: [{:run, item}],
+      history:
+        Enum.map(1..runs//1, fn run ->
+          {:run, changes(index, thing, run),
+           [{:answer, :owner, 120 + rem(run * index * 613, 5400), approved()}]}
+        end),
+      now: [{:run, changes(index, thing, 0), [{:age, rem(index * 7, 20) * @hour + 1800}]}],
       draft_parts:
         {[
            group("main", "Main", [
              has("auto_read", "Read the #{thing}", "input.item"),
              has("ai_decide", "Decide what to change", "input.item"),
-             approval("ask", "Ask before the change", "Change the #{thing} now?", owner),
+             approval(
+               "ask",
+               "Ask before the change",
+               "Change the #{thing} now?",
+               owner,
+               Enum.at([30, 48, 72], rem(index, 3))
+             ),
              has("tool_save", "Save it", "input.item", "an outside action")
            ])
          ], [], manual()}
@@ -711,6 +1286,19 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp kind(:draft, _runs, owner, index, thing) do
     kind(:healthy, 0, owner, index, thing) |> Map.merge(%{versions: [], history: [], now: []})
+  end
+
+  defp changes(index, thing, run) do
+    count = 3 + rem(index * 5 + run * 3, 19)
+
+    carded(%{"item" => "#{index}"}, %{
+      "title" => "Save #{count} changes to the #{thing}",
+      "subject" => "#{count} changes to the #{thing}",
+      "body" =>
+        "The step read the #{thing} and wants to change #{count} of them. Nothing is saved until a person says yes.",
+      "chips" => ["#{count} changes"],
+      "proof" => [{"Read the #{thing}", "done", "ok"}, {"Changes", "#{count}", "ok"}]
+    })
   end
 
   ## Steps and triggers
@@ -746,16 +1334,32 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp delay(id, name, seconds),
     do: %{"id" => id, "type" => "delay", "name" => name, "settings" => %{"seconds" => seconds}}
 
-  defp approval(id, name, prompt, owner) do
-    who = if owner, do: ["user:#{owner.id}", "role:publisher"], else: ["role:publisher"]
-
+  defp approval(id, name, prompt, owner, hours \\ 72) do
     %{
       "id" => id,
       "type" => "approval",
       "name" => name,
-      "settings" => %{"prompt" => prompt, "answered_by" => who, "timeout_hours" => 72}
+      "settings" => %{"prompt" => prompt, "answered_by" => asked(owner), "timeout_hours" => hours}
     }
   end
+
+  defp question(id, name, prompt, owner, hours, field) do
+    %{
+      "id" => id,
+      "type" => "question",
+      "name" => name,
+      "settings" => %{
+        "prompt" => prompt,
+        "answered_by" => asked(owner),
+        "timeout_hours" => hours,
+        "on_timeout" => "reject",
+        "form" => %{"fields" => [field]}
+      }
+    }
+  end
+
+  defp asked(nil), do: ["role:publisher"]
+  defp asked(owner), do: ["user:#{owner.id}", "role:publisher"]
 
   defp call(id, name, url, tries, note \\ nil) do
     %{

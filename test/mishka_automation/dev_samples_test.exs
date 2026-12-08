@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
     assert Enum.take(ctx.made.workflows, 12) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 14
+    assert length(ctx.made.workflows) == 19
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -68,6 +68,24 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   end
 
   @tag :capture_log
+  test "clear removes only the samples, and a seed after it makes each once again", ctx do
+    opts = [actor: ctx.master, tenant: ctx.site.id]
+    project = create_project!(Keyword.put(opts, :name, "Elsewhere"))
+    other = create_workflow!(%{project_id: project.id, name: "Not a sample"}, opts)
+    cards = fn -> Ash.count!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) end
+    before = %{workflows: map_size(workflows(ctx)), cards: cards.()}
+
+    assert Samples.clear(ctx.site.id, @small) == 19
+    assert Map.keys(workflows(ctx)) == ["Not a sample"]
+    assert cards.() == 0
+
+    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 19
+    assert map_size(workflows(ctx)) == before.workflows
+    assert cards.() == before.cards
+    assert workflows(ctx)["Not a sample"].id == other.id
+  end
+
+  @tag :capture_log
   test "the runs carry loops, retries, a for-each, a start again, a stop, a sandbox and dates",
        ctx do
     assert workflows(ctx)["Fix an issue"].level == 1
@@ -75,7 +93,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     sent_back = ctx |> runs("Publish a post from a URL") |> List.last()
     assert Enum.any?(steps(ctx, sent_back), &(&1.step_id == "ai_write" and &1.visit == 2))
 
-    assert Enum.map(runs(ctx, "Refund helper"), & &1.shown_state) == [:ok, :asked, :ok, :wait]
+    assert Enum.map(runs(ctx, "Refund helper"), & &1.shown_state) ==
+             [:ok, :asked, :ok, :asked, :wait, :wait]
 
     looped = ctx |> runs("Share a published post") |> List.last()
     assert Enum.count(steps(ctx, looped), &(&1.step_id == "ai_write")) == 3
