@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Schema.Option do
   @moduledoc """
   One choice of a `select` or `multi_select` field (`MishkaAutomation.Schema.Field`): the value
-  stored and the words the form shows. The value is short and plain, so it is safe in a URL, a
-  log line and a `derives` string.
+  stored, the words the form shows and an optional short line under them (`note`, as a question
+  card on the Decisions page draws each choice). The value is short and plain, so it is safe in a
+  URL, a log line and a `derives` string.
   """
 
   use GuardedStruct
@@ -19,5 +20,8 @@ defmodule MishkaAutomation.Schema.Option do
     field :label, String.t(),
       enforce: true,
       derives: "sanitize(trim, squish) validate(string, not_empty, max_len=120)"
+
+    field :note, String.t(),
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=160])"
   end
 end
