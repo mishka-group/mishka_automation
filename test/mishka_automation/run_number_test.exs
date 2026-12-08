@@ -160,6 +160,17 @@ defmodule MishkaAutomation.RunNumberTest do
              "waits 6 min"
   end
 
+  test "a stopped run names who stopped it by their account's name, else their address's" do
+    named = %{email: "lena.fischer@site.test", name: "Lena F."}
+    unnamed = %{email: "jonas.berg@site.test", name: nil}
+
+    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: named}, %{id: "me"}) ==
+             "Stopped by Lena F."
+
+    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: unnamed}, %{id: "me"}) ==
+             "Stopped by Jonas Berg"
+  end
+
   test "a card says how long is left and what a yes leads to" do
     now = ~U[2026-12-07 10:00:00Z]
 

@@ -162,7 +162,7 @@ defmodule MishkaAutomation.Run.List do
         :shown_state,
         :current_step_name,
         :site,
-        started_by: [:email],
+        started_by: [:email, :name],
         workflow: workflow,
         version: [:definition]
       ]

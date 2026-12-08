@@ -343,8 +343,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def stopped_why(%{stopped_by_id: id}, %{id: id}) when is_binary(id),
     do: gettext("You stopped it")
 
-  def stopped_why(%{stopped_by: %{email: email}}, _user) when not is_nil(email),
-    do: gettext("Stopped by %{name}", name: to_string(email))
+  def stopped_why(%{stopped_by: %{email: email} = person}, _user) when not is_nil(email),
+    do: gettext("Stopped by %{name}", name: MishkaAutomation.People.display(person))
 
   def stopped_why(_run, _user), do: gettext("It was stopped")
 
