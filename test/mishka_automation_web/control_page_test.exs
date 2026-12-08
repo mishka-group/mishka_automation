@@ -438,6 +438,19 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     end
   end
 
+  test "the search keeps 120 characters, in the field and in the address", ctx do
+    view = open(ctx.admin)
+    assert has_element?(view, ~s([data-testid=control-search][maxlength="120"]))
+
+    long = String.duplicate("a", 300)
+
+    view
+    |> element("[data-testid=control-filters]")
+    |> render_change(%{"q" => long, "by" => "", "site" => ""})
+
+    assert_patch(view, @path <> "?q=" <> String.duplicate("a", 120))
+  end
+
   @tag :capture_log
   test "a sandbox run's trace carries the Sandbox pill, a real run's none", ctx do
     workflow = workflow!(ctx, "Weekly digest")

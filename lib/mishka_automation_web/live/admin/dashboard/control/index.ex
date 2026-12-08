@@ -509,8 +509,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   def handle_event("filters", params, socket) do
+    q = String.slice(String.trim(params["q"] || ""), 0, 120)
+
     patch(socket, %{
-      "q" => String.trim(params["q"] || ""),
+      "q" => q,
       "by" => params["by"],
       "site" => params["site"]
     })

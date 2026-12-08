@@ -991,6 +991,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           type="text"
           name="q"
           value={@q}
+          maxlength="120"
           phx-debounce="300"
           autocomplete="off"
           placeholder={gettext("Search a message, a workflow, a run number or a trace id…")}
