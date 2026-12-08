@@ -94,6 +94,28 @@ defmodule MishkaAutomationWeb.Settings.Connections do
         load: [:health]
       )
 
+  @doc """
+  Runs the update `action` with nothing to give (`:remind_me`, `:forget_reminder`) on
+  `connection` as `actor`, as `fetch/2` reads it: its `:master_` twin for a master on All sites.
+  """
+  @spec act(map(), Connection.t(), atom()) :: {:ok, Connection.t()} | {:error, term()}
+  def act(%{site_id: nil} = actor, connection, action),
+    do:
+      Ash.update(connection, %{},
+        action: MishkaAutomation.Scope.action(actor, action),
+        actor: actor,
+        load: [:health]
+      )
+
+  def act(actor, connection, action),
+    do:
+      Ash.update(connection, %{},
+        action: action,
+        actor: actor,
+        tenant: actor.site_id,
+        load: [:health]
+      )
+
   @doc "Removes `connection` as `actor`, as `fetch/2` reads it."
   @spec remove(map(), Connection.t()) :: :ok | {:error, term()}
   def remove(%{site_id: nil} = actor, connection),

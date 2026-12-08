@@ -31,6 +31,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   the page's process while a band says it is testing; its result is a toast, the connection's
   health and a new line on top of Calls.
 
+  **Remind me in 3 days**, on a secret that ends soon, keeps a reminder for the person
+  (`:remind_me`, `MishkaAutomation.Resources.Changes.ConnectionRemind`): the bell tells them in
+  3 days, or the day before the secret ends when that comes first. The toast has Undo, and the
+  band then says "Reminder set for <day>" with Cancel it (`:forget_reminder`).
+
   The page follows the site's connections (`MishkaAutomation.Topics.connections/1`), so a change
   made in another tab shows at once and a removed one says so, and the connection's calls
   (`MishkaAutomation.Topics.connection_calls/1`): a call a step makes while the page is open is put
@@ -317,14 +322,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   def handle_event("remind", _params, socket) do
-    # TODO: keep the reminder once Automation sends the owner notes about connections.
-    {:noreply,
-     Toast.push(
-       socket,
-       :info,
-       gettext("You hear again in 3 days. The page of the connection keeps the warning.")
-     )}
+    %{connection: connection, current_user: actor} = socket.assigns
+
+    new_socket =
+      case Connections.act(actor, connection, :remind_me) do
+        {:ok, changed} ->
+          socket
+          |> put(changed)
+          |> Toast.push(:info, reminded(changed.remind_at), undo: :forget_reminder, ms: 8000)
+
+        {:error, error} ->
+          Toast.push(socket, :error, refusal(error))
+      end
+
+    {:noreply, new_socket}
   end
+
+  def handle_event("forget_reminder", _params, socket), do: {:noreply, forget(socket)}
 
   def handle_event("log", %{"value" => value}, socket) when value in ~w(all bad),
     do: {:noreply, socket |> assign(:log_filter, value) |> read_calls()}
@@ -400,8 +414,41 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
+  defp forget(socket) do
+    %{connection: connection, current_user: actor} = socket.assigns
+
+    case Connections.act(actor, connection, :forget_reminder) do
+      {:ok, changed} ->
+        socket
+        |> put(changed)
+        |> Toast.push(:info, gettext("The reminder is taken back. No note is sent."))
+
+      {:error, error} ->
+        Toast.push(socket, :error, refusal(error))
+    end
+  end
+
+  # In 3 days, as the design says it; the day before the end when that comes first.
+  defp reminded(at) do
+    case DateTime.diff(at, DateTime.utc_now(), :hour) >= 71 do
+      true ->
+        gettext("You hear again in 3 days. The page of the connection keeps the warning.")
+
+      false ->
+        gettext("You hear again on %{day}. The page of the connection keeps the warning.",
+          day: day(at)
+        )
+    end
+  end
+
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
+    do: message
+
+  defp refusal(_error), do: gettext("You may not change this connection.")
+
   @impl true
   def handle_info({:toast_undo, :resume}, socket), do: {:noreply, paused(socket, false)}
+  def handle_info({:toast_undo, :forget_reminder}, socket), do: {:noreply, forget(socket)}
 
   def handle_info({:form_saved, :update, %Connection{name: name}}, socket) do
     new_socket =
@@ -904,7 +951,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         )
       }
     >
-      <Components.action_button phx-click="remind">{gettext("Remind me in 3 days")}</Components.action_button>
+      <Components.action_button :if={is_nil(@connection.remind_at)} phx-click="remind">
+        {gettext("Remind me in 3 days")}
+      </Components.action_button>
+      <span
+        :if={@connection.remind_at}
+        class="text-[12px] font-semibold whitespace-nowrap text-[#5c5a54]"
+        data-testid="connection-reminder"
+      >
+        {gettext("Reminder set for %{day}", day: day(@connection.remind_at))}
+      </span>
+      <Components.action_button :if={@connection.remind_at} phx-click="forget_reminder">
+        {gettext("Cancel it")}
+      </Components.action_button>
     </.plain>
     """
   end

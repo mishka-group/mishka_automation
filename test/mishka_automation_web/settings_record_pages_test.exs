@@ -124,6 +124,38 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert MishkaAutomation.list_connections!(ctx.opts) == []
     end
 
+    test "Remind me keeps a reminder the band shows; Undo and Cancel it take it back", ctx do
+      ends =
+        Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), 5, :day)})
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ends.id))
+
+      view
+      |> element("[data-testid=connection-band] button", "Remind me in 3 days")
+      |> render_click()
+
+      assert settled(view) =~
+               "You hear again in 3 days. The page of the connection keeps the warning."
+
+      set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
+      assert set.remind_to_id == ctx.admin.id
+      day = Calendar.strftime(set.remind_at, "%d %b %Y")
+      assert has_element?(view, "[data-testid=connection-reminder]", "Reminder set for #{day}")
+
+      send(view.pid, {:toast_undo, :forget_reminder})
+      assert settled(view) =~ "The reminder is taken back."
+      refute MishkaAutomation.get_connection!(ends.id, ctx.opts).remind_at
+      refute has_element?(view, "[data-testid=connection-reminder]")
+
+      view
+      |> element("[data-testid=connection-band] button", "Remind me in 3 days")
+      |> render_click()
+
+      assert has_element?(view, "[data-testid=connection-reminder]")
+      view |> element("[data-testid=connection-band] button", "Cancel it") |> render_click()
+      refute MishkaAutomation.get_connection!(ends.id, ctx.opts).remind_at
+    end
+
     test "another site's connection is not here", ctx do
       shop = create_site!(name: "shop", host: "shop.localhost", active: true)
       cache_site(shop)
