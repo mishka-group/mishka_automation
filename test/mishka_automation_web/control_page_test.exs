@@ -274,6 +274,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert {:error, :not_found} = Page.trace(ctx.admin, ctx.their_run.id)
       view = open(ctx.admin, @path <> "?trace=#{ctx.their_run.id}")
       refute has_element?(view, "[data-testid=control-trace]")
+      assert has_element?(view, "[data-testid=control-trace-gone]", "This run is not here")
+
+      view |> element("[data-testid=control-trace-gone-close]") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, "[data-testid=control-trace-gone]")
     end
 
     test "a master reads every site on All sites, and one once it is picked", ctx do

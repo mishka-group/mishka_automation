@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
     * `stages/1`: the same map on a phone, one folding stage for each column;
     * `log_head/1`, `log_filters/1`, `log_bars/1`, `log_line/1` and `log_foot/1`: the events and
       their controls;
-    * `trace/1`: one run as a trace (`MishkaAutomationWeb.Control.Trace`).
+    * `trace/1`: one run as a trace (`MishkaAutomationWeb.Control.Trace`), and `trace_gone/1` in
+      its place for a run the reader cannot see.
 
   The press of every control is the LiveView's event; what opens a page is a link.
   """
@@ -1426,6 +1427,35 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   ## The trace
+
+  @doc """
+  The short note in the trace's place when the address names a run the reader cannot see: gone,
+  or in a site or a project not theirs, in the words of One run's page.
+  """
+  def trace_gone(assigns) do
+    ~H"""
+    <div
+      role="status"
+      class="mk-in mx-5 mt-3.5 flex flex-wrap items-center gap-2.5 rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] px-4 py-3 max-[640px]:mx-3 max-[640px]:px-3"
+      data-testid="control-trace-gone"
+    >
+      <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This run is not here")}</span>
+      <span class="text-xs font-medium text-[#6f6d68]">
+        {gettext("It may have been deleted, or it belongs to a project you cannot see.")}
+      </span>
+      <span class="flex-auto"></span>
+      <Components.action_button
+        variant={:icon}
+        icon="x"
+        label={gettext("Close the trace")}
+        phx-click="trace"
+        phx-value-run=""
+        class="!bg-white"
+        data-testid="control-trace-gone-close"
+      />
+    </div>
+    """
+  end
 
   @doc "One run as a trace (`MishkaAutomationWeb.Control.Trace.build/2`), over the log."
   attr(:trace, :map, required: true)

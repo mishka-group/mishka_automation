@@ -99,7 +99,8 @@ SPDX-License-Identifier: Apache-2.0
       filtered?={filtered?(@args)}
     />
 
-    <Parts.trace :if={@trace} trace={@trace} only?={@filters.only?} />
+    <Parts.trace_gone :if={@trace[:gone?]} />
+    <Parts.trace :if={@trace && !@trace[:gone?]} trace={@trace} only?={@filters.only?} />
 
     <div class="mt-3.5 overflow-x-auto max-[640px]:mt-2.5">
       <div class="min-w-[900px] max-[640px]:min-w-0">

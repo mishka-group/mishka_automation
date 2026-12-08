@@ -18,7 +18,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       it and (a master on All sites) site, or only a box's or a run's lines; the bars of the last two
       minutes over it.
     * The trace: one run's steps as spans on one timeline, with their tries, waits, held time and
-      connection calls (`MishkaAutomationWeb.Control.Trace`).
+      connection calls (`MishkaAutomationWeb.Control.Trace`). A run the reader cannot see (gone, or
+      not of their site) says so in its place, as One run's page does.
 
   The focus, the filters, the window and the trace are in the address (`focus`, `level`,
   `source`, `q`, `by`, `site`, `box`, `trace`, `only`, `window`).
@@ -287,11 +288,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
-  def handle_async(:trace, {:ok, {_run_id, {:error, :not_found}}}, socket) do
+  def handle_async(:trace, {:ok, {run_id, {:error, :not_found}}}, socket) do
     new_socket =
-      socket
-      |> assign(trace: nil, trace_read: nil)
-      |> MishkaGervaz.Toast.push(:error, gettext("That run is not one you can read."))
+      case socket.assigns.filters.trace == run_id do
+        true -> assign(socket, trace: %{run_id: run_id, gone?: true}, trace_read: nil)
+        false -> socket
+      end
 
     {:noreply, new_socket}
   end
