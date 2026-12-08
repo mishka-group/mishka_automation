@@ -156,6 +156,26 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute MishkaAutomation.get_connection!(ends.id, ctx.opts).remind_at
     end
 
+    test "a secret ending in 2 days is reminded of the day before it ends, as the button says",
+         ctx do
+      ends_at = DateTime.add(DateTime.utc_now(), 2, :day)
+      ends = Ash.Seed.update!(ctx.connection, %{ends_at: ends_at})
+      day = ends_at |> DateTime.add(-1, :day) |> Calendar.strftime("%d %b %Y")
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ends.id))
+      refute has_element?(view, "[data-testid=connection-band] button", "in 3 days")
+
+      view
+      |> element("[data-testid=connection-band] button", "Remind me on #{day}")
+      |> render_click()
+
+      assert settled(view) =~
+               "You hear again on #{day}. The page of the connection keeps the warning."
+
+      set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
+      assert Calendar.strftime(set.remind_at, "%d %b %Y") == day
+    end
+
     test "another site's connection is not here", ctx do
       shop = create_site!(name: "shop", host: "shop.localhost", active: true)
       cache_site(shop)

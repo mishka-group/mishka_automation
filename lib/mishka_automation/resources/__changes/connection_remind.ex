@@ -47,6 +47,13 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
     end
   end
 
+  @doc """
+  Whether a reminder at `at` (`remind_at/2`) for a secret that ends at `ends_at` comes in the plain
+  3 days, not moved earlier for the end.
+  """
+  @spec in_three_days?(DateTime.t(), DateTime.t()) :: boolean()
+  def in_three_days?(at, ends_at), do: DateTime.before?(at, DateTime.add(ends_at, -1, :day))
+
   @impl true
   def change(%{action: %{name: name}} = changeset, _opts, context)
       when name in [:remind_me, :master_remind_me] do

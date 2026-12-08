@@ -31,10 +31,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   the page's process while a band says it is testing; its result is a toast, the connection's
   health and a new line on top of Calls.
 
-  **Remind me in 3 days**, on a secret that ends soon, keeps a reminder for the person
-  (`:remind_me`, `MishkaAutomation.Resources.Changes.ConnectionRemind`): the bell tells them in
-  3 days, or the day before the secret ends when that comes first. The toast has Undo, and the
-  band then says "Reminder set for <day>" with Cancel it (`:forget_reminder`).
+  **Remind me**, on a secret that ends soon, keeps a reminder for the person (`:remind_me`,
+  `MishkaAutomation.Resources.Changes.ConnectionRemind`): the bell tells them in 3 days, or the day
+  before the secret ends when that comes first, and the button and its toast say which ("Remind
+  me in 3 days", "Remind me on <day>"). The toast has Undo, and the band then says "Reminder set
+  for <day>" with Cancel it (`:forget_reminder`).
 
   The page follows the site's connections (`MishkaAutomation.Topics.connections/1`), so a change
   made in another tab shows at once and a removed one says so, and the connection's calls
@@ -55,6 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.{Connection, Scope}
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Settings.{Sample, SecretForm}
+  alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
@@ -66,6 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @secret "connection-secret-window"
   @call "connection-call-drawer"
   @inline "connection-page-form"
+  @undo_ms 10_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -329,7 +332,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         {:ok, changed} ->
           socket
           |> put(changed)
-          |> Toast.push(:info, reminded(changed.remind_at), undo: :forget_reminder, ms: 8000)
+          |> Toast.push(:info, reminded(changed), undo: :forget_reminder, ms: @undo_ms)
 
         {:error, error} ->
           Toast.push(socket, :error, refusal(error))
@@ -428,9 +431,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  # In 3 days, as the design says it; the day before the end when that comes first.
-  defp reminded(at) do
-    case DateTime.diff(at, DateTime.utc_now(), :hour) >= 71 do
+  defp reminded(%{remind_at: at, ends_at: ends_at}) do
+    case ConnectionRemind.in_three_days?(at, ends_at) do
       true ->
         gettext("You hear again in 3 days. The page of the connection keeps the warning.")
 
@@ -438,6 +440,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         gettext("You hear again on %{day}. The page of the connection keeps the warning.",
           day: day(at)
         )
+    end
+  end
+
+  defp remind_label(ends_at) do
+    at = ConnectionRemind.remind_at(DateTime.utc_now(), ends_at)
+
+    case ConnectionRemind.in_three_days?(at, ends_at) do
+      true -> gettext("Remind me in 3 days")
+      false -> gettext("Remind me on %{day}", day: day(at))
     end
   end
 
@@ -952,7 +963,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       }
     >
       <Components.action_button :if={is_nil(@connection.remind_at)} phx-click="remind">
-        {gettext("Remind me in 3 days")}
+        {remind_label(@connection.ends_at)}
       </Components.action_button>
       <span
         :if={@connection.remind_at}
