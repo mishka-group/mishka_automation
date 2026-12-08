@@ -447,7 +447,16 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Admin pages"), gettext("Settings: Models and providers")}
         ],
         settings: [
-          [name: "cache", type: :toggle, label: gettext("Use the prompt cache"), default: true],
+          [
+            name: "cache",
+            type: :toggle,
+            label: gettext("Use the prompt cache"),
+            note:
+              gettext(
+                "A repeated start of a prompt is read from the cache of the provider. It lowers the cost."
+              ),
+            default: true
+          ],
           [
             name: "think",
             type: :select,
@@ -461,10 +470,22 @@ defmodule MishkaAutomation.Settings.Sample do
           [
             name: "out",
             type: :number,
-            label: gettext("Longest answer, in tokens"),
-            default: 8000
+            label: gettext("Longest answer"),
+            unit: gettext("tokens"),
+            default: 8000,
+            min: 256,
+            max: 64000
           ],
-          [name: "cap", type: :number, label: gettext("A month at most, in USD"), default: 300]
+          [
+            name: "keep",
+            type: :number,
+            label: gettext("Keep usage rows for"),
+            unit: gettext("days"),
+            default: 400,
+            min: 30,
+            max: 3650,
+            note: gettext("Budgets and the ledger are counted from these rows.")
+          ]
         ]
       ),
       plugin("mishka_automation_mcp", gettext("MCP hub and CMS tools"),
@@ -484,13 +505,33 @@ defmodule MishkaAutomation.Settings.Sample do
             name: "rate",
             type: :number,
             label: gettext("Calls each minute, per caller"),
-            default: 120
+            unit: gettext("calls"),
+            default: 120,
+            min: 10,
+            max: 6000
           ],
           [
             name: "search",
             type: :number,
-            label: gettext("Use tool search above, in tools"),
-            default: 20
+            label: gettext("Use tool search above"),
+            unit: gettext("tools"),
+            default: 20,
+            min: 5,
+            max: 200,
+            note:
+              gettext(
+                "With more tools than this, an agent searches for a tool and does not get the whole list."
+              )
+          ],
+          [
+            name: "breaker",
+            type: :number,
+            label: gettext("Turn a server off after"),
+            unit: gettext("failed calls in a row"),
+            default: 5,
+            min: 2,
+            max: 50,
+            span: 2
           ]
         ]
       ),
@@ -508,16 +549,33 @@ defmodule MishkaAutomation.Settings.Sample do
         ],
         settings: [
           [
+            name: "scope",
+            type: :select,
+            label: gettext("A new note starts as"),
+            options: [
+              {gettext("Yours alone"), "user"},
+              {gettext("Its project"), "project"},
+              {gettext("The whole site"), "site"}
+            ],
+            default: "project"
+          ],
+          [
             name: "piece",
             type: :number,
-            label: gettext("Size of one piece, in tokens"),
-            default: 400
+            label: gettext("Size of one piece"),
+            unit: gettext("tokens"),
+            default: 400,
+            min: 100,
+            max: 2000
           ],
           [
             name: "old",
             type: :number,
-            label: gettext("Mark a note old after, in days"),
-            default: 180
+            label: gettext("Mark a note old after"),
+            unit: gettext("days"),
+            default: 180,
+            min: 7,
+            max: 3650
           ]
         ]
       ),
@@ -537,8 +595,21 @@ defmodule MishkaAutomation.Settings.Sample do
           [
             name: "code",
             type: :number,
-            label: gettext("A link code works for, in minutes"),
-            default: 10
+            label: gettext("A link code works for"),
+            unit: gettext("minutes"),
+            default: 10,
+            min: 1,
+            max: 1440
+          ],
+          [
+            name: "guest",
+            type: :select,
+            label: gettext("A person who is not linked"),
+            options: [
+              {gettext("Is answered, cannot give work"), "answer"},
+              {gettext("Is not answered"), "ignore"}
+            ],
+            default: "answer"
           ]
         ]
       ),
@@ -553,7 +624,19 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Channel"), gettext("Telegram: private chats, groups and channels")},
           {gettext("Arrives by"), gettext("A webhook with a secret header")}
         ],
-        settings: []
+        settings: [
+          [
+            name: "listen",
+            type: :select,
+            label: gettext("A new bot hears"),
+            options: [
+              {gettext("Only what is meant for it"), "narrow"},
+              {gettext("Every message of its groups"), "wide"}
+            ],
+            default: "narrow",
+            span: 2
+          ]
+        ]
       ),
       plugin("mishka_automation_slack", "Slack",
         adds: gettext("A channel plugin: your own Slack app"),
@@ -571,6 +654,7 @@ defmodule MishkaAutomation.Settings.Sample do
             name: "thread",
             type: :toggle,
             label: gettext("Answer in the thread that asked"),
+            note: gettext("An answer never lands in the channel itself."),
             default: true
           ]
         ]
@@ -586,7 +670,19 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Channel"), gettext("Discord: /ask, /link, a command on a message, buttons")},
           {gettext("Arrives by"), gettext("Interactions over HTTPS with a signature")}
         ],
-        settings: []
+        settings: [
+          [
+            name: "listen",
+            type: :select,
+            label: gettext("A new bot hears"),
+            options: [
+              {gettext("Commands and buttons"), "narrow"},
+              {gettext("Also mentions and direct messages"), "wide"}
+            ],
+            default: "narrow",
+            span: 2
+          ]
+        ]
       ),
       plugin("mishka_automation_bots", gettext("Role bots"),
         adds: gettext("Bots in teams, wake reasons, handoffs and their budgets"),
@@ -600,12 +696,33 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Other"), gettext("The mailbox of a team, service accounts for bots")}
         ],
         settings: [
-          [name: "wakes", type: :number, label: gettext("Wakes a day, for one bot"), default: 60],
+          [
+            name: "wakes",
+            type: :number,
+            label: gettext("Wakes a day, for one bot"),
+            unit: gettext("wakes"),
+            default: 60,
+            min: 1,
+            max: 1000
+          ],
           [
             name: "depth",
             type: :number,
-            label: gettext("A handoff goes at most, in bots"),
-            default: 2
+            label: gettext("A handoff goes at most"),
+            unit: gettext("bots deep"),
+            default: 2,
+            min: 1,
+            max: 5
+          ],
+          [
+            name: "stuck",
+            type: :number,
+            label: gettext("Stop a bot after"),
+            unit: gettext("wakes on one item with no progress"),
+            default: 3,
+            min: 2,
+            max: 10,
+            span: 2
           ]
         ]
       ),
@@ -621,7 +738,42 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Tools"),
            "tasks.list, tasks.claim, tasks.context, tasks.progress, tasks.ask, tasks.submit"}
         ],
-        settings: []
+        settings: [
+          [
+            name: "box",
+            type: :select,
+            label: gettext("Sandbox by default"),
+            options: [
+              {gettext("Container"), "container"},
+              {gettext("gVisor"), "gvisor"},
+              {gettext("microVM"), "microvm"}
+            ],
+            default: "container",
+            note:
+              gettext(
+                "Untrusted work, such as a pull request from outside, always runs in gVisor or a microVM."
+              ),
+            span: 2
+          ],
+          [
+            name: "rounds",
+            type: :number,
+            label: gettext("Fix rounds after a failed check"),
+            unit: gettext("rounds"),
+            default: 2,
+            min: 0,
+            max: 5
+          ],
+          [
+            name: "wait",
+            type: :number,
+            label: gettext("A step waits for a machine"),
+            unit: gettext("hours"),
+            default: 2,
+            min: 0,
+            max: 72
+          ]
+        ]
       ),
       plugin("mishka_automation_checks", gettext("Checks and learning"),
         adds: gettext("3 check packs, the eval set and lessons"),
@@ -640,7 +792,18 @@ defmodule MishkaAutomation.Settings.Sample do
             name: "differ",
             type: :toggle,
             label: gettext("A judge must use another model than the writer"),
+            note: gettext("A model that grades its own work passes too much."),
             default: true
+          ],
+          [
+            name: "lesson",
+            type: :select,
+            label: gettext("A lesson goes live"),
+            options: [
+              {gettext("After a person approves it"), "person"},
+              {gettext("By itself, when the evals pass"), "evals"}
+            ],
+            default: "person"
           ]
         ]
       ),
@@ -663,7 +826,21 @@ defmodule MishkaAutomation.Settings.Sample do
             name: "clean",
             type: :number,
             label: gettext("Runs that must finish well before it may ask to go up"),
-            default: 30
+            unit: gettext("runs"),
+            default: 30,
+            min: 5,
+            max: 500,
+            span: 2
+          ],
+          [
+            name: "drop",
+            type: :number,
+            label: gettext("Drop a level after"),
+            unit: gettext("failed runs in a row"),
+            default: 3,
+            min: 1,
+            max: 20,
+            span: 2
           ]
         ]
       ),
@@ -679,7 +856,19 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Engine"), gettext("Runs a workflow that has no loop on jizoku")},
           {gettext("Other"), gettext("Nothing else changes: the same steps, checks and pages")}
         ],
-        settings: []
+        settings: [
+          [
+            name: "use",
+            type: :select,
+            label: gettext("Use it for"),
+            options: [
+              {gettext("Workflows that choose it in their settings"), "ask"},
+              {gettext("Every workflow without a loop"), "all"}
+            ],
+            default: "ask",
+            span: 2
+          ]
+        ]
       )
     ]
   end

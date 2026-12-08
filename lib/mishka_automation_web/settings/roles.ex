@@ -368,6 +368,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
     %{
       setting: "role:" <> role,
+      label: gettext("It may"),
+      required: true,
       keys: keys,
       values: Map.new(keys, &{&1.name, &1.name in may})
     }
@@ -379,6 +381,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
     %{
       setting: "permission:" <> id,
+      label: gettext("Roles that have it"),
+      required: true,
       keys: keys,
       values: Map.new(keys, &{&1.name, &1.name in held})
     }

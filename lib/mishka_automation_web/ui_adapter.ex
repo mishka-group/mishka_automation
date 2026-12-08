@@ -228,7 +228,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
     assigns
     |> assign_new(:class, fn ->
       [
-        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden",
+        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
         "[&_[data-role=gervaz-input-units]]:items-center [&_[data-role=gervaz-input-units]]:gap-2 [&_[data-role=gervaz-input-units]_input]:rounded-[11px]! [&_[data-role=gervaz-input-prefix]]:border-0 [&_[data-role=gervaz-input-prefix]]:bg-transparent [&_[data-role=gervaz-input-prefix]]:px-0 [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:border-0 [&_[data-role=gervaz-input-suffix]]:bg-transparent [&_[data-role=gervaz-input-suffix]]:px-0 [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
       ]

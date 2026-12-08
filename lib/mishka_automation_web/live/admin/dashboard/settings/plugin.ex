@@ -464,9 +464,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           >
             <span class="min-w-0 flex-auto">
               <span class="block text-[12.5px] font-bold text-[#17161a]">{key[:label]}</span>
-              <span :if={key[:help]} class="block text-[11.5px] font-medium text-[#6f6d68]">{key[
-                :help
-              ]}</span>
+              <span :if={key[:note]} class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {key[:note]}
+              </span>
             </span>
             <span class="flex-none text-right text-[12.5px] font-bold text-[#17161a]">
               {value_text(key, @values[key[:name]])}
@@ -625,7 +625,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         :if={@plugin.settings != []}
         id={@window}
         icon="sliders"
-        title={gettext("Settings of %{plugin}", plugin: @plugin.title)}
+        title={gettext(~s(Settings of "%{plugin}"), plugin: @plugin.title)}
         sub={gettext("For this site only. Other sites keep their own.")}
         request_close={Windows.ask_close(@window)}
         class="sm:w-[min(680px,calc(100vw-48px))]"
@@ -640,6 +640,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           defaults={%{setting: "plugin:" <> @plugin.id, keys: @plugin.settings, values: @values}}
         />
         <:footer>
+          <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
+            {gettext("A change applies from the next step of every run.")}
+          </p>
           <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@window)}>
             {gettext("Cancel")}
@@ -735,6 +738,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     case Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end) do
       {label, _key} -> label
       nil -> to_string(value)
+    end
+  end
+
+  defp value_text(%{type: :number, unit: unit}, value) do
+    case Integer.parse(to_string(value)) do
+      {number, ""} -> Frame.number(number) <> " " <> unit
+      _not_a_number -> to_string(value)
     end
   end
 

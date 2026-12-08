@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Settings.StandInForm do
   The small windows of the Settings page (#31) and the Plugin page that set what a plugin still to
   come will read (`MishkaAutomation.Settings.StandIns`): what a role may do, which CMS roles hold
   one of Automation's permissions, one plugin's own settings. One gervaz form over a resource with
-  no table: its `:key_map` field draws the keys the window hands it in `defaults` (`keys`), and
-  its hidden `setting` names what is saved:
+  no table: its field draws the keys the window hands it in `defaults` (`keys`) as the design
+  draws a settings form (`MishkaAutomationWeb.FieldTypes.SettingFields`, with `label`, `required`
+  and `columns` from `defaults` too), and its hidden `setting` names what is saved:
 
   | `setting` | Saves |
   |---|---|
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Settings.StandInForm do
       fields do
         field :setting, :hidden
 
-        field :values, :key_map do
+        field :values, MishkaAutomationWeb.FieldTypes.SettingFields do
           live_errors true
           options fn state -> state.defaults[:keys] || [] end
 

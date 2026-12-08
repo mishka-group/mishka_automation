@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @jobs "automation.models.jobs"
   @models_off "automation.models.off"
+  @model_off "automation.models.one_off"
   @plugins_off "automation.plugins.off"
   @pipeline "automation.pipeline"
   @roles "automation.roles"
@@ -166,6 +167,33 @@ defmodule MishkaAutomation.Settings.StandIns do
     put(actor, site_id, @models_off, if(on?, do: off, else: [id | off]))
   end
 
+  @doc "The models (by id) `site_id` turned off one by one; no step can pick one of them."
+  @spec models_off(String.t() | nil) :: [String.t()]
+  def models_off(site_id), do: list(@model_off, site_id)
+
+  @doc """
+  Turns the model `model_id` of the provider `id` off (`false`) or on again (`true`) for
+  `site_id`, as `actor`; a model the provider does not list is refused.
+  """
+  @spec set_model(map(), String.t() | nil, String.t(), String.t(), boolean()) ::
+          {:ok, [String.t()]} | {:error, term()}
+  def set_model(actor, site_id, id, model_id, on?) do
+    case Sample.provider(id) do
+      %{models: models} when is_list(models) ->
+        case Enum.any?(models, &(&1.id == model_id)) do
+          true ->
+            off = models_off(site_id) -- [model_id]
+            put(actor, site_id, @model_off, if(on?, do: off, else: [model_id | off]))
+
+          false ->
+            {:error, :refused}
+        end
+
+      _none ->
+        {:error, :refused}
+    end
+  end
+
   @doc """
   The limits of the provider `id` on `site_id`, as keys of a gervaz `:key_map`: requests and
   tokens a minute, a monthly cap, what happens at the cap, how long a call may take and how many
@@ -180,18 +208,38 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   defp provider_keys(id) do
     [
-      %{name: "rpm", type: :number, label: gettext("Requests a minute"), default: 600},
-      %{name: "tpm", type: :number, label: gettext("Tokens a minute"), default: 400_000},
+      %{
+        name: "rpm",
+        type: :number,
+        label: gettext("Requests a minute"),
+        note: gettext("More than this wait in a queue."),
+        default: 600,
+        min: 1,
+        max: 10_000_000
+      },
+      %{
+        name: "tpm",
+        type: :number,
+        label: gettext("Tokens a minute"),
+        note: gettext("In and out together."),
+        default: 400_000,
+        min: 1,
+        max: 10_000_000
+      },
       %{
         name: "cap",
         type: :number,
         label: gettext("At most, a month (USD)"),
-        default: if(id == "anthropic", do: 450, else: 50)
+        note: gettext("0 means no cap of its own."),
+        default: if(id == "anthropic", do: 450, else: 50),
+        min: 0,
+        max: 1_000_000
       },
       %{
         name: "at_cap",
         type: :select,
         label: gettext("When the cap is reached"),
+        note: gettext("The budgets of workflows still apply first."),
         default: "fallback",
         options: [
           {gettext("Use the fallback of the job"), "fallback"},
@@ -203,9 +251,20 @@ defmodule MishkaAutomation.Settings.StandIns do
         name: "timeout",
         type: :number,
         label: gettext("A call may take (seconds)"),
-        default: 120
+        note: gettext("Then it counts as failed."),
+        default: 120,
+        min: 1,
+        max: 3600
       },
-      %{name: "retries", type: :number, label: gettext("Tries after a failure"), default: 2}
+      %{
+        name: "retries",
+        type: :number,
+        label: gettext("Tries after a failure"),
+        note: gettext("Waiting longer each time. 0 to 5."),
+        default: 2,
+        min: 0,
+        max: 5
+      }
     ]
   end
 
@@ -221,30 +280,33 @@ defmodule MishkaAutomation.Settings.StandIns do
         {:error, :refused}
 
       _provider ->
-        with {:ok, kept} <- provider_values(provider_keys(id), values),
+        with {:ok, kept} <- checked_values(provider_keys(id), values),
              do: put(actor, site_id, provider_key(id), kept)
     end
   end
 
-  defp provider_values(keys, values) do
+  defp checked_values(keys, values) do
     Enum.reduce_while(keys, {:ok, %{}}, fn key, {:ok, acc} ->
-      case provider_value(key, Map.get(values, key.name)) do
+      key = Map.new(key)
+
+      case checked_value(key, Map.get(values, key.name)) do
         {:ok, value} -> {:cont, {:ok, Map.put(acc, key.name, value)}}
         {:error, _sentence} = refused -> {:halt, refused}
       end
     end)
   end
 
-  defp provider_value(%{type: :select, options: options, default: default}, value) do
-    case Enum.find(options, fn {_label, key} -> key == value end) do
+  defp checked_value(%{type: type}, value) when type in [:toggle, :checkbox],
+    do: {:ok, value in [true, "true", "on"]}
+
+  defp checked_value(%{type: :select, options: options, default: default}, value) do
+    case Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end) do
       nil -> {:ok, default}
       {_label, key} -> {:ok, key}
     end
   end
 
-  defp provider_value(%{name: name, label: label}, value) do
-    {low, high} = provider_range(name)
-
+  defp checked_value(%{type: :number, label: label, min: low, max: high}, value) do
     case Integer.parse(to_string(value)) do
       {number, ""} when number >= low and number <= high ->
         {:ok, number}
@@ -259,10 +321,7 @@ defmodule MishkaAutomation.Settings.StandIns do
     end
   end
 
-  defp provider_range("retries"), do: {0, 5}
-  defp provider_range("timeout"), do: {1, 3600}
-  defp provider_range("cap"), do: {0, 1_000_000}
-  defp provider_range(_minute), do: {1, 10_000_000}
+  defp checked_value(_key, value), do: {:ok, value}
 
   defp provider_key(id), do: "automation.provider." <> id
 
@@ -494,15 +553,18 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   def save_permission(_actor, _site_id, _id, _roles), do: {:error, :refused}
 
-  @doc "Saves the plugin `id`'s own settings `values` for `site_id` as `actor`."
+  @doc """
+  Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
+  choice among its options, a whole number in its range, or `{:error, sentence}` with nothing
+  saved.
+  """
   @spec save_plugin_settings(map(), String.t() | nil, String.t(), map()) ::
           {:ok, map()} | {:error, term()}
   def save_plugin_settings(actor, site_id, id, values) do
     case Sample.plugin(id) do
       %{settings: [_ | _] = keys} ->
-        names = Enum.map(keys, & &1[:name])
-        kept = Map.take(values, names)
-        put(actor, site_id, plugin_key(id), kept)
+        with {:ok, kept} <- checked_values(keys, values),
+             do: put(actor, site_id, plugin_key(id), kept)
 
       _none ->
         {:error, :refused}
