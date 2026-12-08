@@ -52,8 +52,8 @@ defmodule MishkaAutomation.Run.Export do
 
   require Ash.Query
 
-  alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.{Project, Run, Workflow}
+  alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Run.Words
 
