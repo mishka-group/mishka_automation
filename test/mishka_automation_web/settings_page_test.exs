@@ -225,6 +225,22 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              )
     end
 
+    test "a master on All sites is asked to turn a plugin off for every site, not this one",
+         ctx do
+      plugin =
+        Enum.find(MishkaAutomation.Settings.Sample.plugins(), &(not &1.core? and not &1.off?))
+
+      switch = "[data-testid=settings-plugin-#{plugin.id}-switch]"
+
+      view = open(ctx.conn, @path <> "?section=plugins")
+      view |> element(switch) |> render_click()
+      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for every site?"
+
+      view = open(ctx.site_conn, @path <> "?section=plugins")
+      view |> element(switch) |> render_click()
+      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
+    end
+
     test "a master picks the site in a combobox of the sites, All sites first", ctx do
       view = open(ctx.conn, @limits)
       picker = "[id^=search-select-settings-site-form][id$=-site_id]"

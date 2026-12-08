@@ -205,11 +205,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
     <div id={@id}>
       <Frame.part
         title={gettext("The step pipeline")}
-        sub={
-          gettext(
-            "Every step of every workflow passes through these hooks, in this order. A plugin adds a hook. Move one with the arrows, or switch it off for this site."
-          )
-        }
+        sub={sub_text(@context[:site_id])}
         testid="settings-pipeline"
         wide
       >
@@ -398,6 +394,18 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   defp event(:error), do: "automation:step:on_error"
 
   defp flip_label(%{lock?: true}), do: gettext("A hook of the engine cannot be switched off")
-  defp flip_label(%{on?: true}), do: gettext("Switch it off for this site")
-  defp flip_label(_hook), do: gettext("Switch it on for this site")
+  defp flip_label(%{on?: true}), do: gettext("Switch it off here")
+  defp flip_label(_hook), do: gettext("Switch it on here")
+
+  defp sub_text(nil),
+    do:
+      gettext(
+        "Every step of every workflow passes through these hooks, in this order. A plugin adds a hook. Move one with the arrows, or switch it off for every site; a site that sets its own order keeps its own."
+      )
+
+  defp sub_text(_site_id),
+    do:
+      gettext(
+        "Every step of every workflow passes through these hooks, in this order. A plugin adds a hook. Move one with the arrows, or switch it off for this site."
+      )
 end

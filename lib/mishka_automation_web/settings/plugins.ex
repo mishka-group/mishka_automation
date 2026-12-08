@@ -109,8 +109,8 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     %{context: context, id: part_id} = socket.assigns
 
     confirm = [
-      title: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title),
-      body: off_text(plugin),
+      title: off_title(context.site_id, plugin),
+      body: off_text(context.site_id, plugin),
       tone: if(plugin.used == 0, do: :warn, else: :danger),
       confirm_label: gettext("Turn it off"),
       cancel_label: gettext("Cancel")
@@ -127,7 +127,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
           Toast.push(
             page_socket,
             :warn,
-            gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title),
+            off_toast(context.site_id, plugin),
             undo: {:plugin_on, plugin.id}
           )
 
@@ -139,10 +139,38 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     send(self(), {:settings_ask, confirm, off})
   end
 
-  defp off_text(%{used: 0}),
+  defp off_title(nil, plugin),
+    do: gettext(~s(Turn off "%{plugin}" for every site?), plugin: plugin.title)
+
+  defp off_title(_site_id, plugin),
+    do: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title)
+
+  defp off_toast(nil, plugin),
+    do: gettext(~s("%{plugin}" is off for every site.), plugin: plugin.title)
+
+  defp off_toast(_site_id, plugin),
+    do: gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title)
+
+  defp on_toast(nil, plugin),
+    do: gettext(~s("%{plugin}" is on for every site.), plugin: plugin.title)
+
+  defp on_toast(_site_id, plugin),
+    do: gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title)
+
+  defp off_text(nil, %{used: 0}),
+    do: gettext("Nothing uses it yet. Nothing is deleted. A site that set its own keeps its own.")
+
+  defp off_text(nil, plugin),
+    do:
+      gettext(
+        ~s(%{used} use what it adds, on every site. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted. A site that set its own keeps its own.),
+        used: String.capitalize(plugin.used_text)
+      )
+
+  defp off_text(_site_id, %{used: 0}),
     do: gettext("Nothing uses it yet. Nothing is deleted, and the other sites are not touched.")
 
-  defp off_text(plugin),
+  defp off_text(_site_id, plugin),
     do:
       gettext(
         ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted, and the other sites are not touched.),
@@ -155,7 +183,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
 
     case StandIns.set_plugin(context.actor, context.site_id, id, on?) do
       {:ok, _off} ->
-        Toast.send_toast(:ok, gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title))
+        Toast.send_toast(:ok, on_toast(context.site_id, plugin))
         fresh(socket)
 
       {:error, _refused} ->
@@ -182,11 +210,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     <div id={@id}>
       <Frame.part
         title={gettext("Plugins")}
-        sub={
-          gettext(
-            "Automation is built from installer plugins. Each adds step types, triggers or checks through events, and each can be switched off for this site. Press a name to open it."
-          )
-        }
+        sub={sub_text(@context[:site_id])}
         testid="settings-plugins"
       >
         <:tools>
@@ -318,6 +342,18 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp empty_title("off"), do: gettext("No plugin is off")
   defp empty_title(_on), do: gettext("No plugin is on")
 
-  defp empty_text("off"), do: gettext("Every part of Automation is on for this site.")
+  defp sub_text(nil),
+    do:
+      gettext(
+        "Automation is built from installer plugins. Each adds step types, triggers or checks through events. Here each is switched for every site; a site that sets its own keeps its own. Press a name to open it."
+      )
+
+  defp sub_text(_site_id),
+    do:
+      gettext(
+        "Automation is built from installer plugins. Each adds step types, triggers or checks through events, and each can be switched off for this site. Press a name to open it."
+      )
+
+  defp empty_text("off"), do: gettext("Every part of Automation is on here.")
   defp empty_text(_on), do: gettext("Turn a plugin on to use what it adds.")
 end
