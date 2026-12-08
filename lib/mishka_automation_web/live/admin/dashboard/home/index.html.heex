@@ -10,48 +10,50 @@ SPDX-License-Identifier: Apache-2.0
 >
   <Components.design_styles nonce={@csp_nonce} />
 
-  <Components.page_head
-    title={gettext("Everything that is working for you")}
-    crumbs={[%{label: gettext("Automation")}]}
-  >
-    <:sub>
-      <span data-testid="overview-head-sub">
-        {if @view,
-          do: @view.head,
-          else: gettext("You decide what may run on its own.")}
-      </span>
-    </:sub>
-    <:actions>
-      <%!-- TODO: open the Control room once it has its page; the Runs list shows what runs now until then --%>
-      <Components.action_button
-        navigate={Routes.runs_path(state: "running")}
-        icon="route"
-        icon_size={15}
-        class="h-10 text-[13px]"
-        data-testid="home-control-room"
-      >
-        {gettext("Control room")}
-      </Components.action_button>
-      <Components.action_button
-        navigate={Routes.templates_path()}
-        icon="grid"
-        icon_size={15}
-        class="h-10 text-[13px]"
-        data-testid="home-templates"
-      >
-        {gettext("Templates")}
-      </Components.action_button>
-      <Components.action_button
-        variant={:primary}
-        navigate={Routes.workflows_path(new: "1")}
-        icon="plus"
-        icon_stroke="2.2"
-        data-testid="home-new-workflow"
-      >
-        {gettext("New workflow")}
-      </Components.action_button>
-    </:actions>
-  </Components.page_head>
+  <div class="max-[640px]:hidden">
+    <Components.page_head
+      title={gettext("Everything that is working for you")}
+      crumbs={[%{label: gettext("Automation")}]}
+    >
+      <:sub>
+        <span data-testid="overview-head-sub">
+          {if @view,
+            do: @view.head,
+            else: gettext("You decide what may run on its own.")}
+        </span>
+      </:sub>
+      <:actions>
+        <%!-- TODO: open the Control room once it has its page; the Runs list shows what runs now until then --%>
+        <Components.action_button
+          navigate={Routes.runs_path(state: "running")}
+          icon="route"
+          icon_size={15}
+          class="h-10 text-[13px]"
+          data-testid="home-control-room"
+        >
+          {gettext("Control room")}
+        </Components.action_button>
+        <Components.action_button
+          navigate={Routes.templates_path()}
+          icon="grid"
+          icon_size={15}
+          class="h-10 text-[13px]"
+          data-testid="home-templates"
+        >
+          {gettext("Templates")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          navigate={Routes.workflows_path(new: "1")}
+          icon="plus"
+          icon_stroke="2.2"
+          data-testid="home-new-workflow"
+        >
+          {gettext("New workflow")}
+        </Components.action_button>
+      </:actions>
+    </Components.page_head>
+  </div>
 
   <%= if @view do %>
     <Parts.band tiles={@view.band} />

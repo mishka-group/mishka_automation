@@ -30,6 +30,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   A site admin reads their site, a master the site picked, or every site on All sites.
 
+  Below 640px it is the phone design: no page head (the admin's menu bar names the page), the
+  band's four tiles with their short words, then the rest one under another.
+
   Live: it follows the site's runs, workflows and cards (`MishkaAutomation.Topics`); a burst of
   changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the process
   (`start_async/3`). The Live pill of the pulse holds the page and lets it go
@@ -321,6 +324,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         label: gettext("Runs today"),
         value: Parts.number(runs.total),
         note: today_note(runs),
+        phone_note: today_note(runs, :phone),
         fg: "text-[#4fd39f]",
         dot: "bg-[#4fd39f]",
         navigate: Routes.runs_path(range: "today")
@@ -328,6 +332,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       %{
         key: "failed",
         label: gettext("Failed today"),
+        phone_label: gettext("Failing"),
         value: Parts.number(runs.failed),
         note:
           ngettext("In 1 workflow", "In %{count} workflows", runs.failed_workflows,
@@ -358,9 +363,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   defp waiting_note(_waiting), do: gettext("No end time")
 
-  defp today_note(%{total: 0}), do: gettext("None yet today")
+  defp today_note(runs, size \\ :wide)
+  defp today_note(%{total: 0}, _size), do: gettext("None yet today")
 
-  defp today_note(runs),
+  defp today_note(runs, :phone),
+    do: gettext("%{share} well", share: Parts.share(runs.well / runs.total))
+
+  defp today_note(runs, _wide),
     do: gettext("%{share} finished well", share: Parts.share(runs.well / runs.total))
 
   defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = data, counts) do

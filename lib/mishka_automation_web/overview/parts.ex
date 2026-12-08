@@ -92,7 +92,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   @doc """
   The dark band of six numbers, each a link to the list it counts. Below 640px it keeps the four
-  of the phone design: running now, waiting for you, runs today and failed today.
+  of the phone design: running now, waiting for you, runs today and failed today, a tile's
+  `phone_label` and `phone_note` there in place of its label and note when it has them.
   """
   attr(:tiles, :list, required: true)
 
@@ -114,7 +115,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         data-testid={"overview-band-#{tile.key}"}
       >
         <span class="block text-[10px] font-bold tracking-[0.12em] text-[#a8a5a0] uppercase max-[640px]:text-[9.5px] max-[640px]:tracking-[0.1em]">
-          {tile.label}
+          <span class={tile[:phone_label] && "max-[640px]:hidden"}>{tile.label}</span>
+          <span :if={tile[:phone_label]} class="hidden max-[640px]:inline">
+            {tile.phone_label}
+          </span>
         </span>
         <span class={[
           "mt-[9px] flex h-[31px] items-center gap-2 overflow-hidden text-[31px] leading-none font-semibold tracking-[-0.03em] text-white max-[640px]:mt-1 max-[640px]:h-6 max-[640px]:text-2xl",
@@ -134,7 +138,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           tile.fg
         ]}>
           <span class={["h-1.5 w-1.5 flex-none rounded-full", tile.dot, tile[:blink] && "mk-blink"]}></span>
-          <span class="min-w-0" data-role="note">{tile.note}</span>
+          <span class={["min-w-0", tile[:phone_note] && "max-[640px]:hidden"]} data-role="note">
+            {tile.note}
+          </span>
+          <span :if={tile[:phone_note]} class="hidden min-w-0 max-[640px]:inline">
+            {tile.phone_note}
+          </span>
         </span>
       </.link>
     </div>
