@@ -23,7 +23,7 @@ grep -rn "# TODO" lib
 - [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of`
 - [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget`
 - [ ] **What it uses:**
-  - [ ] **Tools:** the tool each step calls, linked to its Tool page. `workflow/sample.ex` `tools`
+  - [ ] **Tools:** the tool each step calls, linked to its Tool page. Stays a sample: no step calls a Library tool yet. None of the 11 step types (`http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`) names an `agent:operations` operation, and no installed extension adds a step type on `automation:step_types`. Real once a tool step records the operation it calls. `workflow/sample.ex` `tools`
   - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills`
   - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models`
   - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge`
