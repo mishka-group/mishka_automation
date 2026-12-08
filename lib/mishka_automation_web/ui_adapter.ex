@@ -27,6 +27,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       button, 20px corners and a footer bar on its own warm grey, and a tabs form's strip runs
       across its whole width. It is the stock window with its class options; the stock one draws
       the design icons through `icon/1`.
+    * `drawer/1`, for a page that asks for it: the design's drawer is 540px wide with square
+      corners, a Space Grotesk title, round chips, a bordered close button and a footer bar on the
+      warm grey. It is the stock drawer with its class options.
     * `step_indicator/1` with `tabs: true`: the design's tabs are tighter and bolder; the stock
       strip with its `:tab_class`, and no line of its own (the window draws it).
     * `field_group/1`, `field_wrapper/1` and `choice_cards/1`: the design's form has no box around
@@ -34,8 +37,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       for the chosen one. The stock pieces box each group, draw a small grey label and two cards
       to a row with a glow. Every Automation form (New workflow, Run now) draws them so; the core's
       pages keep the stock ones. The group and the wrapper are the stock ones with their classes.
-    * `text_input/1`, `select/1` and `textarea/1`: the design's fields are 42px boxes on white
-      with a warmer border; the stock ones are 44px on the warm grey.
+    * `text_input/1`, `select/1`, `search_select/1` and `textarea/1`: the design's fields are
+      42px boxes on white with a warmer border; the stock ones are 44px on the warm grey.
     * `toggle_input/1`, `segmented_control/1` and `checkbox/1` (a `:multi_select`'s boxes): the
       design draws a toggle as a card holding its label and note, a level as a row of plain cards,
       and a pick of people as chips. The stock ones are a bare switch under a label, a segmented
@@ -46,6 +49,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
       and `role="alert"`.
+    * `question/1` with nothing to type: the design's confirm is 484px wide with a Space Grotesk
+      title, a bolder Cancel and a button only as wide as its words. A question that asks for a
+      word to type is the stock one.
 
   Pages that are not gervaz tables or forms (the Run board, the Builder, Overview) are drawn with
   `MishkaAutomationWeb.Components`, which uses the same icons and vocabulary.
@@ -101,9 +107,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @doc """
   The stock window (`MishkaGervaz.UIAdapters.Tailwind.window/1`) in the design's chrome, through its
-  class options: a head with a 42px tile and a larger title, a 34px close button with a border and
-  the design's `x`, a footer bar on the warm grey whose children keep their own layout on a phone,
-  and corners of 20px. On a phone it stays a card, 24px from each side and centred over a 32px
+  class options: a head with a 42px tile and a larger Space Grotesk title, a 34px close button with
+  a border and the design's `x`, a footer bar on the warm grey whose children keep their own
+  layout on a phone, and corners of 20px. On a phone it stays a card, 24px from each side and centred over a 32px
   bottom margin, without the stock sheet's handle (its focus guards stay). Its icons are design
   icons, drawn by `icon/1`. A gervaz form in its body is laid out as the design lays one: padded
   18px 24px 20px, its rows 15px apart, a hidden field taking no row, and a tabs form's strip right
@@ -126,7 +132,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> assign_new(:icon_class, fn -> "size-[19px]" end)
     |> assign_new(:title_class, fn ->
-      "m-0 text-[19px] leading-[1.45] font-semibold text-[#17161a]"
+      [
+        Components.space_font(),
+        "m-0 text-[19px] leading-[1.45] font-semibold tracking-[-0.01em] text-[#17161a]"
+      ]
     end)
     |> assign_new(:sub_class, fn -> "m-0 mt-0.5 text-[12.5px] font-medium text-[#6f6d68]" end)
     |> assign_new(:close_class, fn ->
@@ -145,6 +154,51 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> assign_new(:footer_class, fn ->
       "flex flex-wrap items-center gap-2.5 border-t border-[#f0efea] bg-[#faf9f6] px-6 py-3.5"
+    end)
+    |> assign_new(:footer_fill, fn -> false end)
+    |> super()
+  end
+
+  @doc """
+  The stock drawer (`MishkaGervaz.UIAdapters.Tailwind.drawer/1`) in the design's chrome, through its
+  class options: 540px wide with square corners, a head padded 20px 22px 16px (24px at the bottom
+  without chips, where the design keeps their row's margin) with a Space Grotesk title, round
+  chips and a 32px close button with a border and the design's `x`, a body padded 18px 22px, and
+  a footer bar on the warm grey that keeps its children's own layout on a phone.
+  A page asks for it with `ui={MishkaAutomationWeb.UIAdapter}` on `Windows.drawer`; a `:class`
+  still sets the width.
+  """
+  def drawer(assigns) do
+    assigns
+    |> assign(:class, [
+      assigns[:class] || "sm:w-[min(540px,100vw)]",
+      "sm:shadow-[-18px_0_44px_rgba(30,28,24,0.18)]!"
+    ])
+    |> assign_new(:radius_class, fn -> "rounded-t-[18px] sm:rounded-none" end)
+    |> assign_new(:head_class, fn ->
+      [
+        "flex flex-none items-start gap-3 border-b border-[#f0efea] px-[22px] pt-5",
+        if(assigns[:chips] in [nil, []], do: "pb-6", else: "pb-4"),
+        "[&_[data-role=gervaz-panel-chip]]:rounded-[20px] [&_[data-role=gervaz-panel-chip]]:px-2.5 [&_[data-role=gervaz-panel-chip]]:leading-[1.45]"
+      ]
+    end)
+    |> assign_new(:title_class, fn ->
+      [
+        Components.space_font(),
+        "m-0 text-[17px] leading-[1.45] font-semibold tracking-[-0.01em] text-[#17161a]"
+      ]
+    end)
+    |> assign_new(:sub_class, fn ->
+      "m-0 mt-0.5 text-[12px] leading-[1.45] font-medium text-[#6f6d68]"
+    end)
+    |> assign_new(:close_class, fn ->
+      "grid size-8 flex-none place-items-center rounded-[9px] border border-[#ecebe6] bg-white text-[#5c5a54] transition-colors hover:bg-[#f6f5f2] hover:text-[#1b1a18]"
+    end)
+    |> assign_new(:close_icon, fn -> "x" end)
+    |> assign_new(:close_icon_class, fn -> "size-[14px] [stroke-width:2]" end)
+    |> assign_new(:body_class, fn -> "px-[22px] py-[18px] text-[13px] leading-[1.45]" end)
+    |> assign_new(:footer_class, fn ->
+      "flex flex-wrap items-center justify-end gap-2 border-t border-[#f0efea] bg-[#faf9f6] px-[22px] py-3.5"
     end)
     |> assign_new(:footer_fill, fn -> false end)
     |> super()
@@ -232,7 +286,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
           class="mt-px box-border size-4 flex-none rounded-full border-2 border-[#cfcdc6] bg-white transition-[border] peer-checked:border-[5px] peer-checked:border-[#5b57d6]"
         />
         <span class="min-w-0 flex-auto">
-          <span class="block text-[12.5px] leading-[17px] font-bold text-[#17161a]">
+          <span class="block text-[12.5px] leading-[1.4] font-bold text-[#17161a]">
             {option.label}
           </span>
           <span
@@ -290,13 +344,28 @@ defmodule MishkaAutomationWeb.UIAdapter do
     |> super()
   end
 
-  @doc "A text area in the design's field: on white, padded 10px 13px."
+  @doc """
+  A search-and-pick box of a form (a `:relation` field, "Give this card to someone else"'s "To") in
+  the design's field: 42px high on white, as a select. A filter bar's keeps the stock look.
+  """
+  def search_select(%{search: true} = assigns), do: super(assigns)
+
+  def search_select(assigns) do
+    assigns
+    |> assign_new(:class, fn -> @field <> " h-[42px] px-[13px] font-medium" end)
+    |> super()
+  end
+
+  @doc """
+  A text area in the design's field: on white, padded 10px 13px, with the 5px under it that the
+  design's inline text area leaves.
+  """
   def textarea(%{extra: %{} = extra} = assigns) when map_size(extra) > 0, do: super(assigns)
 
   def textarea(assigns) do
     assigns
     |> assign_new(:class, fn ->
-      @field <> " block px-[13px] py-[10px] leading-[1.5] font-medium"
+      @field <> " mb-[5px] block px-[13px] py-[10px] leading-[1.5] font-medium"
     end)
     |> super()
   end
@@ -338,11 +407,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
         <span class="absolute top-0.5 left-0.5 size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left]" />
       </span>
       <span class="min-w-0 flex-auto">
-        <span class="block text-[12.5px] leading-[17px] font-bold text-[#17161a]">{@label}</span>
+        <span class="block text-[12.5px] leading-[1.4] font-bold text-[#17161a]">{@label}</span>
         <span
           :if={@note}
           data-role="gervaz-toggle-note"
-          class="block text-[11.5px] leading-[15px] font-medium text-[#6f6d68]"
+          class="block text-[11.5px] leading-4 font-medium text-[#6f6d68]"
         >
           {@note}
         </span>
@@ -512,7 +581,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
     ~H"""
     <label class={[
-      "relative inline-flex items-center gap-1 rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-xs leading-[17px] font-bold text-[#3a382f] transition-colors",
+      "relative inline-block rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-[12px] leading-[normal] font-bold text-[#3a382f] transition-colors",
       "has-checked:border-[#5b57d6] has-checked:bg-[#f2f1fc] has-checked:text-[#4f4bcc] has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
       if(@disabled, do: "cursor-not-allowed opacity-60", else: "cursor-pointer hover:bg-[#faf9f6]")
     ]}>
@@ -525,8 +594,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         disabled={@disabled}
         class="peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[9px] opacity-0 disabled:cursor-not-allowed"
       />
-      <span aria-hidden="true" class="hidden peer-checked:inline">✓</span>
-      {@label}
+      <span aria-hidden="true" class="hidden peer-checked:inline">✓ </span>{@label}
     </label>
     """
   end
@@ -570,6 +638,108 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def multi_select(assigns), do: super(assigns)
+
+  @doc """
+  A question with nothing to type (see `MishkaGervaz.Question`) as the design's confirm: 484px
+  wide, a Space Grotesk title and the design's buttons. It keeps the stock question's keyboard
+  focus hook, its Escape and backdrop, and its tone colours. A question that asks for a word to
+  type is the stock one.
+  """
+  def question(%{answer: answer} = assigns) when is_binary(answer), do: super(assigns)
+
+  def question(assigns) do
+    assigns =
+      assigns
+      |> assign_new(:tone, fn -> :danger end)
+      |> assign_new(:body, fn -> nil end)
+      |> assign_new(:confirm_label, fn -> nil end)
+      |> assign_new(:loading_label, fn -> nil end)
+      |> assign_new(:cancel_label, fn -> nil end)
+      |> assign_new(:target, fn -> nil end)
+
+    assigns =
+      assigns
+      |> assign(:confirm_label, assigns.confirm_label || dgettext("mishka_gervaz", "Confirm"))
+      |> assign(:loading_label, assigns.loading_label || dgettext("mishka_gervaz", "Working…"))
+      |> assign(:cancel_label, assigns.cancel_label || dgettext("mishka_gervaz", "Cancel"))
+
+    ~H"""
+    <div
+      id={@id}
+      data-role="gervaz-question"
+      data-tone={@tone}
+      phx-hook="MishkaGervaz.UIAdapters.Tailwind.QuestionFocus"
+      data-focus={"#" <> @id <> "-focus"}
+      phx-window-keydown={@on_cancel}
+      phx-key="escape"
+      phx-target={@target}
+      class="fixed inset-0 z-[60] flex items-center justify-center px-6 py-8 max-[640px]:items-end max-[640px]:p-0"
+    >
+      <div
+        id={@id <> "-backdrop"}
+        aria-hidden="true"
+        phx-click={@on_cancel}
+        phx-target={@target}
+        class="absolute inset-0 bg-[rgba(23,22,26,0.42)]"
+      />
+      <form
+        id={@id <> "-dialog"}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={@id <> "-title"}
+        aria-describedby={@body && @id <> "-body"}
+        phx-submit={@on_confirm}
+        phx-target={@target}
+        class="relative w-[484px] max-w-full rounded-[18px] bg-white px-[22px] pt-[22px] pb-[18px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[640px]:w-full max-[640px]:rounded-b-none"
+      >
+        <.focus_wrap id={@id <> "-focus"}>
+          <h2
+            id={@id <> "-title"}
+            class={[
+              Components.space_font(),
+              "m-0 min-w-0 text-[17px] leading-[1.45] font-semibold break-words text-[#17161a] [overflow-wrap:anywhere]"
+            ]}
+          >
+            {@title}
+          </h2>
+          <p
+            :if={@body}
+            id={@id <> "-body"}
+            class="m-0 mt-[7px] min-w-0 text-[12.5px] leading-[1.6] font-medium break-words text-[#5c5a54] [overflow-wrap:anywhere]"
+          >
+            {@body}
+          </p>
+          <div class="mt-[18px] flex justify-end gap-2 max-[640px]:flex-col-reverse">
+            <button
+              type="button"
+              data-role="gervaz-question-cancel"
+              phx-click={@on_cancel}
+              phx-target={@target}
+              class="h-10 cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] leading-[normal] font-bold text-[#3a382f] transition-colors hover:bg-[#f7f6f3] max-[640px]:min-h-[48px]"
+            >
+              {@cancel_label}
+            </button>
+            <button
+              type="submit"
+              data-role="gervaz-question-confirm"
+              phx-disable-with={@loading_label}
+              class={[
+                "h-10 cursor-pointer rounded-[11px] border-0 px-[17px] text-[13px] leading-[normal] font-bold text-white max-[640px]:min-h-[48px]",
+                question_tone(@tone)
+              ]}
+            >
+              {@confirm_label}
+            </button>
+          </div>
+        </.focus_wrap>
+      </form>
+    </div>
+    """
+  end
+
+  defp question_tone(:warn), do: "bg-[#a5691a] hover:bg-[#8a5a00]"
+  defp question_tone(:danger), do: "bg-[#b3445c] hover:bg-[#9c3a50]"
+  defp question_tone(_info), do: "bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] hover:opacity-95"
 
   # The assigns a one-of-many control reads, with the stock defaults.
   defp choice_assigns(assigns) do
