@@ -627,7 +627,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.action_button>
         </:tools>
         <div :if={@provider.models != []} class="overflow-x-auto">
-          <div class="min-w-[680px]">
+          <div class="min-w-[900px]">
             <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_150px_90px_150px_46px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
               <span>{gettext("Model")}</span>
               <span>{gettext("Used for")}</span>
