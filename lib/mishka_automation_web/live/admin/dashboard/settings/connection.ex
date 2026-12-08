@@ -55,8 +55,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   alias MishkaAutomation.{Connection, Scope}
   alias MishkaAutomation.Connection.Calls
-  alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
+  alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
