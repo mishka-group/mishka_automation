@@ -43,6 +43,10 @@ defmodule MishkaAutomation.StepRun do
       reference :run, on_delete: :delete
       reference :branch, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:run_id], all_tenants?: true
+    end
   end
 
   actions do
