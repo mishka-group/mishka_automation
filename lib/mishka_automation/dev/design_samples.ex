@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   running, 5 waiting, 9 failing, 14 paused, 73 drafts, and 212, 541, 239 and 48 on levels 1 to 4.
   Three of them carry the design's names (Comment moderation, Daily digest, Order confirmation),
   the others a verb, a thing and a part of the site ("Tag new products for the shop", `names/0`).
-  Each is made through the actions, as `MishkaAutomation.Dev.Samples` makes its own: the master
+  Each is made through the actions (`MishkaAutomation.Dev.Generator`), as
+  `MishkaAutomation.Dev.Samples` makes its own: the master
   makes it (`:create`, at level 1 or 2) in the shape of a generated sample
   (`MishkaAutomation.Dev.SampleWorkflows.design/2`), its owner, a publisher of its project,
   publishes it, Alex Brandt (the site's owner) raises the ones of levels 3 and 4 a step at a time
@@ -35,7 +36,11 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     * the request to go up a level that makes the board's four (`:ask_level`, by the owner).
 
   Every other run is a copy of its shape's template, written in bulk, with the rows the engine
-  wrote for it: the run, its step runs, its journal and, for one that asked, its card. A copy
+  wrote for it: the run, its step runs, its journal and, for one that asked, its card. Those are
+  the engine's history, which no action writes (a run's `:start` runs it now, and no action takes
+  a date), so each is the template's own record read back and drawn again by a seed generator
+  (`MishkaAutomation.Dev.Generator.past_run/2` and the others), every attribute the engine wrote
+  carried, and written a chunk at a time (`MishkaAutomation.Dev.Generator.seed_all/1`). A copy
   gets its own ids, number, workflow, version, owner and trigger (what started it, as
   `MishkaAutomation.Resources.Actions.Fire` says it), the names of its workflow and its thing in
   every line, and its times moved to the moment it ran. The copies are spread over the last
@@ -56,8 +61,19 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
-  alias MishkaAutomation.{Plugins, ProjectMember, Run, Scope, Trigger, Wait, Workflow}
+  alias MishkaAutomation.Dev.{Generator, Samples, SampleWorkflows}
+
+  alias MishkaAutomation.{
+    Plugins,
+    ProjectMember,
+    Run,
+    RunEvent,
+    StepRun,
+    Trigger,
+    Wait,
+    Workflow
+  }
+
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Resources.Changes.PutNumber
   alias MishkaAutomation.Run.List, as: RunList
@@ -185,22 +201,6 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   @day 86_400
   @chunk 1_000
 
-  @run_columns ~w(id state sandbox started_by_kind reason input data definition level_at_start
-                  steps_done steps_total piece current_step_id asked error finished_at
-                  pieces_forgotten_at deadline_at waiting_counts inserted_at updated_at number
-                  started_by_label from_step_id site_id workflow_id version_id started_by_id
-                  stopped_by_id restarted_from_id start_key held_for)a
-  @step_columns ~w(id step_id type visit attempt key execution_id state outcome output error
-                   finished_at join_step_id branches_total branches_needed branches_ok
-                   branches_failed window join on_failure rule_options deadline_at closed_reason
-                   slices checkpoint run_ms closed_as closed_at inserted_at input recorded site_id
-                   run_id branch_id)a
-  @event_columns ~w(kind message meta key at site_id run_id step_run_id)a
-  @wait_columns ~w(id step_id visit kind state purpose key until decision answer answered_at
-                   inserted_at card_class title asked answer_kind reason_kind answered_where
-                   waited_seconds then_text given_at given_note remind_at reminders_sent site_id
-                   run_id branch_id answered_by_id given_to_id given_by_id workflow_id)a
-
   @doc """
   The numbers of the design's Overview board the site is filled to: `:workflows`, `:projects`,
   `:states`, `:levels`, today's runs (`:today`: how many, how many finished well, failed, in how
@@ -275,8 +275,9 @@ defmodule MishkaAutomation.Dev.DesignSamples do
       project_id = given.projects[project]
 
       if !member?(project_id, user.id, site_id) do
-        params = %{project_id: project_id, user_id: user.id, role: role}
-        {:ok, _member} = Scope.create(ProjectMember, :add, params, master, site_id)
+        [project_id: project_id, user_id: user.id, role: role, actor: master, tenant: site_id]
+        |> Generator.project_member()
+        |> Generator.generate()
       end
 
       {account |> String.split(".") |> hd() |> String.to_atom(), user}
@@ -305,7 +306,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
     |> Enum.each(fn card ->
       owner = owners[card.run.workflow.owner_id]
-      {:ok, _answered} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, owner)
+      card |> Generator.answer(answer: approved(), actor: owner) |> Generator.generate()
       Samples.settled(card.run, site_id)
     end)
   end
@@ -441,36 +442,39 @@ defmodule MishkaAutomation.Dev.DesignSamples do
         given.people
       )
 
-    params = %{
-      name: spec.name,
-      project_id: given.projects[entry.project],
-      draft: spec.draft,
-      level: min(entry.level, 2),
-      owner_id: owner.id
-    }
+    workflow =
+      [
+        name: spec.name,
+        project_id: given.projects[entry.project],
+        draft: spec.draft,
+        level: min(entry.level, 2),
+        owner_id: owner.id,
+        actor: master,
+        tenant: site_id
+      ]
+      |> Generator.workflow()
+      |> Generator.generate()
+      |> publish(entry.shape, owner)
 
-    {:ok, workflow} = Scope.create(Workflow, :create, params, master, site_id)
-    Map.merge(entry, %{workflow: publish(workflow, entry.shape, owner), spec: spec, user: owner})
+    Map.merge(entry, %{workflow: workflow, spec: spec, user: owner})
   end
 
   defp publish(workflow, :draft, _owner), do: workflow
 
-  defp publish(workflow, _shape, owner) do
-    {:ok, published} = Scope.update(workflow, :publish, %{note: "First version"}, owner)
-    published
-  end
+  defp publish(workflow, _shape, owner),
+    do: workflow |> Generator.publish(note: "First version", actor: owner) |> Generator.generate()
 
   defp raise_level(%{level: level, workflow: workflow} = entry, alex) when level > 2 do
     raised =
       Enum.reduce(3..level//1, workflow, fn to, workflow ->
-        params = %{
+        workflow
+        |> Generator.raise_level(
           level: to,
           until: DateTime.add(DateTime.utc_now(), 45 + rem(entry.index * 7, 40), :day),
-          reason: "Its record held at level #{to - 1}: every run ended well."
-        }
-
-        {:ok, raised} = Scope.update(workflow, :raise_level, params, alex)
-        raised
+          reason: "Its record held at level #{to - 1}: every run ended well.",
+          actor: alex
+        )
+        |> Generator.generate()
       end)
 
     %{entry | workflow: raised}
@@ -508,32 +512,39 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   end
 
   defp template(entry, input, answer, site_id) do
-    run = start(entry, input, site_id)
-    run = answer(run, answer, entry, site_id)
-    Map.merge(rows(run.id), %{entry: entry})
+    entry
+    |> start(input, site_id)
+    |> answer(answer, entry, site_id)
+    |> rows()
+    |> Map.put(:entry, entry)
   end
 
   defp start(entry, input, site_id) do
-    params = %{workflow_id: entry.workflow.id, input: input}
-    {:ok, run} = Scope.create(Run, :start, params, entry.user, site_id)
-    Samples.settled(run, site_id)
+    [workflow_id: entry.workflow.id, input: input, actor: entry.user, tenant: site_id]
+    |> Generator.run()
+    |> Generator.generate()
+    |> Samples.settled(site_id)
   end
 
   defp answer(run, nil, _entry, _site_id), do: run
 
   defp answer(run, :approve, entry, site_id) do
-    {:ok, _answered} =
-      Scope.update(card(run, site_id), :answer, %{answer: %{"answer" => "approved"}}, entry.user)
+    run
+    |> card(site_id)
+    |> Generator.answer(answer: approved(), actor: entry.user)
+    |> Generator.generate()
 
     Samples.settled(run, site_id)
   end
 
   defp answer(run, :stop, entry, site_id) do
-    {:ok, stopped} =
-      Scope.update(run, :cancel, %{reason: SampleWorkflows.stop_reason()}, entry.user)
-
-    Samples.settled(stopped, site_id)
+    run
+    |> Generator.cancel(reason: SampleWorkflows.stop_reason(), actor: entry.user)
+    |> Generator.generate()
+    |> Samples.settled(site_id)
   end
+
+  defp approved, do: %{"answer" => "approved"}
 
   defp card(run, site_id) do
     Wait
@@ -541,28 +552,17 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
 
-  defp rows(run_id) do
-    id = Ecto.UUID.dump!(run_id)
+  # The rows the engine wrote for the run `run`, read back whole: what each copy is drawn from.
+  defp rows(%{id: id, site_id: site_id}) do
+    read = &Ash.read!(&1, tenant: site_id, authorize?: false, page: false)
 
     %{
-      run: hd(select("mishka_automation_runs", @run_columns, "id = $1", id)),
+      run: Ash.get!(Run, id, tenant: site_id, authorize?: false),
       steps:
-        select(
-          "mishka_automation_step_runs",
-          @step_columns,
-          "run_id = $1 ORDER BY inserted_at",
-          id
-        ),
-      events:
-        select("mishka_automation_run_events", @event_columns, "run_id = $1 ORDER BY seq", id),
-      waits: select("mishka_automation_waits", @wait_columns, "run_id = $1", id)
+        StepRun |> Ash.Query.filter(run_id == ^id) |> Ash.Query.sort(inserted_at: :asc) |> read.(),
+      events: RunEvent |> Ash.Query.filter(run_id == ^id) |> Ash.Query.sort(seq: :asc) |> read.(),
+      waits: Wait |> Ash.Query.filter(run_id == ^id) |> read.()
     }
-  end
-
-  defp select(table, columns, where, id) do
-    list = Enum.map_join(columns, ", ", &~s("#{&1}"))
-    %{rows: rows} = repo().query!("SELECT #{list} FROM #{table} WHERE #{where}", [id])
-    Enum.map(rows, &(columns |> Enum.zip(&1) |> Map.new()))
   end
 
   ## The runs written in bulk
@@ -800,13 +800,17 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   ## The copies
 
   # Each chunk is numbered after the site's highest run under the site's numbering lock, so a run
-  # a running server starts meanwhile takes the next number.
+  # a running server starts meanwhile takes the next number. The runs go first, then what belongs
+  # to them: their step runs, their cards and their journal, whose lines name a step run.
   defp insert(chunk, templates, triggers, site_id) do
     repo().transaction(
       fn ->
         PutNumber.lock(repo(), site_id)
         highest = Ash.max!(Run, :number, tenant: site_id, authorize?: false) || 0
-        chunk |> Enum.with_index(highest + 1) |> copies(templates, triggers) |> put_all()
+        copies = chunk |> Enum.with_index(highest + 1) |> copies(templates, triggers)
+
+        for part <- [:run, :steps, :waits, :events],
+            do: copies |> Enum.flat_map(&List.wrap(Map.fetch!(&1, part))) |> Generator.seed_all()
       end,
       timeout: :infinity
     )
@@ -818,39 +822,23 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     end)
   end
 
-  defp put_all(copies) do
-    put("mishka_automation_runs", Enum.map(copies, & &1.run))
-    put("mishka_automation_step_runs", Enum.flat_map(copies, & &1.steps))
-    put("mishka_automation_waits", Enum.flat_map(copies, & &1.waits))
-    put("mishka_automation_run_events", Enum.flat_map(copies, & &1.events))
-  end
-
-  defp put(_table, []), do: :ok
-
-  defp put(table, rows) do
-    rows
-    |> Enum.chunk_every(@chunk)
-    |> Enum.each(&repo().insert_all(table, &1, timeout: :infinity))
-  end
-
   defp copy(template, entry, at, number, triggers) do
     run = template.run
-    shift = DateTime.diff(at, DateTime.from_naive!(run.inserted_at, "Etc/UTC"), :microsecond)
+    shift = DateTime.diff(at, run.inserted_at, :microsecond)
     id = Ash.UUIDv7.generate(at)
-    from = Ecto.UUID.cast!(run.id)
     {kind, label} = started_by(entry, triggers)
-    labels = labels(template.entry, entry) ++ [{from, id}]
-    owner = Ecto.UUID.dump!(entry.user.id)
+    labels = labels(template.entry, entry) ++ [{run.id, id}]
+    owner = entry.user.id
 
-    new_run =
+    changes =
       run
       |> moved(shift)
       |> Map.merge(%{
-        id: Ecto.UUID.dump!(id),
+        id: id,
         number: number,
-        workflow_id: Ecto.UUID.dump!(entry.workflow.id),
-        version_id: Ecto.UUID.dump!(entry.workflow.live_version_id),
-        started_by_kind: Atom.to_string(kind),
+        workflow_id: entry.workflow.id,
+        version_id: entry.workflow.live_version_id,
+        started_by_kind: kind,
         started_by_label: label,
         started_by_id: owner,
         stopped_by_id: run.stopped_by_id && owner,
@@ -861,49 +849,58 @@ defmodule MishkaAutomation.Dev.DesignSamples do
         pieces_forgotten_at: forgotten(run.finished_at, shift)
       })
 
-    steps = Map.new(template.steps, &{&1.id, Ecto.UUID.dump!(Ash.UUIDv7.generate(at))})
+    steps = Map.new(template.steps, &{&1.id, Ash.UUIDv7.generate(at)})
 
     %{
-      run: new_run,
-      steps: Enum.map(template.steps, &step(&1, steps, new_run, shift, labels)),
+      run: Generator.past_run(run, changes),
+      steps: Enum.map(template.steps, &step(&1, steps, id, shift, labels)),
       events:
-        Enum.map(template.events, &event(&1, steps, new_run, shift, labels, {kind, label, entry})),
-      waits: Enum.map(template.waits, &wait(&1, new_run, shift, labels, owner))
+        Enum.map(template.events, &event(&1, steps, id, shift, labels, {kind, label, entry})),
+      waits: Enum.map(template.waits, &wait(&1, changes, shift, labels, owner))
     }
   end
 
-  defp step(step, ids, run, shift, labels) do
-    step
-    |> moved(shift)
-    |> Map.merge(%{
-      id: ids[step.id],
-      run_id: run.id,
-      key: relabel(step.key, labels),
-      execution_id: relabel(step.execution_id, labels),
-      input: relabel(step.input, labels),
-      output: relabel(step.output, labels),
-      checkpoint: relabel(step.checkpoint, labels),
-      error: relabel(step.error, labels)
-    })
+  defp step(step, ids, run_id, shift, labels) do
+    changes =
+      step
+      |> moved(shift)
+      |> Map.merge(%{
+        id: ids[step.id],
+        run_id: run_id,
+        key: relabel(step.key, labels),
+        execution_id: relabel(step.execution_id, labels),
+        input: relabel(step.input, labels),
+        output: relabel(step.output, labels),
+        checkpoint: relabel(step.checkpoint, labels),
+        error: relabel(step.error, labels)
+      })
+
+    Generator.past_step_run(step, changes)
   end
 
-  defp event(%{kind: "run_started"} = event, ids, run, shift, labels, {kind, label, entry}) do
+  defp event(%{kind: "run_started"} = event, ids, run_id, shift, labels, {kind, label, entry}) do
     started = %{started_by_kind: kind, started_by_label: label, started_by: entry.user}
     who = StartedByText.text(started, nil)
 
-    event
-    |> event(ids, run, shift, labels, nil)
-    |> Map.merge(%{
-      message: gettext("Run started by %{who}", who: who),
-      meta: Map.put(event.meta, "started_by_kind", Atom.to_string(kind))
-    })
+    Generator.past_event(
+      event,
+      event
+      |> changes(ids, run_id, shift, labels)
+      |> Map.merge(%{
+        message: gettext("Run started by %{who}", who: who),
+        meta: Map.put(event.meta, "started_by_kind", Atom.to_string(kind))
+      })
+    )
   end
 
-  defp event(event, ids, run, shift, labels, _start) do
+  defp event(event, ids, run_id, shift, labels, _start),
+    do: Generator.past_event(event, changes(event, ids, run_id, shift, labels))
+
+  defp changes(event, ids, run_id, shift, labels) do
     event
     |> moved(shift)
     |> Map.merge(%{
-      run_id: run.id,
+      run_id: run_id,
       step_run_id: event.step_run_id && ids[event.step_run_id],
       key: relabel(event.key, labels),
       message: relabel(event.message, labels),
@@ -912,30 +909,34 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   end
 
   defp wait(wait, run, shift, labels, owner) do
-    wait
-    |> moved(shift)
-    |> Map.merge(%{
-      id: Ecto.UUID.dump!(Ash.UUIDv7.generate()),
-      run_id: run.id,
-      workflow_id: run.workflow_id,
-      key: relabel(wait.key, labels),
-      decision: relabel(wait.decision, labels),
-      title: relabel(wait.title, labels),
-      asked: relabel(wait.asked, labels),
-      answer: relabel(wait.answer, labels),
-      answered_by_id: wait.answered_by_id && owner
-    })
+    changes =
+      wait
+      |> moved(shift)
+      |> Map.merge(%{
+        id: Ash.UUIDv7.generate(),
+        run_id: run.id,
+        workflow_id: run.workflow_id,
+        key: relabel(wait.key, labels),
+        decision: relabel(wait.decision, labels),
+        title: relabel(wait.title, labels),
+        asked: relabel(wait.asked, labels),
+        answer: relabel(wait.answer, labels),
+        answered_by_id: wait.answered_by_id && owner
+      })
+
+    Generator.past_card(wait, changes)
   end
 
-  defp moved(row, shift) do
-    Map.new(row, fn
-      {key, %NaiveDateTime{} = at} -> {key, NaiveDateTime.add(at, shift, :microsecond)}
-      pair -> pair
-    end)
+  # Every time of `record`'s own attributes, moved by `shift` microseconds.
+  defp moved(%resource{} = record, shift) do
+    for name <- Ash.Resource.Info.attribute_names(resource),
+        %DateTime{} = at <- [Map.get(record, name)],
+        into: %{},
+        do: {name, DateTime.add(at, shift, :microsecond)}
   end
 
   defp forgotten(nil, _shift), do: nil
-  defp forgotten(at, shift), do: NaiveDateTime.add(at, shift + 600_000_000, :microsecond)
+  defp forgotten(at, shift), do: DateTime.add(at, shift + 600_000_000, :microsecond)
 
   defp started_by(entry, triggers) do
     case triggers[entry.workflow.id] do
@@ -998,12 +999,17 @@ defmodule MishkaAutomation.Dev.DesignSamples do
         {:halt, 0}
 
       entry, left ->
-        params = %{
-          to_id: alex.id,
-          reason: "It ran for weeks at level 2 and every run ended well."
-        }
+        asked =
+          entry.workflow
+          |> Generator.ask_level(
+            to_id: alex.id,
+            reason: "It ran for weeks at level 2 and every run ended well.",
+            actor: entry.user
+          )
+          |> Enum.at(0)
+          |> Ash.update()
 
-        case Scope.update(entry.workflow, :ask_level, params, entry.user) do
+        case asked do
           {:ok, _asked} -> {:cont, left - 1}
           {:error, _refused} -> {:cont, left}
         end
@@ -1011,8 +1017,9 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   end
 
   defp pause(%{state: :paused} = entry) do
-    {:ok, _paused} =
-      Scope.update(entry.workflow, :pause, %{reason: "Paused until the next season."}, entry.user)
+    entry.workflow
+    |> Generator.pause(reason: "Paused until the next season.", actor: entry.user)
+    |> Generator.generate()
   end
 
   defp pause(_entry), do: :ok

@@ -181,6 +181,36 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   @doc """
+  The site's sample blocklist (`MishkaAutomation.BlockRule`), as the design's Trust board lists it
+  under "Blocked at run time": each rule's `pattern` and `why`. They name step types and tools of
+  other extensions (a deploy, a refund through billing, deleting people, a shell), so nothing the
+  samples run is refused under them.
+  """
+  @spec block_rules() :: [%{pattern: String.t(), why: String.t()}]
+  def block_rules do
+    [
+      %{
+        pattern: "deploy.*",
+        why:
+          "A deploy to the live server is never an action of a workflow or a bot. A person does it."
+      },
+      %{
+        pattern: "billing.refund",
+        why: "Refunds go through Refund helper, which asks a person above $100."
+      },
+      %{
+        pattern: "users.delete",
+        why: "No tool for this is given to any workflow or bot."
+      },
+      %{
+        pattern: "shell.*",
+        why:
+          "The coding agent works in its own branch. Commands that rewrite or remove history are refused by its sandbox."
+      }
+    ]
+  end
+
+  @doc """
   What a sample trigger of `type` hears once when the samples are made, as `:fire` takes it: where
   it came from, its id and what arrived, so the Signals log reads every kind.
   """
@@ -557,12 +587,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  people[:sara],
                  24
                ),
-               has(
-                 "tool_refund",
-                 "Refund through the payment provider",
-                 "input.ticket",
-                 "a risky action"
-               ),
+               "tool_refund"
+               |> has("Refund through the payment provider", "input.ticket", "a risky action")
+               |> Map.put("risk_class", "payments"),
                has("ai_answer", "Answer the customer", "input.ticket", "an outside action")
              ])
            ], [], manual()}
