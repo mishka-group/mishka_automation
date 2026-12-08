@@ -10,37 +10,39 @@ SPDX-License-Identifier: Apache-2.0
 >
   <Components.design_styles nonce={assigns[:csp_nonce]} />
 
-  <Components.page_head
-    title={gettext("Decisions")}
-    crumbs={[
-      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
-      %{label: gettext("Decisions")}
-    ]}
-  >
-    <:sub>
-      {gettext(
-        "When a run needs a person it stops here. A card is never answered by an agent, and nothing runs while it waits."
-      )}
-    </:sub>
-    <:actions>
-      <Components.action_button
-        icon="clock"
-        class="h-10"
-        phx-click="open_rules"
-        data-testid="decisions-rules"
-      >
-        {gettext("Reminders and end times")}
-      </Components.action_button>
-      <Components.action_button
-        icon="users"
-        class="h-10"
-        navigate={Routes.people_path()}
-        data-testid="decisions-people"
-      >
-        {gettext("Who answers what")}
-      </Components.action_button>
-    </:actions>
-  </Components.page_head>
+  <div class={phone_deck?(@tab) && "max-sm:hidden"}>
+    <Components.page_head
+      title={gettext("Decisions")}
+      crumbs={[
+        %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+        %{label: gettext("Decisions")}
+      ]}
+    >
+      <:sub>
+        {gettext(
+          "When a run needs a person it stops here. A card is never answered by an agent, and nothing runs while it waits."
+        )}
+      </:sub>
+      <:actions>
+        <Components.action_button
+          icon="clock"
+          class="h-10"
+          phx-click="open_rules"
+          data-testid="decisions-rules"
+        >
+          {gettext("Reminders and end times")}
+        </Components.action_button>
+        <Components.action_button
+          icon="users"
+          class="h-10"
+          navigate={Routes.people_path()}
+          data-testid="decisions-people"
+        >
+          {gettext("Who answers what")}
+        </Components.action_button>
+      </:actions>
+    </Components.page_head>
+  </div>
 
   <div class="grid grid-cols-[360px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
     <Components.card body_class="p-3.5" testid="decisions-deck">
@@ -79,7 +81,13 @@ SPDX-License-Identifier: Apache-2.0
         </button>
       </div>
 
-      <div class="mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto" data-testid="deck-list">
+      <div
+        class={[
+          "mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto",
+          phone_deck?(@tab) && "max-sm:hidden"
+        ]}
+        data-testid="deck-list"
+      >
         <%= if @tab && @tab.key not in Parts.own_tabs() do %>
           <PageParts.part
             part={@tab}
@@ -134,7 +142,13 @@ SPDX-License-Identifier: Apache-2.0
       </div>
     </Components.card>
 
-    <div data-testid="decisions-card">
+    <div :if={phone_deck?(@tab)} class="hidden max-sm:block" data-testid="decisions-phone">
+      <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
+        <.phone_card cards={deck.cards} chosen={deck.chosen} now={@now} choice={@choice} />
+      </Panel.panel>
+    </div>
+
+    <div class={phone_deck?(@tab) && "max-sm:hidden"} data-testid="decisions-card">
       <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
         <%= if deck.chosen && deck.chosen.state != :expired do %>
           <.chosen_card
@@ -184,7 +198,10 @@ SPDX-License-Identifier: Apache-2.0
   </div>
 
   <section
-    class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+    class={[
+      "overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+      phone_deck?(@tab) && "max-sm:hidden"
+    ]}
     data-testid="answered-lately"
   >
     <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">

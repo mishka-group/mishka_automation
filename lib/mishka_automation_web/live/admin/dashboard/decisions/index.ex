@@ -913,6 +913,171 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
+  attr(:cards, :list, required: true)
+  attr(:chosen, :map, default: nil)
+  attr(:now, DateTime, required: true)
+  attr(:choice, :string, default: nil)
+
+  # The waiting deck on a phone, as the design's phone board draws it: one card fills the screen,
+  # Reject and Approve sit under it for the thumb, and the next card is one press away.
+  defp phone_card(%{cards: []} = assigns) do
+    ~H"""
+    <div class="mt-[60px] text-center" data-testid="phone-empty">
+      <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#edf7f1] text-[#177a53]">
+        <Components.glyph name="checkc" size={26} />
+      </div>
+      <div class={[
+        "mt-3.5 text-[18px] leading-[1.45] font-semibold text-[#17161a]",
+        Components.space_font()
+      ]}>
+        {gettext("Nothing waits for you")}
+      </div>
+      <div class="mt-1.5 text-[12.5px] font-medium text-[#6f6d68]">
+        {gettext("A new card shows here the moment a run asks.")}
+      </div>
+    </div>
+    """
+  end
+
+  defp phone_card(assigns) do
+    cards = assigns.cards
+    card = phone_chosen(assigns.chosen, cards)
+    at = Enum.find_index(cards, &(&1.id == card.id)) || 0
+    d = card.decision || %{}
+
+    assigns =
+      assign(assigns,
+        card: card,
+        d: d,
+        at: at,
+        next: Enum.at(cards, rem(at + 1, length(cards))),
+        question: d["kind"] == "question",
+        options: Parts.options(card),
+        ok_text: if(d["kind"] == "question", do: gettext("Answer"), else: gettext("Approve"))
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-3" data-testid="phone-card">
+      <div class="flex items-center justify-between text-[12px] font-bold text-[#6f6d68]">
+        <span data-testid="phone-pos">
+          {gettext("Card %{n} of %{total}", n: @at + 1, total: length(@cards))}
+        </span>
+        <span
+          :if={@card.until}
+          class={[
+            "rounded-[20px] bg-[#fdf3dc] px-2.5 py-[3px] text-[11px] text-[#8a5a00]",
+            Components.mono_font()
+          ]}
+          data-testid="phone-left"
+        >
+          {gettext("%{left} left", left: Parts.left(@card.until, @now))}
+        </span>
+      </div>
+      <div class="rounded-[18px] border border-[#ecebe6] bg-white p-4 shadow-[0_8px_22px_rgba(30,28,24,0.07)] [animation:mk-in_.22s]">
+        <span class={[
+          "rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
+          Parts.class_entry(@card.card_class).bg,
+          Parts.class_entry(@card.card_class).fg
+        ]}>
+          {Parts.class_entry(@card.card_class).label}
+        </span>
+        <div class={[
+          "mt-2.5 text-[22px] leading-[1.2] font-medium text-[#17161a]",
+          Components.serif_font()
+        ]}>
+          {@d["subject"] || @card.title}
+        </div>
+        <div :if={@d["body"]} class="mt-2 text-[13px] leading-[1.55] font-medium text-[#3a382f]">
+          {@d["body"]}
+        </div>
+        <div
+          :if={@d["why"]}
+          class="mt-3 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-3 py-2.5 text-[12px] font-medium text-[#3a382f]"
+        >
+          {@d["why"]}
+        </div>
+        <div :if={(@d["proof"] || []) != []} class="mt-3 flex flex-col gap-1.5">
+          <div
+            :for={proof <- @d["proof"]}
+            class="flex items-center gap-2 text-[12px] font-semibold text-[#3a382f]"
+          >
+            <span class={[
+              "h-[7px] w-[7px] flex-none rounded-full",
+              MishkaAutomationWeb.Design.tone(proof_tone(proof["tone"])).dot
+            ]}></span>
+            <span class="flex-auto">{proof["text"]}</span>
+            <span class={["text-[10.5px] text-[#5c5a54]", Components.mono_font()]}>
+              {proof["value"]}
+            </span>
+          </div>
+        </div>
+        <div :if={@question && @options} class="mt-3 flex flex-col gap-2">
+          <button
+            :for={option <- elem(@options, 1)}
+            type="button"
+            phx-click="choose"
+            phx-value-option={option.value}
+            aria-pressed={to_string(@choice == option.value)}
+            class={[
+              "flex min-h-11 cursor-pointer items-center gap-[9px] rounded-[13px] border px-3 py-2 text-left text-[12.5px] leading-[normal] font-bold text-[#17161a]",
+              @choice == option.value && "border-[#5b57d6] bg-[#faf9ff]",
+              @choice != option.value && "border-[#e2e0d9] bg-white"
+            ]}
+          >
+            <span class={[
+              "box-border h-4 w-4 flex-none rounded-full bg-white",
+              @choice == option.value && "border-[5px] border-solid border-[#5b57d6]",
+              @choice != option.value && "border-2 border-solid border-[#cfcdc6]"
+            ]}></span>
+            {option.label}
+          </button>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button
+          type="button"
+          phx-click="open_reject"
+          phx-value-id={@card.id}
+          class="h-[52px] flex-[1_1_0] cursor-pointer rounded-[15px] border border-[#f0dcd8] bg-[#fdf3f1] px-1.5 text-[14px] leading-[normal] font-bold text-[#c0473d]"
+          data-testid="phone-reject"
+        >
+          {gettext("Reject")}
+        </button>
+        <button
+          type="button"
+          phx-click={if @question, do: "answer", else: "approve"}
+          phx-value-card={@card.id}
+          class={[
+            "h-[52px] flex-[1.6_1_0] cursor-pointer rounded-[15px] border-0 px-1.5 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] text-[14px] leading-[normal] font-bold text-white shadow-[0_6px_16px_rgba(79,75,204,0.3)]",
+            @question && @options && !@choice && "opacity-55"
+          ]}
+          data-testid="phone-approve"
+        >
+          {@ok_text}
+        </button>
+      </div>
+      <button
+        :if={length(@cards) > 1}
+        type="button"
+        phx-click="pick"
+        phx-value-id={@next.id}
+        class="h-10 cursor-pointer border-0 bg-transparent text-[12.5px] leading-[normal] font-bold text-[#4f4bcc]"
+        data-testid="phone-next"
+      >
+        {gettext("Look at the next one first")}
+      </button>
+    </div>
+    """
+  end
+
+  # On a phone the waiting deck is one card at a time (`phone_card/1`) in place of the page's
+  # head, the list, the chosen card and the answered table.
+  defp phone_deck?(%{key: "waiting"}), do: true
+  defp phone_deck?(_tab), do: false
+
+  defp phone_chosen(%{state: :open} = chosen, _cards), do: chosen
+  defp phone_chosen(_chosen, [first | _rest]), do: first
+
   attr(:card, :map, required: true)
   attr(:people, :list, default: [])
   attr(:me, :string, required: true)
@@ -1171,7 +1336,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               />
               <span class="flex-[1_1_240px] text-[12.5px] font-semibold text-[#3a382f]">
                 {gettext(
-                  "You gave this card to %{name} %{ago}. They were told in the admin and in their chat. You can still answer it until they do.",
+                  "You gave this card to %{name} %{ago}. They were told in the admin. You can still answer it until they do.",
                   name: Parts.person(@card.given_to),
                   ago: Parts.ago(@card.given_at)
                 )}

@@ -225,6 +225,28 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=drawer-answer]", "The run went on")
   end
 
+  test "on a phone the waiting deck is one card at a time, the next one a press away", ctx do
+    run!(ctx, "First", [ask("ask", "Approve the first post")])
+    run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 2")
+    view |> element("[data-testid=phone-next]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
+    assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+
+    view |> element("[data-testid=phone-approve]") |> render_click()
+    assert render(view) =~ "Approved. The run goes on."
+    render_async(view)
+    assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    refute has_element?(view, "[data-testid=phone-card]")
+  end
+
   test "a risky card asks first; a refusal needs words; a question needs an option", ctx do
     plug_in(:card_classes, MishkaAutomation.Test.RiskyCards)
 
