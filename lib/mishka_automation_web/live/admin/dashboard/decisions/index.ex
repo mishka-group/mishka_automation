@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @changes "changes-window"
   @give "give-window"
   @rules "rules-window"
-  @lately 5
+  @lately 6
   @answered_page 20
   @answered_event [:mishka_cms, :automation_card, :answered]
 
