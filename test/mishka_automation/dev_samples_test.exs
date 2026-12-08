@@ -60,11 +60,41 @@ defmodule MishkaAutomation.Dev.SamplesTest do
            }
 
     counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
+    healths = connections(ctx)
+    signals = Ash.count!(MishkaAutomation.Signal, tenant: ctx.site.id, authorize?: false)
 
     projects = Ash.read!(Project, tenant: ctx.site.id, authorize?: false)
     assert Samples.seed(ctx.site.id, ctx.master, @small) == %{workflows: []}
     assert length(Ash.read!(Project, tenant: ctx.site.id, authorize?: false)) == length(projects)
     assert Map.new(workflows(ctx), fn {name, w} -> {name, w.run_count} end) == counts
+    assert connections(ctx) == healths
+    assert Ash.count!(MishkaAutomation.Signal, tenant: ctx.site.id, authorize?: false) == signals
+  end
+
+  @tag :capture_log
+  test "the connections cover every health the Settings page draws, refused at its last use",
+       ctx do
+    healths = connections(ctx)
+
+    assert map_size(healths) == length(SampleWorkflows.connections())
+    assert healths["Warehouse API"] == :refused
+    assert healths["Internal billing API"] == :paused
+    assert healths["Slack workspace"] == :ends_soon
+    assert healths["Anthropic key"] == :ok
+
+    [refused] =
+      MishkaAutomation.Connection
+      |> Ash.Query.filter(name == "Warehouse API")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert refused.last_used_at == refused.refused_at
+  end
+
+  defp connections(ctx) do
+    MishkaAutomation.Connection
+    |> Ash.Query.load(:health)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Map.new(&{to_string(&1.name), &1.health})
   end
 
   @tag :capture_log

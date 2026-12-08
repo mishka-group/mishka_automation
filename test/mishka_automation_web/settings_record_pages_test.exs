@@ -1,0 +1,179 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
+  @moduledoc """
+  The pages the Settings page opens: one connection (its settings changed in place, paused with an
+  Undo, removed after asking, another site's connection not here, a master on All sites reaching
+  any site's), one provider and one plugin (each switched off after asking, an unknown one not
+  here).
+  """
+  # serve_localhost!/1 caches the master site for the whole node; the settings cache is every
+  # test's.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Settings.{Sample, StandIns}
+
+  @secret "wh-7d1e-secret-for-the-page"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    connection =
+      MishkaAutomation.create_connection!(
+        %{name: "Help desk", kind: "webhook_secret", secret: @secret},
+        opts
+      )
+
+    %{
+      admin: admin,
+      site_conn: log_in(build_conn_for_host(), admin),
+      opts: opts,
+      connection: connection
+    }
+  end
+
+  defp path(id, tab \\ nil), do: MishkaAutomationWeb.Routes.connection_path(id, tab)
+
+  # What a question answers and the toast it says arrive in later messages: each render waits
+  # for the messages sent before it.
+  defp settled(view) do
+    render(view)
+    render(view)
+  end
+
+  describe "one connection" do
+    test "draws its name, its health and never its secret", ctx do
+      {:ok, view, html} = live(ctx.site_conn, path(ctx.connection.id))
+
+      assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
+      assert has_element?(view, "[data-testid=connection-stats]")
+      refute html =~ @secret
+    end
+
+    test "its settings are changed in place and the secret is kept", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "settings"))
+
+      view
+      |> form("[data-testid=connection-settings] form")
+      |> render_submit(%{"form" => %{"description" => "Answers tickets", "secret" => ""}})
+
+      assert settled(view) =~ "are saved."
+      kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert kept.description == "Answers tickets"
+      assert kept.sealed_secret == ctx.connection.sealed_secret
+    end
+
+    test "Pause asks first, and Undo turns it on again", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+
+      view |> element("[data-testid=connection-pause]") |> render_click()
+      assert settled(view) =~ "Pause &quot;Help desk&quot;?"
+      render_submit(view, "question_confirm", %{})
+
+      assert settled(view) =~ "&quot;Help desk&quot; is paused."
+      paused = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert paused.paused_at
+
+      send(view.pid, {:toast_undo, :resume})
+      settled(view)
+      refute MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts).paused_at
+    end
+
+    test "Remove asks first, then the connection is gone and the page goes back to the list",
+         ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+
+      view |> element("[data-testid=connection-remove]") |> render_click()
+      assert settled(view) =~ "Remove &quot;Help desk&quot;?"
+      render_submit(view, "question_confirm", %{})
+
+      assert_redirect(view, MishkaAutomationWeb.Routes.settings_path("connections"))
+      assert MishkaAutomation.list_connections!(ctx.opts) == []
+    end
+
+    test "another site's connection is not here", ctx do
+      shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+      cache_site(shop)
+      keeper = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
+
+      theirs =
+        MishkaAutomation.create_connection!(
+          %{name: "Shop API", kind: "webhook_secret", secret: @secret},
+          actor: keeper,
+          tenant: shop.id
+        )
+
+      {:ok, view, html} = live(ctx.site_conn, path(theirs.id))
+      assert has_element?(view, "[data-testid=connection-page]", "This connection is not here")
+      refute html =~ "Shop API"
+    end
+
+    test "a master on All sites opens any site's connection", ctx do
+      {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id))
+      assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
+    end
+  end
+
+  describe "one provider" do
+    test "draws it for a site admin and a master, and an unknown one is not here", ctx do
+      {:ok, view, _html} =
+        live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
+
+      assert has_element?(view, "[data-testid=provider-page] h1", "Anthropic")
+
+      {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
+      assert has_element?(view, "[data-testid=provider-page] h1", "Anthropic")
+
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("nope"))
+      refute has_element?(view, "[data-testid=provider-stats]")
+    end
+
+    test "Turn it off asks first, then only this site has it off", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("openai"))
+
+      view |> element("[data-testid=provider-off]") |> render_click()
+      assert settled(view) =~ "Turn OpenAI off?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert "openai" in StandIns.providers_off(ctx.site.id)
+      assert has_element?(view, "[data-testid=provider-on]")
+    end
+  end
+
+  describe "one plugin" do
+    test "Turn it off asks first, then only this site has it off; an unknown one is not here",
+         ctx do
+      plugin = Enum.find(Sample.plugins(), &(not &1.core? and not &1.off?))
+
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path(plugin.id))
+      assert has_element?(view, "[data-testid=plugin-page] h1", plugin.title)
+
+      view |> element("[data-testid=plugin-off]") |> render_click()
+      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      refute StandIns.plugin_on?(plugin, ctx.site.id)
+      assert has_element?(view, "[data-testid=plugin-on]")
+
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path("nope"))
+      refute has_element?(view, "[data-testid=plugin-stats]")
+    end
+
+    test "the engine cannot be turned off", ctx do
+      engine = Enum.find(Sample.plugins(), & &1.core?)
+
+      {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.plugin_path(engine.id))
+      assert has_element?(view, "[data-testid=plugin-locked]")
+      refute has_element?(view, "[data-testid=plugin-off]")
+    end
+  end
+end
