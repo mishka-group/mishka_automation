@@ -87,8 +87,12 @@ defmodule MishkaAutomation.People.AccessForm do
             empty_text fn ->
               dgettext(
                 "mishka_gervaz",
-                "No user of this site without a role in Automation matches"
+                "Every user of this site has a role in Automation already."
               )
+            end
+
+            no_match_text fn ->
+              dgettext("mishka_gervaz", "No user of this site without a role matches.")
             end
 
             description fn ->
