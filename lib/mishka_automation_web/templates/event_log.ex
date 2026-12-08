@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
         :if={@by_filter}
         name="by"
         aria-label={gettext("Who did it")}
-        class={@field}
+        class={[@field, "min-w-[200px] max-[1100px]:min-w-0"]}
         data-testid="control-by"
       >
         <option value="" selected={@by == ""}>{gettext("Done by anyone")}</option>

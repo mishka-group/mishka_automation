@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
-      |> assign(download: nil)
+      |> assign(download: nil, sheet: nil)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
       |> stream(:lines, [])
@@ -483,8 +483,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   @impl true
   def handle_event("focus", %{"focus" => focus}, socket) do
-    patch(socket, %{"focus" => if(focus(focus), do: focus)})
+    socket
+    |> assign(:sheet, nil)
+    |> patch(%{"focus" => if(focus(focus), do: focus)})
   end
+
+  def handle_event("sheet", %{"box" => ""}, socket), do: {:noreply, assign(socket, :sheet, nil)}
+
+  def handle_event("sheet", %{"box" => box}, socket) when byte_size(box) <= 120,
+    do: {:noreply, assign(socket, :sheet, box)}
 
   def handle_event("pick", %{"site" => site}, socket) do
     case AdminSite.keep(socket.assigns.current_user, site) do
@@ -706,6 +713,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Running now"),
         value: OverviewParts.number(runs.running),
         note: running_note(runs.running, pulse, assigns),
+        phone_note:
+          ngettext("1 run today", "%{number} runs today", runs.total,
+            number: OverviewParts.number(runs.total)
+          ),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
         spark: pulse.flight,
@@ -737,6 +748,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       %{
         key: "models",
         label: gettext("Model calls a minute"),
+        short: gettext("Model calls a min"),
         value: to_string(calls.count),
         note: gettext("%{tokens} tokens", tokens: OverviewParts.number(calls.tokens)),
         ink: "#6d69e6",
@@ -751,6 +763,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       %{
         key: "tools",
         label: gettext("Tool calls a minute"),
+        short: gettext("Tool calls a min"),
         value: to_string(tools.count),
         note: gettext("%{count} slow or failed", count: tools.bad),
         ink: "#3d55b8",
@@ -932,7 +945,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   @doc false
-  def empty_text(filters) do
+  def empty_text(filters, 0) do
+    gettext("No run wrote an event in %{window}. A run's events show here as it goes.",
+      window: window_words(filters.window)
+    )
+  end
+
+  def empty_text(filters, _total) do
     words = window_words(filters.window)
 
     first =
@@ -943,6 +962,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     first <> " " <> gettext("New events keep arriving, so this can change by itself.")
   end
+
+  @doc false
+  def sheet_node(%{map: %{nodes: nodes}}, id) when is_binary(id),
+    do: Enum.find(nodes, &(&1.id == id))
+
+  def sheet_node(_view, _id), do: nil
 
   ## A line of the log, as a row shows it
 
@@ -981,34 +1006,53 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     meta = line.meta || %{}
 
     [
-      {"event.seq", to_string(line.seq)},
-      {"time", Trace.clock(line.at, assigns.zone)},
-      {"level", to_string(line.level)},
-      {"source", to_string(line.source)},
-      {"kind", line.kind},
-      {"trace.id", Log.trace_id(line.run_id)},
-      {"run", "##{line.run_number}"},
-      {"workflow", line.workflow_name},
-      {"step", line.step_id},
-      {"try", meta["attempt"] && to_string(meta["attempt"])},
-      {"outcome", meta["outcome"] && to_string(meta["outcome"])},
-      {"took", took(meta)},
-      {"started.by", line.started_by_kind && to_string(line.started_by_kind)}
+      {gettext("Time"), Trace.clock(line.at, assigns.zone)},
+      {gettext("Level"), Parts.level_look(line.level).label},
+      {gettext("Source"), Parts.source_label(line.source)},
+      {gettext("Trace"), Log.trace_id(line.run_id)},
+      {gettext("Run"), line.run_number && "##{OverviewParts.number(line.run_number)}"},
+      {gettext("Workflow"), line.workflow_name},
+      {gettext("Step"), line.step_id},
+      {gettext("Try"), meta["attempt"] && to_string(meta["attempt"])},
+      {gettext("Outcome"), meta["outcome"] && to_string(meta["outcome"])},
+      {gettext("Took"), took(meta)},
+      {gettext("Started by"), started_by(line.started_by_kind)},
+      {gettext("Site"), row_site(line.site_id, assigns.sites)}
     ]
     |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
   end
 
+  defp started_by(nil), do: nil
+  defp started_by(:person), do: gettext("By hand")
+  defp started_by(:schedule), do: gettext("The schedule")
+  defp started_by(:event), do: gettext("A CMS event")
+  defp started_by(:webhook), do: gettext("A webhook")
+  defp started_by(:chat), do: gettext("A chat message")
+  defp started_by(:bot), do: gettext("A bot")
+  defp started_by(:signal), do: gettext("A signal")
+  defp started_by(_source), do: gettext("A trigger")
+
   defp links(line) do
+    number = line.run_number && OverviewParts.number(line.run_number)
+
     run =
-      {(line.step_id && gettext("Open the run at its step")) || gettext("Open the run"),
-       RunPage.path(line.run_id, %{"step" => line.step_id}), "play"}
+      line.run_id &&
+        {run_link_label(number, line.step_id),
+         RunPage.path(line.run_id, %{"step" => line.step_id}), "play"}
 
     workflow =
       line.workflow_id &&
-        {gettext("Open the workflow"), Routes.workflow_path(line.workflow_id), "flow"}
+        {line.workflow_name || gettext("Its workflow"), Routes.workflow_path(line.workflow_id),
+         "flow"}
 
     Enum.reject([run, workflow], &is_nil/1)
   end
+
+  defp run_link_label(nil, _step), do: gettext("Open the run")
+  defp run_link_label(number, nil), do: gettext("Open run #%{number}", number: number)
+
+  defp run_link_label(number, step),
+    do: gettext("Open run #%{number} at %{step}", number: number, step: step)
 
   defp json(line) do
     %{

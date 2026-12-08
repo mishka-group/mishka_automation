@@ -48,8 +48,9 @@ defmodule MishkaAutomationWeb.Control.Map do
   @doc """
   The map's boxes and lines for `data` (`Control.Page.read/2`): `%{nodes:, links:, cols:}`. A box
   is a map with its `id`, `col`, `kind`, `name`, `n`, `state`, the `rows` of its card, the page it
-  opens (`href`, nil for a sample with no page yet), the log filter of its events (`ev`, nil when
-  the log holds none of its) and `sample?`.
+  opens (`href`; a sample opens the page its real part will live on: Settings, the Library or
+  Projects), the log filter of its events (`ev`, nil when the log holds none of its) and
+  `sample?`.
   """
   @spec graph(map(), boolean()) :: %{nodes: [map()], links: [map()], cols: [map()]}
   def graph(data, all_sites? \\ false) do
@@ -312,7 +313,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           ],
           bar: {team.pct, if(held?, do: :wait, else: :run)},
           minis: team.bots,
-          sample?: true
+          sample?: true,
+          href: Routes.projects_path(),
+          opens: gettext("the projects")
         })
       end
 
@@ -329,7 +332,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           state: if(machine.key == "server", do: :ok, else: :idle),
           note: gettext("Runs coding agents for the workflows."),
           rows: [{gettext("Sessions"), machine.n}],
-          sample?: true
+          sample?: true,
+          href: Routes.settings_path(),
+          opens: gettext("the settings")
         })
       end
 
@@ -363,7 +368,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           state: :ok,
           note: gettext("Answers the AI steps."),
           rows: [{gettext("Calls"), provider.n}],
-          sample?: true
+          sample?: true,
+          href: Routes.settings_path("models"),
+          opens: gettext("the models")
         })
       end
 
@@ -380,7 +387,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           state: server.state,
           note: gettext("Tools the AI steps call."),
           rows: [{gettext("Tools"), server.n}],
-          sample?: true
+          sample?: true,
+          href: Routes.library_path(),
+          opens: gettext("the library")
         })
       end
 
@@ -396,7 +405,9 @@ defmodule MishkaAutomationWeb.Control.Map do
         state: :ok,
         note: gettext("Instructions a step loads when it needs them."),
         rows: [{gettext("Skills"), sample.skills.n}],
-        sample?: true
+        sample?: true,
+        href: Routes.library_path(),
+        opens: gettext("the library")
       }),
       box(%{
         id: "knowledge",
@@ -409,7 +420,9 @@ defmodule MishkaAutomationWeb.Control.Map do
         state: :ok,
         note: gettext("What every run can read."),
         rows: [{gettext("Sources"), sample.knowledge.n}],
-        sample?: true
+        sample?: true,
+        href: Routes.library_path(),
+        opens: gettext("the library")
       })
     ]
 
@@ -530,7 +543,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           {gettext("New"), to_string(sample.checks.new)},
           {gettext("Check packs"), to_string(sample.checks.packs)}
         ],
-        sample?: true
+        sample?: true,
+        href: Routes.settings_path(),
+        opens: gettext("the settings")
       }),
       box(%{
         id: "evals",
@@ -546,7 +561,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           {gettext("Cases"), to_string(sample.evals.cases)},
           {gettext("Passing"), to_string(sample.evals.passing)}
         ],
-        sample?: true
+        sample?: true,
+        href: Routes.settings_path(),
+        opens: gettext("the settings")
       }),
       box(%{
         id: "people",
@@ -824,6 +841,10 @@ defmodule MishkaAutomationWeb.Control.Map do
   end
 
   defp f(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
+
+  @doc "Where the column `index` (0 to 4) stands on the map: `{left, width}` in percent."
+  @spec column(non_neg_integer()) :: {float(), float()}
+  def column(index), do: Enum.at(@xs, index)
 
   defp grid do
     @xs

@@ -469,7 +469,18 @@ defmodule MishkaAutomationWeb.Control.Page do
         |> Ash.read(opts)
         |> ok_list()
 
+      run = with_workflow_numbers(run, opts)
+
       {:ok, %{run: run, lane: RunPage.lane(run), waits: waits, calls: calls}}
+    end
+  end
+
+  # The trace's "of about" and Project chips: the workflow's last 20 runs in numbers and its
+  # project's name, two queries.
+  defp with_workflow_numbers(run, opts) do
+    case Ash.load(run, [workflow: [:recent, project: [:name]]], [lazy?: true] ++ opts) do
+      {:ok, loaded} -> loaded
+      {:error, _error} -> run
     end
   end
 

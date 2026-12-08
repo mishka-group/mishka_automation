@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         :for={{tile, index} <- Enum.with_index(@tiles)}
         navigate={tile.href}
         class={[
-          "mk-row block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-3 max-[640px]:py-2.5",
+          "mk-row block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-[13px] max-[640px]:py-2.5",
           (index == 0 && "border-l border-transparent") || "border-l border-[#f0efea]",
           index == 3 && "max-[1100px]:border-transparent",
           tile.phone == false && "max-[640px]:hidden",
@@ -93,12 +93,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
         ]}
         data-testid={"control-vital-#{tile.key}"}
       >
-        <div class="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54] max-[640px]:text-[9.5px] max-[640px]:tracking-[0.08em]">
+        <div class="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54] max-[640px]:text-[9.5px] max-[640px]:leading-[13px] max-[640px]:tracking-[0.08em]">
           <span
             class={["h-1.5 w-1.5 flex-none rounded-full", tile.blink && "mk-blink"]}
             style={"background: #{tile.ink}"}
           ></span>
-          <span class="truncate">{tile.label}</span>
+          <span class={["truncate", tile[:short] && "max-[640px]:hidden"]}>{tile.label}</span>
+          <span :if={tile[:short]} class="hidden truncate max-[640px]:inline">{tile.short}</span>
         </div>
         <div class="mt-[7px] flex items-end justify-between gap-2 max-[640px]:mt-[5px] max-[640px]:gap-1.5">
           <div class={[
@@ -111,12 +112,23 @@ defmodule MishkaAutomationWeb.Control.Parts do
           </div>
           <.spark counts={tile.spark} ink={tile.ink} fill={tile.fill} />
         </div>
-        <div class="mt-[7px] flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#6f6d68] max-[640px]:mt-[5px] max-[640px]:text-[10.5px] max-[640px]:font-semibold">
-          <span class="min-w-0 truncate" data-role="note">{tile.note}</span>
+        <div class="mt-[7px] flex min-w-0 items-start gap-1.5 text-[11px] leading-[15px] font-medium text-[#6f6d68] max-[640px]:mt-[5px] max-[640px]:h-[14px] max-[640px]:items-center max-[640px]:text-[10.5px] max-[640px]:leading-[14px] max-[640px]:font-semibold">
+          <span
+            class={[
+              "line-clamp-2 min-w-0 max-[640px]:truncate",
+              tile[:phone_note] && "max-[640px]:hidden"
+            ]}
+            data-role="note"
+          >
+            {tile.note}
+          </span>
+          <span :if={tile[:phone_note]} class="hidden min-w-0 truncate max-[640px]:inline">
+            {tile.phone_note}
+          </span>
           <Components.sample_chip
             :if={tile.sample}
             title={tile.sample}
-            class="ml-auto !py-0 !leading-[14px]"
+            class="ml-auto flex-none !py-0 !leading-[14px] max-[640px]:!text-[9.5px] max-[640px]:!leading-[12px]"
             testid="control-vital-sample"
           />
         </div>
@@ -138,16 +150,20 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp spark(assigns) do
     top = Enum.max([1 | assigns.counts])
     last = length(assigns.counts) - 1
+    flat? = flat?(assigns.counts)
 
     points =
       assigns.counts
       |> Enum.with_index()
-      |> Enum.map(fn {count, index} -> {index * 74 / max(last, 1), 24 - count / top * 20} end)
+      |> Enum.map(fn {count, index} ->
+        {index * 74 / max(last, 1), if(flat?, do: 14, else: 24 - count / top * 20)}
+      end)
 
     line = Enum.map_join(points, " ", fn {x, y} -> "#{f(x)},#{f(y)}" end)
     {_x, end_y} = List.last(points) || {74, 24}
+    area = if flat?, do: nil, else: line <> " 74,26 0,26"
 
-    assigns = assign(assigns, line: line, area: line <> " 74,26 0,26", end_y: f(end_y))
+    assigns = assign(assigns, line: line, area: area, end_y: f(end_y))
 
     ~H"""
     <svg
@@ -155,10 +171,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
       height="26"
       viewBox="0 0 74 26"
       aria-hidden="true"
-      class="flex-none overflow-visible max-[640px]:w-[54px]"
+      class="flex-none overflow-visible max-[640px]:h-[22px] max-[640px]:w-[62px]"
+      preserveAspectRatio="none"
       data-role="spark"
     >
-      <polyline points={@area} style={"fill: #{@fill}; stroke: none"} />
+      <polyline :if={@area} points={@area} style={"fill: #{@fill}; stroke: none"} />
       <polyline
         points={@line}
         style={"fill: none; stroke: #{@ink}; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round"}
@@ -169,6 +186,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   defp f(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
+
+  # A line that never moves above nought is drawn flat through the middle, with no area under
+  # it, so a steady count does not read as a full block.
+  defp flat?([first | rest]) when first > 0, do: Enum.all?(rest, &(&1 == first))
+  defp flat?(_counts), do: false
 
   ## The live map
 
@@ -190,12 +212,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   def live_map(assigns) do
     lit = Enum.count(assigns.map.nodes, & &1.lit?)
-    assigns = assign(assigns, :lit, lit)
+    work_empty? = not Enum.any?(assigns.map.nodes, &(&1.col == 1))
+    assigns = assign(assigns, lit: lit, work_empty?: work_empty?)
 
     ~H"""
     <section
       class={[
-        "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[640px]:hidden",
+        "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1100px]:hidden",
         @held && "cr-held"
       ]}
       data-testid="control-map"
@@ -243,6 +266,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             aria-label={pick.label}
             class={[
               "mk-field h-[30px] max-w-[190px] cursor-pointer rounded-[9px] border px-2 text-[11.5px] font-bold text-[#3a382f] outline-none",
+              pick_width(pick.name),
               (pick.hot && "border-[#c3c1f0] bg-[#f2f1fc]") || "border-[#ecebe6] bg-white"
             ]}
           >
@@ -307,6 +331,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           />
         </div>
         <.map_box :for={node <- @map.nodes} node={node} focus={@focus} events={@events} />
+        <.work_empty :if={@work_empty?} place={MapLayout.column(1)} />
       </div>
 
       <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#f0efea] pt-3">
@@ -356,6 +381,38 @@ defmodule MishkaAutomationWeb.Control.Parts do
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr(:place, :any, required: true)
+
+  defp work_empty(assigns) do
+    {left, width} = assigns.place
+    assigns = assign(assigns, left: left, width: width)
+
+    ~H"""
+    <div
+      class="absolute top-0 rounded-[11px] border border-dashed border-[#e2e0d9] bg-[#faf9f6] px-3 py-3"
+      style={"left: #{@left}%; width: #{@width}%"}
+      data-testid="control-work-empty"
+    >
+      <.work_empty_words />
+    </div>
+    """
+  end
+
+  defp work_empty_words(assigns) do
+    ~H"""
+    <div class="text-xs font-bold text-[#17161a]">{gettext("No workflow here yet")}</div>
+    <div class="mt-1 text-[11px] leading-snug font-medium text-[#6f6d68]">
+      {gettext("The work shows each project and its workflows. This site has none yet.")}
+    </div>
+    <.link
+      navigate={MishkaAutomationWeb.Routes.templates_path()}
+      class="mt-2 inline-flex min-h-[30px] items-center text-[11.5px] font-bold text-[#4f4bcc] no-underline max-[1100px]:min-h-10"
+    >
+      {gettext("Start one from a template")}
+    </.link>
     """
   end
 
@@ -418,7 +475,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       aria-label={@unit}
       data-testid={"control-focus-#{if @value == "", do: "all", else: @value}"}
       class={[
-        "inline-flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-[34px] max-[640px]:flex-none max-[640px]:rounded-[20px] max-[640px]:px-3 max-[640px]:text-xs",
+        "inline-flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-10 max-[640px]:flex-none max-[640px]:rounded-[20px] max-[640px]:px-3 max-[640px]:text-xs",
         (@on? && "border-[#17161a] bg-[#17161a] text-white") ||
           "border-[#ecebe6] bg-white text-[#3a382f]"
       ]}
@@ -440,7 +497,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def phone_focus(assigns) do
     ~H"""
     <div
-      class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[640px]:flex"
+      class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[1100px]:flex"
       data-testid="control-phone-focus"
     >
       <.focus_chip :for={chip <- focus_chips(@counts, @focus)} chip={chip} />
@@ -685,6 +742,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp tip_place(false, false), do: "bottom: 100%; left: 0"
   defp tip_place(false, true), do: "bottom: 100%; right: 0"
 
+  defp pick_width("site"), do: "min-w-[136px]"
+  defp pick_width("team"), do: "min-w-[131px]"
+  defp pick_width(_project), do: "min-w-[101px]"
+
   defp pulse(:wait), do: "mk-pulse-a"
   defp pulse(_run), do: "mk-pulse-i"
 
@@ -693,7 +754,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   defp mini(:awake), do: "#1f9d6b"
   defp mini(:held), do: "#e0a23a"
-  defp mini(_asleep), do: "#d6d3cb"
+  defp mini(_asleep), do: "#a8a5a0"
 
   defp mini_title(:awake), do: gettext("A bot: awake")
   defp mini_title(:held), do: gettext("A bot: held")
@@ -765,25 +826,16 @@ defmodule MishkaAutomationWeb.Control.Parts do
           index: index,
           col: col,
           nodes: nodes,
-          dots: nodes |> Enum.map(&tone(&1.state).dot) |> Enum.uniq() |> Enum.take(6),
-          flow:
-            if(index < count - 1,
-              do:
-                gettext(
-                  "%{count} lines to the right: %{carry} carry work now, %{look} need a look",
-                  count: length(out),
-                  carry: carry,
-                  look: look
-                )
-            ),
-          flow_hot?: carry > 0
+          dots: stage_dots(nodes),
+          flow: if(index < count - 1, do: flow_words(length(out), carry, look)),
+          flow_ink: flow_ink(carry, look)
         }
       end
 
     assigns = assign(assigns, :stages, stages)
 
     ~H"""
-    <div class="hidden flex-col max-[640px]:flex" data-testid="control-stages">
+    <div class="hidden flex-col max-[1100px]:flex" data-testid="control-stages">
       <div :for={stage <- @stages}>
         <details
           class="cr-stage overflow-hidden rounded-[14px] border border-[#ecebe6] bg-white"
@@ -819,12 +871,24 @@ defmodule MishkaAutomationWeb.Control.Parts do
             </span>
           </summary>
           <div class="flex flex-col gap-1 px-2 pb-2">
-            <.box_link
+            <div
+              :if={stage.nodes == [] and stage.index == 1}
+              class="rounded-[11px] border border-dashed border-[#e2e0d9] bg-[#faf9f6] px-3 py-3"
+              data-testid="control-stage-work-empty"
+            >
+              <.work_empty_words />
+            </div>
+            <button
               :for={node <- stage.nodes}
-              href={node.href}
-              label={"#{node.kind}: #{node.name}"}
-              class="flex min-h-[44px] items-center gap-[9px] rounded-[11px] border px-[11px] text-inherit no-underline"
+              type="button"
+              phx-click="sheet"
+              phx-value-box={node.id}
+              aria-label={"#{node.kind}: #{node.name}"}
+              aria-haspopup="dialog"
+              class="flex min-h-[44px] w-full cursor-pointer items-center gap-[9px] rounded-[11px] border px-[11px] text-left text-inherit"
               style={"border-color: #{tone(node.state).bd}; background: #{if node.head, do: "#f6f5f2", else: tone(node.state).bg}"}
+              data-testid="control-stage-box"
+              data-id={node.id}
             >
               <span
                 class={[
@@ -846,17 +910,18 @@ defmodule MishkaAutomationWeb.Control.Parts do
               </span>
               <Components.sample_chip :if={node.sample?} title={sample_title(node)} />
               <span class="flex-none text-[11px] font-semibold text-[#5c5a54]">{node.n}</span>
-            </.box_link>
+            </button>
           </div>
         </details>
         <div
           :if={stage.flow}
           class="flex h-6 items-center gap-[7px] pl-[22px] text-[10.5px] font-semibold"
-          style={"color: #{if stage.flow_hot?, do: "#4f4bcc", else: "#8a877f"}"}
+          style={"color: #{stage.flow_ink}"}
+          data-testid="control-stage-flow"
         >
           <span
             class="h-4 w-0"
-            style={"border-left: 2px #{if stage.flow_hot?, do: "dashed", else: "solid"} currentColor"}
+            style={"border-left: 2px #{if stage.flow_ink == "#8a877f", do: "solid", else: "dashed"} currentColor"}
           ></span>
           {stage.flow}
         </div>
@@ -864,6 +929,128 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </div>
     """
   end
+
+  @doc """
+  A box of the stage list opened as a sheet from the bottom, as the design's phone does: its
+  kind and state, its name and what it is, its numbers, "Focus on it" and "Open its page". The
+  page under it keeps its place; the shade or Close shuts it.
+  """
+  attr(:node, :map, required: true)
+  attr(:focus, :any, default: nil)
+
+  def box_sheet(assigns) do
+    tone = tone(assigns.node.state)
+    mine? = assigns.focus == {:node, assigns.node.id}
+    close = JS.push("sheet", value: %{box: ""})
+    assigns = assign(assigns, tone: tone, mine?: mine?, close: close)
+
+    ~H"""
+    <div class="fixed inset-0 z-[70]" data-testid="control-box-sheet" data-id={@node.id}>
+      <button
+        type="button"
+        phx-click={@close}
+        aria-label={gettext("Close")}
+        class="absolute inset-0 h-full w-full cursor-default border-0 bg-[rgba(23,22,26,0.42)]"
+      ></button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={@node.name}
+        phx-window-keydown={@close}
+        phx-key="Escape"
+        class="mk-in absolute inset-x-0 bottom-0 mx-auto max-h-[85vh] max-w-[560px] overflow-y-auto rounded-t-[24px] bg-white px-[18px] pt-2.5 pb-[22px] shadow-[0_-12px_40px_rgba(23,22,26,0.18)]"
+      >
+        <div class="mx-auto h-[5px] w-11 rounded-[3px] bg-[#dcdad3]"></div>
+        <div class="mt-[17px] flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#4f4bcc]">
+            {@node.kind}
+          </span>
+          <span class="flex items-center gap-1.5">
+            <Components.sample_chip :if={@node.sample?} title={sample_title(@node)} />
+            <span
+              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-2.5 py-[3px] text-[10.5px] font-bold"
+              style={"background: #{@tone.st_bg}; color: #{@tone.st_fg}"}
+            >
+              <span class="h-[5px] w-[5px] rounded-full" style={"background: #{@tone.dot}"}></span>
+              {state_text(@node)}
+            </span>
+          </span>
+        </div>
+        <div class={[
+          "mt-2 text-[19px] leading-tight font-semibold text-[#17161a]",
+          Components.space_font()
+        ]}>
+          {@node.name}
+        </div>
+        <div :if={@node.note} class="mt-1 text-[13px] leading-normal font-medium text-[#5c5a54]">
+          {@node.note}
+        </div>
+        <div class="mt-3 flex flex-col">
+          <div
+            :for={{key, value} <- @node.rows}
+            class="flex min-h-[35px] items-center justify-between gap-3 border-t border-[#f4f3ef]"
+          >
+            <span class="text-[12.5px] font-semibold text-[#6f6d68]">{key}</span>
+            <span class={["text-right text-xs font-semibold text-[#17161a]", Components.mono_font()]}>
+              {value}
+            </span>
+          </div>
+        </div>
+        <div class="mt-4 flex gap-2">
+          <button
+            type="button"
+            phx-click="focus"
+            phx-value-focus={if @mine?, do: "", else: "node:" <> @node.id}
+            class="mk-b2 h-[52px] flex-[1_1_0] cursor-pointer rounded-[15px] border border-[#ecebe6] bg-white text-sm font-bold text-[#3a382f]"
+            data-testid="control-sheet-focus"
+          >
+            {if @mine?, do: gettext("Clear the focus"), else: gettext("Focus on it")}
+          </button>
+          <.link
+            :if={@node.href}
+            navigate={@node.href}
+            class="mk-btn inline-flex h-[52px] flex-[1.35_1_0] items-center justify-center rounded-[15px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] text-sm font-bold text-white no-underline shadow-[0_5px_14px_rgba(79,75,204,0.28)]"
+            data-testid="control-sheet-open"
+          >
+            {gettext("Open its page")}
+          </.link>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  # One dot for each box of a stage that is doing something or wants a look (running, waiting,
+  # failing, slow, held, off), at most seven, as the design's stage heads show them.
+  defp stage_dots(nodes) do
+    nodes
+    |> Enum.reject(&(&1.state == :ok and not &1.held?))
+    |> Enum.map(&tone(if &1.held?, do: :wait, else: &1.state).dot)
+    |> Enum.take(7)
+  end
+
+  defp flow_words(lines, carry, 0) when carry > 0,
+    do:
+      gettext("%{count} lines to the right: %{carry} carry work now", count: lines, carry: carry)
+
+  defp flow_words(lines, 0, look) when look > 0,
+    do: gettext("%{count} lines to the right: %{look} need a look", count: lines, look: look)
+
+  defp flow_words(lines, carry, look) when carry > 0 and look > 0,
+    do:
+      gettext("%{count} lines to the right: %{carry} carry work now, %{look} need a look",
+        count: lines,
+        carry: carry,
+        look: look
+      )
+
+  defp flow_words(lines, _carry, _look),
+    do:
+      ngettext("1 line to the right, quiet now", "%{count} lines to the right, quiet now", lines)
+
+  defp flow_ink(_carry, look) when look > 0, do: "#8a5a00"
+  defp flow_ink(carry, _look) when carry > 0, do: "#4f4bcc"
+  defp flow_ink(_carry, _look), do: "#8a877f"
 
   ## The log
 
@@ -924,7 +1111,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       </div>
     </div>
     <div
-      class="hidden flex-col gap-2.5 px-3 pt-3 max-[640px]:flex"
+      class="hidden flex-col gap-3 max-[640px]:flex"
       data-testid="control-phone-log-head"
     >
       <div class="flex items-center justify-between">
@@ -935,7 +1122,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           type="button"
           phx-click={if @held, do: "live_release", else: "live_hold"}
           class={[
-            "inline-flex items-center gap-[5px] rounded-[20px] border-0 px-[9px] py-[3px] text-[10.5px] font-bold",
+            "relative inline-flex cursor-pointer items-center gap-[5px] rounded-[20px] border-0 px-[9px] py-[3px] text-[10.5px] font-bold after:absolute after:-inset-x-1 after:-inset-y-2.5 after:content-['']",
             (@held && "bg-[#fdf3dc] text-[#8a5a00]") || "bg-[#edf7f1] text-[#177a53]"
           ]}
         >
@@ -954,7 +1141,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           phx-value-level={option.value}
           aria-pressed={to_string(option.value == @level)}
           class={[
-            "inline-flex h-[34px] flex-none cursor-pointer items-center gap-1.5 rounded-[20px] border px-3 text-xs font-bold",
+            "inline-flex h-10 flex-none cursor-pointer items-center gap-1.5 rounded-[20px] border px-3 text-xs font-bold",
             (option.value == @level && "border-[#17161a] bg-[#17161a] text-white") ||
               "border-[#ecebe6] bg-white text-[#3a382f]"
           ]}
@@ -1046,7 +1233,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
     ~H"""
     <div class="px-5 pt-3.5 max-[640px]:hidden" data-testid="control-bars">
-      <div class="relative flex h-10 items-end gap-0.5 border-b border-[#ecebe6]">
+      <div class="relative flex h-[41px] items-end gap-0.5 border-b border-[#ecebe6]">
         <span
           :if={@quiet?}
           class="absolute inset-x-0 bottom-2 text-center text-[11px] text-[#6f6d68]"
@@ -1089,17 +1276,27 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp now_word(nil, _clock), do: gettext("now")
   defp now_word(_held, clock), do: gettext("%{time} · paused", time: clock)
 
-  @doc "The head row of the log's table."
+  @doc "The head row of the log's table; the Time column says on hover the zone its times are in."
+  attr(:zone, :string, default: nil)
+
   def log_table_head(assigns) do
     assigns = assign(assigns, :grid, @grid)
 
     ~H"""
     <div
-      class="flex items-center border-y border-[#f0efea] bg-[#faf9f6] px-5 py-[9px] text-[11.5px] font-semibold text-[#5c5a54] max-[640px]:hidden"
+      class="flex items-center border-y border-[#f0efea] bg-[#faf9f6] px-5 py-[9px] text-[11.5px] font-semibold text-[#5c5a54] max-[1100px]:hidden"
       data-testid="control-log-columns"
     >
       <span class="grid flex-auto gap-3" style={"grid-template-columns: #{@grid}"}>
-        <span>{gettext("Time")}</span>
+        <span
+          :if={@zone}
+          title={gettext("Times in %{zone}", zone: @zone)}
+          class="cursor-help"
+          data-testid="control-log-zone"
+        >
+          {gettext("Time")}
+        </span>
+        <span :if={is_nil(@zone)}>{gettext("Time")}</span>
         <span>{gettext("Level")}</span>
         <span>{gettext("Source")}</span>
         <span>{gettext("Event")}</span>
@@ -1134,7 +1331,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       data-level={@line.level}
       data-source={@line.source}
     >
-      <div class="flex items-stretch max-[640px]:hidden">
+      <div class="flex items-stretch max-[1100px]:hidden">
         <button
           type="button"
           phx-click={@toggle}
@@ -1165,7 +1362,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
               {@line.site}
             </span>
             <span
-              class="truncate text-[11.5px] leading-[15px] font-medium"
+              class={[
+                "truncate text-[11.5px] leading-[15px] font-medium",
+                Components.mono_font()
+              ]}
               style={"color: #{if @line.level == :debug, do: "#6f6d68", else: "#17161a"}"}
               data-role="message"
             >
@@ -1197,14 +1397,14 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <button
         type="button"
         phx-click={@toggle}
-        class="hidden w-full cursor-pointer border-0 bg-transparent px-3 py-[9px] text-left max-[640px]:block"
+        class="hidden w-full cursor-pointer border-0 bg-transparent px-3 py-[9px] text-left max-[1100px]:block"
         style={"box-shadow: inset 3px 0 0 #{@level.edge}"}
         aria-label={"#{@line.time} #{@level.label}: #{@line.message}"}
       >
         <span class="flex items-center gap-[7px] text-[10px] text-[#6f6d68]">
           <span class={Components.mono_font()}>{@line.time}</span>
-          <span class="font-extrabold uppercase" style={"color: #{@level.fg}"}>{@level.label}</span>
-          <span class="font-bold text-[#3a382f]">{source_label(@line.source)}</span>
+          <span class="font-extrabold" style={"color: #{@level.fg}"}>{@level.label}</span>
+          <span class="font-bold text-[#3a382f]">{source_word(@line.source)}</span>
           <span class="flex-auto"></span>
           <span class={["text-[#4f4bcc]", Components.mono_font()]}>{@line.trace}</span>
         </span>
@@ -1220,7 +1420,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         <div class="text-xs leading-normal font-medium text-[#17161a]">{@line.message}</div>
         <div class="mt-2.5 grid grid-cols-4 gap-x-3.5 gap-y-1.5 max-[640px]:grid-cols-2">
           <div :for={{key, value} <- @line.attrs} class="min-w-0">
-            <div class={["text-[9.5px] text-[#8a877f]", Components.mono_font()]}>{key}</div>
+            <div class="text-[10px] font-semibold text-[#8a877f]">{key}</div>
             <div class={[
               "truncate text-[11px] font-semibold text-[#17161a]",
               Components.mono_font()
@@ -1235,7 +1435,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             navigate={href}
             icon={icon}
             icon_size={12}
-            class="!h-[30px] !px-2.5 !text-[11px]"
+            class="!h-[30px] !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
           >
             {label}
           </Components.action_button>
@@ -1244,7 +1444,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             icon_size={12}
             phx-click="trace"
             phx-value-run={@line.run_id}
-            class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc]"
+            class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc] max-[640px]:!h-10 max-[640px]:!text-xs"
           >
             {gettext("Show the whole run as a trace")}
           </Components.action_button>
@@ -1253,7 +1453,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             icon_size={12}
             phx-click={LivePage.copy(@line.json)}
             aria-label={gettext("Copy event %{seq} as JSON", seq: @line.seq)}
-            class="!h-[30px] !px-2.5 !text-[11px]"
+            class="!h-[30px] !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
             data-testid="control-line-copy"
           >
             {gettext("Copy as JSON")}
@@ -1290,6 +1490,18 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_label(:agent), do: gettext("Coding agents")
   def source_label(_system), do: gettext("System")
 
+  @doc "The word of one line's source, as a phone row says it."
+  @spec source_word(atom()) :: String.t()
+  def source_word(:run), do: gettext("Run")
+  def source_word(:step), do: gettext("Step")
+  def source_word(:model), do: gettext("Model")
+  def source_word(:tool), do: gettext("Tool")
+  def source_word(:check), do: gettext("Check")
+  def source_word(:decision), do: gettext("Decision")
+  def source_word(:channel), do: gettext("Channel")
+  def source_word(:agent), do: gettext("Coding agent")
+  def source_word(_system), do: gettext("System")
+
   @doc "The icon of a source."
   @spec source_icon(atom()) :: String.t()
   def source_icon(:run), do: "play"
@@ -1303,15 +1515,14 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(_system), do: "cog"
 
   @doc """
-  The log's foot: how many lines it shows of how many, the time zone its times are in, "Show 40
-  more" while more wait, and the button that reads an older window (`older`, its words, nil at the
+  The log's foot: how many lines it shows of how many, "Show 40 more" while more wait, and "Load
+  older events", which reads an older window (`older`, the words of that window, nil at the
   longest).
   """
   attr(:shown, :integer, required: true)
   attr(:matched, :integer, required: true)
   attr(:total, :any, required: true)
   attr(:window, :string, required: true)
-  attr(:zone, :string, required: true)
   attr(:more?, :boolean, default: false)
   attr(:older, :string, default: nil)
   attr(:page, :integer, required: true)
@@ -1319,7 +1530,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def log_foot(assigns) do
     ~H"""
     <div
-      class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-3 pb-3.5 max-[640px]:px-3"
+      class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-3 pb-3.5 max-[640px]:px-0"
       data-testid="control-log-foot"
     >
       <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-[#6f6d68]">
@@ -1331,11 +1542,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
             total: @total
           )}
         </span>
-        <span data-testid="control-log-zone">· {gettext("Times in %{zone}", zone: @zone)}</span>
         <Components.action_button
           :if={@more?}
           phx-click="more"
-          class="!h-7 !px-2.5 !text-[11px]"
+          class="!h-7 !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
           data-testid="control-log-more"
         >
           {gettext("Show %{count} more", count: @page)}
@@ -1343,18 +1553,24 @@ defmodule MishkaAutomationWeb.Control.Parts do
         <Components.action_button
           :if={@older}
           phx-click="older"
-          class="!h-7 !px-2.5 !text-[11px]"
+          title={@older}
+          class="!h-7 !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
           data-testid="control-log-older"
         >
-          {@older}
+          {gettext("Load older events")}
         </Components.action_button>
       </div>
     </div>
     """
   end
 
-  @doc "What the log says when no line passes its filters."
+  @doc """
+  What the log says when it shows no line: "No event matches" with "Clear the filters" when the
+  filters hide every line, or, when nothing at all happened in its window (`quiet?`), that the
+  site is quiet, with nothing to clear.
+  """
   attr(:text, :string, required: true)
+  attr(:quiet?, :boolean, default: false)
 
   def log_empty(assigns) do
     ~H"""
@@ -1365,9 +1581,16 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <span class="flex h-10 w-10 flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[#5c5a54]">
         <Components.glyph name="search" size={18} />
       </span>
-      <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No event matches")}</div>
+      <div class="text-[13.5px] font-bold text-[#17161a]" data-testid="control-log-empty-title">
+        {if @quiet?, do: gettext("Nothing happened yet"), else: gettext("No event matches")}
+      </div>
       <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">{@text}</div>
-      <Components.action_button phx-click="clear_filters" class="mt-1.5 !h-8">
+      <Components.action_button
+        :if={!@quiet?}
+        phx-click="clear_filters"
+        class="mt-1.5 !h-8 max-[640px]:!h-10"
+        data-testid="control-log-clear"
+      >
         {gettext("Clear the filters")}
       </Components.action_button>
     </div>
@@ -1410,112 +1633,230 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:only?, :boolean, default: false)
 
   def trace(assigns) do
-    assigns = assign(assigns, :pill, trace_pill(assigns.trace.state))
+    assigns =
+      assign(assigns,
+        pill: trace_pill(assigns.trace.state),
+        line: assigns.trace.stats |> Enum.map(& &1.value) |> phone_line()
+      )
 
     ~H"""
-    <div
-      class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#dcdaf7] bg-[#faf9ff] px-4 py-3.5 max-[640px]:mx-3 max-[640px]:px-3"
-      data-testid="control-trace"
-      data-run={@trace.run_id}
-    >
-      <div class="flex flex-wrap items-center gap-2.5">
-        <span class={[
-          "rounded-[7px] bg-[#17161a] px-2 py-[3px] text-[11px] font-semibold text-white",
-          Components.mono_font()
-        ]}>
-          {@trace.id}
-        </span>
-        <span
-          class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
-          data-testid="control-trace-title"
-        >
-          {@trace.title}
-        </span>
-        <span
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-2.5 py-[3px] text-[10.5px] font-bold"
-          style={"background: #{@pill.bg}; color: #{@pill.fg}"}
-          data-testid="control-trace-state"
-          data-state={@trace.state}
-        >
-          <span
-            class={["h-1.5 w-1.5 rounded-full", @pill.pulse]}
-            style={"background: #{@pill.dot}"}
-          ></span>
-          {@pill.label}
-        </span>
-        <Components.run_pill :if={@trace.sandbox?} state={:sandbox} testid="control-trace-sandbox" />
-        <span class="flex-auto"></span>
-        <Components.action_button
-          icon="filter"
-          icon_size={12}
-          phx-click="trace_only"
-          aria-pressed={to_string(@only?)}
-          class={[
-            "!h-[30px] !px-2.5 !text-[11px]",
-            @only? && "!border-[#c3c1f0] !bg-[#f2f1fc] !text-[#4f4bcc]"
-          ]}
-          data-testid="control-trace-only"
-        >
-          {gettext("Only its events")}
-        </Components.action_button>
-        <Components.action_button
-          icon="copy"
-          icon_size={12}
-          phx-click={LivePage.copy(@trace.id)}
-          class="!h-[30px] !px-2.5 !text-[11px]"
-          data-testid="control-trace-copy"
-        >
-          {gettext("Copy the id")}
-        </Components.action_button>
-        <Components.action_button
-          icon="ext"
-          icon_size={12}
-          navigate={MishkaAutomationWeb.Run.Page.path(@trace.run_id, %{})}
-          class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc]"
-          data-testid="control-trace-run"
-        >
-          {gettext("Open the run")}
-        </Components.action_button>
-        <Components.action_button
-          variant={:icon}
-          icon="x"
-          label={gettext("Close the trace")}
-          phx-click="trace"
-          phx-value-run=""
-          class="!bg-white"
-          data-testid="control-trace-close"
-        />
-      </div>
-      <div class="mt-2.5 flex flex-wrap gap-1.5" data-testid="control-trace-stats">
-        <span
-          :for={{key, value} <- @trace.stats}
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-2 py-[3px] text-[11px] font-semibold text-[#3a382f]"
-          data-role="stat"
-        >
-          <span class="text-[#6f6d68]">{key}</span>
-          <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>{value}</span>
-        </span>
-      </div>
-      <div class="overflow-x-auto">
-        <div class="min-w-[640px]">
-          <div class={[
-            "mt-3 grid grid-cols-[250px_minmax(0,1fr)_190px] gap-3 text-[10px] text-[#6f6d68]",
-            Components.mono_font()
-          ]}>
-            <span class="font-['Manrope',sans-serif] font-bold">{gettext("Span")}</span>
-            <span class="flex justify-between">
-              <span :for={tick <- @trace.ticks}>{tick}</span>
+    <div class="max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-[70]">
+      <button
+        type="button"
+        phx-click="trace"
+        phx-value-run=""
+        aria-label={gettext("Close the trace")}
+        class="hidden h-full w-full cursor-default border-0 bg-[rgba(23,22,26,0.42)] max-[640px]:absolute max-[640px]:inset-0 max-[640px]:block"
+      ></button>
+      <div
+        role="region"
+        aria-label={gettext("Trace %{id}", id: @trace.id)}
+        class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#dcdaf7] bg-[#faf9ff] px-4 py-3.5 max-[640px]:absolute max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:m-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-none max-[640px]:rounded-t-[24px] max-[640px]:border-0 max-[640px]:bg-white max-[640px]:px-[18px] max-[640px]:pt-2.5 max-[640px]:pb-[22px]"
+        data-testid="control-trace"
+        data-run={@trace.run_id}
+      >
+        <div class="hidden max-[640px]:block" data-testid="control-trace-phone">
+          <div class="mx-auto h-[5px] w-11 rounded-[3px] bg-[#dcdad3]"></div>
+          <div class="mt-[14px] flex items-center justify-between gap-2">
+            <span class={[
+              "rounded-[7px] bg-[#17161a] px-2 py-[3px] text-[11px] font-semibold text-white",
+              Components.mono_font()
+            ]}>
+              {@trace.id}
             </span>
-            <span class="text-right font-['Manrope',sans-serif] font-bold">
-              {gettext("What it did")}
+            <span
+              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-2.5 py-[3px] text-[10.5px] font-bold"
+              style={"background: #{@pill.bg}; color: #{@pill.fg}"}
+            >
+              <span class="h-[5px] w-[5px] rounded-full" style={"background: #{@pill.dot}"}></span>
+              {@pill.label}
             </span>
           </div>
-          <div class="mt-1 flex flex-col">
-            <.span_row :for={row <- @trace.rows} row={row} now={@trace.now} />
+          <div class={[
+            "mt-2 text-lg leading-tight font-semibold text-[#17161a]",
+            Components.space_font()
+          ]}>
+            {@trace.title}
+          </div>
+          <div class={["mt-1 text-[11px] text-[#5c5a54]", Components.mono_font()]}>{@line}</div>
+          <div class="mt-3 flex flex-col gap-2.5">
+            <.phone_span :for={row <- @trace.rows} row={row} />
+          </div>
+          <div class="mt-4 flex gap-2">
+            <button
+              type="button"
+              phx-click="trace"
+              phx-value-run=""
+              class="mk-b2 h-[52px] flex-[1_1_0] cursor-pointer rounded-[15px] border border-[#ecebe6] bg-white text-sm font-bold text-[#3a382f]"
+            >
+              {gettext("Close")}
+            </button>
+            <.link
+              navigate={MishkaAutomationWeb.Run.Page.path(@trace.run_id, %{})}
+              class="mk-btn inline-flex h-[52px] flex-[1.35_1_0] items-center justify-center rounded-[15px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] text-sm font-bold text-white no-underline shadow-[0_5px_14px_rgba(79,75,204,0.28)]"
+            >
+              {gettext("Open the run")}
+            </.link>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 max-[640px]:hidden">
+          <span class={[
+            "rounded-[7px] bg-[#17161a] px-2 py-[3px] text-[11px] font-semibold text-white",
+            Components.mono_font()
+          ]}>
+            {@trace.id}
+          </span>
+          <span
+            class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+            data-testid="control-trace-title"
+          >
+            {@trace.title}
+          </span>
+          <span
+            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-2.5 py-[3px] text-[10.5px] font-bold"
+            style={"background: #{@pill.bg}; color: #{@pill.fg}"}
+            data-testid="control-trace-state"
+            data-state={@trace.state}
+          >
+            <span
+              class={["h-1.5 w-1.5 rounded-full", @pill.pulse]}
+              style={"background: #{@pill.dot}"}
+            ></span>
+            {@pill.label}
+          </span>
+          <Components.run_pill :if={@trace.sandbox?} state={:sandbox} testid="control-trace-sandbox" />
+          <span class="flex-auto"></span>
+          <Components.action_button
+            icon="filter"
+            icon_size={12}
+            phx-click="trace_only"
+            aria-pressed={to_string(@only?)}
+            class={[
+              "!h-[30px] !px-2.5 !text-[11px]",
+              @only? && "!border-[#c3c1f0] !bg-[#f2f1fc] !text-[#4f4bcc]"
+            ]}
+            data-testid="control-trace-only"
+          >
+            {gettext("Only its events")}
+          </Components.action_button>
+          <Components.action_button
+            icon="copy"
+            icon_size={12}
+            phx-click={LivePage.copy(@trace.id)}
+            class="!h-[30px] !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
+            data-testid="control-trace-copy"
+          >
+            {gettext("Copy the id")}
+          </Components.action_button>
+          <Components.action_button
+            icon="ext"
+            icon_size={12}
+            navigate={MishkaAutomationWeb.Run.Page.path(@trace.run_id, %{})}
+            class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc] max-[640px]:!h-10 max-[640px]:!text-xs"
+            data-testid="control-trace-run"
+          >
+            {gettext("Open the run")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:icon}
+            icon="x"
+            label={gettext("Close the trace")}
+            phx-click="trace"
+            phx-value-run=""
+            class="!bg-white"
+            data-testid="control-trace-close"
+          />
+        </div>
+        <div
+          class="mt-2.5 flex flex-wrap gap-1.5 max-[640px]:hidden"
+          data-testid="control-trace-stats"
+        >
+          <span
+            :for={stat <- @trace.stats}
+            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-2 py-[3px] text-[11px] font-semibold text-[#3a382f]"
+            data-role="stat"
+          >
+            <span class="text-[#6f6d68]">{stat.key}</span>
+            <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>{stat.value}</span>
+            <Components.sample_chip
+              :if={stat.sample}
+              title={stat.sample}
+              class="!px-1 !py-0 !text-[9px] !leading-[13px]"
+            />
+          </span>
+        </div>
+        <div class="overflow-x-auto max-[640px]:hidden">
+          <div class="min-w-[640px]">
+            <div class={[
+              "mt-3 grid grid-cols-[250px_minmax(0,1fr)_190px] gap-3 text-[10px] text-[#6f6d68]",
+              Components.mono_font()
+            ]}>
+              <span class="font-['Manrope',sans-serif] font-bold">{gettext("Span")}</span>
+              <span class="flex justify-between">
+                <span :for={tick <- @trace.ticks}>{tick}</span>
+              </span>
+              <span class="text-right font-['Manrope',sans-serif] font-bold">
+                {gettext("What it did")}
+              </span>
+            </div>
+            <div class="mt-1 flex flex-col">
+              <.span_row :for={row <- @trace.rows} row={row} now={@trace.now} />
+            </div>
           </div>
         </div>
       </div>
     </div>
+    """
+  end
+
+  # The phone's one line under the trace's title: when it started, how long it took, its calls and
+  # its cost, as the design's sheet says them.
+  defp phone_line([started, took, _steps, calls, _tokens, cost | _rest]),
+    do:
+      Enum.join(
+        [started, took, ngettext("1 call", "%{count} calls", String.to_integer(calls)), cost],
+        " · "
+      )
+
+  defp phone_line(values), do: Enum.join(values, " · ")
+
+  attr(:row, :map, required: true)
+
+  defp phone_span(assigns) do
+    assigns = assign(assigns, :look, Trace.look(assigns.row.state))
+
+    ~H"""
+    <.span_link
+      href={@row.href}
+      class={["-my-1 block py-1 text-inherit no-underline", @row.child? && "pl-4"]}
+    >
+      <span class="flex items-baseline justify-between gap-3" data-testid="control-phone-span">
+        <span
+          class={["min-w-0 truncate", @row.child? && Components.mono_font()]}
+          style={"font-size: #{if @row.child?, do: "11px", else: "12.5px"}; font-weight: #{if @row.child?, do: 500, else: 700}; color: #{if @row.child?, do: "#3a382f", else: "#17161a"}"}
+        >
+          {@row.name}
+        </span>
+        <span
+          class={["flex-none text-[10px]", Components.mono_font()]}
+          style={"color: #{note_ink(@row.state)}"}
+        >
+          {@row.note}
+        </span>
+      </span>
+      <span
+        class="relative mt-1 block rounded bg-[#f0effa]"
+        style={"height: #{if @row.child?, do: "6px", else: "10px"}"}
+      >
+        <span
+          class={[
+            "absolute top-0 bottom-0 box-border min-w-[3px] rounded",
+            @look.moving? && "mk-stripes"
+          ]}
+          style={"left: #{@row.left}%; width: #{@row.width}%; background-color: #{@look.bg}; border: #{@look.border}"}
+        ></span>
+      </span>
+    </.span_link>
     """
   end
 

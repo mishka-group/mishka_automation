@@ -94,6 +94,19 @@ defmodule MishkaAutomationWeb.Control.Sample do
       evals: %{suites: 9, cases: 412, passing: 396, worse: 1}
     }
 
+  @doc "The tokens and the cost of a run of `steps` steps, as its trace shows them."
+  # TODO: a trace's tokens and cost come from the AI steps plugin's usage rows of the run
+  @spec trace_usage(non_neg_integer()) :: %{tokens: String.t(), cost: String.t()}
+  def trace_usage(steps) do
+    tokens = max(steps, 1) * 1_640
+    cost = tokens * 0.0000031
+
+    %{
+      tokens: MishkaAutomationWeb.Overview.Parts.number(tokens),
+      cost: "$" <> :erlang.float_to_binary(cost, decimals: 4)
+    }
+  end
+
   @doc "A sum in dollars, with cents."
   @spec money(number()) :: String.t()
   def money(value), do: OverviewSample.money(value)
@@ -102,6 +115,9 @@ defmodule MishkaAutomationWeb.Control.Sample do
   @spec why(atom()) :: String.t()
   def why(:calls),
     do: gettext("Model and tool calls come with the AI steps plugin. These numbers are samples.")
+
+  def why(:usage),
+    do: gettext("Tokens and cost come with the AI steps plugin. This number is a sample.")
 
   def why(:spend), do: OverviewSample.why(:spend)
   def why(:bots), do: OverviewSample.why(:bots)

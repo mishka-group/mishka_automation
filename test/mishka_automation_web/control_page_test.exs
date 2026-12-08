@@ -335,7 +335,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
              local
            )
 
-    assert has_element?(view, "[data-testid=control-log-zone]", "Times in Asia/Kolkata")
+    assert has_element?(view, ~s([data-testid=control-log-zone][title="Times in Asia/Kolkata"]))
   end
 
   test "a run's lines slide into the log live, and its counts follow", ctx do
@@ -368,7 +368,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert value(view, "today") == "0"
     assert value(view, "waiting") == "0"
     assert lines(view) == []
-    assert has_element?(view, "[data-testid=control-log-empty]", "No event matches")
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "Nothing happened yet")
+    refute has_element?(view, "[data-testid=control-log-clear]")
     assert has_element?(view, "[data-testid=control-bars-quiet]", "Nothing happened")
 
     refute Enum.any?(
@@ -447,10 +448,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert Enum.any?(trace.rows, &(&1.kind == :human and &1.state == :wait))
 
-      stats = Map.new(trace.stats)
-      assert stats["Tries"] == "3"
-      assert stats["Waits"] == "2"
-      assert stats["Held"] =~ "5"
+      assert Enum.any?(trace.rows, &(&1.kind != :try and &1.note =~ "2 tries"))
 
       assert Enum.all?(trace.rows, &(&1.left >= 0 and &1.left + &1.width <= 100.01))
 
@@ -464,6 +462,69 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       render_async(view)
       assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run.id]
     end
+  end
+
+  @tag :capture_log
+  test "a trace's chips are the design's: a running run against its usual time, usage as Sample",
+       ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    ran!(ctx, workflow)
+    running = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+
+    assert {:ok, read} = Page.trace(ctx.admin, running.id)
+    built = Trace.build(read)
+    stats = Map.new(built.stats, &{&1.key, &1})
+
+    assert Enum.map(built.stats, & &1.key) ==
+             ~w(Started Took Steps Calls Tokens Cost Project Level)
+
+    assert stats["Took"].value =~ "of about"
+    assert stats["Project"].value == ctx.project.name
+    assert stats["Tokens"].sample
+    assert stats["Cost"].sample
+    refute stats["Steps"].sample
+  end
+
+  test "a filter no line passes says so and offers to clear the filters", ctx do
+    ran!(ctx, workflow!(ctx, "Weekly digest"))
+    view = open(ctx.admin, @path <> "?q=nothing-has-this-word")
+
+    assert lines(view) == []
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "No event matches")
+    assert has_element?(view, "[data-testid=control-log-clear]")
+  end
+
+  test "a box on the phone's stage list opens its sheet, which focuses on it and shuts", ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    view = open(ctx.admin)
+    box = "[data-testid=control-stage-box][data-id='wf:#{workflow.id}']"
+
+    view |> element(box) |> render_click()
+    assert has_element?(view, "[data-testid=control-box-sheet][data-id='wf:#{workflow.id}']")
+
+    view |> element("[data-testid=control-sheet-focus]") |> render_click()
+    refute has_element?(view, "[data-testid=control-box-sheet]")
+
+    view |> element(box) |> render_click()
+    view |> element("[data-testid=control-box-sheet] button[aria-label=Close]") |> render_click()
+    refute has_element?(view, "[data-testid=control-box-sheet]")
+  end
+
+  test "the thumb bar marks Overview, counts the waiting cards and lists the other pages", ctx do
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 3, :attention, ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    view = open(ctx.admin)
+
+    assert has_element?(view, ~s([data-testid=thumb-overview][aria-current=page]))
+    refute has_element?(view, ~s([data-testid=thumb-workflows][aria-current=page]))
+    assert text(view, "[data-testid=thumb-decisions-count]") == "3"
+    pages = all(view, "[data-testid=thumb-more-page]", "href")
+    assert @path in pages
+    refute Enum.any?(pages, &(&1 == "/admin/dashboard/automation"))
   end
 
   test "the search keeps 120 characters, in the field and in the address", ctx do

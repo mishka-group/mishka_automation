@@ -160,9 +160,12 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Checks** and **Evals** (the map's Guarded by column): samples. Real once the checks plugin records them. `control/sample.ex` `guards/0`
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
 - [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
-- [ ] **A trace's tokens and cost**: the trace shows steps, tries, waits, held time and calls; tokens and cost come with the AI steps plugin. `control/trace.ex`
+- [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
 - [x] **Export the log**: a CSV of the log as its filters keep it, its link in the bell for 7 days (`MishkaAutomation.LogExport`). The design's form (which events, JSON lines and OpenTelemetry, levels, leave out prompt text) is not built: the file is the filtered log as CSV.
 - [ ] **New alert** and the alerts under the log: left out until Automation has alerts. `live/admin/dashboard/control/index.html.heex`
+- [x] **Every map box opens its page**: teams the projects, machines and the checks Settings, providers Settings' Models, servers, skills and knowledge the Library. `control/map.ex`
+- [x] **Phone**: below 1100px the map is the stage list and the log rows are the phone's; a box opens its bottom sheet (Focus on it, Open its page), a trace is a bottom sheet with Close and Open the run, every tap target is 40px or more. `control/parts.ex`
+- [x] **The thumb bar** on every Automation page on a phone: Overview, Workflows, Decisions with the waiting count, More with the other pages the reader may open. `thumb_bar.ex`
 - [x] **The log's search and selects** are gervaz filters of `MishkaAutomation.RunEvent`'s table, drawn by gervaz's `FilterBar` in the look of `MishkaAutomationWeb.Templates.EventLog`; the page keeps its own stream (keyed by `seq`), keyset paging and pause.
 
 ## Everywhere
