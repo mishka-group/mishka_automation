@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_134px]"
+  @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_154px]"
   @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_130px]"
   @skeleton [
     {"78%", "70%"},
@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         <div class="overflow-x-auto">
           <div class="min-w-[1060px]">
             <div class={[
-              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]",
               @grid
             ]}>
               <button
@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
               <span>{gettext("Last 20 runs")}</span>
               <span class="text-right">{gettext("Well")}</span>
               <span class="text-right">{gettext("Cost")}</span>
-              <span class="text-right">{gettext("Actions")}</span>
+              <span class={Components.pinned_actions(:header)}>{gettext("Actions")}</span>
             </div>
 
             <div :if={@loading?} class="mk-late" data-testid="workflows-skeleton">
@@ -248,7 +248,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       data-state={@record.shown_state}
       title={@record.state == :paused && @record.paused_reason}
       class={[
-        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]",
+        "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
         @grid,
         @checked? && "bg-[#faf9ff]",
         @new? && "mk-new"
@@ -362,7 +362,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         {Parts.cost(@record)}
       </span>
 
-      <span class="relative z-[1] flex justify-end">
+      <span class={Components.pinned_actions(:row)} data-role="workflow-row-actions">
         {Shared.render_row_actions(assigns)}
       </span>
     </div>
@@ -430,7 +430,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
   defp skeleton_row(assigns) do
     ~H"""
-    <div class={["grid items-center gap-3 border-b border-[#f0efea] px-5 py-[13px]", @grid]}>
+    <div class={["grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]", @grid]}>
       <span class="mk-skel h-4 w-4 rounded-[5px]"></span>
       <span class="mk-skel h-[30px] rounded-lg" style={"width: #{@a}"}></span>
       <span class="mk-skel h-3.5 rounded-md"></span>
@@ -439,7 +439,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       <span class="mk-skel h-[18px] rounded-md"></span>
       <span class="mk-skel h-3.5 rounded-md"></span>
       <span class="mk-skel h-3.5 rounded-md"></span>
-      <span class="mk-skel h-7 rounded-lg"></span>
+      <span class="mk-skel me-5 h-7 rounded-lg"></span>
     </div>
     """
   end

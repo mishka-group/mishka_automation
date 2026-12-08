@@ -48,6 +48,29 @@ defmodule MishkaAutomationWeb.Components do
   @spec serif_font() :: String.t()
   def serif_font, do: @serif
 
+  # The classes MishkaGervaz's table pins its Actions cell with (`MishkaGervaz.Table.Templates.Table`),
+  # for a table that scrolls sideways at every width: stuck to the scroll frame's end above the cells
+  # that scroll under it, in its row's colour (hover and selected too) laid over white, with a
+  # 16px fade of that colour on its start side.
+  @pinned "sticky end-0 z-10 flex items-center justify-end self-stretch pe-5 " <>
+            "has-[[aria-expanded=true]]:z-[11] " <>
+            "bg-inherit bg-[linear-gradient(#fff,#fff)] bg-blend-multiply " <>
+            "before:pointer-events-none before:absolute before:inset-y-0 before:end-full before:w-4 " <>
+            "before:bg-inherit before:bg-[linear-gradient(#fff,#fff)] before:bg-blend-multiply " <>
+            "before:[mask-image:linear-gradient(to_left,#000,transparent)] " <>
+            "rtl:before:[mask-image:linear-gradient(to_right,#000,transparent)]"
+
+  @doc """
+  The classes of an Actions cell that stays at the end of a table that scrolls sideways, as
+  MishkaGervaz's own tables keep theirs. `bleed` is the vertical padding of the row it sits in
+  (`:header`, `:row`, `:tight`), which the cell reaches over so nothing shows above or below it.
+  The row gives up its end padding (`ps-5 pe-0`); the cell brings it back (`pe-5`).
+  """
+  @spec pinned_actions(:header | :row | :tight) :: String.t()
+  def pinned_actions(:header), do: @pinned <> " -my-2.5 py-2.5"
+  def pinned_actions(:row), do: @pinned <> " -my-[13px] py-[13px]"
+  def pinned_actions(:tight), do: @pinned <> " -my-[11px] py-[11px]"
+
   ## Motion
 
   @doc """

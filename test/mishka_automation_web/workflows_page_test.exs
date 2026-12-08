@@ -106,6 +106,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-state=healthy] [data-testid=workflow-state]", "Healthy")
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
     assert has_element?(view, "[data-testid=workflows-evals]", ~r/Evals: \d+ of \d+ pass/)
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-row] [data-role=workflow-row-actions].sticky.end-0"
+           )
   end
 
   test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
