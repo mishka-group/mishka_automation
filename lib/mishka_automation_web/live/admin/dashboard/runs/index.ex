@@ -293,8 +293,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   defp tile_look("sandbox", _tiles),
     do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
 
-  defp waiting_note(%{waiting: waiting, oldest_until: %DateTime{} = until}) when waiting > 0,
-    do: gettext("the oldest has %{time} left", time: DecisionParts.left(until))
+  defp waiting_note(%{waiting: waiting, soonest_until: %DateTime{} = until}) when waiting > 0,
+    do: gettext("the soonest has %{time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_tiles), do: gettext("nothing waits")
 

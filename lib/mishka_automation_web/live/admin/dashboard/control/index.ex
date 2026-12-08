@@ -741,8 +741,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp waiting_note(%{waiting: 0}), do: gettext("All answered")
 
-  defp waiting_note(%{oldest_until: %DateTime{} = until}),
-    do: gettext("Oldest: %{time} left", time: DecisionParts.left(until))
+  defp waiting_note(%{soonest_until: %DateTime{} = until}),
+    do: gettext("Soonest: %{time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_deck), do: gettext("No end time")
 

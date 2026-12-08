@@ -268,16 +268,16 @@ defmodule MishkaAutomationWeb.Overview.Page do
   The first three cards of the reader's deck on Decisions, the oldest first, how many wait in all
   and the soonest end of the ones that have one, of every card waiting and not only the three
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
-  `%{count:, oldest_until:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
+  `%{count:, soonest_until:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
   """
   @spec waiting(map(), DateTime.t()) :: %{
           count: non_neg_integer(),
-          oldest_until: DateTime.t() | nil,
+          soonest_until: DateTime.t() | nil,
           cards: [map()]
         }
   def waiting(user, now \\ DateTime.utc_now()) do
     opts = reader(user)
-    %{waiting: count, oldest_until: oldest_until} = RunList.cards(user, nil, :deck_waiting)
+    %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, nil, :deck_waiting)
 
     cards =
       Wait
@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
         {:error, _error} -> []
       end
 
-    %{count: count, oldest_until: oldest_until, cards: cards}
+    %{count: count, soonest_until: soonest_until, cards: cards}
   end
 
   defp card(card, now) do
