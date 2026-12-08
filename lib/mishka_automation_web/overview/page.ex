@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   ## Queries
 
-  `read/2` reads the page in about fifteen queries, whatever the number of workflows and runs:
+  `read/2` reads the page in about fifteen queries (one more while a workflow fails), whatever the number of workflows and runs:
 
     * the floor (`squares/1`): one read of every workflow that is not archived, its name, level,
       project, site and shown state only, and one of their projects' names. Its states count the
@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
       their count and the soonest end (`MishkaAutomation.Run.List.cards/3`), two queries.
     * the lanes (`lanes/1`): the first six rows of the Workflows list in its own order, one read
       and one for each relationship a lane shows (`lane_loads/1`), seven queries.
+    * the failing callout's drop (`drop/2`): one read of the ledger, only when a workflow fails.
     * the trust note (`trust/1`): one count of the requests to go up and one aggregate read of the
       ledger (`MishkaAutomationWeb.Trust.Page.ledger_counts/2`).
   """
@@ -35,11 +36,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -58,11 +60,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @doc """
   Everything the page shows for `user`, the pulse over `pulse` (`"24h"` or `"7d"`): `%{floor:,
-  runs:, week:, pulse:, waiting:, lanes:, trust:}`. See the moduledoc for its queries.
+  runs:, week:, pulse:, waiting:, lanes:, drop:, trust:}`. See the moduledoc for its queries.
   """
   @spec read(map(), String.t()) :: map()
   def read(user, pulse \\ "24h") do
     now = DateTime.utc_now()
+    lanes = lanes(user)
 
     %{
       floor: squares(user),
@@ -70,7 +73,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
       week: if(pulse == "7d", do: RunList.run_counts(user, "week")),
       pulse: pulse(user, pulse, now),
       waiting: waiting(user, now),
-      lanes: lanes(user),
+      lanes: lanes,
+      drop: drop(user, lanes),
       trust: trust(user, now)
     }
   end
@@ -356,40 +360,89 @@ defmodule MishkaAutomationWeb.Overview.Page do
   defp lane_people(_one_site), do: [:paused_by_text]
 
   @doc """
-  The line under a failing workflow in the floor: when its failing began and where the newest
-  run stopped, from the last 20 runs its lane loads.
+  The drop the ledger records for the first lane when it is failing: the newest level that
+  workflow dropped by itself (nobody made it) since its failing began, or nil. One read of the
+  ledger (`MishkaAutomation.LevelChange`'s `:ledger`, as Trust and budgets reads it), none when no
+  lane fails.
   """
-  @spec failing_line(map()) :: String.t()
-  def failing_line(workflow) do
-    failed = workflow |> Map.get(:recent_runs, []) |> Enum.take_while(&(&1.state == :failed))
-    step = step(workflow.latest_run)
-
-    case failed do
-      [] ->
-        gettext("Its newest run stopped at \"%{step}\".", step: step)
-
-      [_one] = runs ->
-        gettext("Failing since %{time}. Its newest run stopped at \"%{step}\".",
-          time: clock(List.last(runs)),
-          step: step
-        )
-
-      runs ->
-        gettext(
-          "Failing since %{time}. %{count} runs in a row failed, the newest at \"%{step}\".",
-          time: clock(List.last(runs)),
-          count: length(runs),
-          step: step
-        )
+  @spec drop(map(), [map()]) :: struct() | nil
+  def drop(user, [%{shown_state: :failing} = first | _rest]) do
+    case failed_runs(first) do
+      [] -> nil
+      runs -> ledger_drop(user, first.id, List.last(runs).inserted_at)
     end
   end
+
+  def drop(_user, _lanes), do: nil
+
+  defp ledger_drop(user, workflow_id, since) do
+    opts = reader(user)
+    args = %{kind: :dropped, alone: true, since: since}
+
+    LevelChange
+    |> Ash.Query.for_read(Scope.action(user, :ledger), args, opts)
+    |> Ash.Query.filter(workflow_id == ^workflow_id)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, found} -> found
+      {:error, _error} -> nil
+    end
+  end
+
+  @doc """
+  The line under a failing workflow in the floor: when its failing began, in its site's time zone
+  ("18:38" today, "yesterday at 18:38" or the day before that), where the newest run stopped,
+  from the last 20 runs its lane loads, and the level it dropped by itself since, when `drop/2`
+  found one.
+  """
+  @spec failing_line(map(), struct() | nil, DateTime.t()) :: String.t()
+  def failing_line(workflow, drop \\ nil, now \\ DateTime.utc_now()) do
+    failed = failed_runs(workflow)
+    step = step(workflow.latest_run)
+    zone = RunList.zone(workflow.site_id)
+
+    line =
+      case failed do
+        [] ->
+          gettext("Its newest run stopped at \"%{step}\".", step: step)
+
+        [_one] = runs ->
+          gettext("Failing since %{time}. Its newest run stopped at \"%{step}\".",
+            time: since(List.last(runs), now, zone),
+            step: step
+          )
+
+        runs ->
+          gettext(
+            "Failing since %{time}. %{count} runs in a row failed, the newest at \"%{step}\".",
+            time: since(List.last(runs), now, zone),
+            count: length(runs),
+            step: step
+          )
+      end
+
+    Enum.join([line | dropped(drop)], " ")
+  end
+
+  defp failed_runs(workflow),
+    do: workflow |> Map.get(:recent_runs, []) |> Enum.take_while(&(&1.state == :failed))
+
+  defp dropped(%{from: from, level: level}) when is_integer(from) and is_integer(level),
+    do: [
+      gettext("It dropped from level %{from} to level %{to} by itself.", from: from, to: level)
+    ]
+
+  defp dropped(_drop), do: []
 
   defp step(%{current_step_name: name}) when is_binary(name), do: name
   defp step(%{current_step_id: id}) when is_binary(id), do: id
   defp step(_run), do: gettext("its first step")
 
-  defp clock(%{inserted_at: %DateTime{} = at}), do: Calendar.strftime(at, "%H:%M")
-  defp clock(_run), do: ""
+  defp since(%{inserted_at: %DateTime{} = at}, now, zone),
+    do: Words.clock(local(at, zone), local(now, zone))
+
+  defp since(_run, _now, _zone), do: ""
 
   ## Trust
 

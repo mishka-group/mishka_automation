@@ -419,6 +419,59 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
   end
 
+  describe "the failing callout" do
+    defp failing_lane(ctx, at),
+      do: %{
+        site_id: ctx.site.id,
+        latest_run: %{current_step_name: "Check the code"},
+        recent_runs: [%{state: :failed, inserted_at: at}]
+      }
+
+    test "says when the failing began in the site's time zone, and the day when not today",
+         ctx do
+      {:ok, _values} =
+        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+          "timezone" => "Asia/Kolkata"
+        })
+
+      now = ~U[2026-12-08 10:00:00Z]
+
+      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-08 04:00:00Z]), nil, now) =~
+               "Failing since 09:30."
+
+      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-07 13:08:00Z]), nil, now) =~
+               "Failing since yesterday at 18:38."
+
+      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-05 13:08:00Z]), nil, now) =~
+               "Failing since 5 Dec at 18:38."
+    end
+
+    test "says the level dropped only when the ledger has that drop since the failing began",
+         ctx do
+      workflow = workflow!(ctx, "Restock shelves")
+      run = run!(ctx, workflow, %{state: :failed})
+      before = DateTime.add(run.inserted_at, -1, :hour)
+
+      ledger!(ctx, workflow, %{from: 3, level: 2, inserted_at: before})
+      ledger!(ctx, workflow, %{by_id: ctx.admin.id})
+      read = Page.read(ctx.admin)
+      assert read.drop == nil
+      refute Page.failing_line(hd(read.lanes), read.drop) =~ "dropped"
+
+      ledger!(ctx, workflow, %{})
+      read = Page.read(ctx.admin)
+      assert %{from: 2, level: 1} = read.drop
+
+      view = open(ctx.admin)
+
+      assert has_element?(
+               view,
+               "[data-testid=overview-failing]",
+               "It dropped from level 2 to level 1 by itself."
+             )
+    end
+  end
+
   test "Templates and New workflow open their pages", ctx do
     view = open(ctx.admin)
 

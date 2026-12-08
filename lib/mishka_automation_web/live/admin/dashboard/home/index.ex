@@ -255,7 +255,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       head: head(data.floor, total, assigns),
       band: band(data, counts, total),
       groups: Page.groups(data.floor, assigns.floor),
-      failing: failing(data.lanes, counts),
+      failing: failing(data, counts),
       floors: floor_options(assigns),
       levels: Page.level_counts(data.floor),
       pulse_runs: runs
@@ -363,17 +363,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp today_note(runs),
     do: gettext("%{share} finished well", share: Parts.share(runs.well / runs.total))
 
-  defp failing([%{shown_state: :failing} = first | _rest], counts) do
+  defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = data, counts) do
     %{
       id: first.id,
       name: first.name,
       project: (first.project && first.project.name) || gettext("No project"),
-      line: Page.failing_line(first),
+      line: Page.failing_line(first, data.drop),
       more: max(counts.failing - 1, 0)
     }
   end
 
-  defp failing(_lanes, _counts), do: nil
+  defp failing(_data, _counts), do: nil
 
   defp floor_options(assigns) do
     labels = %{
