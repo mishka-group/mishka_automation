@@ -103,6 +103,98 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   @spec projects() :: [{String.t(), keyword()}]
   def projects, do: @projects
 
+  @doc """
+  The site's sample connections, as the Settings page's Connections part shows them: each with
+  its kind, where it may be sent, what it is for, and its state: `{:used, seconds}` (healthy, last
+  used that long ago), `{:ends, days, seconds}` (it ends in `days`), `{:refused, seconds}` (the
+  other side refused it that long ago) or `{:paused, seconds}`.
+  """
+  @spec connections() :: [map()]
+  def connections do
+    [
+      connection("Anthropic key", "api_key", "https://api.anthropic.com", {:used, 120},
+        description: "The model provider of every AI step.",
+        options: %{"header" => "x-api-key"}
+      ),
+      connection("GitHub · mishka-group", "bearer", "https://api.github.com", {:used, 300},
+        description:
+          "Reads issues and code, opens issues and pull requests, and sends signals when a label is added."
+      ),
+      connection("Telegram bot", "bearer", "https://api.telegram.org", {:used, 2 * @hour},
+        description: "The Telegram bot account of the site."
+      ),
+      connection(
+        "Slack workspace",
+        "bearer",
+        "https://slack.com/api",
+        {:ends, 6, 22 * @hour},
+        description: "The Slack app of the support team."
+      ),
+      connection("Discord application", "bearer", "https://discord.com/api", {:used, 3 * @hour},
+        description: "Commands and buttons in the community server."
+      ),
+      connection("Help desk", "webhook_secret", nil, {:used, 2 * @hour + 1200},
+        description: "Checks the tickets the help desk sends."
+      ),
+      connection(
+        "Warehouse API",
+        "api_key",
+        "https://warehouse.example.invalid",
+        {:refused, 3 * @hour},
+        description: "Reads stock and tracking numbers for the shop."
+      ),
+      connection("CI", "webhook_secret", nil, {:used, 2 * @hour - 600},
+        description: "Checks the build results the CI sends."
+      ),
+      connection(
+        "Internal billing API",
+        "basic",
+        "https://billing.example.invalid",
+        {:paused, 3 * 24 * @hour},
+        description: "Invoices and refunds, until the new billing goes live.",
+        options: %{"user" => "automation"}
+      )
+    ]
+  end
+
+  @doc """
+  What a sample trigger of `type` hears once when the samples are made, as `:fire` takes it: where
+  it came from, its id and what arrived, so the Signals log reads every kind.
+  """
+  @spec signal(String.t(), map(), non_neg_integer()) :: map()
+  def signal("webhook", _settings, index),
+    do: %{
+      source: "webhook",
+      event_id: "ticket-#{88_213 + index}",
+      payload: %{"ticket" => 88_213 + index, "from" => "help desk"}
+    }
+
+  def signal("event", settings, index),
+    do: %{
+      source: "cms",
+      event_id: "post-#{1_200 + index}",
+      payload: %{"event" => settings["event"], "post" => 1_200 + index}
+    }
+
+  def signal(_signal, settings, index),
+    do: %{
+      source: "signal",
+      event_id: "#{settings["name"]}-#{2_291 + index}",
+      payload: %{"name" => settings["name"], "id" => 2_291 + index}
+    }
+
+  defp connection(name, kind, base_url, state, opts) do
+    %{
+      name: name,
+      kind: kind,
+      base_url: base_url,
+      state: state,
+      description: Keyword.get(opts, :description),
+      options: Keyword.get(opts, :options, %{}),
+      secret: "sample-secret-" <> String.duplicate("x", 24)
+    }
+  end
+
   @doc "Why the stopped sample run was stopped."
   @spec stop_reason() :: String.t()
   def stop_reason, do: "The customer took the request back."
@@ -1152,6 +1244,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     :healthy
   ]
   @schedules ["0 6 * * *", "*/15 * * * *", "0 2 * * *", "30 7 * * 1", "0 * * * *"]
+  @signals ["issue.labeled", "build.passed", "order.paid"]
 
   defp generated(index, people) do
     {project, members} = Enum.at(@projects, rem(index, length(@projects)))
@@ -1182,11 +1275,13 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp verb_s(verb), do: verb <> "s"
 
   defp trigger_of(index) do
-    case rem(index, 4) do
+    case rem(index, 6) do
       0 -> manual()
-      1 -> schedule(Enum.at(@schedules, rem(div(index, 4), length(@schedules))))
+      1 -> schedule(Enum.at(@schedules, rem(div(index, 6), length(@schedules))))
       2 -> event()
-      3 -> schedule(Enum.at(@schedules, rem(div(index, 4) + 2, length(@schedules))))
+      3 -> webhook()
+      4 -> schedule(Enum.at(@schedules, rem(div(index, 6) + 2, length(@schedules))))
+      5 -> signal(Enum.at(@signals, rem(div(index, 6), length(@signals))))
     end
   end
 
@@ -1309,6 +1404,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp event,
     do: [%{"type" => "event", "settings" => %{"event" => "blog:blog_post:after_publish"}}]
+
+  defp webhook, do: [%{"type" => "webhook", "settings" => %{"verify" => "hmac_sha256"}}]
+  defp signal(name), do: [%{"type" => "signal", "settings" => %{"name" => name}}]
 
   defp group(key, name, steps),
     do: {%{"key" => key, "name" => name}, Enum.map(steps, &in_group(&1, key))}

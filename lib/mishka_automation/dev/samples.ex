@@ -27,6 +27,14 @@ defmodule MishkaAutomation.Dev.Samples do
   running server of the same database may take a job first. A wait for its time (a delay step, the
   pause before a step's next try) is left to the engine's scheduler, as in production.
 
+  ## Connections and signals
+
+  The site's sample connections (`MishkaAutomation.Dev.SampleWorkflows.connections/0`) are made
+  with `:create` as the master, then used (`:used`) so each shows its state: in use, refused by the
+  service, paused, or ending in a few days; the last use is moved back by the sample's age. Every
+  workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
+  `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals.
+
   ## The dates
 
   The engine stamps everything it writes with the time it runs, so a run made today says today.
@@ -40,8 +48,8 @@ defmodule MishkaAutomation.Dev.Samples do
   ## Again
 
   Running it again adds nothing: a person, a project or a membership already there is reused, and
-  a workflow whose name is already on the site is left as it is. To make the samples again,
-  `clear/2` first.
+  a workflow or a connection whose name is already on the site is left as it is. To make the
+  samples again, `clear/2` first.
 
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
   and `:history`, the most older runs one workflow gets (all of its pattern by default).
@@ -50,7 +58,20 @@ defmodule MishkaAutomation.Dev.Samples do
   require Ash.Query
 
   alias MishkaAutomation.Dev.SampleWorkflows
-  alias MishkaAutomation.{Project, ProjectMember, Provision, Run, Scope, Version, Wait, Workflow}
+
+  alias MishkaAutomation.{
+    Connection,
+    Project,
+    ProjectMember,
+    Provision,
+    Run,
+    Scope,
+    Trigger,
+    Version,
+    Wait,
+    Workflow
+  }
+
   alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Bootstrap
@@ -89,6 +110,9 @@ defmodule MishkaAutomation.Dev.Samples do
         spec.name
       end
 
+    connections(site_id, master)
+    signals(site_id, made)
+
     %{workflows: made}
   end
 
@@ -108,6 +132,12 @@ defmodule MishkaAutomation.Dev.Samples do
         "DELETE FROM mishka_automation_workflows WHERE site_id = $1 AND name = ANY($2)",
         [Ecto.UUID.dump!(site_id), names]
       )
+
+    connections = Enum.map(SampleWorkflows.connections(), & &1.name)
+
+    Connection
+    |> Ash.Query.filter(name in ^connections)
+    |> Ash.bulk_destroy!(:destroy, %{}, tenant: site_id, authorize?: false, strategy: :stream)
 
     removed
   end
@@ -376,6 +406,115 @@ defmodule MishkaAutomation.Dev.Samples do
       false ->
         now
     end
+  end
+
+  ## Connections
+
+  # Each sample connection is saved by the master through the site's action twin, unless one of its
+  # name is there. Then its state is set as the engine and a person would: paused through
+  # `:update`, a last use or a refusal through the engine's `:used`; only the times are moved back
+  # (the last use, the refusal, the end date), as the runs' dates are.
+  defp connections(site_id, master) do
+    there =
+      Connection
+      |> Ash.Query.select([:name])
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+      |> MapSet.new(&to_string(&1.name))
+
+    for spec <- SampleWorkflows.connections(), not MapSet.member?(there, spec.name) do
+      params = %{
+        name: spec.name,
+        description: spec.description,
+        kind: spec.kind,
+        options: spec.options,
+        base_url: spec.base_url,
+        secret: spec.secret,
+        ends_in: ends_in(spec.state)
+      }
+
+      {:ok, connection} = Scope.create(Connection, :create, params, master, site_id)
+      connection |> state(spec.state, master) |> dated(spec.state)
+    end
+
+    :ok
+  end
+
+  defp ends_in({:ends, _days, _seconds}), do: "30"
+  defp ends_in(_state), do: "never"
+
+  defp state(connection, {:paused, _seconds}, master) do
+    used(connection, false)
+    {:ok, paused} = Scope.update(connection, :update, %{paused: true}, master)
+    paused
+  end
+
+  defp state(connection, {:refused, _seconds}, _master) do
+    used(connection, false)
+    used(connection, true)
+  end
+
+  defp state(connection, _state, _master), do: used(connection, false)
+
+  defp used(connection, refused) do
+    connection
+    |> Ash.Changeset.for_update(:used, %{refused: refused},
+      tenant: connection.site_id,
+      authorize?: false
+    )
+    |> Ash.update!(authorize?: false)
+  end
+
+  defp dated(connection, state) do
+    repo = AshPostgres.DataLayer.Info.repo(Connection, :mutate)
+    id = Ecto.UUID.dump!(connection.id)
+
+    {set, values} =
+      case state do
+        {:used, seconds} ->
+          {"last_used_at = now() - make_interval(secs => $2)", [seconds / 1]}
+
+        {:paused, seconds} ->
+          {"last_used_at = now() - make_interval(secs => $2), paused_at = now() - make_interval(secs => $2)",
+           [seconds / 1]}
+
+        {:refused, seconds} ->
+          {"last_used_at = now() - make_interval(secs => $2) + interval '1 hour', refused_at = now() - make_interval(secs => $2)",
+           [seconds / 1]}
+
+        {:ends, days, seconds} ->
+          {"last_used_at = now() - make_interval(secs => $2), ends_at = now() + make_interval(days => $3, secs => 3600)",
+           [seconds / 1, days]}
+      end
+
+    repo.query!("UPDATE mishka_automation_connections SET #{set} WHERE id = $1", [id | values])
+  end
+
+  ## Signals
+
+  # Each workflow made in this seed that starts on a webhook, a CMS event or a signal hears one,
+  # through the trigger's own `:fire` (the engine's), so the Triggers part's log reads every kind.
+  # A schedule's signals come from the engine's scheduler, and a second seed fires nothing.
+  defp signals(site_id, made) do
+    triggers =
+      Trigger
+      |> Ash.Query.filter(
+        type in ["webhook", "event", "signal"] and is_nil(removed_at) and workflow.name in ^made
+      )
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+
+    triggers
+    |> Enum.with_index()
+    |> Enum.each(fn {trigger, index} ->
+      given = SampleWorkflows.signal(trigger.type, trigger.settings, index)
+
+      {:ok, _signal} =
+        MishkaAutomation.fire_trigger(trigger, given,
+          tenant: site_id,
+          context: %{private: %{ash_oban?: true}}
+        )
+    end)
+
+    Engine.drain()
   end
 
   ## The dates
