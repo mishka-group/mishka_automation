@@ -554,15 +554,121 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     refute has_element?(view, "[data-testid=control-trace-sandbox]")
   end
 
-  test "the page's read costs the same queries for two workflows as for six", ctx do
-    for name <- ["One", "Two"], do: workflow!(ctx, name)
-    {_read, few} = queries(fn -> Page.read(ctx.admin) end)
+  describe "a site of a thousand workflows" do
+    # Six workflows made through their actions, one of them failing, then a thousand more in
+    # twelve projects written in one insert, as the design-scale seed writes them.
+    setup ctx do
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      for name <- ["Two", "Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
+      %{failing: failing}
+    end
 
-    for name <- ["Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
-    {_read, many} = queries(fn -> Page.read(ctx.admin) end)
+    defp thousand!(ctx) do
+      projects =
+        for index <- 1..12,
+            do: create_project!(%{name: "Team #{index}"}, opts(ctx))
 
-    assert length(few) == length(many)
-    assert length(many) <= 12
+      now = DateTime.utc_now()
+
+      rows =
+        for index <- 1..1_000 do
+          project = Enum.at(projects, rem(index, 12))
+
+          %{
+            id: Ecto.UUID.dump!(Ash.UUIDv7.generate()),
+            site_id: Ecto.UUID.dump!(ctx.site.id),
+            project_id: Ecto.UUID.dump!(project.id),
+            owner_id: Ecto.UUID.dump!(ctx.admin.id),
+            name: "Flow #{index}",
+            state: Enum.at(["draft", "active", "paused"], rem(index, 3)),
+            level: rem(index, 4) + 1,
+            draft: %{
+              "triggers" => [%{"type" => Enum.at(~w(schedule webhook event), rem(index, 3))}]
+            },
+            inserted_at: now,
+            updated_at: now
+          }
+        end
+
+      MishkaAutomation.Repo.insert_all("mishka_automation_workflows", rows)
+    end
+
+    @tag :capture_log
+    test "the page's read costs the same queries as for six and counts every workflow", ctx do
+      {six, few} = queries(fn -> Page.read(ctx.admin) end)
+      assert six.work.total == 6
+
+      thousand!(ctx)
+      {read, many} = queries(fn -> Page.read(ctx.admin) end)
+
+      assert length(few) == length(many)
+      assert length(many) <= 12
+
+      work = read.work
+      assert work.total == 1_006
+      assert work.projects == 13
+      assert work.states.failing == 1
+      assert work.states.draft == 333
+      assert Enum.sum(Map.values(work.levels)) == 1_006
+      assert Enum.sum(Enum.map(work.triggers, fn {_kind, counts} -> counts.total end)) == 1_006
+      assert work.owners == 1
+    end
+
+    @tag :capture_log
+    test "the map draws a capped few boxes, and folds the rest into More boxes", ctx do
+      thousand!(ctx)
+      read = Page.read(ctx.admin)
+      work = read.work
+
+      loaded = Enum.flat_map(work.shown, & &1.workflows)
+      assert length(work.shown) == Page.projects()
+      assert length(loaded) <= Page.projects() * Page.per_project()
+      assert Enum.all?(work.shown, &(length(&1.workflows) <= Page.per_project()))
+      assert hd(work.shown).id == ctx.project.id
+      assert hd(hd(work.shown).workflows).id == ctx.failing.id
+
+      graph = ControlMap.graph(read)
+      column = Enum.filter(graph.nodes, &(&1.col == 1))
+      assert length(column) <= 21
+      assert Enum.any?(column, &(&1.id == "more:projects" and &1.name == "+8 more projects"))
+      assert Enum.count(column, &String.starts_with?(&1.id, "more:")) == 6
+
+      view = open(ctx.admin)
+      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
+      assert text(view, "[data-testid=control-head-sub]") =~ "1006 workflows"
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-node][data-id="more:#{ctx.project.id}"])
+             )
+    end
+  end
+
+  test "a burst of changes reads the map at most once every refresh, the waiting ones with it",
+       ctx do
+    previous = Application.get_env(:mishka_automation, :control_refresh_every)
+    Application.put_env(:mishka_automation, :control_refresh_every, 60_000)
+    on_exit(fn -> Application.put_env(:mishka_automation, :control_refresh_every, previous) end)
+
+    workflow = workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin)
+    ref = watch_telemetry([Index.read_event()])
+
+    for _run <- 1..3, do: start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    # the first render follows the broadcasts, the second the burst's one read they asked for,
+    # and render_async any read it started
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert value(view, "today") == "0"
+    refute_received {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+
+    # its turn comes: the three runs are read at once
+    send(view.pid, :read_top)
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, %{workflows: 1}, _meta}
+    assert value(view, "today") == "3"
   end
 
   test "the Overview's Control room button opens the page", ctx do

@@ -34,7 +34,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   Live: it follows the site's runs, workflows, cards and log lines (`MishkaAutomation.Topics`).
   A burst of changes is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a
-  workflow or a card reads the vital signs and the map again, a log line reads the lines newer
+  workflow or a card reads the vital signs and the map again, at most once every two seconds
+  (`refresh_every/0`; a change sooner waits for its turn, and the changes that wait with it are
+  read with it), a log line reads the lines newer
   than the newest shown, which slide in on top (a stream), and an open trace is read again while
   its run goes. "Live tail. Pause" holds the page (`LivePage.hold/1`).
 
@@ -84,6 +86,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @doc "The telemetry event of log lines shown, see the moduledoc."
   @spec log_event() :: [atom()]
   def log_event, do: @log_event
+
+  @doc """
+  How often, at most, a change reads the vital signs and the map again, in milliseconds: two
+  seconds, or `config :mishka_automation, :control_refresh_every` (a test sets 0).
+  """
+  @spec refresh_every() :: non_neg_integer()
+  def refresh_every, do: Application.get_env(:mishka_automation, :control_refresh_every, 2_000)
 
   @doc "The telemetry event of a trace shown, see the moduledoc."
   @spec trace_event() :: [atom()]
@@ -209,14 +218,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp read_top(socket) do
     user = socket.assigns.current_user
-    start_async(socket, :read, fn -> Page.read(user) end)
+
+    socket
+    |> assign(top_at: now_ms(), top_due: nil)
+    |> start_async(:read, fn -> Page.read(user) end)
   end
 
   @impl true
   def handle_async(:read, {:ok, data}, socket) do
     :telemetry.execute(
       @read_event,
-      %{workflows: length(data.workflows), running: data.runs.running},
+      %{workflows: data.work.total, running: data.runs.running},
       %{site_id: socket.assigns.current_user.site_id}
     )
 
@@ -438,6 +450,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info(:read_top, socket), do: {:noreply, read_top(socket)}
+
   def handle_info({:gervaz_filter, "control-log-filters", values}, socket) do
     q = String.slice(String.trim(values[:q] || ""), 0, 120)
     patch(socket, %{"q" => q, "by" => values[:by], "site" => values[:site]})
@@ -457,8 +471,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     |> refresh_trace(MapSet.size(dirty) > 0)
   end
 
-  defp refresh_top(socket, true), do: read_top(socket)
+  defp refresh_top(%{assigns: %{top_due: due}} = socket, true) when is_reference(due), do: socket
+
+  defp refresh_top(socket, true) do
+    every = refresh_every()
+    wait = Map.get(socket.assigns, :top_at, -every) + every - now_ms()
+
+    case wait > 0 do
+      true -> assign(socket, :top_due, Process.send_after(self(), :read_top, wait))
+      false -> read_top(socket)
+    end
+  end
+
   defp refresh_top(socket, false), do: socket
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
 
   defp refresh_log(%{assigns: %{log: %{top: top}, args: args}} = socket, true) do
     user = socket.assigns.current_user
@@ -619,7 +646,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     assign(socket,
       view: %{
         map: MapLayout.layout(graph, lit),
-        counts: counts(graph),
+        counts: counts(graph, data.work),
         focus_label: focus_label(graph, focus),
         box_label: box_label(graph, socket.assigns.filters.box),
         vitals: vitals(data, socket.assigns),
@@ -629,11 +656,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     )
   end
 
-  defp counts(graph) do
-    workflows = Enum.filter(graph.nodes, &(&1.col == 1 and not &1.head))
-    count = fn state -> Enum.count(workflows, &(&1.state == state)) end
-
-    %{all: length(graph.nodes), wait: count.(:wait), fail: count.(:fail), run: count.(:run)}
+  # The focus chips count every workflow in each state, not only the ones the map draws.
+  defp counts(graph, work) do
+    %{
+      all: length(graph.nodes),
+      wait: work.states.waiting,
+      fail: work.states.failing,
+      run: work.states.running
+    }
   end
 
   defp focus_label(_graph, nil), do: nil
@@ -667,8 +697,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     %{
       where: where,
       workflows:
-        ngettext("1 workflow", "%{count} workflows", length(data.workflows),
-          count: OverviewParts.number(length(data.workflows))
+        ngettext("1 workflow", "%{count} workflows", data.work.total,
+          count: OverviewParts.number(data.work.total)
         ),
       boxes: length(graph.nodes)
     }

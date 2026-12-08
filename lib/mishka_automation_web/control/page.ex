@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in ten queries whatever the number of workflows
+  `read/2`, the vital signs and the map, reads in twelve queries whatever the number of workflows
   and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
@@ -21,8 +21,9 @@ defmodule MishkaAutomationWeb.Control.Page do
     * the cards (`cards/2`): the reader's deck as the Overview counts it
       (`MishkaAutomation.Run.List.cards/3`), and one aggregate read of the site's cards: those
       waiting, asked, answered and expired today, and those asked in each span of ten seconds.
-    * the workflows (`workflows/1`): every one that is not archived, its name, level, state, how
-      it starts, its project and its owner, two queries.
+    * the workflows (`work/1`): their counts in one aggregate read, and the five projects the map
+      draws, with their counts, the five most urgent workflows of each and their numbers, three
+      queries; never one row per workflow, so a site of a thousand reads as fast as one of six.
     * the connections (`connections/1`): one aggregate read of their health; nil when the reader
       may not read them.
     * the requests to go up a level: one count, as Trust and budgets lists them.
@@ -43,6 +44,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.{ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
+  alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -51,13 +53,17 @@ defmodule MishkaAutomationWeb.Control.Page do
   @bars 60
   @bar 2
   @page 40
+  @projects 5
+  @per_project 5
+  @states [:healthy, :running, :waiting, :failing, :paused, :draft]
+  @run_states [:running, :waiting, :failing]
 
   @doc "How many lines a page of the log reads, and \"Show 40 more\" adds."
   @spec page_size() :: pos_integer()
   def page_size, do: @page
 
   @doc """
-  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, cards:, workflows:,
+  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, cards:, work:,
   connections:, asks:, step_types:, people:}`. See the moduledoc for its queries.
   """
   @spec read(map(), DateTime.t()) :: map()
@@ -66,7 +72,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       runs: RunList.run_counts(user, "today"),
       pulse: pulse(user, now),
       cards: cards(user, now),
-      workflows: workflows(user),
+      work: work(user),
       connections: connections(user),
       asks: asks(user),
       step_types: length(MishkaAutomation.StepType.usable(user.site_id)),
@@ -124,6 +130,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       Run
       |> Ash.Query.for_read(RunList.read(user, :list), %{}, reader(user))
       |> Ash.Query.unset([:sort, :load])
+      |> since(from)
       |> Ash.aggregate(aggregates, reader(user))
       |> counted()
 
@@ -135,6 +142,15 @@ defmodule MishkaAutomationWeb.Control.Page do
       held: Map.get(counts, :held) || 0,
       at_once: at_once(user.site_id)
     }
+  end
+
+  # Only the runs of the two minutes and those still going or held, never the whole history:
+  # the runs' (site_id, inserted_at), (site_id, finished_at) and (site_id, state) indexes.
+  defp since(query, from) do
+    Ash.Query.filter(
+      query,
+      inserted_at >= ^from or finished_at > ^from or state in [:queued, :running, :waiting, :held]
+    )
   end
 
   defp at_once(site_id) when is_binary(site_id),
@@ -197,29 +213,197 @@ defmodule MishkaAutomationWeb.Control.Page do
   ## The workflows
 
   @doc """
-  Every workflow `user` reads that is not archived, in the Workflows list's order (failing,
-  waiting, running, then the newest), each as `%{id:, name:, level:, state:, trigger:,
-  project_id:, project:, owner_id:, site_id:, runs_today:, well_share:}`. Two queries.
+  The workflows `user` reads that are not archived, counted, and the few the map draws, whatever
+  their number (four queries):
+
+    * `:total`, `:states` (how many in each shown state), `:triggers` (for each way to start,
+      `%{total:, running:, failing:, waiting:}`), `:levels` (how many at each level), `:owners`
+      (the people who own one) and `:projects` (the projects that hold one): one aggregate read.
+    * `:shown`, the `projects/0` projects with the most urgent workflows first, then the biggest,
+      each `%{id:, name:, total:, states:, workflows:}` with the counts of all its workflows and
+      only its `per_project/0` most urgent ones (`workflow/2`, the Workflows list's order): one
+      read of the projects and their counts, one of their workflows and one of those workflows'
+      numbers (how each starts, its runs today and its share that finished well).
   """
-  @spec workflows(map()) :: [map()]
-  def workflows(user) do
+  @spec work(map()) :: map()
+  def work(user) do
+    counts = work_counts(user)
+    Map.put(counts, :shown, shown_projects(user))
+  end
+
+  @doc "How many projects the map draws at most."
+  @spec projects() :: pos_integer()
+  def projects, do: @projects
+
+  @doc "How many workflows of one project the map reads at most."
+  @spec per_project() :: pos_integer()
+  def per_project, do: @per_project
+
+  defp work_counts(user) do
+    opts = reader(user)
+    kinds = Design.trigger_kinds()
+    named = Enum.map(kinds -- [:manual], &to_string/1)
+
+    by_state =
+      for state <- @states -- [:healthy],
+          do: {:"state_#{state}", :count, query: state_query(state)}
+
+    by_trigger =
+      for kind <- kinds, state <- [nil, :running, :failing, :waiting] do
+        query = kind_query(kind, named)
+        query = if state, do: shown(query, state), else: query
+        {:"trigger_#{kind}_#{state || :total}", :count, query: query}
+      end
+
+    by_level =
+      for level <- Design.levels(),
+          do: {:"level_#{level}", :count, query: Ash.Query.filter(Workflow, level == ^level)}
+
+    aggregates =
+      [
+        {:total, :count},
+        {:owners, :count, field: :owner_id, uniq?: true},
+        {:projects, :count, field: :project_id, uniq?: true}
+      ] ++ by_state ++ by_trigger ++ by_level
+
+    counts =
+      Workflow
+      |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
+      |> Ash.Query.unset([:load, :sort])
+      |> Ash.Query.filter(state != :archived)
+      |> Ash.aggregate(aggregates, opts)
+      |> counted()
+
+    count = &(Map.get(counts, &1) || 0)
+
+    %{
+      total: count.(:total),
+      owners: count.(:owners),
+      projects: count.(:projects),
+      states: with_healthy(count.(:total), &count.(:"state_#{&1}")),
+      triggers:
+        Map.new(kinds, fn kind ->
+          {kind,
+           Map.new(
+             [:total, :running, :failing, :waiting],
+             &{&1, count.(:"trigger_#{kind}_#{&1}")}
+           )}
+        end),
+      levels: Map.new(Design.levels(), &{&1, count.(:"level_#{&1}")})
+    }
+  end
+
+  # Running, waiting and failing come of its newest run (`shown_state`); a paused workflow or a
+  # draft is read off its own column, and healthy is what is left: three of the costly ones, not
+  # six.
+  defp state_query(state) when state in @run_states, do: shown(Workflow, state)
+  defp state_query(state), do: Ash.Query.filter(Workflow, state == ^state)
+
+  # `shown_state == :failing` written out, an active workflow whose newest run failed, so the
+  # database never asks of it whether a run waits for a person (`asks_now`, a subquery): half the
+  # time of the read at a thousand workflows.
+  defp shown(query, :failing),
+    do: Ash.Query.filter(query, state == :active and latest_run_state == :failed)
+
+  defp shown(query, state), do: Ash.Query.filter(query, shown_state == ^state)
+
+  defp with_healthy(total, count) do
+    counts = Map.new(@states -- [:healthy], &{&1, count.(&1)})
+    Map.put(counts, :healthy, max(total - Enum.sum(Map.values(counts)), 0))
+  end
+
+  # A workflow whose trigger names no kind starts by hand, as the Workflows list shows it.
+  defp kind_query(:manual, named),
+    do: Ash.Query.filter(Workflow, is_nil(trigger_kind) or trigger_kind not in ^named)
+
+  defp kind_query(kind, _named),
+    do: Ash.Query.filter(Workflow, trigger_kind == ^to_string(kind))
+
+  defp shown_projects(user) do
     opts = reader(user)
 
-    Workflow
-    |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
-    |> Ash.Query.unset([:load, :sort])
-    |> Ash.Query.filter(state != :archived)
-    |> Ash.Query.select([:id, :name, :level, :project_id, :owner_id, :site_id, :state])
-    |> Ash.Query.load([:shown_state, :trigger_kind, :runs_today, :well_share, project: [:name]])
-    |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
-    |> Ash.read(opts ++ [page: false])
+    workflows =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, opts)
+      |> Ash.Query.filter(state != :archived)
+      |> Ash.Query.select([:id, :name, :level, :project_id, :owner_id, :site_id, :state])
+      |> Ash.Query.load([:shown_state])
+      |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
+      |> Ash.Query.limit(@per_project)
+
+    by_state =
+      Enum.reduce(@states -- [:healthy], MishkaAutomation.Project, fn state, query ->
+        counted =
+          state
+          |> state_query()
+          |> Ash.Query.set_context(%{shared: %{private: %{multitenancy: :bypass_all}}})
+          |> Ash.Query.filter(state != :archived)
+
+        Ash.Query.aggregate(query, state, :count, :workflows, query: counted, authorize?: false)
+      end)
+
+    by_state
+    |> Ash.Query.for_read(if(Scope.master?(user), do: :read_any, else: :read), %{}, opts)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.Query.load(:open_workflow_count)
+    |> Ash.Query.filter(open_workflow_count > 0)
+    |> Ash.Query.sort(urgent_workflow_count: :desc, open_workflow_count: :desc, name: :asc)
+    |> Ash.Query.limit(@projects)
+    |> Ash.Query.load(workflows: workflows)
+    |> Ash.read(opts)
     |> case do
-      {:ok, workflows} -> Enum.map(workflows, &workflow/1)
+      {:ok, projects} -> with_numbers(projects, user)
       {:error, _error} -> []
     end
   end
 
-  defp workflow(workflow) do
+  # How each drawn workflow starts, its runs today and its share that finished well, read for
+  # those few alone: in the projects' read they would be worked out for every workflow before the
+  # few are kept. One query.
+  defp with_numbers(projects, user) do
+    ids = Enum.flat_map(projects, fn project -> Enum.map(project.workflows, & &1.id) end)
+
+    numbers =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, reader(user))
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.Query.select([:id])
+      |> Ash.Query.load([:trigger_kind, :runs_today, :well_share])
+      |> Ash.read(reader(user))
+      |> case do
+        {:ok, rows} ->
+          Map.new(rows, &{&1.id, Map.take(&1, [:trigger_kind, :runs_today, :well_share])})
+
+        {:error, _error} ->
+          %{}
+      end
+
+    Enum.map(projects, &project(&1, numbers))
+  end
+
+  defp project(project, numbers) do
+    counts = project.aggregates
+
+    %{
+      id: project.id,
+      name: project.name,
+      total: project.open_workflow_count,
+      states: with_healthy(project.open_workflow_count, &(Map.get(counts, &1) || 0)),
+      workflows:
+        Enum.map(project.workflows, fn workflow ->
+          workflow
+          |> Map.merge(Map.get(numbers, workflow.id, %{}))
+          |> workflow(project.name)
+        end)
+    }
+  end
+
+  @doc """
+  A workflow as the map draws it: `%{id:, name:, level:, state:, trigger:, project_id:, project:,
+  owner_id:, site_id:, runs_today:, well_share:}`.
+  """
+  @spec workflow(struct(), String.t()) :: map()
+  def workflow(workflow, project) do
     %{
       id: workflow.id,
       name: workflow.name,
@@ -227,16 +411,21 @@ defmodule MishkaAutomationWeb.Control.Page do
       state: workflow.shown_state,
       trigger: trigger(workflow.trigger_kind),
       project_id: workflow.project_id,
-      project: (workflow.project && workflow.project.name) || gettext("No project"),
+      project: project,
       owner_id: workflow.owner_id,
       site_id: workflow.site_id,
-      runs_today: workflow.runs_today,
-      well_share: workflow.well_share
+      runs_today: number(workflow.runs_today),
+      well_share: number(workflow.well_share)
     }
   end
 
+  defp number(%Ash.NotLoaded{}), do: nil
+  defp number(value), do: value
+
+  defp trigger(%Ash.NotLoaded{}), do: :manual
+
   defp trigger(kind) do
-    Enum.find(MishkaAutomationWeb.Design.trigger_kinds(), :manual, &(to_string(&1) == kind))
+    Enum.find(Design.trigger_kinds(), :manual, &(to_string(&1) == kind))
   end
 
   ## The connections, the requests and the people

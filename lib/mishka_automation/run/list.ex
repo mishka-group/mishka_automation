@@ -335,7 +335,8 @@ defmodule MishkaAutomation.Run.List do
   the range), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox`, and `:well_share` (`:well` of `:total`, nil with none). One aggregate
-  read; the Overview reads its band from it.
+  read of the runs of the range and those still going, never the whole history (the runs'
+  `(site_id, inserted_at)` and `(site_id, state)` indexes); the Overview reads its band from it.
   """
   @spec run_counts(map(), String.t(), String.t() | nil) ::
           %{atom() => non_neg_integer() | float() | nil}
@@ -360,6 +361,7 @@ defmodule MishkaAutomation.Run.List do
       Run
       |> Ash.Query.for_read(read(user, :list), %{}, reader(user))
       |> Ash.Query.unset([:sort, :load])
+      |> Ash.Query.filter(inserted_at >= ^since or state in [:queued, :running, :waiting])
       |> Ash.aggregate(aggregates, reader(user))
       |> counted()
 

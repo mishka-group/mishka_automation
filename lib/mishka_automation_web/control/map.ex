@@ -9,8 +9,11 @@ defmodule MishkaAutomationWeb.Control.Map do
   it, what it uses and what guards it, as boxes joined by lines.
 
     * Starts from: the six kinds of trigger, each counting the workflows that start that way.
-    * The work: the projects with the most urgent of their workflows (failing, waiting, running
-      first), as many as the column holds (`@rows`); a project's box counts all of its workflows.
+    * The work: the five projects with the most urgent workflows, each with its most urgent ones
+      (failing, waiting, running first), as many as the column holds (`@rows`); a project's box
+      counts all of its workflows, a "more" box opens the ones left out in the Workflows list,
+      and one more opens the projects left out. It draws the same few boxes for a site of a
+      thousand workflows as for one of six.
     * Done by: the engine (the runs going now and today, the step types the site may use), then
       the teams of bots and the coding agents' machines, which are samples.
     * Uses: the model providers, the MCP hub's servers, skills and knowledge (samples), and the
@@ -32,7 +35,6 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   @height 660
   @rows 21
-  @projects 5
   @xs [{0, 13.4}, {18.8, 21.2}, {45.6, 15.8}, {67, 14.6}, {86.6, 13.4}]
   @triggers [:schedule, :event, :webhook, :chat, :signal, :manual]
   @tones ~w(dim idle warn wait fail run)a
@@ -54,11 +56,11 @@ defmodule MishkaAutomationWeb.Control.Map do
   """
   @spec graph(map(), boolean()) :: %{nodes: [map()], links: [map()], cols: [map()]}
   def graph(data, all_sites? \\ false) do
-    shown = shown_workflows(data.workflows)
+    shown = shown_workflows(data.work)
 
     nodes =
-      triggers(data.workflows) ++
-        work(data.workflows, shown, all_sites?) ++
+      triggers(data.work) ++
+        work(data.work, shown, all_sites?) ++
         done_by(data) ++ uses(data) ++ guards(data)
 
     by_id = Map.new(nodes, &{&1.id, &1})
@@ -89,13 +91,9 @@ defmodule MishkaAutomationWeb.Control.Map do
   ## 1. Starts from
 
   # TODO: the design's chat channels join the triggers once Automation has channels
-  defp triggers(workflows) do
-    by_kind = Enum.group_by(workflows, & &1.trigger)
-
+  defp triggers(work) do
     for kind <- @triggers do
-      mine = Map.get(by_kind, kind, [])
-      counts = Enum.frequencies_by(mine, & &1.state)
-      running = Map.get(counts, :running, 0)
+      counts = Map.fetch!(work.triggers, kind)
 
       %{
         id: "trig:#{kind}",
@@ -103,15 +101,15 @@ defmodule MishkaAutomationWeb.Control.Map do
         grp: gettext("Triggers"),
         kind: gettext("Trigger"),
         name: trigger_name(kind),
-        n: OverviewParts.number(length(mine)),
-        state: if(running > 0, do: :run, else: :ok),
-        live: running > 0,
+        n: OverviewParts.number(counts.total),
+        state: if(counts.running > 0, do: :run, else: :ok),
+        live: counts.running > 0,
         note: gettext("Workflows that start this way."),
         rows: [
-          {gettext("Workflows"), OverviewParts.number(length(mine))},
-          {gettext("Running now"), to_string(running)},
-          {gettext("Failing"), to_string(Map.get(counts, :failing, 0))},
-          {gettext("Waiting for a person"), to_string(Map.get(counts, :waiting, 0))}
+          {gettext("Workflows"), OverviewParts.number(counts.total)},
+          {gettext("Running now"), OverviewParts.number(counts.running)},
+          {gettext("Failing"), OverviewParts.number(counts.failing)},
+          {gettext("Waiting for a person"), OverviewParts.number(counts.waiting)}
         ],
         href: Routes.workflows_path(trigger: kind),
         opens: gettext("its workflows"),
@@ -134,20 +132,19 @@ defmodule MishkaAutomationWeb.Control.Map do
   ## 2. The work
 
   @doc """
-  The workflows the map shows of `workflows` (in the Workflows list's order): the projects with
-  an urgent workflow first, then the biggest, at most five, and of each, in turn, its next most
-  urgent workflow, until the column holds 21 boxes.
+  The workflows the map draws of `work` (`Control.Page.work/1`): of each project it read, in
+  turn, its next most urgent workflow, until the column holds 21 boxes with a row kept for each
+  project's "more" box and one for the projects it leaves out.
   """
-  @spec shown_workflows([map()]) :: [map()]
-  def shown_workflows(workflows) do
-    projects = projects(workflows)
-    budget = max(@rows - length(projects), 0)
+  @spec shown_workflows(map()) :: [map()]
+  def shown_workflows(work) do
+    projects = work.shown
+    more_projects = if work.projects > length(projects), do: 1, else: 0
+    budget = max(@rows - 2 * length(projects) - more_projects, 0)
 
     projects
     |> Enum.map(& &1.workflows)
     |> take_turns(budget, [])
-    |> MapSet.new(& &1.id)
-    |> then(fn ids -> Enum.filter(workflows, &MapSet.member?(ids, &1.id)) end)
   end
 
   defp take_turns(_lists, 0, taken), do: taken
@@ -164,32 +161,22 @@ defmodule MishkaAutomationWeb.Control.Map do
     end
   end
 
-  defp projects(workflows) do
-    workflows
-    |> Enum.group_by(& &1.project_id)
-    |> Enum.map(fn {id, [first | _rest] = mine} ->
-      %{id: id, name: first.project, workflows: mine}
-    end)
-    |> Enum.sort_by(&{not urgent?(&1.workflows), -length(&1.workflows), &1.name})
-    |> Enum.take(@projects)
-  end
-
-  defp urgent?(workflows), do: Enum.any?(workflows, &(&1.state in [:failing, :waiting]))
-
-  defp work(workflows, shown, all_sites?) do
+  defp work(work, shown, all_sites?) do
     shown_ids = MapSet.new(shown, & &1.id)
 
-    Enum.flat_map(projects(workflows), fn project ->
-      [project_node(project, all_sites?)] ++
-        for workflow <- project.workflows,
-            MapSet.member?(shown_ids, workflow.id),
-            do: workflow_node(workflow)
-    end)
+    projects =
+      Enum.flat_map(work.shown, fn project ->
+        mine = Enum.filter(project.workflows, &MapSet.member?(shown_ids, &1.id))
+
+        [project_node(project, all_sites?)] ++
+          Enum.map(mine, &workflow_node/1) ++ more_node(project, length(mine))
+      end)
+
+    projects ++ more_projects_node(work)
   end
 
   defp project_node(project, all_sites?) do
-    counts = Enum.frequencies_by(project.workflows, & &1.state)
-    count = &Map.get(counts, &1, 0)
+    count = &Map.get(project.states, &1, 0)
 
     box(%{
       id: "prj:#{project.id}",
@@ -197,7 +184,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       head: true,
       kind: gettext("Project"),
       name: project.name,
-      n: OverviewParts.number(length(project.workflows)),
+      n: OverviewParts.number(project.total),
       state: :ok,
       note:
         if(all_sites?,
@@ -205,12 +192,12 @@ defmodule MishkaAutomationWeb.Control.Map do
           else: gettext("Every workflow of this project.")
         ),
       rows: [
-        {gettext("Workflows"), OverviewParts.number(length(project.workflows))},
-        {gettext("Healthy"), to_string(count.(:healthy))},
-        {gettext("Running now"), to_string(count.(:running))},
-        {gettext("Waiting for a person"), to_string(count.(:waiting))},
-        {gettext("Failing"), to_string(count.(:failing))},
-        {gettext("Paused and drafts"), to_string(count.(:paused) + count.(:draft))}
+        {gettext("Workflows"), OverviewParts.number(project.total)},
+        {gettext("Healthy"), OverviewParts.number(count.(:healthy))},
+        {gettext("Running now"), OverviewParts.number(count.(:running))},
+        {gettext("Waiting for a person"), OverviewParts.number(count.(:waiting))},
+        {gettext("Failing"), OverviewParts.number(count.(:failing))},
+        {gettext("Paused and drafts"), OverviewParts.number(count.(:paused) + count.(:draft))}
       ],
       href: project_href(project.id),
       opens: gettext("its workflows"),
@@ -218,6 +205,56 @@ defmodule MishkaAutomationWeb.Control.Map do
       project: project.id
     })
   end
+
+  # The workflows of a project the map leaves out, as one box that opens them in the list.
+  defp more_node(project, drawn) when project.total > drawn do
+    more = project.total - drawn
+
+    [
+      box(%{
+        id: "more:#{project.id}",
+        col: 1,
+        more: true,
+        kind: gettext("More workflows"),
+        name: gettext("+%{count} more", count: OverviewParts.number(more)),
+        n: "",
+        state: :idle,
+        note: project.name,
+        rows: [{gettext("Not drawn here"), OverviewParts.number(more)}],
+        href: project_href(project.id),
+        opens: gettext("its workflows"),
+        project: project.id
+      })
+    ]
+  end
+
+  defp more_node(_project, _drawn), do: []
+
+  defp more_projects_node(%{projects: count, shown: shown}) when count > length(shown) do
+    more = count - length(shown)
+
+    [
+      box(%{
+        id: "more:projects",
+        col: 1,
+        head: true,
+        more: true,
+        kind: gettext("More projects"),
+        name:
+          ngettext("+1 more project", "+%{count} more projects", more,
+            count: OverviewParts.number(more)
+          ),
+        n: "",
+        state: :idle,
+        note: gettext("Projects with fewer urgent workflows."),
+        rows: [{gettext("Not drawn here"), OverviewParts.number(more)}],
+        href: Routes.projects_path(),
+        opens: gettext("the projects")
+      })
+    ]
+  end
+
+  defp more_projects_node(_work), do: []
 
   defp project_href(nil), do: Routes.workflows_path()
   defp project_href(id), do: Routes.workflows_path(project: id)
@@ -461,9 +498,9 @@ defmodule MishkaAutomationWeb.Control.Map do
     %{cards: cards} = data
     month = Sample.month()
     sample = Sample.guards()
-    levels = Enum.frequencies_by(data.workflows, & &1.level)
+    levels = data.work.levels
     pct = round(month.pct)
-    owners = data.workflows |> Enum.map(& &1.owner_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    owners = data.work.owners
 
     [
       box(%{
@@ -571,12 +608,12 @@ defmodule MishkaAutomationWeb.Control.Map do
         kind: gettext("People"),
         name: gettext("People"),
         n: OverviewParts.number(data.people),
-        sub: gettext("%{count} own workflows", count: length(owners)),
+        sub: gettext("%{count} own workflows", count: OverviewParts.number(owners)),
         state: :ok,
         note: gettext("Who made what and who answers."),
         rows: [
           {gettext("People in the projects"), OverviewParts.number(data.people)},
-          {gettext("Own a workflow"), OverviewParts.number(length(owners))}
+          {gettext("Own a workflow"), OverviewParts.number(owners)}
         ],
         href: Routes.people_path(),
         opens: gettext("the people")
@@ -600,6 +637,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         bar: nil,
         minis: nil,
         held?: false,
+        more: false,
         sample?: false,
         project: nil,
         trigger: nil

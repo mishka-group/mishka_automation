@@ -111,7 +111,15 @@ defmodule MishkaAutomation.Run do
 
     custom_indexes do
       index [:site_id, :state]
-      index [:workflow_id, :inserted_at]
+
+      # the runs of a range (the tiles' counts, `MishkaAutomation.Run.List.run_counts/3`), and
+      # those that started or ended in the Control room's last two minutes
+      index [:inserted_at]
+      index [:finished_at]
+
+      # a workflow's newest run (`latest_run_state`) is one backward step of this index, with no
+      # site before the workflow: the aggregate's subquery names only the workflow
+      index [:workflow_id, :inserted_at], all_tenants?: true
 
       index [:id],
         name: "mishka_automation_runs_live_id_index",
