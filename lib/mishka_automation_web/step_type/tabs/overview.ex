@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
     assigns = assign(assigns, :rows, facts(assigns.record))
 
     ~H"""
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-12" data-testid="step-type-overview">
+    <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12" data-testid="step-type-overview">
       <Parts.facts
         title={gettext("What it is")}
         sub={@record.summary}

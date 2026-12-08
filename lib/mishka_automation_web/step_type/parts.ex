@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.StepType.Parts do
 
   alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Settings.Frame
 
   @doc """
   The name of a step's type as a link to its One step type page. With no `inner_block` it shows
@@ -130,14 +131,19 @@ defmodule MishkaAutomationWeb.StepType.Parts do
 
   def numbers(assigns) do
     ~H"""
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="step-type-numbers">
-      <Components.stat_tile
+    <div
+      class={["grid grid-cols-2 gap-3 lg:grid-cols-4", Components.design_text()]}
+      data-testid="step-type-numbers"
+    >
+      <Frame.stat
+        compact
         label={gettext("Used by")}
         value={@record.used_by || 0}
         note={ngettext("workflow", "workflows", @record.used_by || 0)}
         testid="step-type-used-by"
       />
-      <Components.stat_tile
+      <Frame.stat
+        compact
         label={gettext("Runs today")}
         value={@numbers.runs_today}
         note={
@@ -147,13 +153,15 @@ defmodule MishkaAutomationWeb.StepType.Parts do
         }
         testid="step-type-runs-today"
       />
-      <Components.stat_tile
+      <Frame.stat
+        compact
         label={gettext("Usual time")}
         value={usual(@record, @numbers.usual_ms)}
         note={gettext("for one step")}
         testid="step-type-usual"
       />
-      <Components.stat_tile
+      <Frame.stat
+        compact
         label={gettext("Failed")}
         value={failed(@record, @numbers.failed_share)}
         note={gettext("of its runs this week")}
