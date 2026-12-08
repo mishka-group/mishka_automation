@@ -714,7 +714,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     """
   end
 
-  # "Ask to go up": the window when the rule holds, else what is missing, in a toast.
+  # "Ask to go up": the window when the rule holds, else what is missing, in a warning toast.
   defp open_ask(socket, workflow, %{ask?: true}) do
     socket
     |> update(:form_round, &(&1 + 1))
@@ -722,11 +722,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     |> Windows.open(Parts.ask_window_id())
   end
 
-  defp open_ask(socket, _workflow, %{tone: tone, text: text}),
-    do: Toast.push(socket, toast_tone(tone), text, ms: 6000)
-
-  defp toast_tone(:ok), do: :info
-  defp toast_tone(_not_ready), do: :warn
+  defp open_ask(socket, _workflow, %{text: text}),
+    do: Toast.push(socket, :warn, text, ms: 6000)
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 
