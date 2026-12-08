@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <:pill>
           <Frame.pill tone={elem(@state, 0)} label={elem(@state, 1)} big testid="tool-state" />
           <Components.chip :if={!@tool.missing?} testid="tool-risk">
-            {Tools.risk_label(@tool.risk)}
+            {Tools.risk_name(@tool.risk)}
           </Components.chip>
           <Components.chip :if={@tool.locked?} testid="tool-locked">
             {gettext("locked")}
@@ -337,6 +337,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="tool-stats" data-sample="true">
         <Frame.stat
+          compact
           label={gettext("Used by")}
           value={ngettext("1 step", "%{count} steps", @use.steps)}
           note={
@@ -346,6 +347,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           }
         />
         <Frame.stat
+          compact
           label={gettext("Calls today")}
           value={Frame.number((@off? && 0) || @use.calls)}
           note={
@@ -355,6 +357,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           }
         />
         <Frame.stat
+          compact
           label={gettext("Asked a person")}
           value={@use.asked}
           note={
@@ -364,6 +367,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           }
         />
         <Frame.stat
+          compact
           label={gettext("Refused")}
           value={@use.refused}
           note={
@@ -537,7 +541,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         testid="tool-bars"
       >
         <div
-          class="mt-3.5 flex h-[92px] items-end gap-1 border-b border-[#ecebe6]"
+          class="mt-3.5 flex h-16 items-end gap-[3px] border-b border-[#ecebe6]"
           data-sample="true"
         >
           <span
@@ -546,7 +550,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               "flex-[1_1_0] rounded-t-[2px]",
               (hour == 23 && "bg-[#6d69e6]") || "bg-[#c9c7f2]"
             ]}
-            style={"height: #{(@off? && 0) || round(count / @peak * 88)}px"}
+            style={"height: #{(@off? && 0) || round(count / @peak * 58)}px"}
           ></span>
         </div>
         <div class={[
@@ -636,7 +640,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp facts(%Tools{} = tool) do
     [
-      {gettext("Risk class"), Tools.risk_label(tool.risk)},
+      {gettext("Risk class"), Tools.risk_name(tool.risk)},
       {gettext("Runs as"), gettext("The person or bot that calls it")},
       {gettext("Needs"), needs(tool.needs)},
       {gettext("Takes"), takes(tool.takes)},

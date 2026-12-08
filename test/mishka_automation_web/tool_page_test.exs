@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 
     assert has_element?(view, "h1", @create)
-    assert has_element?(view, "[data-testid=tool-risk]", "Change")
+    assert has_element?(view, "[data-testid=tool-risk]", "Change it can undo")
     refute has_element?(view, "[data-testid=tool-locked]")
 
     for {label, value} <- [

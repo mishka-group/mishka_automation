@@ -236,6 +236,12 @@ defmodule MishkaAutomation.Tools do
   def risk_label(:person), do: gettext("Always a person")
   def risk_label(_risk), do: gettext("Unknown")
 
+  @doc "The risk class of a tool by its full name, as a tool's own page says it."
+  @spec risk_name(atom()) :: String.t()
+  def risk_name(:change), do: gettext("Change it can undo")
+  def risk_name(:outside), do: gettext("Outside action")
+  def risk_name(risk), do: risk_label(risk)
+
   @doc "What a tool may do by default, in words."
   @spec default_label(atom()) :: String.t()
   def default_label(:alone), do: gettext("Runs alone")

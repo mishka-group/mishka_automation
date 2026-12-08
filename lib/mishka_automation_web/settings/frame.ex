@@ -189,11 +189,15 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     """
   end
 
-  @doc "A number tile at the top of a record's page: its name, the number, a note."
+  @doc """
+  A number tile at the top of a record's page: its name, the number, a note. `compact` draws the
+  number a size smaller on one line of its own, as a Library page's tiles are.
+  """
   attr(:label, :string, required: true)
   attr(:value, :any, required: true)
   attr(:note, :string, default: nil)
   attr(:tone, :atom, default: nil)
+  attr(:compact, :boolean, default: false)
   attr(:testid, :string, default: nil)
 
   def stat(assigns) do
@@ -204,7 +208,9 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     >
       <div class="text-[10.5px] font-bold text-[#6f6d68]">{@label}</div>
       <div class={[
-        "mt-[5px] text-2xl font-semibold tracking-[-0.02em]",
+        "font-semibold tracking-[-0.02em]",
+        (@compact && "mt-1 h-[27px] overflow-hidden text-[22px] leading-[27px]") ||
+          "mt-[5px] text-2xl",
         Components.space_font(),
         (@tone == :bad && "text-[#a23a52]") || "text-[#17161a]"
       ]}>
