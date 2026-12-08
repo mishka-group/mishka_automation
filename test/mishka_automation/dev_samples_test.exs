@@ -264,7 +264,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert Enum.all?(versions, &(&1.published_by_id == workflow.owner_id))
 
     owner = Ash.get!(MishkaCmsCore.Accounts.User, workflow.owner_id, authorize?: false)
-    assert MishkaAutomation.People.display(owner.email) == "Omid Rahimi"
+    assert MishkaAutomation.People.display(owner.email) == "Owen Ward"
     assert Enum.all?(versions, &(DateTime.compare(&1.published_at, oldest.inserted_at) == :lt))
   end
 end

@@ -364,7 +364,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   @doc """
   Why and by whom, under a level history entry (its `by_text` loaded), for the reader `me` (their
-  id, or nil): "By Omid Rahimi" when it was made, "Approved by Alex Brandt after 34 clean runs"
+  id, or nil): "By Owen Ward" when it was made, "Approved by Alex Brandt after 34 clean runs"
   when raised, who refused and why, the reason and who when lowered, the reason alone when it
   dropped by itself, and who took an answer back. An entry `me` made says "By you…" instead of
   their name: "By you: No tested undo", "By you, after 34 clean runs".

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Triggers.ClockTest do
 
     assert Clock.next("0 9 * * *", "Etc/UTC", from) == ~U[2026-12-02 09:00:00Z]
     assert Clock.next("0 9 * * *", "Europe/Berlin", from) == ~U[2026-12-02 08:00:00Z]
-    assert Clock.next("0 9 * * *", "Asia/Tehran", from) == ~U[2026-12-03 05:30:00Z]
+    assert Clock.next("0 9 * * *", "Asia/Kolkata", from) == ~U[2026-12-03 03:30:00Z]
     assert Clock.next("0 9 * * *", "America/New_York", from) == ~U[2026-12-02 14:00:00Z]
   end
 
@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Triggers.ClockTest do
     [first | rest] = WorkflowParts.timezone_options()
 
     assert first == "Etc/UTC"
-    assert "Europe/Berlin" in rest and "Asia/Tehran" in rest and "America/New_York" in rest
+    assert "Europe/Berlin" in rest and "Asia/Tokyo" in rest and "America/New_York" in rest
     assert length(rest) > 300
     assert rest == Enum.sort(rest)
     assert Enum.all?(rest, &match?({:ok, _now}, DateTime.now(&1)))

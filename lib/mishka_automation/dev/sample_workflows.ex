@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | --- | --- | --- |
   | Docs translator | Content | a question with three answers; picked by Mina or Lena, one rejected, one ended |
   | Digest writer | Operations | Alex approves the weekly summary; one ended after two reminders |
-  | Fix a reported bug | Engineering | Omid gives one card to Ben, gives another and takes it back; one sent back, one rejected, one ended |
+  | Fix a reported bug | Engineering | Owen gives one card to Ben, gives another and takes it back; one sent back, one rejected, one ended |
   | Close solved tickets | Support | Tara approves; one waits two days |
   | Newsletter issue | Marketing | Jonas approves, rejects one for "not now" |
 
@@ -87,12 +87,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   they fail the same way offline and online.
   """
 
-  @people [:lena, :omid, :sara, :jonas, :mina, :alex, :tara, :ben]
+  @people [:lena, :owen, :sara, :jonas, :mina, :alex, :tara, :ben]
   @hour 3600
 
   @accounts %{
     lena: "lena.fischer",
-    omid: "omid.rahimi",
+    owen: "owen.ward",
     sara: "sara.nilsson",
     jonas: "jonas.weber",
     mina: "mina.park",
@@ -102,11 +102,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   }
 
   @projects [
-    {"Engineering", [omid: :publisher, ben: :publisher, alex: :runner]},
+    {"Engineering", [owen: :publisher, ben: :publisher, alex: :runner]},
     {"Content", [lena: :publisher, mina: :publisher, jonas: :runner]},
     {"Commerce", [sara: :publisher, alex: :runner]},
     {"Marketing", [jonas: :publisher, lena: :runner]},
-    {"Operations", [alex: :publisher, omid: :runner]},
+    {"Operations", [alex: :publisher, owen: :runner]},
     {"Support", [tara: :publisher, sara: :runner]}
   ]
 
@@ -310,7 +310,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "Fix an issue",
       "Takes an issue, checks the fix and opens a pull request after a person says yes.",
       "Engineering",
-      :omid,
+      :owen,
       %{
         versions: [
           "First version",
@@ -340,7 +340,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  "ask",
                  "Ask before the pull request",
                  "Open the pull request?",
-                 people[:omid]
+                 people[:owen]
                ),
                call(
                  "tool_open",
@@ -630,7 +630,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "Nightly CVE check",
       "Lists the dependencies of each repository, waits for the advisories and reports each match.",
       "Engineering",
-      :omid,
+      :owen,
       %{
         level: 2,
         by_hand?: false,
@@ -1151,11 +1151,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
         case index do
           2 ->
-            {:run, input, [{:answer, :omid, 2460, back}, {:answer, :ben, 600, approved()}]}
+            {:run, input, [{:answer, :owen, 2460, back}, {:answer, :ben, 600, approved()}]}
 
           4 ->
             {:run, input,
-             [{:answer, :omid, 3000, rejected("It touches the release workflow.", "should_not")}]}
+             [{:answer, :owen, 3000, rejected("It touches the release workflow.", "should_not")}]}
 
           6 ->
             {:run, input, [{:remind, 3}, :expire]}
@@ -1163,12 +1163,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
           7 ->
             {:run, input,
              [
-               {:give, :omid, :ben, "You know the feed better than I do."},
+               {:give, :owen, :ben, "You know the feed better than I do."},
                {:answer, :ben, 1800, approved()}
              ]}
 
           _approved ->
-            who = if rem(index, 2) == 0, do: :omid, else: :ben
+            who = if rem(index, 2) == 0, do: :owen, else: :ben
             {:run, input, [{:answer, who, 360 + index * 290, approved()}]}
         end
       end
@@ -1184,11 +1184,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         now: [
           {:run, bug(212, 2, 17, "Let the coding agent open a draft pull request"),
            [
-             {:give, :omid, :ben, "You know the feed better than I do."},
+             {:give, :owen, :ben, "You know the feed better than I do."},
              {:age, 3 * @hour}
            ]},
           {:run, bug(338, 2, 22),
-           [{:give, :omid, :ben, nil}, {:take_back, :omid}, {:age, 2 * @hour}]}
+           [{:give, :owen, :ben, nil}, {:take_back, :owen}, {:age, 2 * @hour}]}
         ],
         draft_parts:
           {[

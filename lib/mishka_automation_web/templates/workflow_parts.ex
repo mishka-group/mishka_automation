@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def owner_name(%{owner_text: text}) when is_binary(text), do: text
   def owner_name(workflow), do: person_name(Map.get(workflow, :owner))
 
-  @doc ~s(The owner's first name, "Omid" for "Omid Rahimi".)
+  @doc ~s(The owner's first name, "Owen" for "Owen Ward".)
   @spec owner_short(map()) :: String.t()
   def owner_short(workflow), do: workflow |> owner_name() |> String.split(" ") |> hd()
 

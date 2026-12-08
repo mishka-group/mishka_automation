@@ -182,7 +182,7 @@ defmodule MishkaAutomation.PeopleTest do
 
   test "a person's name and initials are read from their address" do
     assert People.display("lena.fischer@site.test") == "Lena Fischer"
-    assert People.display("omid_rahimi@site.test") == "Omid Rahimi"
+    assert People.display("owen_ward@site.test") == "Owen Ward"
     assert People.initials("Lena Fischer") == "LF"
     assert People.initials("Tara") == "T"
   end

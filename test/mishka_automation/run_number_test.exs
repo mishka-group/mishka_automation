@@ -182,7 +182,7 @@ defmodule MishkaAutomation.RunNumberTest do
   test "a level history entry names who made, raised, refused, lowered or dropped it" do
     alias MishkaAutomationWeb.Workflow.Tabs.Trust
 
-    made = %{from: nil, level: 2, reason: nil, by_text: "Omid Rahimi"}
+    made = %{from: nil, level: 2, reason: nil, by_text: "Owen Ward"}
     raised = %{from: 1, level: 2, reason: nil, by_text: "Alex Brandt", evidence: %{"clean" => 34}}
 
     refused = %{
@@ -196,7 +196,7 @@ defmodule MishkaAutomation.RunNumberTest do
     lowered = %{from: 2, level: 1, reason: "Three runs failed", by_text: "Jonas Weber"}
     dropped = %{from: 3, level: 2, by_id: nil, reason: "By itself: the raise ended on 9 Dec."}
 
-    assert Trust.entry_note(made) == "By Omid Rahimi"
+    assert Trust.entry_note(made) == "By Owen Ward"
     assert Trust.entry_note(raised) == "Approved by Alex Brandt after 34 clean runs"
     assert Trust.entry_note(Map.delete(raised, :evidence)) == "Approved by Alex Brandt"
     assert Trust.entry_note(refused) == "Refused by Alex Brandt: No tested undo"

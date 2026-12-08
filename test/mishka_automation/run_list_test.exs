@@ -133,20 +133,20 @@ defmodule MishkaAutomation.RunListTest do
   test "today starts at midnight in the site's time zone", ctx do
     now = ~U[2026-12-02 22:30:00Z]
     assert RunList.since("today", now) == ~U[2026-12-02 00:00:00.000000Z]
-    assert RunList.since("today", now, "Asia/Tehran") == ~U[2026-12-02 20:30:00.000000Z]
+    assert RunList.since("today", now, "Asia/Kolkata") == ~U[2026-12-02 18:30:00.000000Z]
     assert RunList.since("today", now, "America/New_York") == ~U[2026-12-02 05:00:00.000000Z]
-    assert RunList.since("week", now, "Asia/Tehran") == DateTime.add(now, -7, :day)
+    assert RunList.since("week", now, "Asia/Kolkata") == DateTime.add(now, -7, :day)
 
     assert RunList.zone(ctx.site.id) == "Etc/UTC"
 
     {:ok, _values} =
       MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
-        "timezone" => "Asia/Tehran"
+        "timezone" => "Asia/Kolkata"
       })
 
-    assert RunList.zone(ctx.site.id) == "Asia/Tehran"
+    assert RunList.zone(ctx.site.id) == "Asia/Kolkata"
 
-    start = RunList.since("today", DateTime.utc_now(), "Asia/Tehran")
+    start = RunList.since("today", DateTime.utc_now(), "Asia/Kolkata")
     today = run(ctx, ctx.digest, %{inserted_at: start})
     run(ctx, ctx.digest, %{inserted_at: DateTime.add(start, -1, :minute)})
 
