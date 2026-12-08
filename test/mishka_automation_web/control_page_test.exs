@@ -438,6 +438,20 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     end
   end
 
+  @tag :capture_log
+  test "a sandbox run's trace carries the Sandbox pill, a real run's none", ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    sandbox = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+    real = ran!(ctx, workflow)
+
+    view = open(ctx.admin, @path <> "?trace=#{sandbox.id}")
+    assert has_element?(view, "[data-testid=control-trace-sandbox]", "Sandbox")
+
+    view = open(ctx.admin, @path <> "?trace=#{real.id}")
+    assert has_element?(view, "[data-testid=control-trace]")
+    refute has_element?(view, "[data-testid=control-trace-sandbox]")
+  end
+
   test "the page's read costs the same queries for two workflows as for six", ctx do
     for name <- ["One", "Two"], do: workflow!(ctx, name)
     {_read, few} = queries(fn -> Page.read(ctx.admin) end)

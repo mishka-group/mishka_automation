@@ -27,8 +27,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
 
   @doc """
-  The trace of `read` (`Control.Page.trace/2`) at `now`: `%{id:, run_id:, title:, state:, stats:,
-  ticks:, rows:, now:}`. A row is `%{name:, kind:, icon:, state:, left:, width:, note:, href:,
+  The trace of `read` (`Control.Page.trace/2`) at `now`: `%{id:, run_id:, title:, state:,
+  sandbox?:, stats:, ticks:, rows:, now:}`, `sandbox?` true for a sandbox run. A row is `%{name:, kind:, icon:, state:, left:, width:, note:, href:,
   child?:}`, `left` and `width` in percent of the timeline; `now` is where the timeline's end is
   while the run goes (nil once it ended).
   """
@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       run_id: run.id,
       title: gettext("Run #%{number} · %{name}", number: run.number, name: name(run)),
       state: state(run),
+      sandbox?: run.sandbox == true,
       stats: stats(run, lane, waits, calls, held, zone, finish),
       ticks: for(part <- [0, 0.25, 0.5, 0.75, 1], do: RunPage.ms(round(total * part))),
       rows: rows,

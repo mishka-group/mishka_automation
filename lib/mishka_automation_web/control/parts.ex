@@ -1462,6 +1462,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           ></span>
           {@pill.label}
         </span>
+        <Components.run_pill :if={@trace.sandbox?} state={:sandbox} testid="control-trace-sandbox" />
         <span class="flex-auto"></span>
         <Components.action_button
           icon="filter"
