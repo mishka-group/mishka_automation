@@ -147,6 +147,11 @@ defmodule MishkaAutomation do
       define :get_ledger_export, action: :read, get_by: :id
     end
 
+    resource MishkaAutomation.LogExport do
+      define :make_log_export, action: :make
+      define :get_log_export, action: :read, get_by: :id
+    end
+
     resource MishkaAutomation.Connection do
       define :create_connection, action: :create
       define :get_connection, action: :read, get_by: :id

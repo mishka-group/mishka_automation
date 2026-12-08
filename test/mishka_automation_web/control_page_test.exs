@@ -510,4 +510,165 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert view |> element("[data-testid=home-control-room]") |> render() =~
              ~s(href="#{@path}")
   end
+
+  describe "Export the log" do
+    @describetag :capture_log
+
+    setup ctx do
+      quiet = workflow!(ctx, "Weekly digest")
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, quiet)
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      :ok
+    end
+
+    defp csv(body), do: String.split(body, "\r\n", trim: true)
+
+    defp download_src(view) do
+      [src] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=control-log-download]")
+        |> LazyHTML.attribute("src")
+
+      src
+    end
+
+    defp notices(ctx) do
+      MishkaCmsCore.Notify.Notification
+      |> Ash.Query.filter(
+        user_id == ^ctx.admin.id and type == "automation:control:log_export_ready"
+      )
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "makes a CSV of the lines the filters keep, downloads it and keeps its link in the bell",
+         ctx do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [
+          [:mishka_cms, :automation_log_export, :made]
+        ])
+
+      errors = Enum.filter(events(ctx), &(Log.level_of(&1.kind) == :error))
+
+      view = open(ctx.admin, @path <> "?level=error")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      count = length(errors)
+
+      assert_received {[:mishka_cms, :automation_log_export, :made], ^ref, %{lines: ^count},
+                       _meta}
+
+      assert render(view) =~ "#{count} events as a CSV file"
+
+      src = download_src(view)
+      conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
+      [header | rows] = conn |> response(200) |> csv()
+
+      assert header == "when,level,source,kind,workflow,run,step,message,by,took,trace"
+      assert length(rows) == count
+      assert Enum.all?(rows, &(&1 =~ ",error,"))
+      assert Enum.any?(rows, &(&1 =~ "Restock shelves"))
+      refute Enum.any?(rows, &(&1 =~ "Weekly digest"))
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "log-"
+
+      assert [%{link: ^src} = notice] = notices(ctx)
+      assert MishkaCmsCore.Notify.download?(notice)
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      assert_error_sent(404, fn -> build_conn_for_host() |> log_in(stranger) |> get(src) end)
+    end
+
+    test "with no line to export says there is nothing to export and makes no file", ctx do
+      view = open(ctx.admin, @path <> "?q=nothing-says-this")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      assert render(view) =~ "There is nothing to export."
+      refute has_element?(view, "[data-testid=control-log-download]")
+      assert [] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
+      assert [] = notices(ctx)
+    end
+
+    test "a site admin exports only their site; a master on All sites every site, with its name",
+         ctx do
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      project = create_project!(%{name: "Shop"}, actor: other_admin, tenant: other.id)
+
+      theirs =
+        %{project_id: project.id, draft: draft("Theirs", [work("a")])}
+        |> published_workflow!(actor: other_admin, tenant: other.id)
+
+      ran!(%{site: other, admin: other_admin}, theirs)
+
+      own = MishkaAutomation.make_log_export!(%{level: "debug"}, opts(ctx))
+      assert own.count == length(events(ctx))
+      refute own.body =~ "Theirs"
+
+      assert {:error, %Ash.Error.Invalid{} = error} =
+               MishkaAutomation.make_log_export(%{}, actor: ctx.admin, tenant: other.id)
+
+      assert Exception.message(error) =~ "only the log of your own site"
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master, @path <> "?level=debug")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert String.starts_with?(header, "site,when,")
+      assert Enum.any?(rows, &String.starts_with?(&1, "elsewhere,"))
+      assert Enum.any?(rows, &(&1 =~ "Theirs"))
+
+      view = open(master, @path <> "?level=debug&site=#{other.id}")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [_header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert Enum.all?(rows, &String.starts_with?(&1, "elsewhere,"))
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      view = open(master, @path <> "?level=debug")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [header | _rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      refute header =~ "site"
+    end
+
+    test "a file is swept after 7 days", ctx do
+      kept = MishkaAutomation.make_log_export!(%{}, opts(ctx))
+      old = MishkaAutomation.make_log_export!(%{}, opts(ctx))
+      Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+      AshOban.Test.schedule_and_run_triggers({MishkaAutomation.LogExport, :sweep},
+        with_recursion: true
+      )
+
+      assert [%{id: id}] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
+      assert id == kept.id
+    end
+  end
 end

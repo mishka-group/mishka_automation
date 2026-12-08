@@ -21,6 +21,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       connection calls (`MishkaAutomationWeb.Control.Trace`). A run the reader cannot see (gone, or
       not of their site) says so in its place, as One run's page does.
 
+  "Export the log" makes a CSV file of the log as its filters keep it, at once
+  (`MishkaAutomation.LogExport`); the page downloads it in a hidden frame and the bell keeps its
+  link for 7 days. With no line to export it says so and makes no file.
+
   The focus, the filters, the window and the trace are in the address (`focus`, `level`,
   `source`, `q`, `by`, `site`, `box`, `trace`, `only`, `window`).
 
@@ -50,7 +54,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.{Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
@@ -98,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
+      |> assign(download: nil)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
       |> stream(:lines, [])
@@ -560,7 +565,46 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     end
   end
 
+  def handle_event("export", _params, %{assigns: %{args: args}} = socket) when is_map(args) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case MishkaAutomation.make_log_export(export_args(args), actor: user, tenant: user.site_id) do
+        {:ok, export} ->
+          text =
+            ngettext(
+              "The log was exported: 1 event as a CSV file. A link is in your notifications.",
+              "The log was exported: %{count} events as a CSV file. A link is in your notifications.",
+              export.count
+            )
+
+          socket
+          |> assign(:download, Routes.log_export_path(export.id))
+          |> MishkaGervaz.Toast.push(:info, text, ms: 7000)
+
+        {:error, error} ->
+          MishkaGervaz.Toast.push(socket, :error, refusal(error), ms: 8000)
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp export_args(args) do
+    read = read_args(args)
+
+    read
+    |> Map.take([:since, :level, :source, :q, :by, :run_id, :workflow_id, :project_id])
+    |> Map.put(:event_site_id, read[:site_id])
+    |> Map.put(:started_by, read[:started_by] && to_string(read[:started_by]))
+  end
+
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+       when is_binary(message),
+       do: message
+
+  defp refusal(_error), do: gettext("It could not be done.")
 
   ## What the template draws
 

@@ -161,7 +161,8 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
 - [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
 - [ ] **A trace's tokens and cost**: the trace shows steps, tries, waits, held time and calls; tokens and cost come with the AI steps plugin. `control/trace.ex`
-- [ ] **New alert**, **Export the log** and the alerts under the log: left out until Automation has alerts and a log export. `live/admin/dashboard/control/index.html.heex`
+- [x] **Export the log**: a CSV of the log as its filters keep it, its link in the bell for 7 days (`MishkaAutomation.LogExport`). The design's form (which events, JSON lines and OpenTelemetry, levels, leave out prompt text) is not built: the file is the filtered log as CSV.
+- [ ] **New alert** and the alerts under the log: left out until Automation has alerts. `live/admin/dashboard/control/index.html.heex`
 - [ ] **The log's search and selects** are the page's own controls: a gervaz filter bar belongs to a gervaz table, and the log is not one because a line's key is `seq`, not `id`. Move both to gervaz once its tables take another key. `control/parts.ex` `log_filters/1`
 
 ## Everywhere

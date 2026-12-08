@@ -290,16 +290,18 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   @doc """
   One page of the log for `user`, newest first: the lines `args` keeps
-  (`MishkaAutomation.Run.Log.filter/2`), after the line `after` (a keyset) when given. Answers
+  (`MishkaAutomation.Run.Log.filter/2`), after the line `after` (a keyset) when given, `limit` of
+  them (a page, 40, when not given), each with `log_loads/0` and `loads`. Answers
   `{lines, more?, keyset}`. One query.
   """
-  @spec log(map(), map(), String.t() | nil) :: {[struct()], boolean(), String.t() | nil}
-  def log(user, args, after_keyset \\ nil) do
-    page = Enum.reject([limit: @page, after: after_keyset], &is_nil(elem(&1, 1)))
+  @spec log(map(), map(), String.t() | nil, pos_integer(), list()) ::
+          {[struct()], boolean(), String.t() | nil}
+  def log(user, args, after_keyset \\ nil, limit \\ @page, loads \\ []) do
+    page = Enum.reject([limit: limit, after: after_keyset], &is_nil(elem(&1, 1)))
 
     user
     |> log_query(args)
-    |> Ash.Query.load(log_loads())
+    |> Ash.Query.load(log_loads() ++ loads)
     |> Ash.read(reader(user) ++ [page: page])
     |> case do
       {:ok, %{results: lines, more?: more?}} -> {lines, more?, keyset(List.last(lines))}

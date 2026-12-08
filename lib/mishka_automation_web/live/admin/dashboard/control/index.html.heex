@@ -36,6 +36,17 @@ SPDX-License-Identifier: Apache-2.0
         >
           {gettext("All runs")}
         </Components.action_button>
+        <Components.action_button
+          phx-click="export"
+          icon="download"
+          icon_size={14}
+          variant={:primary}
+          disabled={is_nil(@log)}
+          class="h-10 text-[13px]"
+          data-testid="control-export"
+        >
+          {gettext("Export the log")}
+        </Components.action_button>
       </:actions>
     </Components.page_head>
   </div>
@@ -139,4 +150,14 @@ SPDX-License-Identifier: Apache-2.0
       page={Page.page_size()}
     />
   </section>
+
+  <iframe
+    :if={@download}
+    id={"control-download-" <> Path.basename(@download)}
+    src={@download}
+    class="hidden"
+    title={gettext("Download")}
+    data-testid="control-log-download"
+  ></iframe>
+  <MishkaGervaz.Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>
