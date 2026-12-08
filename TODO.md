@@ -101,9 +101,9 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **The step pipeline**: the engine's own acts are real; the plugins' hooks are samples, and the order and switches are saved per site as a stand-in the engine does not read yet. Real once the plugins register on the step events. `settings/sample.ex` `hooks/0`, `settings/stand_ins.ex` `pipeline/1`, `save_pipeline/3`
 - [ ] **Who may use it**: the people are real; what each role may do and which CMS roles hold Automation's two permissions are stand-ins the policies do not read yet. `settings/stand_ins.ex` `save_role/4`, `save_permission/4`
 - [ ] **Owners, access keys and bots** (Who may use it counts): one owner, sample key and bot counts. Real once core says who owns a site and Automation issues keys and keeps bots. `settings/roles.ex`
-- [ ] **A connection's use** (Used by column, calls, refusals, the 24-hour bars, the latest calls, the workflows that use it): sample numbers by its name. Real once a step records the connection it used in the journal. `settings/sample.ex` `connection_use/1`, `templates/connection_rows.ex`
+- [x] **A connection's use** (Used by column, calls, refusals, the 24-hour bars, the latest calls, the workflows that use it): read from the calls each HTTP step and Test it keep (`MishkaAutomation.ConnectionCall`) and the workflows whose steps name the connection. `connection/calls.ex`, `resources/__calculations/used_by.ex`
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): read from the sample providers and channels by the connection's name. Real once the AI and channels plugins say which connections they sign in with. `settings/connection_cells.ex` `service/1`
-- [ ] **Test it** (Connection and Provider pages): says what a test would do. Real once a connection kind and the AI plugin can test themselves. `live/admin/dashboard/settings/connection.ex`, `live/admin/dashboard/settings/provider.ex`
+- [ ] **Test it** (Provider page): says what a test would do. Real once the AI plugin can test a provider. The Connection page's Test it is real: it asks the connection's address and keeps the result as a call. `live/admin/dashboard/settings/provider.ex`
 - [ ] **Remind me** (a connection that ends soon): a toast only. Real once Automation sends the owner notes about connections. `live/admin/dashboard/settings/connection.ex`
 - [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex`
 - [ ] **A model switched off, and what a model can do** (Provider page, Models tab and its drawer): the switch is saved per site as a stand-in no step reads yet; the "What it can do" chips are fixed words. Real once the AI plugin skips a model that is off and lists each model's abilities. `settings/stand_ins.ex` `set_model/5`, `live/admin/dashboard/settings/provider.ex` `model_can/0`
@@ -111,6 +111,17 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **A provider's limits and a plugin's own settings**: saved per site as stand-ins nothing reads yet. Real once the AI plugin and each plugin read them. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4`
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both; and "A chat message" stays among the trigger kinds while the `:chat` feature is off, as the design shows it, although Settings hides a part that is off. Decide both when the channels plugin and the design's limits are settled. `settings/site_limits.ex`, `triggers/words.ex` `kinds/0`
 - [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, runs at once, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin, the job queue and the MCP hub read them. `settings/site_limits.ex`
+
+## Library
+
+- [ ] **How one step is put together** (the AI step and its five parts): a sample step. Real once AI steps exist and the Library draws one of the site's. `library/sample.ex` `anatomy/0`, `library/parts.ex` `anatomy/1`
+- [ ] **Skills** (the cards, their categories, loads and New skill): eleven sample skills; New skill and a card say so in a toast. Real once the skills plugin lists the site's skill folders and how often each loads. `library/sample.ex` `skills/0`, `categories/0`, `live/admin/dashboard/library/index.ex`
+- [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex`
+- [ ] **How much a tool is used** (Used by and Calls today columns, the tool page's four numbers, its 24-hour bars, Calls and Used by tabs): sample numbers by the tool's name. Real once AI steps, bots and the MCP hub call tools and keep a call log. `library/sample.ex` `tool_use/2`, `tool_calls/1`, `tool_used_by/2`
+- [ ] **One thing, used three ways** (the tool page's hub group): a sample group by its name. Real once the MCP hub groups the tools. `library/sample.ex` `hub_group/1`
+- [ ] **What a tool may do alone, and a tool turned off**: kept per site (or as every site's default) as stand-ins nothing obeys yet. Real once the AI steps, the bots and the MCP hub read them before they call a tool. `settings/stand_ins.ex` `tool_policies/1`, `tools_off/1`
+- [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
+- [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`
 
 ## Everywhere
 
