@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
 
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
   purpose are entries under it (#75): the Overview first (`automation.overview`, the entry's own
-  page; it is declared before the entry so the sidebar marks it on that page), Workflows
+  page; it is declared before the entry so the sidebar marks it on that page) with the Control
+  room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`) with Runs and Templates
   under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
   and budgets, People, Projects and Settings, last. Each is gated by its own area and, but for Settings,
@@ -70,6 +71,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              permissions: @any_area,
              credit_name: "Mishka Automation",
              credit_url: "https://mishka.tools/cms/extensions/automation"
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.control_room",
+             label: gettext_noop("Control room"),
+             icon: "hero-map",
+             path: "/admin/dashboard/automation/control",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index,
+             parent: "automation.overview",
+             order: 10,
+             permissions: @run_area
            },
            %{
              extension: :mishka_automation,

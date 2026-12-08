@@ -146,8 +146,23 @@ The band's workflows, runs now, runs today, failed today and cards waiting, the 
 - [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1`
 - [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1`
 - [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above.
-- [ ] **Control room** (page head): opens the Runs list of running runs until the Control room has its page; the sidebar gets its `automation.control_room` entry under Automation with that page, not before. `live/admin/dashboard/home/index.html.heex`, `sidebar_menu.ex`
+- [x] **Control room** (page head): opens the Control room, which has its `automation.control_room` entry under the Overview. `live/admin/dashboard/home/index.html.heex`, `sidebar_menu.ex`
 - [ ] **Dropped after failed checks** (the Trust ladder's note): says only the drops of today when a raise ended, the drops Trust records now. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
+
+## Control room
+
+The vital signs of runs now (with the site's places for them), runs today and of the last minute, and the cards waiting for you, the map's triggers, projects, workflows, engine, connections, decisions, trust levels and people, the log of every run's lines with its levels, sources, search, bars and live tail, and the trace of a run (its steps, tries, waits, held time and connection calls) read real data. The rest is drawn from samples, each marked with the "Sample" chip:
+
+- [ ] **Model calls a minute** and **Tool calls a minute** (two vital signs, their tokens and slow calls): samples. Real once the AI steps plugin keeps usage rows and the MCP hub records its calls. `control/sample.ex` `model_calls/0`, `tool_calls/0`
+- [ ] **Spend this month** (the last vital sign) and the map's **Budgets** box: the Overview's sample month. Real with the Overview's spend. `control/sample.ex` `month/0`
+- [ ] **Teams** and **Coding agents** (the map's Done by column, their bots and machines): samples. Real once Automation has bots and coding agents. `control/sample.ex` `done_by/0`
+- [ ] **Models**, **MCP hub**, **Skills** and **Knowledge** (the map's Uses column): samples. Real once the AI plugins add them. `control/sample.ex` `uses/0`
+- [ ] **Checks** and **Evals** (the map's Guarded by column): samples. Real once the checks plugin records them. `control/sample.ex` `guards/0`
+- [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
+- [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
+- [ ] **A trace's tokens and cost**: the trace shows steps, tries, waits, held time and calls; tokens and cost come with the AI steps plugin. `control/trace.ex`
+- [ ] **New alert**, **Export the log** and the alerts under the log: left out until Automation has alerts and a log export. `live/admin/dashboard/control/index.html.heex`
+- [ ] **The log's search and selects** are the page's own controls: a gervaz filter bar belongs to a gervaz table, and the log is not one because a line's key is `seq`, not `id`. Move both to gervaz once its tables take another key. `control/parts.ex` `log_filters/1`
 
 ## Everywhere
 

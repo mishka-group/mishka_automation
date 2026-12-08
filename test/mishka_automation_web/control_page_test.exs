@@ -1,0 +1,427 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ControlPageTest do
+  @moduledoc """
+  The Control room: each vital sign, box and line is the read its page uses; a site admin, a
+  master in one site and a master on All sites each read their own; one site never sees another's
+  lines or runs; a run's lines slide into the log live; an empty site reads zeros and says no line
+  matches; a run with a retry, a wait and held time is drawn as its trace; and the page's read
+  costs the same queries whatever the number of workflows.
+  """
+  # serve_localhost!/1 marks the CMS installed for the whole node; the engine's processes share
+  # the sandbox.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  require Ash.Query
+
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.RunEvent
+  alias MishkaAutomationWeb.Control.{Page, Trace}
+  alias MishkaAutomationWeb.Control.Map, as: ControlMap
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
+
+  @path "/admin/dashboard/automation/control"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+    MishkaAutomation.Test.Work.reset()
+  end
+
+  defp draft(name, steps) do
+    %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
+      "pipes" =>
+        steps
+        |> Enum.chunk_every(2, 1, :discard)
+        |> Enum.map(fn [from, to] -> %{"from" => from["id"], "to" => to["id"]} end)
+    }
+  end
+
+  defp work(id, tries \\ 1),
+    do: %{
+      "id" => id,
+      "type" => "test.work",
+      "name" => "Work " <> id,
+      "retry" => %{"max_attempts" => tries, "backoff_seconds" => 1}
+    }
+
+  defp ask(id),
+    do: %{
+      "id" => id,
+      "type" => "approval",
+      "name" => "Approve the post",
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  defp workflow!(ctx, name, steps \\ nil) do
+    %{project_id: ctx.project.id, draft: draft(name, steps || [work("a")])}
+    |> published_workflow!(opts(ctx))
+  end
+
+  defp ran!(ctx, workflow, input \\ %{}) do
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+    run
+  end
+
+  defp open(user, path \\ @path) do
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), path)
+    render_async(view)
+    view
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+
+  defp value(view, key), do: text(view, "[data-testid=control-vital-#{key}] [data-role=value]")
+
+  defp all(view, selector, attribute) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.attribute(attribute) |> List.first()))
+  end
+
+  defp lines(view), do: all(view, "[data-testid=control-line]", "data-seq")
+
+  defp events(ctx) do
+    RunEvent
+    |> Ash.Query.sort(seq: :desc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  describe "each part is its source's read" do
+    setup ctx do
+      quiet = workflow!(ctx, "Weekly digest")
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, quiet)
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      %{quiet: quiet, failing: failing}
+    end
+
+    @tag :capture_log
+    test "the vital signs are the Runs page's tiles and the reader's deck", ctx do
+      read = Page.read(ctx.admin)
+
+      assert read.runs == RunList.run_counts(ctx.admin, "today")
+      assert read.cards.deck == RunList.cards(ctx.admin, nil, :deck_waiting)
+      assert read.runs.total == 2
+      assert read.runs.failed == 1
+      assert Enum.sum(read.pulse.started) == 2
+      assert read.pulse.at_once == MishkaAutomation.Settings.Defaults.at_once(ctx.site.id)
+
+      view = open(ctx.admin)
+      assert value(view, "today") == "2"
+      assert value(view, "running") == to_string(read.runs.running)
+      assert value(view, "waiting") == "0"
+
+      refute has_element?(
+               view,
+               "[data-testid=control-vital-today] [data-testid=control-vital-sample]"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=control-vital-models] [data-testid=control-vital-sample]"
+             )
+    end
+
+    @tag :capture_log
+    test "the map's workflows and their states are the Workflows list's", ctx do
+      read = Page.read(ctx.admin)
+      graph = ControlMap.graph(read)
+
+      states =
+        for node <- graph.nodes,
+            node.col == 1,
+            not node.head,
+            into: %{},
+            do: {node.name, node.state}
+
+      assert states == %{"Weekly digest" => :ok, "Restock shelves" => :fail}
+
+      view = open(ctx.admin)
+      ids = all(view, "[data-testid=control-node]", "data-id")
+      assert "wf:#{ctx.failing.id}" in ids
+      assert "prj:#{ctx.project.id}" in ids
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-node][data-id="wf:#{ctx.failing.id}"][data-state=fail])
+             )
+
+      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
+    end
+
+    @tag :capture_log
+    test "the log's rows are the site's lines, newest first, and its counts their counts", ctx do
+      every = events(ctx)
+      view = open(ctx.admin, @path <> "?level=debug")
+
+      assert lines(view) == Enum.map(every, &to_string(&1.seq))
+
+      counts = Page.log_counts(ctx.admin, %{since: DateTime.add(DateTime.utc_now(), -3600)})
+      assert counts.total == length(every)
+      assert counts.levels.error == Enum.count(every, &(Log.level_of(&1.kind) == :error))
+      assert counts.sources.run == Enum.count(every, &(Log.source_of(&1.kind) == :run))
+
+      assert text(view, "[data-testid=control-source-run] [data-role=count]") ==
+               to_string(counts.sources.run)
+    end
+
+    @tag :capture_log
+    test "a level, a source, a word and a box keep only their lines, in the address", ctx do
+      view = open(ctx.admin)
+
+      view |> element("[data-testid=control-levels-error]") |> render_click()
+      assert_patch(view, @path <> "?level=error")
+      render_async(view)
+      assert Enum.uniq(all(view, "[data-testid=control-line]", "data-level")) == ["error"]
+
+      view |> element("[data-testid=control-source-run]") |> render_click()
+      assert_patch(view, @path <> "?level=error&source=run")
+      render_async(view)
+      assert ["run_failed"] = Enum.map(lines(view), &kind_of(ctx, &1))
+
+      view = open(ctx.admin, @path <> "?level=debug&box=wf:#{ctx.quiet.id}")
+      assert has_element?(view, "[data-testid=control-events-chip]", "Weekly digest")
+      workflows = view |> lines() |> Enum.map(&workflow_of(ctx, &1)) |> Enum.uniq()
+      assert workflows == [ctx.quiet.id]
+
+      run = hd(events(ctx)).run_id
+      view = open(ctx.admin, @path <> "?level=debug&q=" <> Log.trace_id(run))
+      assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run]
+    end
+  end
+
+  defp line(ctx, seq) do
+    Enum.find(events(ctx), &(to_string(&1.seq) == seq))
+  end
+
+  defp kind_of(ctx, seq), do: line(ctx, seq).kind
+  defp run_of(ctx, seq), do: line(ctx, seq).run_id
+
+  defp workflow_of(ctx, seq) do
+    run_id = run_of(ctx, seq)
+    run = Ash.get!(MishkaAutomation.Run, run_id, tenant: ctx.site.id, authorize?: false)
+    run.workflow_id
+  end
+
+  describe "whose lines" do
+    setup ctx do
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      other_ctx = %{site: other, admin: other_admin}
+      other_project = create_project!(%{name: "Shop"}, actor: other_admin, tenant: other.id)
+
+      theirs =
+        %{project_id: other_project.id, draft: draft("Theirs", [work("a")])}
+        |> published_workflow!(actor: other_admin, tenant: other.id)
+
+      their_run = ran!(other_ctx, theirs)
+      ran!(ctx, workflow!(ctx, "Ours"))
+
+      %{other: other, other_admin: other_admin, their_run: their_run}
+    end
+
+    test "a site admin reads only their site's map, lines and runs", ctx do
+      view = open(ctx.admin, @path <> "?level=debug")
+
+      refute render(view) =~ "Theirs"
+      assert value(view, "today") == "1"
+
+      ours = events(ctx) |> Enum.map(&to_string(&1.seq)) |> MapSet.new()
+      assert view |> lines() |> MapSet.new() |> MapSet.subset?(ours)
+      refute has_element?(view, "[data-testid=control-event-site]")
+      refute has_element?(view, "[data-testid=control-pick-site]")
+
+      {lines, _more?, _keyset} = Page.log(ctx.admin, %{level: "debug"})
+      assert Enum.all?(lines, &(&1.site_id == ctx.site.id))
+
+      assert {:error, :not_found} = Page.trace(ctx.admin, ctx.their_run.id)
+      view = open(ctx.admin, @path <> "?trace=#{ctx.their_run.id}")
+      refute has_element?(view, "[data-testid=control-trace]")
+    end
+
+    test "a master reads every site on All sites, and one once it is picked", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      view = open(master, @path <> "?level=debug")
+      assert value(view, "today") == "2"
+      assert render(view) =~ "Theirs"
+      assert has_element?(view, "[data-testid=control-event-site]")
+      assert has_element?(view, "[data-testid=control-pick-site]")
+
+      assert MapSet.new(sites_of(ctx, lines(view))) == MapSet.new([ctx.site.id, ctx.other.id])
+
+      view = open(master, @path <> "?level=debug&site=#{ctx.other.id}")
+      assert ctx |> sites_of(lines(view)) |> Enum.uniq() == [ctx.other.id]
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      view = open(master, @path <> "?level=debug")
+      assert value(view, "today") == "1"
+      refute render(view) =~ "Theirs"
+      refute has_element?(view, "[data-testid=control-event-site]")
+      assert view |> lines() |> MapSet.new() == events(ctx) |> MapSet.new(&to_string(&1.seq))
+    end
+  end
+
+  defp sites_of(ctx, seqs) do
+    sites =
+      for site <- [ctx.site, ctx.other],
+          line <- Ash.read!(RunEvent, tenant: site.id, authorize?: false),
+          into: %{},
+          do: {to_string(line.seq), site.id}
+
+    Enum.map(seqs, &Map.fetch!(sites, &1))
+  end
+
+  test "a run's lines slide into the log live, and its counts follow", ctx do
+    workflow = workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin, @path <> "?level=debug")
+    assert lines(view) == []
+
+    ref = watch_telemetry([Index.log_event(), Index.read_event()])
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+
+    assert_receive {[:mishka_cms, :automation_control, :log], ^ref, %{lines: added},
+                    %{newer: true}}
+                   when added > 0
+
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measurements, _meta}
+
+    shown = lines(view)
+    assert shown != []
+    assert Enum.all?(shown, &(run_of(ctx, &1) == run.id))
+    assert shown == Enum.sort_by(shown, &String.to_integer/1, :desc)
+    assert value(view, "today") == "1"
+  end
+
+  test "an empty site reads zeros, an empty map column and no line", ctx do
+    view = open(ctx.admin)
+
+    assert value(view, "running") == "0"
+    assert value(view, "today") == "0"
+    assert value(view, "waiting") == "0"
+    assert lines(view) == []
+    assert has_element?(view, "[data-testid=control-log-empty]", "No event matches")
+
+    refute Enum.any?(
+             all(view, "[data-testid=control-node]", "data-id"),
+             &String.starts_with?(&1, "wf:")
+           )
+
+    assert has_element?(view, "[data-testid=control-focus-all] [data-role=count]")
+  end
+
+  describe "a run as a trace" do
+    @tag :capture_log
+    test "shows its held time, its steps, each try, the pause before the retry and the card",
+         ctx do
+      workflow = workflow!(ctx, "Publish a post", [work("a", 2), ask("ask")])
+      run = ran!(ctx, workflow, %{"fail_once" => ["a"]})
+
+      [retry] =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and purpose == :retry)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      retry
+      |> Ash.Changeset.for_update(:expire, %{},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}},
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      drain()
+
+      first =
+        MishkaAutomation.StepRun
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.Query.sort(inserted_at: :asc)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> hd()
+
+      Ash.Seed.update!(run, %{inserted_at: DateTime.add(first.inserted_at, -5, :second)})
+
+      assert {:ok, read} = Page.trace(ctx.admin, run.id)
+      trace = Trace.build(read)
+
+      assert trace.id == Log.trace_id(run.id)
+      assert trace.state == :wait
+
+      kinds = Enum.map(trace.rows, &{&1.kind, &1.state, &1.child?})
+      assert {:held, :held, false} = hd(kinds)
+      assert hd(trace.rows).note =~ "waited 5"
+      assert Enum.count(trace.rows, &(&1.kind == :try)) == 2
+      assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :fail))
+      assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :done))
+
+      assert Enum.any?(
+               trace.rows,
+               &(&1.kind == :timer and &1.name =~ "pause before the next try")
+             )
+
+      assert Enum.any?(trace.rows, &(&1.kind == :human and &1.state == :wait))
+
+      stats = Map.new(trace.stats)
+      assert stats["Tries"] == "3"
+      assert stats["Waits"] == "2"
+      assert stats["Held"] =~ "5"
+
+      assert Enum.all?(trace.rows, &(&1.left >= 0 and &1.left + &1.width <= 100.01))
+
+      view = open(ctx.admin, @path <> "?trace=#{run.id}")
+      assert has_element?(view, "[data-testid=control-trace-title]", "Publish a post")
+      assert has_element?(view, "[data-testid=control-trace-state][data-state=wait]")
+      assert length(all(view, "[data-testid=control-span]", "data-kind")) == length(trace.rows)
+
+      view |> element("[data-testid=control-trace-only]") |> render_click()
+      assert_patch(view, @path <> "?only=1&trace=#{run.id}")
+      render_async(view)
+      assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run.id]
+    end
+  end
+
+  test "the page's read costs the same queries for two workflows as for six", ctx do
+    for name <- ["One", "Two"], do: workflow!(ctx, name)
+    {_read, few} = queries(fn -> Page.read(ctx.admin) end)
+
+    for name <- ["Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
+    {_read, many} = queries(fn -> Page.read(ctx.admin) end)
+
+    assert length(few) == length(many)
+    assert length(many) <= 12
+  end
+
+  test "the Overview's Control room button opens the page", ctx do
+    view = open(ctx.admin, "/admin/dashboard/automation")
+
+    assert view |> element("[data-testid=home-control-room]") |> render() =~
+             ~s(href="#{@path}")
+  end
+end

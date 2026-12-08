@@ -1,0 +1,325 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Control.Trace do
+  @moduledoc """
+  One run as a trace on the Control room: its steps as spans on one timeline, from the moment the
+  run was made to its end (or now, while it goes), worked out from
+  `MishkaAutomationWeb.Control.Page.trace/2` with no query of its own.
+
+    * The time before its first step, when it waited for a free place (held by its workflow's or
+      its site's runs at once) or for the engine, is its own span, "Waited its turn".
+    * Each step of the lane (`MishkaAutomationWeb.Run.Page.lane/1`) is a span from its first try
+      to its last try's end, in its state's colour, with what it did under it: each try when it
+      was tried more than once, each card it asked a person and each timer it waited on (a delay,
+      or the pause before a retry), and each call of a connection it made.
+    * The stats say when it started, how long it took (the steps' own run time, as One run's page
+      says it), its steps, tries, waits, time held and calls.
+
+  Times are said in the run's site's time zone (`MishkaAutomation.Run.List.zone/1`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Run.Log
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
+
+  @doc """
+  The trace of `read` (`Control.Page.trace/2`) at `now`: `%{id:, run_id:, title:, state:, stats:,
+  ticks:, rows:, now:}`. A row is `%{name:, kind:, icon:, state:, left:, width:, note:, href:,
+  child?:}`, `left` and `width` in percent of the timeline; `now` is where the timeline's end is
+  while the run goes (nil once it ended).
+  """
+  @spec build(map(), DateTime.t()) :: map()
+  def build(%{run: run, lane: lane, waits: waits, calls: calls}, now \\ DateTime.utc_now()) do
+    start = run.inserted_at
+    ended = run.finished_at
+    finish = ended || now
+    total = max(DateTime.diff(finish, start, :millisecond), 1000)
+    zone = RunList.zone(run.site_id)
+    held = held_ms(run, first_start(lane), finish)
+    span = fn from, to -> bar(start, total, from, to) end
+
+    rows =
+      held_rows(run, held, span) ++
+        Enum.flat_map(lane, &step_rows(&1, run, waits, calls, finish, span))
+
+    %{
+      id: Log.trace_id(run.id),
+      run_id: run.id,
+      title: gettext("Run #%{number} · %{name}", number: run.number, name: name(run)),
+      state: state(run),
+      stats: stats(run, lane, waits, calls, held, zone, finish),
+      ticks: for(part <- [0, 0.25, 0.5, 0.75, 1], do: RunPage.ms(round(total * part))),
+      rows: rows,
+      now: if(is_nil(ended), do: 100.0)
+    }
+  end
+
+  defp name(%{workflow: %{name: name}}) when is_binary(name), do: name
+  defp name(_run), do: gettext("A workflow")
+
+  @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:fail` or `:stopped`."
+  @spec state(map()) :: atom()
+  def state(%{shown_state: :held}), do: :held
+  def state(%{shown_state: shown}) when shown in [:run, :timer], do: :run
+  def state(%{shown_state: :wait}), do: :wait
+  def state(%{shown_state: :fail}), do: :fail
+  def state(%{shown_state: :stopped}), do: :stopped
+  def state(_run), do: :ok
+
+  defp first_start(lane) do
+    lane
+    |> Enum.flat_map(& &1.attempts)
+    |> Enum.map(& &1.inserted_at)
+    |> Enum.min(DateTime, fn -> nil end)
+  end
+
+  defp held_ms(run, %DateTime{} = first, _finish),
+    do: max(DateTime.diff(first, run.inserted_at, :millisecond), 0)
+
+  defp held_ms(%{state: state} = run, nil, finish) when state in [:held, :queued],
+    do: max(DateTime.diff(finish, run.inserted_at, :millisecond), 0)
+
+  defp held_ms(_run, nil, _finish), do: 0
+
+  defp held_rows(%{state: state} = run, held, span) when held >= 1000 or state == :held do
+    [
+      Map.merge(span.(run.inserted_at, DateTime.add(run.inserted_at, held, :millisecond)), %{
+        name: held_name(run),
+        kind: :held,
+        icon: "clock",
+        state: if(state in [:held, :queued], do: :wait, else: :held),
+        note: gettext("waited %{time}", time: RunPage.ms(held)),
+        href: RunPage.path(run.id, %{}),
+        child?: false
+      })
+    ]
+  end
+
+  defp held_rows(_run, _held, _span), do: []
+
+  defp held_name(%{state: :held, held_for: :site}),
+    do: gettext("Held: the site's runs at once are full")
+
+  defp held_name(%{state: :held}), do: gettext("Held: its workflow's runs at once are full")
+  defp held_name(_run), do: gettext("Waited its turn")
+
+  ## A step and what it did
+
+  defp step_rows(step, run, waits, calls, finish, span) do
+    tries = step.attempts
+    from = tries |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime, fn -> nil end)
+    last = List.last(tries) || step.step_run
+    to = (last && last.finished_at) || if(step.state in [:run, :wait], do: finish)
+
+    bar =
+      case from do
+        nil -> %{left: 100.0, width: 0.0}
+        from -> span.(from, to || from)
+      end
+
+    row =
+      Map.merge(bar, %{
+        name: "#{step.number}. #{step.name}",
+        kind: step.kind,
+        icon: step.icon,
+        state: step_state(step.state),
+        note: step_note(step, last),
+        href: RunPage.path(run.id, %{"step" => step.id}),
+        child?: false
+      })
+
+    kids =
+      (try_rows(step, tries, finish, span) ++
+         wait_rows(step, waits, finish, span) ++ call_rows(step, calls, span))
+      |> Enum.sort_by(& &1.left)
+
+    [row | kids]
+  end
+
+  defp step_state(:done), do: :done
+  defp step_state(:kept), do: :kept
+  defp step_state(:run), do: :run
+  defp step_state(:wait), do: :wait
+  defp step_state(:fail), do: :fail
+  defp step_state(:stopped), do: :stopped
+  defp step_state(:skipped), do: :skip
+  defp step_state(_todo), do: :todo
+
+  defp step_note(%{state: :done}, last), do: RunPage.took(last) || gettext("done")
+  defp step_note(%{state: :kept}, _last), do: gettext("kept from before")
+  defp step_note(%{state: :run}, _last), do: gettext("running")
+  defp step_note(%{state: :wait, meta: meta}, _last), do: meta || gettext("waits")
+
+  defp step_note(%{state: :fail}, last) do
+    case RunPage.took(last) do
+      nil -> gettext("failed")
+      took -> gettext("failed after %{time}", time: took)
+    end
+  end
+
+  defp step_note(%{state: :stopped}, _last), do: gettext("stopped")
+  defp step_note(%{state: :skipped}, _last), do: gettext("skipped")
+  defp step_note(_step, _last), do: gettext("not reached")
+
+  defp try_rows(_step, tries, _finish, _span) when length(tries) < 2, do: []
+
+  defp try_rows(_step, tries, finish, span) do
+    for attempt <- tries do
+      to = attempt.finished_at || if(attempt.state in [:running, :waiting], do: finish)
+
+      Map.merge(span.(attempt.inserted_at, to || attempt.inserted_at), %{
+        name: gettext("Try %{try}", try: attempt.attempt),
+        kind: :try,
+        icon: "refresh",
+        state: try_state(attempt.state),
+        note: try_note(attempt),
+        href: nil,
+        child?: true
+      })
+    end
+  end
+
+  defp try_state(:succeeded), do: :done
+  defp try_state(:failed), do: :fail
+  defp try_state(:running), do: :run
+  defp try_state(:waiting), do: :wait
+  defp try_state(_other), do: :todo
+
+  defp try_note(%{state: :failed, error: error}) when is_binary(error), do: error
+  defp try_note(%{state: :failed}), do: gettext("failed")
+  defp try_note(%{state: :succeeded} = attempt), do: RunPage.took(attempt) || gettext("done")
+  defp try_note(%{state: :running}), do: gettext("running")
+  defp try_note(_attempt), do: gettext("waiting")
+
+  defp wait_rows(step, waits, finish, span) do
+    for wait <- waits, wait.step_id == step.id do
+      to = wait.answered_at || if(wait.state == :open, do: finish, else: wait.until)
+
+      Map.merge(span.(wait.inserted_at, to || wait.inserted_at), %{
+        name: wait_name(wait),
+        kind: if(wait.kind == :decision, do: :human, else: :timer),
+        icon: if(wait.kind == :decision, do: "user", else: "clock"),
+        state: if(wait.state == :open, do: :wait, else: :held),
+        note: wait_note(wait, to),
+        href: if(wait.kind == :decision, do: MishkaAutomationWeb.Routes.decisions_path(wait.id)),
+        child?: true
+      })
+    end
+  end
+
+  defp wait_name(%{kind: :decision, decision: %{"title" => title}})
+       when is_binary(title) and title != "",
+       do: title
+
+  defp wait_name(%{kind: :decision}), do: gettext("A person decides")
+  defp wait_name(%{purpose: :retry}), do: gettext("The pause before the next try")
+  defp wait_name(_timer), do: gettext("Waits for its time")
+
+  defp wait_note(%{state: :open, kind: :decision}, _to), do: gettext("waiting for a person")
+  defp wait_note(%{state: :open}, _to), do: gettext("waiting")
+
+  defp wait_note(%{state: :answered} = wait, to),
+    do: gettext("answered after %{time}", time: RunPage.ms(gap(wait.inserted_at, to)))
+
+  defp wait_note(%{state: :expired}, _to), do: gettext("nobody answered in time")
+  defp wait_note(_wait, _to), do: gettext("ended")
+
+  defp gap(from, %DateTime{} = to), do: max(DateTime.diff(to, from, :millisecond), 0)
+  defp gap(_from, _to), do: 0
+
+  defp call_rows(step, calls, span) do
+    for call <- calls, call.step_id == step.id do
+      ms = call.ms || 0
+
+      Map.merge(span.(DateTime.add(call.at, -ms, :millisecond), call.at), %{
+        name: "#{call.method} #{call.path}",
+        kind: :tool,
+        icon: "plug",
+        state: if(call.outcome == :answered, do: :done, else: :fail),
+        note: call_note(call),
+        href: MishkaAutomationWeb.Routes.connection_path(call.connection_id),
+        child?: true
+      })
+    end
+  end
+
+  defp call_note(%{status: status, ms: ms}) when is_integer(status),
+    do: "#{status} · #{RunPage.ms(ms || 0)}"
+
+  defp call_note(%{message: message}) when is_binary(message), do: message
+  defp call_note(_call), do: gettext("failed")
+
+  defp bar(start, total, from, to) do
+    left = DateTime.diff(from, start, :millisecond) / total * 100
+    width = DateTime.diff(to, from, :millisecond) / total * 100
+
+    %{left: clamp(left), width: clamp(min(width, 100 - clamp(left)))}
+  end
+
+  defp clamp(value), do: value |> max(0.0) |> min(100.0) |> Float.round(2)
+
+  ## The stats
+
+  # TODO: a trace's tokens and cost join its stats with the AI steps plugin's usage rows
+  defp stats(run, lane, waits, calls, held, zone, finish) do
+    tries = lane |> Enum.map(&length(&1.attempts)) |> Enum.sum()
+
+    took =
+      case run.finished_at do
+        nil ->
+          gettext("%{time} so far",
+            time: RunPage.ms(DateTime.diff(finish, run.inserted_at, :millisecond))
+          )
+
+        _ended ->
+          RunPage.took_all(run)
+      end
+
+    [
+      {gettext("Started"), clock(run.inserted_at, zone)},
+      {gettext("Took"), took},
+      {gettext("Steps"), "#{run.steps_done} of #{run.steps_total}"},
+      {gettext("Tries"), to_string(tries)},
+      {gettext("Waits"), to_string(length(waits))},
+      {gettext("Held"), RunPage.ms(held)},
+      {gettext("Calls"), to_string(length(calls))},
+      {gettext("Level"), "L#{run.level_at_start}"}
+    ]
+  end
+
+  @doc "`at` as a clock in `zone`: \"14:22:07\"."
+  @spec clock(DateTime.t(), String.t()) :: String.t()
+  def clock(at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> Calendar.strftime(local, "%H:%M:%S")
+      {:error, _zone} -> Calendar.strftime(at, "%H:%M:%S")
+    end
+  end
+
+  @doc "The look of a span's state: the bar's colour and whether it moves."
+  @spec look(atom()) :: %{bg: String.t(), border: String.t(), moving?: boolean()}
+  def look(:done), do: %{bg: "#1f9d6b", border: "none", moving?: false}
+  def look(:kept), do: %{bg: "#a6d9c2", border: "none", moving?: false}
+  def look(:run), do: %{bg: "#6d69e6", border: "none", moving?: true}
+  def look(:wait), do: %{bg: "#e0a23a", border: "none", moving?: true}
+  def look(:held), do: %{bg: "#efd6a6", border: "none", moving?: false}
+  def look(:fail), do: %{bg: "#c8546d", border: "none", moving?: false}
+  def look(:stopped), do: %{bg: "#a8a5a0", border: "none", moving?: false}
+  def look(:skip), do: %{bg: "transparent", border: "none", moving?: false}
+  def look(_todo), do: %{bg: "transparent", border: "1px dashed #c9c6bd", moving?: false}
+
+  @doc "The tile of a span's kind: `{background, ink}`, the step kinds' colours of the design."
+  @spec tile(atom()) :: {String.t(), String.t()}
+  def tile(:ai), do: {"#f2f1fc", "#4f4bcc"}
+  def tile(:tool), do: {"#eef1fb", "#3d55b8"}
+  def tile(:check), do: {"#e9f6ef", "#177a53"}
+  def tile(:human), do: {"#fdf3dc", "#8a5a00"}
+  def tile(:agent), do: {"#eeedfb", "#4f4bcc"}
+  def tile(:held), do: {"#fdf3dc", "#8a5a00"}
+  def tile(:timer), do: {"#fdf3dc", "#8a5a00"}
+  def tile(_kind), do: {"#f2f1ec", "#5c5a54"}
+end

@@ -24,6 +24,8 @@ defmodule MishkaAutomationWeb.Routes do
   def routes(:admin) do
     [
       {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index},
+      {:live, "/automation/control", MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index,
+       :index},
       {:live, "/automation/workflows", MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
        :index},
       {:live, "/automation/workflows/:id",
@@ -132,6 +134,15 @@ defmodule MishkaAutomationWeb.Routes do
   @doc "The address of the Overview, the Automation dashboard."
   @spec overview_path() :: String.t()
   def overview_path, do: "/admin/dashboard/automation"
+
+  @doc """
+  The address of the Control room: the live map and the log, with its focus, filters and trace in
+  `query` when given.
+  """
+  @spec control_path(keyword() | map()) :: String.t()
+  def control_path(query \\ [])
+  def control_path(query) when query in [[], %{}], do: "/admin/dashboard/automation/control"
+  def control_path(query), do: control_path() <> "?" <> URI.encode_query(query)
 
   @doc "The address of one person's page in Automation, on its tab `tab` when one is given."
   @spec person_path(String.t(), String.t() | nil) :: String.t()
