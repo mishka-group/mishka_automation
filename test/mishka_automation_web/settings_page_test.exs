@@ -89,6 +89,18 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert has_element?(view, "[data-testid=settings-limits]")
   end
 
+  test "each part is drawn with an id of its own, so switching parts back and forth swaps them",
+       ctx do
+    view = open(ctx.site_conn, @path <> "?section=who")
+    assert has_element?(view, "#settings-section-who")
+
+    for {key, testid} <- [{"limits", "settings-limits"}, {"who", "settings-who"}] do
+      view |> element("[data-testid=settings-menu-#{key}]") |> render_click()
+      assert has_element?(view, "#settings-section-#{key} [data-testid=#{testid}]")
+      assert [_one] = view |> render() |> String.split(~s(id="settings-section-)) |> tl()
+    end
+  end
+
   describe "the switch" do
     test "off with a reason: the band says who and why, and Undo turns it on again", ctx do
       view = open(ctx.site_conn)

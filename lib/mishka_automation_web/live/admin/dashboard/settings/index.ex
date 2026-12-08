@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     * **The parts** are the parts of `automation.settings`'s `:section` slot
       (`MishkaCmsCoreWeb.Live.Admin.PageParts`, see `MishkaAutomationWeb.Settings.Parts`): only the
       registered ones are in the side menu, each with its count, and the chosen one is drawn. The
-      chosen part is in the address (`?section=`); an unknown one opens the first.
+      chosen part is in the address (`?section=`); an unknown one opens the first. Each part is
+      drawn with an id of its own (`settings-section-<key>`), so a switch swaps the component
+      rather than patching one part's element into another's. On a phone the menu is a sticky
+      strip at the top that scrolls sideways, as the CMS settings' is.
     * **Settings for** picks the site with the core's pick (`MishkaCmsCore.Accounts.AdminSite`), so
       the top bar and every other admin page follow it; a master picks it in a combobox that
       searches the sites (`MishkaAutomation.Settings.SiteForm`), a site admin sees only their own
@@ -57,7 +60,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   @page MishkaAutomation.Events.settings_page()
   @path "/admin/dashboard/automation/settings"
-  @section_id "settings-section"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -261,15 +263,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     {:noreply, socket}
   end
 
-  defp tell_section(%{assigns: %{section: %PageParts.Part{component: component}}}, message)
+  defp tell_section(
+         %{assigns: %{section: %PageParts.Part{component: component} = section}},
+         message
+       )
        when component != nil,
-       do: send_update(component, id: @section_id, heard: message)
+       do: send_update(component, id: section_id(section), heard: message)
 
   defp tell_section(_socket, _message), do: :ok
 
+  defp section_id(%PageParts.Part{key: key}),
+    do: "settings-section-" <> String.replace(key, ".", "-")
+
+  defp section_id(nil), do: "settings-section"
+
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :section_id, @section_id)
+    assigns = assign(assigns, :section_id, section_id(assigns.section))
 
     ~H"""
     <div
