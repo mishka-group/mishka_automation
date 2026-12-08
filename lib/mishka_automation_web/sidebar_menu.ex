@@ -10,9 +10,9 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   `automation` is a link in the core's **Plugins** section, and the pages a person goes to on
   purpose are entries under it (#75): Workflows (`automation.workflows`) with Runs and Templates
   under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
-  and budgets, Projects and Settings, last. Each is gated by its own area and, but for Settings,
-  the workflow area too; One workflow, One run and One step type are `nav: false` pages that keep
-  Workflows, Runs and Workflows marked, and a Connection, a Model provider and a Plugin keep
+  and budgets, People, Projects and Settings, last. Each is gated by its own area and, but for Settings,
+  the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
+  keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
   Settings marked. The core never names this extension, so removing it removes the entry and
   nothing in `MishkaCmsCore.Sidebar` changes.
   Every other admin page is declared here too, with `nav: false`, because this is where its gate is
@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @library_area ["admin:dashboard:automation:library" | @workflow_area]
   @settings_area ["admin:dashboard:automation:settings"]
   @project_area ["admin:dashboard:automation:project"]
+  @people_area ["admin:dashboard:automation:project" | @workflow_area]
 
   @items Sidebar.items!([
            %{
@@ -145,6 +146,28 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              parent: "automation",
              order: 40,
              permissions: @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.people",
+             label: gettext_noop("People"),
+             icon: "hero-users",
+             path: "/admin/dashboard/automation/people",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.People.Index,
+             parent: "automation",
+             order: 70,
+             permissions: @people_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.people.person",
+             label: gettext_noop("Person"),
+             icon: "hero-user",
+             path: "/admin/dashboard/automation/people",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.People.Show,
+             nav: false,
+             mark: "automation.people",
+             permissions: @people_area
            },
            %{
              extension: :mishka_automation,

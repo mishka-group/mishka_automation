@@ -51,6 +51,10 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider, :show},
       {:live, "/automation/settings/plugins/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin, :show},
+      {:live, "/automation/people", MishkaAutomationWeb.Live.Admin.Dashboard.People.Index,
+       :index},
+      {:live, "/automation/people/:id", MishkaAutomationWeb.Live.Admin.Dashboard.People.Show,
+       :show},
       {:live, "/automation/projects", MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
        :index},
       # Track A: the file of a runs export, for the person who asked for it (the core's
@@ -95,23 +99,22 @@ defmodule MishkaAutomationWeb.Routes do
   @spec workflows_path() :: String.t()
   def workflows_path, do: "/admin/dashboard/automation/workflows"
 
-  @doc """
-  The page of one person in Automation: for now the Workflows list of the workflows they own,
-  the closest page there is to the design's Person page.
-  """
-  # TODO: open the person's own page (what they own, answer and may do) once Automation has a People page
-  @spec person_path(String.t()) :: String.t()
-  def person_path(user_id),
-    do: workflows_path() <> "?" <> URI.encode_query(%{"owner" => user_id})
+  @doc "The address of one person's page in Automation, on its tab `tab` when one is given."
+  @spec person_path(String.t(), String.t() | nil) :: String.t()
+  def person_path(user_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/people/#{user_id}", tab)
 
   @doc """
-  Where "Who answers what" goes: who may answer which cards. For now the Projects page, whose
-  members and roles say who may answer a project's cards, the closest page there is to the
-  design's People page.
+  The address of People: who made what, who has to answer which cards and what each may do, with
+  its words, project and kind in `query` when given.
   """
-  # TODO: open the People page (who made what, who must answer, how much each uses) once Automation has one
-  @spec people_path() :: String.t()
-  def people_path, do: projects_path()
+  @spec people_path(keyword() | map()) :: String.t()
+  def people_path(query \\ [])
+
+  def people_path(query) when query == [] or query == %{},
+    do: "/admin/dashboard/automation/people"
+
+  def people_path(query), do: "/admin/dashboard/automation/people?" <> URI.encode_query(query)
 
   @doc "The address of the Runs list of one workflow (its `workflow` filter)."
   @spec workflow_runs_path(String.t()) :: String.t()

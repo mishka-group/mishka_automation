@@ -47,6 +47,8 @@ defmodule MishkaAutomation do
       define :master_remove_member, action: :master_remove
     end
 
+    resource MishkaAutomation.Removal
+
     resource MishkaAutomation.Workflow do
       define :create_workflow, action: :create
       define :get_workflow, action: :read, get_by: :id
@@ -176,6 +178,11 @@ defmodule MishkaAutomation do
 
     # Projects page: "Add people" of a project's People
     resource MishkaAutomation.Project.PeopleForm
+
+    # People: "Give access", "Add a role" and a role's Edit
+    resource MishkaAutomation.People.AccessForm
+    resource MishkaAutomation.People.Search
+    resource MishkaAutomation.People.ProjectPick
 
     resource MishkaAutomation.LevelChange do
       define :level_history, action: :of_workflow, args: [:workflow_id]

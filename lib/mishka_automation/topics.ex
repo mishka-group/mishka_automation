@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Topics do
   | `cards` | `cards/1` | `automation:wait:<site>:changed` |
   | `signals` | `signals/1` | `automation:signal:<site>:created` (written by the triggers' signals) |
   | `projects` | `projects/1` | `automation:project:<site>:changed` |
+  | `members` | `members/1` | `automation:project_member:<site>:changed` |
+  | `removals` | `removals/1` | `automation:removal:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
@@ -68,6 +70,14 @@ defmodule MishkaAutomation.Topics do
   @doc "The projects of a site: one made, renamed or deleted."
   @spec projects(String.t()) :: [String.t()]
   def projects(site_id), do: ["automation:project:#{site_id}:changed"]
+
+  @doc "The roles of a site's people in its projects: one given, changed or taken away."
+  @spec members(String.t()) :: [String.t()]
+  def members(site_id), do: ["automation:project_member:#{site_id}:changed"]
+
+  @doc "The people of a site removed from Automation, and their roles given back."
+  @spec removals(String.t()) :: [String.t()]
+  def removals(site_id), do: ["automation:removal:#{site_id}:changed"]
 
   @doc "The triggers of one workflow: switched on or off, fired, changed."
   @spec triggers(String.t()) :: [String.t()]

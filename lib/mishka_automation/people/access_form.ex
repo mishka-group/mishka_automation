@@ -1,0 +1,329 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.People.AccessForm do
+  @moduledoc """
+  "Give a person access" on People (#32) and "Add a role" and "Role of X in Y" on one person (#62)
+  as mishka_gervaz declares them: a person of the site, a project, their role in it, and whether
+  the project's decision cards reach them ("May answer decision cards of this project",
+  `MishkaAutomation.ProjectMember`'s `may_answer`).
+
+  It holds nothing of its own. Saving writes one role for one project through
+  `MishkaAutomation.ProjectMember`'s own actions, as the person on the page, so the member's
+  policies decide (`Save`): `:add` (`:master_add`) when the person holds no role in that project,
+  `:change_role` (`:master_change_role`) when they do, since a new role for the same project
+  replaces the old one. A person removed from Automation (`MishkaAutomation.Removal`) gets no role
+  until their roles are given back. The record it answers says what changed (`member_id`,
+  `created?`, `was_role`, `was_may_answer`), so the page can take it back (Undo).
+
+  The page opens it with `defaults`: `site_id`, and for one person `user_id` (the Person field is
+  then not shown), and for a role's Edit `project_id`, `role` and `may_answer`.
+  """
+
+  # TODO: add the design's "May raise a workflow up to" once Trust keeps a ceiling per person; raising stays the owner's and the masters' (Trust.raiser?/1)
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Pickers
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @roles [:viewer, :runner, :editor, :publisher]
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :people_access
+      end
+
+      source do
+        actions do
+          create {:master_save, :save}
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :who do
+          fields [:site_id, :user_id, :project_id, :role, :may_answer]
+        end
+      end
+
+      fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
+        field :user_id, :relation do
+          required true
+          resource MishkaCmsCore.Accounts.User
+          display_field &MishkaAutomationWeb.Templates.WorkflowParts.person_name/1
+          search_field :email
+          mode :search
+          load_action :read
+          depends_on :site_id
+          load &Pickers.outsiders/2
+          visible &__MODULE__.picks_person?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Person") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Search the users of this site by email")
+            end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every user of this site has a role in Automation already"
+              )
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only users of this site who have no role in Automation yet."
+              )
+            end
+          end
+        end
+
+        field :project_id, :relation do
+          required true
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          depends_on :site_id
+          load &Pickers.managed_projects/2
+          readonly fn state -> Map.get(state.defaults || %{}, :fixed_project) == true end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project you manage matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One role for a project. A new role for the same project replaces the old one."
+              )
+            end
+          end
+        end
+
+        field :role, :choice_cards do
+          required true
+          default "runner"
+          options &__MODULE__.role_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Role in that project") end
+          end
+        end
+
+        field :may_answer, :toggle do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "May answer decision cards of this project") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Off: cards of this project are never sent to them."
+              )
+            end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Save the role") end
+          loading_label fn -> dgettext("mishka_gervaz", "Saving…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      description "Gives a person of the person's own site one role in one project, or changes it."
+      accept [:user_id, :project_id, :role, :may_answer]
+      validate {TenantContext, require_master: false}
+      manual __MODULE__.Save
+    end
+
+    create :master_save do
+      description "Gives a person of the site `site_id` one role in one project, or changes it: a master."
+      accept [:site_id, :user_id, :project_id, :role, :may_answer]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      manual __MODULE__.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :site_id, :uuid, public?: true
+    attribute :user_id, :uuid, public?: true, allow_nil?: false
+    attribute :project_id, :uuid, public?: true, allow_nil?: false
+
+    attribute :role, :atom do
+      public? true
+      allow_nil? false
+      default :runner
+      constraints one_of: @roles
+    end
+
+    attribute :may_answer, :boolean, public?: true, allow_nil?: false, default: false
+    attribute :member_id, :uuid, public?: true
+    attribute :created?, :boolean, public?: true, default: true
+    attribute :was_role, :atom, public?: true
+    attribute :was_may_answer, :boolean, public?: true
+  end
+
+  @doc "Whether the form asks for the person: not when the page gave one (`defaults`, `user_id`)."
+  @spec picks_person?(map()) :: boolean()
+  def picks_person?(state), do: is_nil(Map.get(state.defaults || %{}, :user_id))
+
+  @doc "The four roles, each with what it allows, lowest first, as choice cards."
+  @spec role_options() :: [keyword()]
+  def role_options do
+    for role <- MishkaAutomationWeb.People.Page.roles() do
+      [value: to_string(role.key), label: role.name, description: role.text]
+    end
+  end
+
+  @doc """
+  Takes back what a save (`saved`, the record the form answered) did, as `actor`, through the
+  member's own actions so its policies decide: a role given anew is taken away (`:remove`), a
+  role changed gets its old role and its old "May answer" back (`:change_role`).
+  """
+  @spec undo(struct(), map()) :: :ok | {:error, term()}
+  def undo(%__MODULE__{member_id: id} = saved, actor) do
+    site_id = saved.site_id || (actor && actor.site_id)
+
+    case Ash.get(MishkaAutomation.ProjectMember, id,
+           tenant: site_id,
+           authorize?: false,
+           not_found_error?: false
+         ) do
+      {:ok, nil} ->
+        {:error, :gone}
+
+      {:ok, member} when saved.created? ->
+        MishkaAutomation.Scope.destroy(member, :remove, actor)
+
+      {:ok, member} ->
+        params = %{role: saved.was_role, may_answer: saved.was_may_answer}
+
+        with {:ok, _member} <- MishkaAutomation.Scope.update(member, :change_role, params, actor),
+             do: :ok
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defmodule Save do
+    @moduledoc """
+    Writes the one role: `:add` (`:master_add`) when the person holds none in the project,
+    `:change_role` (`:master_change_role`) when they do, as the person on the page. A person whose
+    removal is open gets nothing.
+    """
+    use Ash.Resource.ManualCreate
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    require Ash.Query
+
+    alias Ash.Changeset
+    alias MishkaAutomation.{ProjectMember, Removal, Scope}
+
+    @impl true
+    def create(changeset, _opts, context) do
+      values =
+        Map.new(
+          [:site_id, :user_id, :project_id, :role, :may_answer],
+          &{&1, Changeset.get_attribute(changeset, &1)}
+        )
+
+      site_id = values.site_id || changeset.tenant
+      actor = context.actor
+
+      with :ok <- not_removed(values.user_id, site_id),
+           {:ok, result} <- save(values, site_id, actor) do
+        {:ok,
+         struct(changeset.resource, Map.merge(values, Map.put(result, :id, Ash.UUID.generate())))}
+      end
+    end
+
+    defp not_removed(user_id, site_id) do
+      Removal
+      |> Ash.Query.filter(user_id == ^user_id and is_nil(given_back_at))
+      |> Ash.exists?(tenant: site_id, authorize?: false)
+      |> case do
+        false ->
+          :ok
+
+        true ->
+          {:error,
+           Ash.Error.Changes.InvalidAttribute.exception(
+             field: :user_id,
+             message: gettext("This person has no role any more. Give the roles back first.")
+           )}
+      end
+    end
+
+    defp save(values, site_id, actor) do
+      user_id = values.user_id
+      project_id = values.project_id
+
+      ProjectMember
+      |> Ash.Query.filter(user_id == ^user_id and project_id == ^project_id)
+      |> Ash.read_one(tenant: site_id, authorize?: false)
+      |> case do
+        {:ok, nil} ->
+          params = Map.take(values, [:project_id, :user_id, :role, :may_answer])
+
+          with {:ok, member} <- Scope.create(ProjectMember, :add, params, actor, site_id) do
+            {:ok, %{member_id: member.id, created?: true}}
+          end
+
+        {:ok, member} ->
+          params = Map.take(values, [:role, :may_answer])
+
+          with {:ok, _changed} <- Scope.update(member, :change_role, params, actor) do
+            {:ok,
+             %{
+               member_id: member.id,
+               created?: false,
+               was_role: member.role,
+               was_may_answer: member.may_answer
+             }}
+          end
+
+        error ->
+          error
+      end
+    end
+  end
+end

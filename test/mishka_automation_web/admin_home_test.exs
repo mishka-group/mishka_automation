@@ -155,6 +155,8 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.decisions", parent: "automation"},
              %{key: "automation.library", parent: "automation"},
              %{key: "automation.trust", parent: "automation"},
+             %{key: "automation.people", parent: "automation"},
+             %{key: "automation.people.person", nav: false, mark: "automation.people"},
              %{key: "automation.library.step", nav: false, mark: "automation.library"},
              %{key: "automation.library.tool", nav: false, mark: "automation.library"},
              %{key: "automation.projects", parent: "automation"},

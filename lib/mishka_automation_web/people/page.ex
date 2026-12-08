@@ -1,0 +1,794 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.People.Page do
+  @moduledoc """
+  What People (#32) and one person (#62) read, and their words. The people come from
+  `MishkaAutomation.People.Roster`; the reader's site decides whose: a site admin's site, a
+  master's picked site, or every site for a master on All sites (`site_id/1`).
+
+  ## Queries
+
+    * `top/2`: everyone with their numbers (one query, one for their permissions), the roles of the
+      site's projects (one) and its waiting cards (one): the numbers at the top, the segment counts,
+      "Waiting on people" and "What a role allows". Each person's waiting cards are counted from
+      these rows (`MishkaAutomation.People.Roster.waits_for?/3`), with no query each.
+    * `table/4`: one page of the table (one query, one for their permissions).
+    * `person/2`: one person with their numbers (one query, one for their permissions).
+    * `waiting/4`: one page of the cards waiting for a person, the deck of Decisions read as them
+      (one query, and one count).
+    * `made/4`: one page of the workflows a person owns, as the reader reads them (one query and
+      its loads).
+    * `activity/5`: one page of what a person did: cards answered, levels changed, versions
+      published and runs started, each a read (one to four queries).
+    * `answer_time/2`: the usual answer time over the last 30 days (one query).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Expr
+  require Ash.Query
+
+  alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
+  alias MishkaAutomation.People.Roster
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.States.SiteState
+
+  @per 10
+  @active_seconds 300
+
+  @doc "How many rows a page of a list shows."
+  @spec per() :: pos_integer()
+  def per, do: @per
+
+  @doc "Whose people `user` reads: their site, or nil for a master on All sites."
+  @spec site_id(map()) :: String.t() | nil
+  def site_id(%{site_id: site_id}), do: site_id
+
+  @doc "The four roles, each with its name and what it allows, lowest first."
+  @spec roles() :: [%{key: atom(), name: String.t(), text: String.t()}]
+  def roles do
+    [
+      %{
+        key: :viewer,
+        name: gettext("Viewer"),
+        text: gettext("Sees workflows, runs and notes of the project.")
+      },
+      %{
+        key: :runner,
+        name: gettext("Runner"),
+        text: gettext("Also starts a run by hand and answers cards sent to them.")
+      },
+      %{
+        key: :editor,
+        name: gettext("Editor"),
+        text: gettext("Also builds and changes drafts, bots and notes.")
+      },
+      %{
+        key: :publisher,
+        name: gettext("Publisher"),
+        text: gettext("Also publishes a version, sets triggers and lowers a level.")
+      }
+    ]
+  end
+
+  @doc "The name of a role."
+  @spec role_name(atom()) :: String.t()
+  def role_name(role), do: Enum.find(roles(), &(&1.key == role)).name
+
+  @doc "What a role allows."
+  @spec role_text(atom()) :: String.t()
+  def role_text(role), do: Enum.find(roles(), &(&1.key == role)).text
+
+  ## The top of People
+
+  @doc """
+  Everything above and beside the table, for `user`: `%{everyone:, members:, cards:, stats:,
+  roles:, kinds:, waits:}`. See the moduledoc for its queries.
+  """
+  @spec top(map(), DateTime.t()) :: map()
+  def top(user, now \\ DateTime.utc_now()) do
+    site_id = site_id(user)
+    everyone = Roster.everyone(site_id, now)
+    members = Roster.members(site_id)
+    cards = Roster.waiting(site_id)
+    shown = Enum.map(everyone, &shape(&1, user, members, cards, now))
+
+    waited =
+      for card <- cards, person <- shown, Roster.waits_for?(card, person, members), do: person.id
+
+    %{
+      everyone: shown,
+      members: members,
+      cards: cards,
+      stats: %{
+        access: Enum.count(shown, & &1.access?),
+        makers: Enum.count(shown, &(&1.made > 0)),
+        approvers: Enum.count(shown, & &1.approver?),
+        waiting: length(cards),
+        on: waited |> Enum.uniq() |> length()
+      },
+      kinds: %{
+        "all" => length(shown),
+        "makers" => Enum.count(shown, &(&1.made > 0)),
+        "approvers" => Enum.count(shown, & &1.approver?)
+      },
+      roles: role_counts(members),
+      waits: Enum.map(cards, &wait(&1, shown, members, now))
+    }
+  end
+
+  defp role_counts(members) do
+    for role <- roles() do
+      people = members |> Enum.filter(&(&1.role == role.key)) |> Enum.uniq_by(& &1.user_id)
+      Map.put(role, :count, length(people))
+    end
+  end
+
+  defp wait(card, everyone, members, now) do
+    # The people the card names come first; the owners and the masters, whom every card reaches,
+    # after them.
+    who =
+      everyone
+      |> Enum.filter(&Roster.waits_for?(card, &1, members))
+      |> Enum.sort_by(&(&1.owner? or &1.master?))
+
+    %{
+      id: card.id,
+      title: card.title || gettext("A decision"),
+      from: card_from(card, everyone),
+      who: who,
+      left: card.until && DecisionParts.left(card.until, now),
+      hot?: DecisionParts.hot?(card, now),
+      site: site_name(card.site_id)
+    }
+  end
+
+  @doc ~s(Where a card comes from and who asked: "Publish a post · asked by Lena Fischer".)
+  @spec card_from(map(), [map()]) :: String.t()
+  def card_from(%{level?: true} = card, _everyone) do
+    gettext("%{workflow} · asks to go up a level",
+      workflow: card.workflow || gettext("A workflow")
+    )
+  end
+
+  def card_from(card, _everyone) do
+    case card.asked_by do
+      by when is_binary(by) and by != "" ->
+        gettext("%{workflow} · asked by %{who}",
+          workflow: card.workflow || gettext("A workflow"),
+          who: by
+        )
+
+      _none ->
+        card.workflow || gettext("A workflow")
+    end
+  end
+
+  @doc """
+  The choices of the project select: "All projects", then each project of the reader's site (of
+  every site for a master on All sites, each with its site), by name. One query.
+  """
+  @spec projects(map()) :: [{String.t(), String.t()}]
+  def projects(user) do
+    site_id = site_id(user)
+
+    query =
+      case site_id do
+        nil -> MishkaAutomation.Project
+        site_id -> Ash.Query.filter(MishkaAutomation.Project, site_id == ^site_id)
+      end
+
+    projects =
+      query
+      |> Ash.Query.select([:id, :name, :site_id])
+      |> Ash.Query.sort(name: :asc, id: :asc)
+      |> Ash.read!(action: :read_any, authorize?: false)
+
+    [
+      {gettext("All projects"), "all"}
+      | for(project <- projects, do: {project_label(project, site_id), project.id})
+    ]
+  end
+
+  defp project_label(project, nil) do
+    case site_name(project.site_id) do
+      nil -> project.name
+      site -> gettext("%{project} · %{site}", project: project.name, site: site)
+    end
+  end
+
+  defp project_label(project, _site_id), do: project.name
+
+  @doc """
+  The cards of `top/2` that wait for the person `id`, the soonest to end first.
+  """
+  @spec cards_for(map(), String.t()) :: non_neg_integer()
+  def cards_for(%{everyone: everyone, cards: cards, members: members}, id) do
+    case Enum.find(everyone, &(&1.id == id)) do
+      nil -> 0
+      person -> Enum.count(cards, &Roster.waits_for?(&1, person, members))
+    end
+  end
+
+  ## The table
+
+  @doc """
+  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row, with how
+  many cards wait for each from `top` (`top/2`): `%{rows: [...], more?: boolean()}`.
+  """
+  @spec table(map(), map(), map(), non_neg_integer(), DateTime.t()) ::
+          %{rows: [map()], more?: boolean()}
+  def table(user, args, top, offset, now \\ DateTime.utc_now()) do
+    page = Roster.page(site_id(user), args, offset, @per, now)
+
+    rows =
+      Enum.map(page.people, fn person ->
+        row = shape(person, user, top.members, top.cards, now)
+        Map.put(row, :waiting, Enum.count(top.cards, &Roster.waits_for?(&1, row, top.members)))
+      end)
+
+    %{rows: rows, more?: page.more?}
+  end
+
+  @doc """
+  A person of the roster as the pages draw them, for the reader `user`: their name (a master's as
+  `MishkaAutomation.People` lets the reader see it, the reader's own as "You" where a page says
+  so), their roles (`roles`), role words, whether they may answer cards, are active now, are the
+  owner, and when they were last seen.
+  """
+  @spec shape(map(), map(), [map()], [map()], DateTime.t()) :: map()
+  def shape(person, user, members, _cards, now \\ DateTime.utc_now()) do
+    roles =
+      members
+      |> Enum.filter(&(&1.user_id == person.id))
+      |> Enum.sort_by(&{-rank(&1.role), &1.project || ""})
+
+    master? = is_nil(person.site_id)
+
+    person
+    |> Map.merge(%{
+      name: name(person, user),
+      me?: user && person.id == user.id,
+      master?: master?,
+      roles: roles,
+      approver?: Roster.approver?(person, members),
+      access?: not person.removed? and (person.owner? or roles != [] or holds_part?(person)),
+      role_text: role_words(person, roles, master?),
+      main_project: main_project(roles),
+      live?: active?(person.last_seen, now),
+      seen: seen(person.last_seen, now),
+      site: site_name(person.site_id)
+    })
+  end
+
+  defp rank(role), do: Enum.find_index(Roster.roles(), &(&1 == role)) || 0
+
+  defp holds_part?(%{user: user}),
+    do: AccessPermissions.holds_under?(user, "admin:dashboard:automation")
+
+  @doc "The name of `person` for the reader `user`, as `MishkaAutomation.People` names a master."
+  @spec name(map(), map() | nil) :: String.t()
+  def name(%{site_id: nil, id: id, email: email}, user) do
+    cond do
+      user && user.id == id -> People.display(email)
+      People.may_read_masters?(user) -> People.display(email)
+      true -> gettext("a master")
+    end
+  end
+
+  def name(%{email: email}, _user), do: People.display(email)
+
+  defp role_words(_person, _roles, true), do: gettext("A master of every site")
+  defp role_words(%{removed?: true}, _roles, _master?), do: gettext("Removed from Automation")
+  defp role_words(%{owner?: true}, _roles, _master?), do: gettext("Owner of the site")
+
+  defp role_words(_person, [top | rest], _master?) do
+    first =
+      gettext("%{role} in %{project}",
+        role: role_name(top.role),
+        project: top.project || gettext("a project")
+      )
+
+    case rest do
+      [] ->
+        first
+
+      rest ->
+        ngettext("%{first} · 1 more", "%{first} · %{count} more", length(rest), first: first)
+    end
+  end
+
+  defp role_words(person, [], _master?) do
+    if holds_part?(person),
+      do: gettext("Opens Automation, no role in a project"),
+      else: gettext("No role in Automation")
+  end
+
+  defp main_project([%{project: project} | _rest]), do: project
+  defp main_project([]), do: nil
+
+  @doc "Whether `at` is within the last five minutes of `now`: the person is active now."
+  @spec active?(DateTime.t() | nil, DateTime.t()) :: boolean()
+  def active?(nil, _now), do: false
+  def active?(at, now), do: DateTime.diff(now, at) < @active_seconds
+
+  @doc ~s(When the person was last seen: "active now", "12 min ago", "yesterday", "9 Nov", "not yet".)
+  @spec seen(DateTime.t() | nil, DateTime.t()) :: String.t()
+  def seen(nil, _now), do: gettext("not yet")
+
+  def seen(at, now) do
+    cond do
+      active?(at, now) -> gettext("active now")
+      DateTime.diff(now, at) < 86_400 -> DecisionParts.ago(at, now)
+      DateTime.diff(now, at) < 172_800 -> gettext("yesterday")
+      true -> DecisionParts.ago(at, now)
+    end
+  end
+
+  @doc "The name of the site `site_id`, nil when it has none or is not known."
+  @spec site_name(String.t() | nil) :: String.t() | nil
+  def site_name(nil), do: nil
+
+  def site_name(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} -> name
+      _missing -> nil
+    end
+  end
+
+  @doc ~s(A wait in words: "45 s", "6 min", "2 h", "—" for none.)
+  @spec duration(integer() | nil) :: String.t()
+  def duration(nil), do: "—"
+  def duration(seconds), do: DecisionParts.waited(seconds)
+
+  @areas ~w(workflow run decision template library project settings)
+
+  @doc """
+  "On top of the roles": what `person` may do beside their roles, from the CMS permissions the
+  policies read and the projects whose cards reach them. A master or the owner of the site may do
+  all of it, and raises levels (`MishkaAutomation.Workflow.Trust.raiser?/1`).
+  """
+  @spec extras(map()) :: [String.t()]
+  def extras(%{removed?: true}), do: []
+
+  def extras(%{owner?: true}),
+    do: [
+      gettext("Every part of Automation"),
+      gettext("Raises levels"),
+      gettext("Answers every card")
+    ]
+
+  def extras(person) do
+    held =
+      for area <- @areas,
+          AccessPermissions.match?(person.user, %{},
+            permissions: ["admin:dashboard:automation:" <> area]
+          ),
+          do: area_words(area)
+
+    answering =
+      case Enum.count(person.roles, & &1.may_answer) do
+        0 ->
+          []
+
+        n ->
+          [
+            ngettext(
+              "Answers the cards of 1 project",
+              "Answers the cards of %{count} projects",
+              n
+            )
+          ]
+      end
+
+    held ++ answering
+  end
+
+  defp area_words("workflow"), do: gettext("Opens and runs workflows")
+  defp area_words("run"), do: gettext("Reads every run")
+  defp area_words("decision"), do: gettext("Opens the decisions")
+  defp area_words("template"), do: gettext("Uses the templates")
+  defp area_words("library"), do: gettext("Opens the Library")
+  defp area_words("project"), do: gettext("Manages projects and their people")
+  defp area_words("settings"), do: gettext("Changes the settings")
+
+  ## One person
+
+  @doc """
+  The person `id` as `user` reads them, with `top`'s roles and cards of their site
+  (`%{person:, members:, cards:}`), or nil when `user` may not read them (not a person of the
+  reader's site).
+  """
+  @spec person(map(), String.t(), DateTime.t()) :: map() | nil
+  def person(user, id, now \\ DateTime.utc_now()) do
+    case Roster.one(site_id(user), id, now) do
+      nil ->
+        nil
+
+      found ->
+        site = found.site_id || site_id(user)
+        members = Roster.members(site)
+        cards = Roster.waiting(site)
+        person = shape(found, user, members, cards, now)
+
+        %{
+          person: person,
+          members: members,
+          cards: cards,
+          site_id: site,
+          waiting: Enum.count(cards, &Roster.waits_for?(&1, person, members))
+        }
+    end
+  end
+
+  @doc """
+  One page of the cards that wait for `person`, as the deck of Decisions lists them for them
+  (`MishkaAutomation.Wait`'s `:deck_waiting` read as the person), the oldest first, each with
+  what its row shows: `%{cards: [...], more?: boolean()}`.
+  """
+  @spec waiting(map(), String.t() | nil, non_neg_integer(), DateTime.t()) ::
+          %{cards: [map()], more?: boolean()}
+  def waiting(person, site_id, offset, now \\ DateTime.utc_now()) do
+    Wait
+    |> Ash.Query.for_read(:deck_waiting, %{},
+      actor: person.user,
+      authorize?: false,
+      tenant: site_id
+    )
+    |> Ash.Query.calculate(
+      :workflow_name,
+      :string,
+      Ash.Expr.expr(if is_nil(run_id), do: workflow.name, else: run.workflow.name)
+    )
+    |> Ash.read(page: [limit: @per, offset: offset], authorize?: false)
+    |> case do
+      {:ok, %{results: cards, more?: more?}} ->
+        %{cards: Enum.map(cards, &card_row(&1, now)), more?: more?}
+
+      _error ->
+        %{cards: [], more?: false}
+    end
+  end
+
+  defp card_row(card, now) do
+    shaped = %{
+      level?: card.purpose == :level,
+      workflow: card.calculations[:workflow_name],
+      asked_by: (card.decision || %{})["asked_by"]
+    }
+
+    %{
+      id: card.id,
+      title: card.title || gettext("A decision"),
+      from: card_from(shaped, []),
+      left: card.until && DecisionParts.left(card.until, now),
+      hot?: DecisionParts.hot?(card, now)
+    }
+  end
+
+  @doc """
+  One page of the workflows `person` owns, as `user` may read them, the newest change first, each
+  with its level, state, what it does now and its runs: `%{workflows: [...], more?: boolean()}`.
+  """
+  @spec made(map(), map(), non_neg_integer(), DateTime.t()) ::
+          %{workflows: [map()], more?: boolean()}
+  def made(user, person, offset, now \\ DateTime.utc_now()) do
+    opts = [actor: user, tenant: user.site_id]
+    action = MishkaAutomation.Run.List.read(user, :lanes)
+    id = person.id
+
+    Workflow
+    |> Ash.Query.for_read(action, %{}, opts)
+    |> Ash.Query.filter(owner_id == ^id)
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.Query.load([
+      :shown_state,
+      :trigger,
+      :start_count,
+      :run_count,
+      :runs_today,
+      project: [:name],
+      latest_run: [:current_step_name]
+    ])
+    |> Ash.Query.sort(updated_at: :desc, id: :desc)
+    |> Ash.read(opts ++ [page: [limit: @per, offset: offset]])
+    |> case do
+      {:ok, %{results: workflows, more?: more?}} ->
+        %{workflows: Enum.map(workflows, &made_row(&1, user, now)), more?: more?}
+
+      _error ->
+        %{workflows: [], more?: false}
+    end
+  end
+
+  defp made_row(workflow, user, now) do
+    %{
+      id: workflow.id,
+      name: workflow.name,
+      sub:
+        gettext("%{project} · %{starts}",
+          project: (workflow.project && workflow.project.name) || gettext("No project"),
+          starts: WorkflowParts.starts(workflow)
+        ),
+      level: workflow.level,
+      state: workflow.shown_state,
+      now: WorkflowParts.latest_line(workflow, user, now),
+      runs: workflow.run_count || 0
+    }
+  end
+
+  @doc """
+  The usual time `person` took to answer a card over the last 30 days (the median of how long
+  each waited), in seconds; nil when they answered none. One query.
+  """
+  @spec answer_time(map(), String.t() | nil, DateTime.t()) :: non_neg_integer() | nil
+  def answer_time(person, site_id, now \\ DateTime.utc_now()) do
+    since = DateTime.add(now, -30, :day)
+    id = person.id
+
+    Wait
+    |> Ash.Query.filter(
+      answered_by_id == ^id and answered_at >= ^since and not is_nil(waited_seconds)
+    )
+    |> Ash.Query.select([:waited_seconds])
+    |> Ash.read!(read(site_id, :cards))
+    |> Enum.map(& &1.waited_seconds)
+    |> median()
+  end
+
+  defp median([]), do: nil
+
+  defp median(values) do
+    sorted = Enum.sort(values)
+    count = length(sorted)
+    middle = div(count, 2)
+
+    if rem(count, 2) == 1,
+      do: Enum.at(sorted, middle),
+      else: div(Enum.at(sorted, middle - 1) + Enum.at(sorted, middle), 2)
+  end
+
+  defp read(nil, action), do: [action: action, authorize?: false, tenant: nil]
+  defp read(site_id, _action), do: [authorize?: false, tenant: site_id]
+
+  ## Activity
+
+  @kinds ~w(all card change run)
+
+  @doc "The kinds the Activity tab keeps: all, cards answered, changes, runs."
+  @spec kinds() :: [String.t()]
+  def kinds, do: @kinds
+
+  @doc """
+  What `person` did in Automation on `site_id`, the newest first, kept by `kind` (`"all"`,
+  `"card"`, `"change"`, `"run"`): `limit` entries from `offset`, `%{entries: [...], more?:}`. Each
+  source is read for its newest `offset + limit + 1` entries and they are merged, so a page costs
+  one read of each source the kind takes: cards answered (`card`), levels changed and versions
+  published (`change`), runs started (`run`).
+  """
+  @spec activity(map(), String.t() | nil, String.t(), non_neg_integer(), DateTime.t()) ::
+          %{entries: [map()], more?: boolean()}
+  def activity(person, site_id, kind, offset, now \\ DateTime.utc_now()) do
+    take = offset + @per + 1
+
+    entries =
+      kind
+      |> sources()
+      |> Enum.flat_map(&source(&1, person.id, site_id, take, now))
+      |> Enum.sort_by(& &1.at, {:desc, DateTime})
+
+    %{
+      entries: entries |> Enum.drop(offset) |> Enum.take(@per),
+      more?: length(entries) > offset + @per
+    }
+  end
+
+  defp sources("card"), do: [:card]
+  defp sources("change"), do: [:level, :version]
+  defp sources("run"), do: [:run]
+  defp sources(_all), do: [:card, :level, :version, :run]
+
+  defp source(:card, id, site_id, take, now) do
+    Wait
+    |> Ash.Query.filter(answered_by_id == ^id and not is_nil(answered_at))
+    |> Ash.Query.select([:id, :title, :answer_kind, :answered_at, :waited_seconds, :purpose])
+    |> Ash.Query.sort(answered_at: :desc, id: :desc)
+    |> Ash.Query.limit(take)
+    |> Ash.read!(read(site_id, :cards))
+    |> Enum.map(fn card ->
+      %{
+        id: "card-" <> card.id,
+        kind: "card",
+        tone: answer_tone(card.answer_kind),
+        text: gettext(~s(Answered "%{title}"), title: card.title || gettext("a decision")),
+        note: answer_note(card),
+        at: card.answered_at,
+        when: when_text(card.answered_at, now),
+        link: {:card, card.id}
+      }
+    end)
+  end
+
+  defp source(:level, id, site_id, take, now) do
+    LevelChange
+    |> Ash.Query.filter(by_id == ^id and kind != :created)
+    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.Query.limit(take)
+    |> Ash.read!(read(site_id, :master_ledger))
+    |> Enum.map(fn entry ->
+      name = (entry.workflow && entry.workflow.name) || gettext("A workflow")
+
+      %{
+        id: "level-" <> entry.id,
+        kind: "change",
+        tone: level_tone(entry.kind),
+        text: level_text(entry, name),
+        note: entry.reason,
+        at: entry.inserted_at,
+        when: when_text(entry.inserted_at, now),
+        link: {:workflow, entry.workflow_id}
+      }
+    end)
+  end
+
+  defp source(:version, id, site_id, take, now) do
+    Version
+    |> Ash.Query.filter(published_by_id == ^id)
+    |> Ash.Query.select([:id, :number, :workflow_id, :published_at, :note])
+    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.sort(published_at: :desc, id: :desc)
+    |> Ash.Query.limit(take)
+    |> Ash.read!(read(site_id, :read_any))
+    |> Enum.map(fn version ->
+      %{
+        id: "version-" <> version.id,
+        kind: "change",
+        tone: :info,
+        text:
+          gettext(~s(Published v%{n} of "%{name}"),
+            n: version.number,
+            name: (version.workflow && version.workflow.name) || gettext("a workflow")
+          ),
+        note: version.note,
+        at: version.published_at,
+        when: when_text(version.published_at, now),
+        link: {:workflow, version.workflow_id}
+      }
+    end)
+  end
+
+  defp source(:run, id, site_id, take, now) do
+    Run
+    |> Ash.Query.filter(started_by_id == ^id)
+    |> Ash.Query.select([:id, :number, :workflow_id, :inserted_at, :state, :sandbox])
+    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.Query.limit(take)
+    |> Ash.read!(read(site_id, :read_any))
+    |> Enum.map(fn run ->
+      %{
+        id: "run-" <> run.id,
+        kind: "run",
+        tone: run_tone(run.state),
+        text:
+          gettext(~s(Started run #%{n} of "%{name}"),
+            n: run.number,
+            name: (run.workflow && run.workflow.name) || gettext("a workflow")
+          ),
+        note: run.sandbox && gettext("In the sandbox"),
+        at: run.inserted_at,
+        when: when_text(run.inserted_at, now),
+        link: {:run, run.id}
+      }
+    end)
+  end
+
+  defp answer_tone(:approved), do: :ok
+  defp answer_tone(:rejected), do: :bad
+  defp answer_tone(:changes), do: :warn
+  defp answer_tone(_answered), do: :info
+
+  defp answer_note(card) do
+    words =
+      case card.answer_kind do
+        :approved -> gettext("Approved")
+        :rejected -> gettext("Rejected")
+        :changes -> gettext("Sent back for changes")
+        _answered -> gettext("Answered")
+      end
+
+    case card.waited_seconds do
+      nil -> words
+      seconds -> gettext("%{words} after %{time}", words: words, time: duration(seconds))
+    end
+  end
+
+  defp level_tone(:raised), do: :ok
+  defp level_tone(:dropped), do: :bad
+  defp level_tone(_other), do: :mute
+
+  defp level_text(%{kind: :raised, from: from, level: level}, name),
+    do: gettext(~s(Raised "%{name}" from %{from} to %{to}), name: name, from: from, to: level)
+
+  defp level_text(%{kind: :dropped, from: from, level: level}, name),
+    do: gettext(~s(Lowered "%{name}" from %{from} to %{to}), name: name, from: from, to: level)
+
+  defp level_text(%{kind: :refused, level: level}, name),
+    do: gettext(~s(Refused to raise "%{name}" to %{n}), name: name, n: level)
+
+  defp level_text(_undone, name), do: gettext(~s(Took back an answer on "%{name}"), name: name)
+
+  defp run_tone(:failed), do: :bad
+  defp run_tone(state) when state in [:running, :queued, :held], do: :info
+  defp run_tone(:waiting), do: :warn
+  defp run_tone(:succeeded), do: :ok
+  defp run_tone(_other), do: :mute
+
+  defp when_text(at, now) do
+    case Date.compare(DateTime.to_date(at), DateTime.to_date(now)) do
+      :eq -> Calendar.strftime(at, "%H:%M")
+      _other -> DecisionParts.ago(at, now)
+    end
+  end
+
+  @doc """
+  The counts of the Activity tab's kinds over the last 30 days for `person`: `%{"all" => n,
+  "card" => n, "change" => n, "run" => n}`. One aggregate read of each source.
+  """
+  @spec activity_counts(map(), String.t() | nil, DateTime.t()) :: %{
+          String.t() => non_neg_integer()
+        }
+  def activity_counts(person, site_id, now \\ DateTime.utc_now()) do
+    since = DateTime.add(now, -30, :day)
+    id = person.id
+
+    card =
+      count(
+        Wait,
+        Ash.Query.filter(Wait, answered_by_id == ^id and answered_at >= ^since),
+        site_id,
+        :cards
+      )
+
+    level =
+      count(
+        LevelChange,
+        Ash.Query.filter(
+          LevelChange,
+          by_id == ^id and kind != :created and inserted_at >= ^since
+        ),
+        site_id,
+        :master_ledger
+      )
+
+    version =
+      count(
+        Version,
+        Ash.Query.filter(Version, published_by_id == ^id and published_at >= ^since),
+        site_id,
+        :read_any
+      )
+
+    run =
+      count(
+        Run,
+        Ash.Query.filter(Run, started_by_id == ^id and inserted_at >= ^since),
+        site_id,
+        :read_any
+      )
+
+    %{
+      "all" => card + level + version + run,
+      "card" => card,
+      "change" => level + version,
+      "run" => run
+    }
+  end
+
+  defp count(_resource, query, site_id, action), do: Ash.count!(query, read(site_id, action))
+end

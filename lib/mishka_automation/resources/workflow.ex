@@ -535,6 +535,12 @@ defmodule MishkaAutomation.Workflow do
       change Changes.Unarchive
     end
 
+    update :hand_over do
+      description "Gives it to another owner when its owner leaves Automation: only `MishkaAutomation.Removal` calls it."
+      require_atomic? false
+      accept [:owner_id]
+    end
+
     destroy :destroy do
       description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived."
       primary? true
@@ -560,6 +566,10 @@ defmodule MishkaAutomation.Workflow do
 
     policy always() do
       authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action(:hand_over) do
+      forbid_if always()
     end
 
     # A master reaches every site's rows; a site user only its own site's.

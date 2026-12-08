@@ -133,6 +133,62 @@ defmodule MishkaAutomationWeb.Pickers do
     end
   end
 
+  @doc """
+  A picker of the people who may be given access on People: the accounts of the form's site who
+  hold no role in any of its projects and are not removed from Automation, never the person on
+  the page, by email. Two reads of ids: the site's members and its open removals.
+  """
+  @spec outsiders(Ash.Query.t(), map()) :: Ash.Query.t()
+  def outsiders(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        taken =
+          [user_id(state) | inside_ids(site_id)]
+          |> Enum.reject(&is_nil/1)
+          |> Enum.uniq()
+
+        query
+        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken)
+        |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  defp inside_ids(site_id) do
+    members =
+      ProjectMember
+      |> Ash.Query.select([:user_id])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    removed =
+      MishkaAutomation.Removal
+      |> Ash.Query.filter(is_nil(given_back_at))
+      |> Ash.Query.select([:user_id])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    Enum.map(members ++ removed, & &1.user_id)
+  end
+
+  @doc """
+  A picker of the form's site's projects whose people the person on the page may manage: all of
+  them for a master or a holder of all of Automation, else those they are a publisher of; by name.
+  """
+  @spec managed_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def managed_projects(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id)
+        |> mine(state.current_user, [:publisher])
+        |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
   defp member_ids(state) do
     case state |> Map.get(:defaults, %{}) |> value(:project_id) do
       project_id when is_binary(project_id) ->
@@ -160,14 +216,14 @@ defmodule MishkaAutomationWeb.Pickers do
       site_id ->
         query
         |> Ash.Query.filter(site_id == ^site_id)
-        |> mine(state.current_user)
+        |> mine(state.current_user, [:editor, :publisher])
         |> Ash.Query.sort(name: :asc, id: :asc)
     end
   end
 
-  defp mine(query, %{site_id: nil}), do: query
+  defp mine(query, %{site_id: nil}, _roles), do: query
 
-  defp mine(query, user) do
+  defp mine(query, user, roles) do
     case AccessPermissions.match?(user, %{}, permissions: @all) do
       true ->
         query
@@ -177,7 +233,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
         project_ids =
           ProjectMember
-          |> Ash.Query.filter(user_id == ^user_id and role in [:editor, :publisher])
+          |> Ash.Query.filter(user_id == ^user_id and role in ^roles)
           |> Ash.Query.select([:project_id])
           |> Ash.read!(tenant: user.site_id, authorize?: false)
           |> Enum.map(& &1.project_id)

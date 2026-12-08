@@ -1,0 +1,476 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
+  @moduledoc """
+  People (#32) at `/admin/dashboard/automation/people?q=&project=&kind=`: every person who takes
+  part in Automation on the site, what they made, the runs they started, the cards they answered
+  and the cards waiting for them; the cards waiting on people, what a role allows, and Give
+  access.
+
+  The page is thin. Everything is read as the person on the page (`MishkaAutomationWeb.People.Page`,
+  `MishkaAutomation.People.Roster`): a site admin reads their site, a master the site picked or
+  every site on All sites, each row with its site. A master is named "a master" to a site's
+  people, and the reader's own row says "You".
+
+    * The numbers at the top, the segment counts, "Waiting on people" and "What a role allows"
+      come from one read of everyone, one of the roles and one of the waiting cards, off the page's
+      first paint (`start_async/3`).
+    * The table is a stream read a page at a time (`more`), its words, project and kind in the
+      address.
+    * **Give access** opens `MishkaAutomation.People.AccessForm`, which gives a person of the site
+      a role in a project through `MishkaAutomation.ProjectMember`'s own actions; its toast opens
+      the person and has **Undo** (`MishkaAutomation.People.AccessForm.undo/2`).
+
+  What nothing records yet (spend, bots) comes from `MishkaAutomationWeb.People.Sample`.
+
+  Live: it follows the site's workflows, cards, projects, roles and removals
+  (`MishkaAutomation.Topics`); a burst of changes reads the page once
+  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`).
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.people")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.People.{Page, Parts, Sample}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaGervaz.Toast
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @window "people-access-window"
+  @kinds ~w(all makers approvers)
+  @undo_ms 10_000
+
+  @impl true
+  def mount(_params, _session, socket) do
+    new_socket =
+      socket
+      |> assign(page_title: gettext("People"), context: %{actor: socket.assigns.current_user})
+      |> assign(params: %{}, q: nil, project: nil, kind: "all", key: nil)
+      |> assign(top: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
+      |> assign(shown: 0, more?: false, loading?: true, form_round: 0)
+      |> stream(:rows, [])
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
+      |> LivePage.follow(&topics/1)
+
+    {:ok, new_socket}
+  end
+
+  defp topics(site_id),
+    do:
+      Topics.workflows(site_id) ++
+        Topics.cards(site_id) ++
+        Topics.projects(site_id) ++ Topics.members(site_id) ++ Topics.removals(site_id)
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    new_socket =
+      socket
+      |> assign(params: Map.take(params, ~w(q project kind)))
+      |> assign(q: words(params["q"]), project: uuid(params["project"]))
+      |> assign(kind: pick(params["kind"], @kinds, "all"))
+      |> read()
+
+    {:noreply, new_socket}
+  end
+
+  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
+
+  defp words(text) when is_binary(text) do
+    case String.trim(text) do
+      "" -> nil
+      text -> String.slice(text, 0, 120)
+    end
+  end
+
+  defp words(_text), do: nil
+
+  defp uuid(value) when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, id} -> id
+      :error -> nil
+    end
+  end
+
+  defp uuid(_value), do: nil
+
+  defp page_path(socket, changes) do
+    socket.assigns.params
+    |> Map.merge(changes)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", "all"] end)
+    |> Enum.sort()
+    |> Routes.people_path()
+  end
+
+  defp go(socket, changes), do: push_patch(socket, to: page_path(socket, changes), replace: true)
+
+  ## Reading
+
+  defp args(%{q: q, project: project, kind: kind}), do: %{q: q, project: project, kind: kind}
+
+  # The top is read once for the page and again on a change; the table again when its words,
+  # project or kind changed.
+  defp read(%{assigns: %{top: %{}} = assigns} = socket) do
+    key = args(assigns)
+
+    case assigns.key == key do
+      true -> socket
+      false -> read_rows(socket, key)
+    end
+  end
+
+  defp read(socket) do
+    user = socket.assigns.current_user
+    args = args(socket.assigns)
+
+    socket
+    |> assign(loading?: true, key: args)
+    |> start_async(:first, fn ->
+      top = Page.top(user)
+      {top, Page.projects(user), Page.table(user, args, top, 0)}
+    end)
+  end
+
+  defp read_rows(socket, args) do
+    %{current_user: user, top: top} = socket.assigns
+
+    socket
+    |> assign(loading?: true, key: args)
+    |> start_async(:rows, fn -> Page.table(user, args, top, 0) end)
+  end
+
+  @impl true
+  def handle_async(:first, {:ok, {top, projects, page}}, socket) do
+    new_socket =
+      socket
+      |> assign(top: top, projects: projects, max_runs: max_runs(top))
+      |> show(page, reset: true)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:rows, {:ok, page}, socket), do: {:noreply, show(socket, page, reset: true)}
+
+  def handle_async(:more, {:ok, page}, socket) do
+    new_socket =
+      socket
+      |> stream(:rows, rows(socket, page.rows), at: -1)
+      |> assign(shown: socket.assigns.shown + length(page.rows), more?: page.more?)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(_name, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, loading?: false)}
+
+  defp show(socket, page, opts) do
+    socket
+    |> stream(:rows, rows(socket, page.rows), opts)
+    |> assign(shown: length(page.rows), more?: page.more?, loading?: false)
+  end
+
+  defp max_runs(%{everyone: everyone}),
+    do: everyone |> Enum.map(& &1.runs) |> Enum.max(fn -> 0 end) |> max(1)
+
+  defp rows(socket, rows) do
+    max = socket.assigns.max_runs
+
+    Enum.map(rows, fn row ->
+      Map.merge(row, %{runs_pct: round(row.runs / max * 100), spend: Sample.spend(row)})
+    end)
+  end
+
+  defp refresh(socket) do
+    %{current_user: user, shown: shown} = socket.assigns
+    top = Page.top(user)
+    socket = assign(socket, top: top, max_runs: max_runs(top), projects: Page.projects(user))
+    page = Page.table(user, args(socket.assigns), top, 0)
+    page = more_pages(user, socket, top, page, shown)
+
+    show(socket, page, reset: true)
+  end
+
+  # A change read again shows as many rows as were shown, a page at a time.
+  defp more_pages(user, socket, top, page, shown) do
+    case page.more? and length(page.rows) < shown do
+      true ->
+        next = Page.table(user, args(socket.assigns), top, length(page.rows))
+        more_pages(user, socket, top, %{rows: page.rows ++ next.rows, more?: next.more?}, shown)
+
+      false ->
+        page
+    end
+  end
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("kind", %{"kind" => kind}, socket) when kind in @kinds,
+    do: {:noreply, go(socket, %{"kind" => kind})}
+
+  def handle_event("clear", _params, socket),
+    do: {:noreply, push_patch(socket, to: Routes.people_path())}
+
+  def handle_event("more", _params, %{assigns: %{top: %{} = top}} = socket) do
+    %{current_user: user, shown: shown} = socket.assigns
+    args = args(socket.assigns)
+
+    {:noreply, start_async(socket, :more, fn -> Page.table(user, args, top, shown) end)}
+  end
+
+  def handle_event("give", _params, socket) do
+    new_socket =
+      socket
+      |> update(:form_round, &(&1 + 1))
+      |> Windows.open(@window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info({:people_q, text}, socket) do
+    new_socket =
+      case words(text) == socket.assigns.q do
+        true -> socket
+        false -> go(socket, %{"q" => words(text)})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:people_project, project}, socket) do
+    new_socket =
+      case uuid(project) == socket.assigns.project do
+        true -> socket
+        false -> go(socket, %{"project" => uuid(project)})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %AccessForm{} = saved}, socket) do
+    name = person_name(socket, saved.user_id)
+
+    new_socket =
+      socket
+      |> Windows.close(@window)
+      |> update(:form_round, &(&1 + 1))
+      |> Toast.push(:ok, gettext("%{name} has a role in Automation now.", name: name),
+        undo: {:access, saved},
+        navigate: Routes.person_path(saved.user_id),
+        link_label: gettext("Open them"),
+        ms: @undo_ms
+      )
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, AccessForm}, socket),
+    do: {:noreply, Windows.close(socket, @window)}
+
+  def handle_info({:toast_undo, {:access, saved}}, socket) do
+    new_socket =
+      case AccessForm.undo(saved, socket.assigns.current_user) do
+        :ok ->
+          socket
+          |> Toast.push(:info, gettext("Taken back. They have no role from it."))
+          |> refresh()
+
+        {:error, _error} ->
+          Toast.push(socket, :warn, gettext("It could not be taken back."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp person_name(socket, user_id) do
+    with %{everyone: everyone} <- socket.assigns.top,
+         %{name: name} <- Enum.find(everyone, &(&1.id == user_id)) do
+      name
+    else
+      _unknown ->
+        case Ash.get(MishkaCmsCore.Accounts.User, user_id, authorize?: false, tenant: nil) do
+          {:ok, user} -> MishkaAutomation.People.display(user.email)
+          _missing -> gettext("They")
+        end
+    end
+  end
+
+  ## The page
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :stats, stats(assigns.top, assigns.all_sites))
+
+    ~H"""
+    <div
+      class={["flex flex-col gap-4", Components.design_text()]}
+      data-testid="automation-people-page"
+    >
+      <Components.design_styles nonce={assigns[:csp_nonce]} />
+
+      <Components.page_head
+        title={gettext("People")}
+        crumbs={[
+          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+          %{label: gettext("People")}
+        ]}
+      >
+        <:sub>
+          {gettext(
+            "Every workflow has a person behind it. See who made what, who has to answer a card, and what each person may do. Press a person to open them."
+          )}
+        </:sub>
+        <:actions>
+          <Components.action_button
+            icon="checkc"
+            navigate="/admin/dashboard/automation/decisions"
+            class="h-10"
+            data-testid="people-open-decisions"
+          >
+            {gettext("Open the decisions")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            icon="plus"
+            icon_stroke="2.2"
+            phx-click="give"
+            data-testid="people-give"
+          >
+            {gettext("Give access")}
+          </Components.action_button>
+        </:actions>
+      </Components.page_head>
+
+      <Parts.stats :if={@stats} stats={@stats} />
+      <div
+        :if={!@stats}
+        class="grid grid-cols-5 gap-3.5 max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2"
+        data-testid="people-stats-loading"
+      >
+        <div :for={_ <- 1..5} class="mk-skel h-[68px] rounded-2xl"></div>
+      </div>
+
+      <div class="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
+        <Parts.table
+          rows={@streams.rows}
+          shown={@shown}
+          total={(@top && @top.kinds["all"]) || 0}
+          kind={@kind}
+          kinds={(@top && @top.kinds) || %{}}
+          q={@q}
+          project={@project}
+          projects={@projects}
+          loading?={@loading?}
+          more?={@more?}
+          user={@current_user}
+          all_sites={@all_sites}
+        />
+        <div class="flex min-w-0 flex-col gap-4">
+          <Parts.waits waits={(@top && @top.waits) || []} all_sites={@all_sites} />
+          <Parts.bots bots={Sample.bots((@top && @top.everyone) || [])} />
+          <Parts.roles roles={(@top && @top.roles) || Enum.map(Page.roles(), &Map.put(&1, :count, 0))} />
+        </div>
+      </div>
+
+      <.access_window round={@form_round} user={@current_user} all_sites={@all_sites} />
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  defp stats(nil, _all_sites), do: nil
+
+  defp stats(%{stats: stats}, all_sites) do
+    where =
+      case all_sites do
+        true -> gettext("on every site")
+        _one -> gettext("on this site")
+      end
+
+    Map.put(stats, :where, where)
+  end
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:all_sites, :boolean, default: false)
+
+  defp access_window(assigns) do
+    assigns =
+      assign(assigns,
+        form_id: "people-access-form-#{assigns.round}",
+        defaults: defaults(assigns.user, assigns.all_sites)
+      )
+
+    ~H"""
+    <UIAdapter.window
+      id="people-access-window"
+      icon="users"
+      title={gettext("Give a person access")}
+      sub={gettext("One role in one project. More roles can be added on their page.")}
+      request_close={Windows.ask_close("people-access-window")}
+      class="sm:w-[min(600px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={AccessForm}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={@defaults}
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("It takes effect at once. Undo is offered for 10 seconds.")}
+        </span>
+        <button
+          type="button"
+          phx-click={Windows.ask_close("people-access-window")}
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Cancel")}
+        </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="people-access-save"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Saving…")}>
+            {gettext("Give access")}
+          </Tailwind.working>
+        </button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  defp defaults(%{site_id: nil}, true), do: %{role: "runner", may_answer: false}
+  defp defaults(user, _all_sites), do: %{site_id: user.site_id, role: "runner", may_answer: false}
+end
