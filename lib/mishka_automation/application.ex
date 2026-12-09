@@ -5,8 +5,10 @@
 defmodule MishkaAutomation.Application do
   @moduledoc """
   Mishka Automation's OTP application. It supervises the mishka_installer hooks the extension
-  ships, each of which registers on its event when it starts, and the dynamic supervisor the
-  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`).
+  ships, each of which registers on its event when it starts, the dynamic supervisor the
+  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), and the
+  bridges that turn listed telemetry events and PubSub messages into signals
+  (`MishkaAutomation.Triggers.Bridges`).
   """
 
   use Application
@@ -100,10 +102,9 @@ defmodule MishkaAutomation.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one}
-      | plugins()
-    ]
+    children =
+      [{DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one}] ++
+        plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)
   end

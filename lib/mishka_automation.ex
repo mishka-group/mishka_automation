@@ -259,7 +259,8 @@ defmodule MishkaAutomation do
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
   `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow (the Trigger's
   `:signal` action, `MishkaAutomation.Resources.Actions.SignalTriggers`). For another extension or
-  a step. Answers how many triggers were queued.
+  a step; to send one on a telemetry event or a PubSub message with no code, list a bridge
+  (`MishkaAutomation.Triggers.Bridges`). Answers how many triggers were queued.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   defdelegate signal(site_id, name, payload \\ %{}, opts \\ []),
