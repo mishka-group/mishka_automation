@@ -240,6 +240,29 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Wait step waits for a while by default, and keeps a clock time when set to wait until",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
+
+    view |> element("#pb-graph-node-delay") |> render_click()
+    mode = "#step-setup-delay-form select[name='form[settings][mode]']"
+    assert has_element?(view, mode <> " option[selected][value=for]", "For a while")
+    assert has_element?(view, mode <> " option[value=until]", "Until a time")
+
+    view
+    |> form("#step-setup-delay-form", %{
+      "form" => %{"settings" => %{"mode" => "until", "until" => "09:30"}}
+    })
+    |> render_change()
+
+    refute step_line(view, "delay") =~ "not set up yet"
+    assert %{"mode" => "until", "until" => "09:30"} = saved_step(workflow, "delay")["settings"]
+  end
+
   test "a Notify people step picks who is told from the site's people and keeps its title and text",
        %{conn: conn, workflow: workflow, site: site} do
     mate = create_user!(site_id: site.id, email: "mate.one@site.test")

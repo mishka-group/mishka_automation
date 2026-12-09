@@ -427,7 +427,8 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   # A choice left out of the settings is its default (a guarded `default`, which `GuardedKeys`
-  # gives as the key's placeholder), so its select opens on it rather than on "Choose".
+  # gives as the key's placeholder), so its select opens on it rather than on "Choose"; an option
+  # may be a value or `{label, value}`.
   defp chosen(settings, nil), do: settings
 
   defp chosen(settings, settings_module) do
@@ -435,12 +436,15 @@ defmodule MishkaAutomation.Builder.Typed do
 
     for %{type: :select, name: name, placeholder: default, options: options} <-
           Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
-        default in options,
+        default in Enum.map(options, &option_value/1),
         texts[to_string(name)] in [nil, ""],
         reduce: texts do
       acc -> Map.put(acc, to_string(name), default)
     end
   end
+
+  defp option_value({_label, value}), do: value
+  defp option_value(value), do: value
 
   @doc """
   What a Setup form starts with, from the step's `settings`, whose keys are text in a draft and
