@@ -109,13 +109,13 @@ defmodule MishkaAutomation.Script.Help do
   end
 
   defp action_words(%{action: %{type: :read}, resource: resource}),
-    do: gettext("Lists %{records} records of the site.", records: record_path(resource))
+    do: gettext("Lists the site's %{record} records.", record: record_words(resource))
 
   defp action_words(%{action: %{type: :action}, resource: resource}),
-    do: gettext("Runs an action of %{records}.", records: record_path(resource))
+    do: gettext("Runs an action on %{record} records.", record: record_words(resource))
 
   defp action_words(%{resource: resource}),
-    do: gettext("Writes %{records} records.", records: record_path(resource))
+    do: gettext("Writes %{record} records.", record: record_words(resource))
 
   defp records(manifest) do
     manifest.entrypoints
@@ -134,6 +134,10 @@ defmodule MishkaAutomation.Script.Help do
     end)
     |> Enum.sort_by(& &1.name)
   end
+
+  # The record type's name in words, as a person reads it: `step_run` is "step run".
+  defp record_words(resource),
+    do: resource |> AshLua.Resource.Info.name() |> String.replace("_", " ")
 
   # The record type's Lua path, as `AshLua.Docs` names it.
   defp record_path(resource) do

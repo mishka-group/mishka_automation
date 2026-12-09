@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Script.HelpTest do
 
     action = Enum.find(entries, &(&1.name == "automation.runs.list"))
     assert action.kind == :action
+    refute action.summary =~ "mishka_automation."
     assert Help.doc(action) =~ "automation.runs.list"
     assert Help.doc(action) =~ "filter"
 
