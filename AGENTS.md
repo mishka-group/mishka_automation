@@ -330,6 +330,13 @@ switch to another browser on your own. Chrome cannot reach a server started insi
 sandbox (`FRICTION.md`), so the owner starts the server, or it runs outside the sandbox. Report what was checked,
 what broke, and the page's console and server log errors.
 
+**Dev data for a hand check**: a new permission in `MishkaAutomation.Provision.permissions/0` is on
+the local site only after `MishkaCmsCore.Install.Bootstrap.ensure_permissions(MishkaAutomation.Provision.permissions())`
+runs against the dev database. To end a card without waiting, set its `until` in UTC
+(`(now() at time zone 'utc') - interval '1 minute'`; `until` is stored in UTC and psql's `now()`
+is local) and the `:expire` trigger ends it within a minute, or run the Wait `:expire` action as
+`test/mishka_automation/decisions/card_test.exs` does.
+
 **Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
 and refactored before the commit.
 
