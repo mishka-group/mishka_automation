@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Run.Page do
       since (`loads/0`);
     * `steps/1`, the steps of the definition the run follows, in order, and `lane/1`, each with
       its state in the run: `:done`, `:kept`, `:run`, `:wait`, `:fail`, `:stopped`, `:skipped` or
-      `:todo` (not reached), the step run it shows and the meta line under it;
+      `:todo` (not reached), the step run it shows, the meta line under it and, for a person's
+      step that is done, its answer's pill in place of "Done" (`answer/1`);
     * `current/1`, the step the record follows when the person picked none; `record/2`, the step
       the record shows; `panel/1`, which panel the state of the run draws;
     * `made/1`, what the run made: the `made` lines its steps handed on (`%{"text", "detail"}` in
@@ -100,6 +101,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       last = List.last(tries) || Map.get(gates, step["group"])
       state = state(run, step, last)
       kind = MishkaAutomationWeb.Workflow.Sample.kind(step)
+      answer = answer(last)
 
       %{
         id: step["id"],
@@ -112,7 +114,8 @@ defmodule MishkaAutomationWeb.Run.Page do
         state: state,
         step_run: last,
         attempts: tries,
-        meta: answered_meta(last, tries) || meta(state, last, run)
+        pill: answer,
+        meta: waited(answer, last, tries) || meta(state, last, run)
       }
     end
   end
@@ -167,46 +170,40 @@ defmodule MishkaAutomationWeb.Run.Page do
   def meta(:skipped, _step_run, _run), do: gettext("condition was false")
   def meta(_state, _step_run, _run), do: nil
 
-  # A person's step that woke says how its card ended and how long it waited for the answer, from
-  # the try that sent the card to the one that woke.
-  defp answered_meta(%{state: :succeeded} = last, tries) do
-    case answer_word(last) do
-      nil ->
-        nil
+  # A person's step that woke says, under its answer's pill, how long it waited for the answer:
+  # from the try that sent the card to the one that woke.
+  defp waited(nil, _last, _tries), do: nil
 
-      word ->
-        sent = Enum.find(tries, last, &(&1.key == last.key))
-
-        gettext("%{answer} · %{time}",
-          answer: word,
-          time: took(%{inserted_at: sent.inserted_at, finished_at: last.finished_at})
-        )
-    end
+  defp waited(_answer, last, tries) do
+    sent = Enum.find(tries, last, &(&1.key == last.key))
+    took(%{inserted_at: sent.inserted_at, finished_at: last.finished_at})
   end
 
-  defp answered_meta(_last, _tries), do: nil
-
   @doc """
-  How the step run of a person's step ended, as the lane and "What each step did" say it:
-  "Approved", "Rejected", "Answered", "Changes asked" or "Ended, no answer"; nil for any other.
+  How the step run of a person's step ended, as the lane's pill, the record's pill and "What each
+  step did" say it: its words and tone (`%{label, tone}`), the tones of a card's answer on the
+  Decisions page. "Approved" and "Answered" `:ok`, "Changes asked" `:info`, "Rejected" `:bad`,
+  "Ended, no answer" `:mute`; nil for any other step run.
   """
-  @spec answer_word(map() | nil) :: String.t() | nil
-  def answer_word(%{state: :succeeded, type: type} = step_run) do
+  @spec answer(map() | nil) :: %{label: String.t(), tone: atom()} | nil
+  def answer(%{state: :succeeded, type: type} = step_run) do
     case Library.kind(type) do
       :human -> answer_of(step_run)
       _other -> nil
     end
   end
 
-  def answer_word(_step_run), do: nil
+  def answer(_step_run), do: nil
 
-  defp answer_of(%{output: %{"timeout" => true}}), do: gettext("Ended, no answer")
-  defp answer_of(%{outcome: "timed_out"}), do: gettext("Ended, no answer")
-  defp answer_of(%{outcome: "approved"}), do: gettext("Approved")
-  defp answer_of(%{outcome: "rejected"}), do: gettext("Rejected")
-  defp answer_of(%{outcome: "answered"}), do: gettext("Answered")
-  defp answer_of(%{outcome: "changes"}), do: gettext("Changes asked")
+  defp answer_of(%{output: %{"timeout" => true}}), do: ended()
+  defp answer_of(%{outcome: "timed_out"}), do: ended()
+  defp answer_of(%{outcome: "approved"}), do: %{label: gettext("Approved"), tone: :ok}
+  defp answer_of(%{outcome: "rejected"}), do: %{label: gettext("Rejected"), tone: :bad}
+  defp answer_of(%{outcome: "answered"}), do: %{label: gettext("Answered"), tone: :ok}
+  defp answer_of(%{outcome: "changes"}), do: %{label: gettext("Changes asked"), tone: :info}
   defp answer_of(_step_run), do: nil
+
+  defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
 
   defp waits_for(:human), do: gettext("a person")
   defp waits_for(_kind), do: gettext("its time")

@@ -403,7 +403,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Stepper.pill state={@step.state} testid="run-record-state" />
+        <Stepper.pill state={@step.state} pill={@step[:pill]} testid="run-record-state" />
         <Components.chip testid="run-record-time">{time_chip(@step)}</Components.chip>
         <Components.chip
           :if={@step.step_run && @step.step_run.recorded && not stand_in?(@step.step_run)}
@@ -823,7 +823,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             class={row_bg(row, @selected)}
           >
             <span class="flex min-w-0 items-center gap-2">
-              <span class={["size-2 flex-none rounded-full", row_dot(row.state)]} />
+              <span class={["size-2 flex-none rounded-full", row_dot(row)]} />
               <span class="truncate text-[12.5px] font-bold text-[#17161a]">
                 {name(@names, row.step_id)}
               </span>
@@ -846,7 +846,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
             >
               {row_cost(@names, row)}
             </span>
-            <span class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row.state)]}>
+            <span
+              class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row)]}
+              data-testid="run-step-result"
+              data-tone={answer_tone(row)}
+            >
               {result(row, MapSet.member?(@newest, row.id))}
             </span>
           </Components.list_row>
@@ -881,20 +885,45 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp row_dot(:succeeded), do: "bg-[#1f9d6b]"
-  defp row_dot(:kept), do: "bg-[#9fd3b8]"
-  defp row_dot(:running), do: "bg-[#6d69e6] mk-pulse-i"
-  defp row_dot(:waiting), do: "bg-[#e0a23a] mk-pulse-a"
-  defp row_dot(:failed), do: "bg-[#c8546d]"
-  defp row_dot(_state), do: "bg-[#a8a5a0]"
+  # A person's step that is done takes its answer's tone (`Page.answer/1`), as its lane pill does.
+  defp answer_tone(row) do
+    case Page.answer(row) do
+      %{tone: tone} -> tone
+      nil -> nil
+    end
+  end
 
-  defp result_tone(:failed), do: "text-[#a23a52]"
-  defp result_tone(_state), do: "text-[#3a382f]"
+  defp row_dot(row) do
+    case answer_tone(row) do
+      nil -> state_dot(row.state)
+      tone -> Design.tone(tone).dot
+    end
+  end
+
+  defp state_dot(:succeeded), do: "bg-[#1f9d6b]"
+  defp state_dot(:kept), do: "bg-[#9fd3b8]"
+  defp state_dot(:running), do: "bg-[#6d69e6] mk-pulse-i"
+  defp state_dot(:waiting), do: "bg-[#e0a23a] mk-pulse-a"
+  defp state_dot(:failed), do: "bg-[#c8546d]"
+  defp state_dot(_state), do: "bg-[#a8a5a0]"
+
+  defp result_tone(%{state: :failed}), do: "text-[#a23a52]"
+
+  defp result_tone(row) do
+    case answer_tone(row) do
+      nil -> "text-[#3a382f]"
+      tone -> Design.tone(tone).fg
+    end
+  end
 
   defp result(%{state: :succeeded, recorded: true}, _newest?), do: gettext("Recorded, not done")
 
-  defp result(%{state: :succeeded} = row, _newest?),
-    do: Page.answer_word(row) || gettext("Handed on its result")
+  defp result(%{state: :succeeded} = row, _newest?) do
+    case Page.answer(row) do
+      %{label: label} -> label
+      nil -> gettext("Handed on its result")
+    end
+  end
 
   defp result(%{state: :kept}, _newest?), do: gettext("Kept from the run before")
   defp result(%{state: :running}, true), do: gettext("Working…")

@@ -5,8 +5,10 @@
 defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
   @moduledoc """
   One run's page (#57) of a run whose "together" group asked three people: the finished panel
-  counts what its people did in every branch, the lane shows each approval step's own answer and
-  time (not its group's branch count), and "What each step did" lists each step of the group.
+  counts what its people did in every branch, the lane's pill of each approval step says its own
+  answer in the answer's tone (never "Done") with its time under it (not its group's branch
+  count), and "What each step did" lists each step of the group with the same words and tone. A
+  group that got too few approvals says how many were approved, needed and refused.
   """
 
   # serve_localhost!/1 caches the master site for the node.
@@ -87,6 +89,26 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
         ~r/Approve as team #{index}[\s\S]*#{word}/
       )
 
+  defp lane_pill(view, id) do
+    pill = element(view, "[data-testid=run-lane-step-#{id}] [data-tone]")
+    html = render(pill)
+    [tone] = html |> LazyHTML.from_fragment() |> LazyHTML.attribute("data-tone")
+    {html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim(), tone}
+  end
+
+  defp result_tone(view, word) do
+    [tone] =
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("[data-testid=run-step-result]")
+      |> Enum.filter(&(LazyHTML.text(&1) =~ word))
+      |> Enum.flat_map(&LazyHTML.attribute(&1, "data-tone"))
+      |> Enum.uniq()
+
+    tone
+  end
+
   test "a card nobody answered and two approvals: each step says its own answer", ctx do
     run = run!(ctx)
     %{"a1" => one, "a2" => two, "a3" => three} = cards(ctx, run)
@@ -102,14 +124,15 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert finished =~ "One card ended with no answer."
     refute finished =~ "approved one step"
 
-    one_meta = text(view, "[data-testid=run-lane-meta-a1]")
-    assert one_meta =~ "Ended, no answer"
-    refute one_meta =~ "branches"
+    assert lane_pill(view, "a1") == {"Ended, no answer", "mute"}
+    assert lane_pill(view, "a2") == {"Approved", "ok"}
+    assert lane_pill(view, "a3") == {"Approved", "ok"}
 
-    for id <- ["a2", "a3"] do
+    for id <- ["a1", "a2", "a3"] do
+      refute text(view, "[data-testid=run-lane-step-#{id}]") =~ "Done"
       meta = text(view, "[data-testid=run-lane-meta-#{id}]")
-      assert meta =~ "Approved"
       refute meta =~ "branches"
+      refute meta =~ "Approved"
     end
 
     for {index, word} <- [{1, "Ended, no answer"}, {2, "Approved"}, {3, "Approved"}] do
@@ -127,11 +150,41 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
-    assert text(view, "[data-testid=run-lane-meta-a1]") =~ "Rejected"
+    assert lane_pill(view, "a1") == {"Rejected", "bad"}
     assert step_row?(view, 1, "Rejected")
+    assert result_tone(view, "Rejected") == "bad"
+    assert result_tone(view, "Approved") == "ok"
 
     finished = text(view, "[data-testid=run-finished-text]")
     assert finished =~ "2 steps were approved."
     assert finished =~ "One step was rejected."
+  end
+
+  test "too few approvals: each step's pill says its own end, and the failure counts them plainly",
+       ctx do
+    run = run!(ctx)
+    %{"a1" => one, "a2" => two, "a3" => three} = cards(ctx, run)
+
+    expire!(ctx, one)
+    answer!(ctx, two, "approved")
+    answer!(ctx, three, "rejected")
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    assert lane_pill(view, "a1") == {"Ended, no answer", "mute"}
+    assert lane_pill(view, "a2") == {"Approved", "ok"}
+    assert lane_pill(view, "a3") == {"Rejected", "bad"}
+    assert result_tone(view, "Ended, no answer") == "mute"
+
+    sentence = "Too few were approved: 1 of 3 approved, 2 needed (2 refused)"
+    html = render(view)
+    assert html =~ sentence
+    refute html =~ "were refused"
+
+    assert has_element?(
+             view,
+             "[data-testid=run-journal-line]",
+             sentence <> ". The run stopped."
+           )
   end
 end
