@@ -1,0 +1,222 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Script.Help do
+  @moduledoc """
+  The Builder's help for Lua (#94): what a script may call, one entry each, searched and paged by
+  `MishkaAutomationWeb.Builder.ScriptHelp`, and the page of one entry.
+
+  For a script step (`entries(:script, site_id)`), from the same surface `MishkaAutomation.Script`
+  runs with:
+
+    * `:function`: Automation's own `input()`, `settings()` and `log(text)`
+      (`MishkaAutomation.Script.Api`) and the functions every module added on
+      `"automation:script_api"` brings for the site (`MishkaAutomation.Script.api_modules/1`), each
+      described by its module's `help/0` (`%{"name" => {"scope.name(args)", sentence}}`, in the
+      person's language, as `MishkaAutomation.Script.Api.help/0`); one with no `help/0` is listed
+      by its name alone;
+    * `:action`: the Automation actions labelled for scripts (`MishkaAutomation.Script.manifest/0`,
+      `AshLua.Docs.list_callables/1`), whose page is `AshLua.Docs.callable_doc/2`;
+    * `:record`: the record types those actions answer, whose page (its fields, what a script may
+      filter and sort by) is `AshLua.Docs.type_doc/2`.
+
+  For a group's Done when expression (`entries(:expression, site_id)`) it is the six counts the
+  expression reads (`MishkaAutomation.JoinRule.Script`): it calls nothing.
+
+  An entry is this struct: its `id` (unique in the list), `kind`, the `name` a script writes, a
+  one-line `summary`, and `ref`, what its page is read from.
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Script
+
+  @per_page 8
+
+  guardedstruct authorized_fields: true do
+    field :id, String.t(), enforce: true
+
+    field :kind, atom(),
+      enforce: true,
+      derives: "validate(enum=Atom[function::action::record::value])"
+
+    field :name, String.t(), enforce: true
+    field :summary, String.t()
+    field :ref, term()
+  end
+
+  @doc "How many entries one page of the help shows."
+  @spec per_page() :: pos_integer()
+  def per_page, do: @per_page
+
+  @doc """
+  What a `place` may call on `site_id`: `:script` for a script step, `:expression` for a group's
+  Done when expression. Functions first, then actions, then record types, each by name.
+  """
+  @spec entries(:script | :expression, String.t() | nil) :: [t()]
+  def entries(:script, site_id) do
+    manifest = Script.manifest()
+
+    functions(site_id) ++ actions(manifest) ++ records(manifest)
+  end
+
+  def entries(:expression, _site_id) do
+    for {name, summary} <- counts(),
+        do: entry!(%{id: "value:" <> name, kind: :value, name: name, summary: summary})
+  end
+
+  defp functions(site_id) do
+    for module <- Script.api_modules(site_id),
+        {name, _state?, _variadic?} <- module.__lua_functions__() do
+      name = to_string(name)
+      path = Enum.join(module.scope() ++ [name], ".")
+      {call, summary} = described(module, name, path)
+
+      entry!(%{
+        id: "function:" <> path,
+        kind: :function,
+        name: call,
+        summary: summary,
+        ref: {module, name}
+      })
+    end
+  end
+
+  defp described(module, name, path) do
+    help = if function_exported?(module, :help, 0), do: module.help(), else: %{}
+
+    case Map.get(help, name) do
+      {call, text} when is_binary(call) and is_binary(text) -> {call, text}
+      _none -> {path, nil}
+    end
+  end
+
+  defp actions(manifest) do
+    for entrypoint <- manifest.entrypoints do
+      path = AshLua.Surface.path_string(entrypoint)
+
+      entry!(%{
+        id: "action:" <> path,
+        kind: :action,
+        name: path,
+        summary: entrypoint.action.description || action_words(entrypoint),
+        ref: path
+      })
+    end
+    |> Enum.sort_by(& &1.name)
+  end
+
+  defp action_words(%{action: %{type: :read}, resource: resource}),
+    do: gettext("Lists %{records} records of the site.", records: record_path(resource))
+
+  defp action_words(%{action: %{type: :action}, resource: resource}),
+    do: gettext("Runs an action of %{records}.", records: record_path(resource))
+
+  defp action_words(%{resource: resource}),
+    do: gettext("Writes %{records} records.", records: record_path(resource))
+
+  defp records(manifest) do
+    manifest.entrypoints
+    |> Enum.map(& &1.resource)
+    |> Enum.uniq()
+    |> Enum.map(fn resource ->
+      path = record_path(resource)
+
+      entry!(%{
+        id: "record:" <> path,
+        kind: :record,
+        name: path,
+        summary: gettext("What a record holds: the fields a script reads, filters and sorts by."),
+        ref: resource
+      })
+    end)
+    |> Enum.sort_by(& &1.name)
+  end
+
+  # The record type's Lua path, as `AshLua.Docs` names it.
+  defp record_path(resource) do
+    AshLua.Domain.Info.name(Ash.Resource.Info.domain(resource)) <>
+      "." <> AshLua.Resource.Info.name(resource)
+  end
+
+  defp counts do
+    [
+      {"total", gettext("How many branches the group has.")},
+      {"needed", gettext("How many must succeed: the group's count, or every branch.")},
+      {"ok",
+       gettext(
+         "How many branches finished well, the ones a person refused among them; ok - refused is the ones that succeeded."
+       )},
+      {"refused", gettext("How many branches ended because a person said no.")},
+      {"failed", gettext("How many branches failed.")},
+      {"open", gettext("How many branches are still running.")}
+    ]
+  end
+
+  defp entry!(attrs) do
+    {:ok, entry} = builder(attrs)
+    entry
+  end
+
+  @doc """
+  The entries whose name or summary holds `query`, in any case; every entry for a blank query.
+  """
+  @spec search([t()], String.t() | nil) :: [t()]
+  def search(entries, query) do
+    case query |> to_string() |> String.trim() |> String.downcase() do
+      "" ->
+        entries
+
+      needle ->
+        Enum.filter(entries, &(needle_in?(&1.name, needle) or needle_in?(&1.summary, needle)))
+    end
+  end
+
+  defp needle_in?(nil, _needle), do: false
+  defp needle_in?(text, needle), do: text |> String.downcase() |> String.contains?(needle)
+
+  @doc """
+  Page `page` of `entries`, `per_page/0` a page: `%{entries:, page:, pages:}`, the page kept within
+  the pages there are (at least one).
+  """
+  @spec page([t()], integer()) :: %{entries: [t()], page: pos_integer(), pages: pos_integer()}
+  def page(entries, page) do
+    pages = max(1, div(length(entries) + @per_page - 1, @per_page))
+    page = page |> max(1) |> min(pages)
+
+    %{entries: Enum.slice(entries, (page - 1) * @per_page, @per_page), page: page, pages: pages}
+  end
+
+  @doc """
+  The page of one entry, as text: an action's or a record type's page from `AshLua.Docs` (its
+  input, what it returns, its fields), a function's sentence and how a script calls it, a count's
+  sentence.
+  """
+  @spec doc(t()) :: String.t()
+  def doc(%__MODULE__{kind: :action, ref: path} = entry) do
+    case AshLua.Docs.callable_doc(Script.manifest(), path) do
+      {:ok, text} -> text
+      {:error, :not_found} -> entry.summary
+    end
+  end
+
+  def doc(%__MODULE__{kind: :record, ref: resource} = entry) do
+    case AshLua.Docs.type_doc(Script.manifest(), resource) do
+      {:ok, text} -> text
+      {:error, :not_found} -> entry.summary
+    end
+  end
+
+  def doc(%__MODULE__{kind: :function, ref: {module, _name}} = entry) do
+    from = gettext("From %{module}.", module: inspect(module))
+
+    case entry.summary do
+      nil -> gettext("%{name}: no description.", name: entry.name) <> "\n\n" <> from
+      summary -> entry.name <> "\n\n" <> summary <> "\n\n" <> from
+    end
+  end
+
+  def doc(%__MODULE__{kind: :value} = entry), do: entry.name <> "\n\n" <> entry.summary
+end

@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   empty group with it and joins its pipes, one undo step. Its chips:
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
-      (`MishkaAutomation.Builder.StepSetup`), saved as you type;
+      (`MishkaAutomation.Builder.StepSetup`), saved as you type; a Run a Lua script step adds
+      the help of what a script may call (`MishkaAutomationWeb.Builder.ScriptHelp`);
     * **Guard**: what the workflow's level means for this step, its timeout and its tries
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
     * **Sandbox**: what a sandbox run does with the step (`MishkaAutomation.Builder.StepSandbox`),
@@ -47,9 +48,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
@@ -514,6 +515,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           current_user={@current_user}
           submit={:external}
           defaults={@kept.setup}
+        />
+        <.live_component
+          :if={@step.type == "script.lua"}
+          module={MishkaAutomationWeb.Builder.ScriptHelp}
+          id={"script-help-#{@step.id}"}
+          place={:script}
+          site_id={@kept.setup.site_id}
+          current_user={@current_user}
         />
       </div>
 

@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   another group, or a start's trigger, the button is disabled with the reason under it,
   `MishkaAutomationWeb.Builder.Document.removable/2`). Then how its
   steps run and its rules for the whole group (`MishkaAutomation.Builder.GroupSetup`, saved as you type, every choice from the group-rule
-  plugins), what an empty rule takes from the workflow and the app
+  plugins; a Lua Done when expression with the help of what it reads,
+  `MishkaAutomationWeb.Builder.ScriptHelp`), what an empty rule takes from the workflow and the app
   (`MishkaAutomation.Workflow.GroupRules.resolve/3`), and the pipes that leave it: each one's
   condition, the group it goes to, and a loop's cap, which is changed here within the app's
   ceiling. "+ Add a condition and a pipe" and "+ Add a loop" open their forms on this group.
@@ -29,8 +30,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, PipeRail, Snapshot}
@@ -275,6 +276,14 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           current_user={@current_user}
           submit={:external}
           defaults={@kept}
+        />
+        <.live_component
+          :if={get_in(@group.data || %{}, ["rules", "join"]) == "script"}
+          module={MishkaAutomationWeb.Builder.ScriptHelp}
+          id={"script-help-group-#{@group.id}"}
+          place={:expression}
+          site_id={(@session.meta || %{})[:site_id] || @session.site_id}
+          current_user={@current_user}
         />
         <p class="mt-1 text-[11px] font-medium text-(--pb-text-hint)" data-testid="group-inherited">
           {gettext("Left empty, a rule takes the workflow's or the app's: %{rules}.",

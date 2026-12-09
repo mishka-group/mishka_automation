@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Script do
       that extension's package off on the Settings page (`MishkaAutomation.Settings.Installed.off/1`)
       runs its scripts without them.
 
+  What each of these is, for a person writing a script, is `MishkaAutomation.Script.Help`.
+
   Nothing else: no HTTP (a script that needs it sits after an HTTP step), no other workflow.
 
   ## The limits

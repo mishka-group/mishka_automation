@@ -17,12 +17,40 @@ defmodule MishkaAutomation.Script.Api do
       return { ok = data.steps.fetch.output.status == 200 }
 
   Another extension adds its own module on `"automation:script_api"`: a `use Lua.API` module
-  with `deflua` functions, in a scope of its own (`use Lua.API, scope: "my_extension"`).
+  with `deflua` functions, in a scope of its own (`use Lua.API, scope: "my_extension"`). Its
+  `help/0`, when it has one, gives the Builder's help (`MishkaAutomation.Script.Help`) how each
+  function is called and a sentence on what it does, as this module's does; without it the help
+  lists the function by its name alone.
   """
 
   use Lua.API
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Script
+
+  @doc """
+  What each function does, for the Builder's help (`MishkaAutomation.Script.Help`): the function's
+  name, to how it is called and what it does, in the person's language.
+  """
+  @spec help() :: %{String.t() => {String.t(), String.t()}}
+  def help,
+    do: %{
+      "input" =>
+        {"input()",
+         gettext(
+           "The run's data the step was given, as a table: steps (each step's output by its id), input and trigger. It is a copy: changing it changes nothing of the run. On a Test run it is the sample input."
+         )},
+      "settings" =>
+        {"settings()",
+         gettext(
+           "The step's settings, as a table: time_limit_ms and memory_mb (the code left out)."
+         )},
+      "log" =>
+        {"log(text)",
+         gettext(
+           "Writes one line to the step's log, which its output hands on as log, as print does. At most 100 lines."
+         )}
+    }
 
   deflua input(), lua do
     lua |> Script.given() |> Map.fetch!(:input) |> encoded(lua)

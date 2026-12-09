@@ -41,6 +41,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
     resource MishkaAutomation.Builder.ScriptSetup
+    resource MishkaAutomation.Builder.ScriptHelpSearch
     resource MishkaAutomation.Builder.AskSetup
     resource MishkaAutomation.Builder.NotifySetup
     resource MishkaAutomation.Builder.StepGuard
