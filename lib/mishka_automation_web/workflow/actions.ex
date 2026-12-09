@@ -195,10 +195,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         do: workflow.id
   end
 
-  @doc "Says a refused action in a toast, in gervaz's words for the error."
+  @doc """
+  Says a refused action in a toast, in gervaz's plain sentence for the error; `:not_found` (a
+  record that is gone) says "This record is no longer here."
+  """
   @spec refused(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def refused(socket, :not_found),
+    do: refused(socket, %Ash.Error.Query.NotFound{resource: Workflow})
+
   def refused(socket, error),
-    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Workflow))
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.extract_error_message(error, Workflow))
 
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for

@@ -382,6 +382,21 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
   end
 
+  test "a Stop the run refuses says the rule's sentence in the toast, never \"Validation failed\"",
+       ctx do
+    workflow = workflow!(ctx, ["a", "b"])
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    render_hook(view, "do_stop", %{"reason" => String.duplicate("a", 501)})
+    render(view)
+
+    toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+    refute toast =~ "Validation failed"
+    assert toast =~ "Why (shown on the run) length must be less than or equal to 500"
+    refute MishkaAutomation.get_run!(run.id, ctx.opts).state == :cancelled
+  end
+
   test "lines appear without a reload as the run moves", ctx do
     workflow = workflow!(ctx, ["a"])
     run = start_run!(%{workflow_id: workflow.id}, ctx.opts)

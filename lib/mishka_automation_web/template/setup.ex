@@ -383,15 +383,15 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp create(socket), do: socket
 
-  # The sentences of a refused action, without the error's own heading; the whole error otherwise.
+  # The sentences of a refused action; gervaz's sentence for an error that carries none.
   defp sentence(%{errors: [_ | _] = errors} = error, resource) do
     case errors |> Enum.map(&Map.get(&1, :message)) |> Enum.filter(&is_binary/1) do
-      [] -> MishkaGervaz.Errors.format_flash_message(error, resource)
+      [] -> MishkaGervaz.Errors.extract_error_message(error, resource)
       messages -> messages |> Enum.uniq() |> Enum.join(" ")
     end
   end
 
-  defp sentence(error, resource), do: MishkaGervaz.Errors.format_flash_message(error, resource)
+  defp sentence(error, resource), do: MishkaGervaz.Errors.extract_error_message(error, resource)
 
   defp site_id(socket), do: socket.assigns.context[:site_id]
 

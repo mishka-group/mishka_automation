@@ -561,7 +561,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     do: push_patch(socket, to: Page.path(run.id, Map.merge(params, changes)))
 
   defp refused(socket, error),
-    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Run))
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.extract_error_message(error, Run))
 
   ## What it draws
 

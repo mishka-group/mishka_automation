@@ -671,6 +671,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "Rolled back: v1 is live again as v3."
       assert has_element?(view, "[data-testid=workflow-version-chip]", "v3 live")
     end
+
+    test "Roll back of a version that is gone says so in a sentence, not the atom", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+
+      render_hook(view, "roll_back", %{"id" => Ecto.UUID.generate()})
+
+      toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+      assert toast =~ "no longer here"
+      refute toast =~ "not_found"
+      refute toast =~ "An error occurred"
+    end
   end
 
   describe "the Settings tab" do
