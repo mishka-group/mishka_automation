@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Settings.{Installed, Sample, StandIns}
   alias MishkaAutomationWeb.Components
@@ -21,6 +22,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   @secret "wh-7d1e-secret-for-the-page"
 
   setup :serve_localhost!
+  setup :set_req_test_to_shared
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
@@ -40,7 +42,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     }
   end
 
-  defp path(id, tab \\ nil), do: MishkaAutomationWeb.Routes.connection_path(id, tab)
+  defp path(connection, opts \\ []),
+    do: MishkaAutomationWeb.Routes.connection_path(connection, opts)
 
   # What a question answers and the toast it says arrive in later messages: each render waits
   # for the messages sent before it.
@@ -51,7 +54,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
   describe "one connection" do
     test "draws its name, its health and never its secret", ctx do
-      {:ok, view, html} = live(ctx.site_conn, path(ctx.connection.id))
+      {:ok, view, html} = live(ctx.site_conn, path(ctx.connection))
 
       assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
       assert has_element?(view, "[data-testid=connection-stats]")
@@ -59,7 +62,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     end
 
     test "its settings are changed in place and the secret is kept", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "settings"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, tab: "settings"))
 
       view
       |> form("[data-testid=connection-settings] form")
@@ -73,7 +76,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
     test "Replace the secret needs a secret and why, seals only it and keeps why in What changed",
          ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
       view |> element("[data-testid=connection-secret]") |> render_click()
 
       html =
@@ -121,7 +124,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       ended =
         Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :day)})
 
-      {:ok, view, _html} = live(ctx.site_conn, path(ended.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ended))
       view |> element("[data-testid=connection-secret]") |> render_click()
 
       assert has_element?(
@@ -132,7 +135,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     end
 
     test "Pause asks first, and Undo turns it on again", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 
       view |> element("[data-testid=connection-pause]") |> render_click()
       assert settled(view) =~ "Pause &quot;Help desk&quot;?"
@@ -162,7 +165,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
     test "Remove asks first, then the connection is gone and the page goes back to the list",
          ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 
       view |> element("[data-testid=connection-remove]") |> render_click()
       assert settled(view) =~ "Remove &quot;Help desk&quot;?"
@@ -190,7 +193,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       ends =
         Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), 5, :day)})
 
-      {:ok, view, _html} = live(ctx.site_conn, path(ends.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ends))
 
       view
       |> element("[data-testid=connection-band] button", "Remind me in 3 days")
@@ -224,7 +227,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       ends = Ash.Seed.update!(ctx.connection, %{ends_at: ends_at})
       day = ends_at |> DateTime.add(-1, :day) |> Calendar.strftime("%d %b %Y")
 
-      {:ok, view, _html} = live(ctx.site_conn, path(ends.id))
+      {:ok, view, _html} = live(ctx.site_conn, path(ends))
       refute has_element?(view, "[data-testid=connection-band] button", "in 3 days")
 
       view
@@ -238,7 +241,26 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert Calendar.strftime(set.remind_at, "%d %b %Y") == day
     end
 
-    test "another site's connection is not here", ctx do
+    test "the address names it by its slug; an old address by id goes to the slug", ctx do
+      slug_path = path(ctx.connection)
+      assert slug_path == "/admin/dashboard/automation/settings/connections/help-desk"
+
+      {:ok, view, _html} = live(ctx.site_conn, slug_path)
+      assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
+
+      old = "/admin/dashboard/automation/settings/connections/#{ctx.connection.id}?tab=calls"
+      assert {:error, {:live_redirect, %{to: to}}} = live(ctx.site_conn, old)
+      assert to == path(ctx.connection, tab: "calls")
+
+      renamed =
+        MishkaAutomation.update_connection!(ctx.connection, %{name: "Support desk"}, ctx.opts)
+
+      {:ok, view, _html} = live(ctx.site_conn, path(renamed))
+      assert has_element?(view, "[data-testid=connection-page] h1", "Support desk")
+      assert path(renamed) == slug_path
+    end
+
+    test "another site's connection is not here, by its slug or its id", ctx do
       shop = create_site!(name: "shop", host: "shop.localhost", active: true)
       cache_site(shop)
       keeper = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
@@ -250,18 +272,40 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
           tenant: shop.id
         )
 
-      {:ok, view, html} = live(ctx.site_conn, path(theirs.id))
-      assert has_element?(view, "[data-testid=connection-page]", "This connection is not here")
-      refute html =~ "Shop API"
+      for address <- [path(theirs), path(theirs, site: true), path(%{theirs | slug: theirs.id})] do
+        {:ok, view, html} = live(ctx.site_conn, address)
+        assert has_element?(view, "[data-testid=connection-page]", "This connection is not here")
+        refute html =~ "Shop API"
+      end
     end
 
-    test "a master on All sites opens any site's connection, named with its site", ctx do
-      {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id))
+    test "a master on All sites opens a connection by its slug in the site the link names",
+         ctx do
+      shop = create_site!(name: "shop", host: "shop.localhost", active: true)
+      cache_site(shop)
+      keeper = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
+
+      theirs =
+        MishkaAutomation.create_connection!(
+          %{name: "Help desk", kind: "webhook_secret", secret: @secret, description: "Shop desk"},
+          actor: keeper,
+          tenant: shop.id
+        )
+
+      assert theirs.slug == ctx.connection.slug
+      assert path(theirs, site: true) =~ "help-desk?site=#{shop.id}"
+
+      {:ok, view, _html} = live(ctx.conn, path(ctx.connection, site: true))
       assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
       assert has_element?(view, "[data-testid=connection-site]", ctx.site.name)
 
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
+      {:ok, view, _html} = live(ctx.conn, path(theirs, site: true))
+      assert has_element?(view, "[data-testid=connection-site]", "shop")
+      assert has_element?(view, "[data-testid=connection-page]", "Shop desk")
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, site: true))
       refute has_element?(view, "[data-testid=connection-site]")
+      refute has_element?(view, "[data-testid=connection-page]", "Shop desk")
     end
   end
 

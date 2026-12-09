@@ -4,10 +4,16 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @moduledoc """
-  One connection's page (#72) at `/admin/dashboard/automation/settings/connections/:id`, its tab
+  One connection's page (#72) at `/admin/dashboard/automation/settings/connections/:slug`, its tab
   in the address (`?tab=overview|used|calls|settings`; an unknown one opens the first). It opens
   from a row of the Settings page's Connections part, a chat platform and a provider's key, and
   keeps Settings marked.
+
+  The address names the connection by its slug (`MishkaAutomationWeb.Routes.connection_path/2`),
+  read in the person's own site; a master on All sites reads it in the site the link names
+  (`?site=<site_id>`), which the tabs keep. An older address with its id goes to its slug
+  (`MishkaAutomationWeb.Settings.Connections.open/3`). A site user never opens another site's
+  connection, whatever the address says.
 
   The head says the connection's health and kind, with All connections, Test it, Pause or Resume,
   Remove and Replace the secret. A band under it says what needs a look: refused, ended, ending
@@ -63,11 +69,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Helpers
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -110,24 +116,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   @impl true
-  def handle_params(%{"id" => id} = params, _uri, socket) do
+  def handle_params(%{"slug" => key} = params, _uri, socket) do
     tab = if params["tab"] in @tabs, do: params["tab"], else: "overview"
+    site_id = Params.uuid(params["site"])
 
     new_socket =
       socket
-      |> assign(tab: tab, params: Map.take(params, ["tab"]))
-      |> load(id)
+      |> assign(tab: tab, params: %{"tab" => params["tab"], "site" => site_id})
+      |> load(key, site_id)
 
     {:noreply, new_socket}
   end
 
-  defp load(%{assigns: %{connection: %Connection{id: id}}} = socket, id), do: socket
+  defp load(%{assigns: %{connection: %Connection{slug: key, site_id: site}}} = socket, key, at)
+       when at in [nil, site],
+       do: socket
 
-  defp load(socket, id) do
-    case Connections.fetch(socket.assigns.current_user, id) do
+  defp load(socket, key, site_id) do
+    case Connections.open(socket.assigns.current_user, key, site_id) do
       {:ok, connection} -> put(socket, connection)
+      {:moved, connection} -> push_navigate(socket, to: moved(socket, connection), replace: true)
       {:error, _not_here} -> assign(socket, connection: nil)
     end
+  end
+
+  # An older address that named the connection by its id: the same page at its slug.
+  defp moved(%{assigns: %{params: params, current_user: user}}, connection) do
+    tab = if params["tab"] in @tabs, do: params["tab"]
+    Routes.connection_path(connection, tab: tab, site: is_nil(user.site_id))
   end
 
   defp put(socket, connection) do
@@ -838,7 +854,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   defp tabs(assigns) do
-    path = Routes.connection_path(assigns.connection.id)
+    path = Routes.connection_path(assigns.connection)
 
     [
       {"overview", gettext("Overview"), nil},

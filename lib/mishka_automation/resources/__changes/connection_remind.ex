@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
         title: gettext("A connection ends soon"),
         body: body,
         icon: "hero-key",
-        link: MishkaAutomationWeb.Routes.connection_path(connection.id),
+        link: MishkaAutomationWeb.Routes.connection_path(connection, site: true),
         source: "mishka_automation",
         metadata: %{"connection_id" => connection.id}
       },

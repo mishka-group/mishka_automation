@@ -73,7 +73,7 @@ defmodule MishkaAutomation.ConnectionReminderTest do
              notes(ctx.admin, ctx.site.id)
 
     assert body =~ ~s("Warehouse API" ends on)
-    assert link == MishkaAutomationWeb.Routes.connection_path(set.id)
+    assert link == MishkaAutomationWeb.Routes.connection_path(set, site: true)
     assert_received {_event, ^ref, %{count: 1}, %{connection_id: id}} when id == set.id
 
     cleared = MishkaAutomation.get_connection!(set.id, ctx.opts)

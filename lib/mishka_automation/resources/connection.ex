@@ -24,6 +24,11 @@ defmodule MishkaAutomation.Connection do
     * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
       side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
 
+  `slug` is its address (`/automation/settings/connections/<slug>`): made from its name when it is
+  saved (`MishkaSlug.Change`, `warehouse-api`, then `warehouse-api-2` when the site has that one),
+  unique in its site and kept when it is renamed, so a link to it never breaks. `:by_slug` reads it
+  in a site; `:master_by_slug` in the site a master's link names (`?site=`).
+
   Every person's action leaves an entry in its history (`MishkaAutomation.ConnectionChange`,
   `MishkaAutomation.Resources.Changes.ConnectionHistory`): added, secret replaced, settings
   changed, tested, paused, resumed, removed, each with who, when and the `reason` an update or a
@@ -121,6 +126,30 @@ defmodule MishkaAutomation.Connection do
       validate {TenantContext, require_master: true}
     end
 
+    read :by_slug do
+      description "One connection of the site by its slug: its page's address."
+      get_by [:slug]
+    end
+
+    read :master_by_slug do
+      description "The connections of any site with this slug, of the site `site_id` when given: a master's page."
+      multitenancy :bypass
+
+      argument :slug, :string, allow_nil?: false
+      argument :site_id, :uuid
+
+      filter expr(slug == ^arg(:slug))
+
+      prepare fn query, _context ->
+        case Ash.Query.get_argument(query, :site_id) do
+          nil -> query
+          site_id -> Ash.Query.filter(query, site_id == ^site_id)
+        end
+      end
+
+      validate {TenantContext, require_master: true}
+    end
+
     create :create do
       description "Saves a new connection of the person's own site, its secret sealed."
       primary? true
@@ -146,6 +175,7 @@ defmodule MishkaAutomation.Connection do
 
       validate {TenantContext, require_master: false}
       change Changes.ConnectionSetup
+      change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change {Changes.TestConnection, on_save: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
@@ -177,6 +207,7 @@ defmodule MishkaAutomation.Connection do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.ConnectionSetup
+      change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change {Changes.TestConnection, on_save: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
@@ -441,6 +472,13 @@ defmodule MishkaAutomation.Connection do
       description "What steps pick it by, unique in the site whatever its case."
     end
 
+    attribute :slug, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 60
+      description "Its address, made from its name when it is saved and kept on a rename."
+    end
+
     attribute :description, :string do
       public? true
       constraints max_length: 120, trim?: true
@@ -536,5 +574,7 @@ defmodule MishkaAutomation.Connection do
     identity :name_in_site, [:name] do
       message "A connection with this name exists."
     end
+
+    identity :slug_in_site, [:slug]
   end
 end

@@ -186,6 +186,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Connection do
       define :create_connection, action: :create
       define :get_connection, action: :read, get_by: :id
+      define :get_connection_by_slug, action: :by_slug, args: [:slug], get?: true
       define :list_connections, action: :read
       define :update_connection, action: :update
       define :destroy_connection, action: :destroy

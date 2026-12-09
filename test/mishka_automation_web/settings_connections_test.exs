@@ -78,7 +78,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
     assert has_element?(
              view,
-             ~s([data-testid=connection-#{connection.id}][href="/admin/dashboard/automation/settings/connections/#{connection.id}"])
+             ~s([data-testid=connection-#{connection.id}][href="/admin/dashboard/automation/settings/connections/warehouse-api"])
            )
   end
 
@@ -185,7 +185,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
 
     assert has_element?(
              view,
-             "a[href='#{MishkaAutomationWeb.Routes.connection_path(first.id)}'][data-testid=connection-#{first.id}]"
+             "a[href='#{MishkaAutomationWeb.Routes.connection_path(first)}'][data-testid=connection-#{first.id}]"
            )
   end
 
@@ -246,6 +246,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
       assert has_element?(view, "[data-testid=settings-connections]", "Home API")
       assert has_element?(view, "[data-testid=settings-connections]", "Shop API")
       assert has_element?(view, "[data-testid=connection-site]", "shop")
+      assert has_element?(view, ~s(a[href$="/connections/shop-api?site=#{ctx.shop.id}"]))
     end
 
     test "makes a connection on the site picked in the form's Site field", ctx do

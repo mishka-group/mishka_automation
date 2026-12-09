@@ -261,11 +261,16 @@ defmodule MishkaAutomationWeb.Control.Trace do
         icon: "plug",
         state: if(call.outcome == :answered, do: :done, else: :fail),
         note: call_note(call),
-        href: MishkaAutomationWeb.Routes.connection_path(call.connection_id),
+        href: connection_href(call),
         child?: true
       })
     end
   end
+
+  # The trace knows only the call's connection id: the page's address by id goes to its slug, and
+  # names the call's site, as the trace may be read on All sites.
+  defp connection_href(%{connection_id: id, site_id: site_id}),
+    do: MishkaAutomationWeb.Routes.connection_path(%{slug: id, site_id: site_id}, site: true)
 
   defp call_note(%{status: status, ms: ms}) when is_integer(status),
     do: "#{status} · #{RunPage.ms(ms || 0)}"

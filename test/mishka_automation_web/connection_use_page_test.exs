@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
     }
   end
 
-  defp path(id, tab), do: MishkaAutomationWeb.Routes.connection_path(id, tab)
+  defp path(connection, tab), do: MishkaAutomationWeb.Routes.connection_path(connection, tab: tab)
 
   defp workflow!(ctx, name) do
     project = create_project!(%{name: "Shop #{name}"}, ctx.opts)
@@ -75,14 +75,14 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
   describe "Used by" do
     test "says no workflow uses it yet", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "used"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "used"))
       assert has_element?(view, "[data-testid=connection-used-empty]")
       refute has_element?(view, "[data-testid=connection-used-row]")
     end
 
     test "lists the workflows whose steps name it, with the step", ctx do
       workflow = workflow!(ctx, "Ask the warehouse")
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "used"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "used"))
 
       assert has_element?(view, "[data-testid=connection-used-row]", "Ask the warehouse")
       assert has_element?(view, "[data-testid=connection-used-row]", "Read the stock")
@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
   describe "Calls" do
     test "says there are none, then takes a new call as it is kept", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))
       render_async(view)
       assert has_element?(view, "[data-testid=connection-calls-empty]")
 
@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
       for _call <- 1..22, do: call!(ctx)
       call!(ctx, 403)
 
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))
       render_async(view)
       assert view |> element("[data-testid=connection-call-line]") |> has_element?()
       assert length(lines(view)) == 20
@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
   describe "Test it" do
     test "asks its address and puts the result on top of Calls", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "calls"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))
       render_async(view)
 
       view |> element("[data-testid=connection-test]") |> render_click()
@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
 
     test "a 401 says it was refused again", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
-      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id, "overview"))
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "overview"))
 
       view |> element("[data-testid=connection-test]") |> render_click()
       assert render_async(view) =~ "Refused again: 401"
@@ -165,10 +165,10 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
     workflow!(ctx, "Ask the warehouse")
     call!(ctx)
 
-    {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id, "used"))
+    {:ok, view, _html} = live(ctx.conn, path(ctx.connection, "used"))
     assert has_element?(view, "[data-testid=connection-used-row]", "Ask the warehouse")
 
-    {:ok, view, _html} = live(ctx.conn, path(ctx.connection.id, "calls"))
+    {:ok, view, _html} = live(ctx.conn, path(ctx.connection, "calls"))
     render_async(view)
     assert length(lines(view)) == 1
   end
