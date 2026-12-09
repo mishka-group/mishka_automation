@@ -975,6 +975,38 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == []
     end
 
+    test "New alert refuses a line or window that is not a whole number of 1 or more", ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      for {field, value, error} <- [
+            {"more_than", "-4", "must be 1 or more"},
+            {"more_than", "0", "must be 1 or more"},
+            {"more_than", "abc", "must be a number"},
+            {"more_than", "2.5", "is invalid"},
+            {"within", "-1", "must be 1 or more"},
+            {"within", "1441", "must be 1440 or less"}
+          ] do
+        values =
+          Map.put(
+            %{
+              "name" => "Probe",
+              "source" => "step",
+              "level" => "error",
+              "more_than" => "1",
+              "within" => "10"
+            },
+            field,
+            value
+          )
+
+        html = view |> form("#control-alert-form-1-form") |> render_submit(%{"form" => values})
+
+        assert html =~ error, "#{field} = #{inspect(value)} should say #{error}"
+        assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      end
+    end
+
     test "a chip counts its matching lines and turns red over its line", ctx do
       over = alert!(ctx, %{contains: "401"})
       under = alert!(ctx, %{name: "Timeouts", contains: "timeout", more_than: 5})

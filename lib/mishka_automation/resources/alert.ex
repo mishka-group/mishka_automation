@@ -190,6 +190,8 @@ defmodule MishkaAutomation.Alert do
         field :more_than, :number do
           required true
           default 3
+          min 1
+          max 1000
 
           ui do
             label fn -> dgettext("mishka_gervaz", "More than") end
@@ -200,6 +202,8 @@ defmodule MishkaAutomation.Alert do
         field :within, :number do
           required true
           default 5
+          min 1
+          max 1440
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Within") end
