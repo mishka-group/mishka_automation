@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
   end
 
   lua do
-    expose?(false)
+    expose? false
   end
 
   actions do

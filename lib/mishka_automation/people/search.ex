@@ -52,7 +52,7 @@ defmodule MishkaAutomation.People.Search do
   end
 
   lua do
-    expose?(false)
+    expose? false
   end
 
   actions do
