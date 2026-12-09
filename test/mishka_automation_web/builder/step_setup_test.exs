@@ -107,6 +107,36 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Write to the log step offers its level, info first, and keeps the text typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:flow.log", "container" => "main"})
+
+    assert step_line(view, "log") =~ "not set up yet"
+    view |> element("#pb-graph-node-log") |> render_click()
+
+    assert has_element?(
+             view,
+             "#step-setup-log-form select[name='form[settings][level]'] option[selected][value=info]"
+           )
+
+    view
+    |> form("#step-setup-log-form", %{
+      "form" => %{"settings" => %{"level" => "warn", "message" => "Order {{input.id}} waits"}}
+    })
+    |> render_change()
+
+    refute step_line(view, "log") =~ "not set up yet"
+
+    assert saved_step(workflow, "log")["settings"] == %{
+             "level" => "warn",
+             "message" => "Order {{input.id}} waits"
+           }
+  end
+
   test "a Lua script step's code and limits are kept as typed, under a code editor naming what it may call",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

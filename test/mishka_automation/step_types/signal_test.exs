@@ -12,7 +12,6 @@ defmodule MishkaAutomation.StepTypes.SignalTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Run, StepRun}
-  alias MishkaAutomation.StepType.Signal
 
   require Ash.Query
 
@@ -170,7 +169,7 @@ defmodule MishkaAutomation.StepTypes.SignalTest do
   test "a placeholder alone keeps its value, one in a text is written in" do
     given = %{"steps" => %{"check" => %{"output" => %{"status" => 503, "tags" => ["a"]}}}}
 
-    assert Signal.filled(
+    assert MishkaAutomation.StepType.Helpers.filled(
              %{
                "status" => "{{ steps.check.output.status }}",
                "line" => "got {{steps.check.output.status}} with {{steps.check.output.tags}}",

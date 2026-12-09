@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
+  | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
@@ -85,6 +86,33 @@ defmodule MishkaAutomation.Engine.Lines do
 
     write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
   end
+
+  @levels ~w(debug info warn error)
+
+  @doc """
+  The lines a step answered under `log:` (`%{level:, message:}`, a level among `debug`, `info`,
+  `warn` and `error`, `info` for any other), each written on `step_run` as `log_<level>`, so its
+  step's log and the run's journal list it. Each is kept once per step run.
+  """
+  @spec step_log(map(), map(), map(), [map()]) :: :ok
+  def step_log(run, step, step_run, lines) when is_list(lines) do
+    lines
+    |> Enum.with_index()
+    |> Enum.each(fn {line, index} ->
+      level = level(line_value(line, :level))
+      message = gettext("%{step}: %{line}", step: name(step), line: line_value(line, :message))
+      meta = Map.put(at(step_run), "level", level)
+      write(run, "log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
+    end)
+  end
+
+  def step_log(_run, _step, _step_run, _lines), do: :ok
+
+  defp line_value(line, key) when is_map(line),
+    do: to_string(Map.get(line, key, Map.get(line, Atom.to_string(key))) || "")
+
+  defp level(level) when level in @levels, do: level
+  defp level(_level), do: "info"
 
   @typedoc """
   How a person's step woke: `{:answered, outcome}` after a person's answer, `{:expired, then}`

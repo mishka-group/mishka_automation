@@ -39,7 +39,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "question" => "chat",
     "fan_out" => "split",
     "for_each" => "list",
-    "join" => "route"
+    "join" => "route",
+    "flow.log" => "doc"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

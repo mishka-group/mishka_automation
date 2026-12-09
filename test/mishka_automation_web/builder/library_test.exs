@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
     assert %{section: "people"} = Enum.find(entries, &(&1[:type] == "approval"))
     assert %{section: "logic"} = Enum.find(entries, &(&1[:type] == "condition"))
+    assert %{section: "logic", icon: "doc"} = Enum.find(entries, &(&1[:type] == "flow.log"))
   end
 
   test "the Triggers family sets how the workflow starts, pressed at once, never a step" do

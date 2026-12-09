@@ -506,6 +506,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
+    Lines.step_log(state.run, piece.step, step_run, Map.get(done, :log, []))
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
       :ok ->

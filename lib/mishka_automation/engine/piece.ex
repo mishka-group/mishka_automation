@@ -20,8 +20,9 @@ defmodule MishkaAutomation.Engine.Piece do
 
   ## What it answers
 
-    * `{:done, %{outcome:, output:, recorded:}}`: the step finished; `recorded` when the sandbox
-      only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`).
+    * `{:done, %{outcome:, output:, recorded:, log:}}`: the step finished; `recorded` when the
+      sandbox only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`); `log`
+      the lines the step asked to write in its log (`[]` when none).
     * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
     * `{:final, message}`: the step failed and said another try would fail the same way
@@ -214,7 +215,14 @@ defmodule MishkaAutomation.Engine.Piece do
   end
 
   defp step_answer({:ok, %{outcome: outcome, output: output} = done}),
-    do: {:done, %{outcome: outcome, output: output, recorded: Map.get(done, :recorded, false)}}
+    do:
+      {:done,
+       %{
+         outcome: outcome,
+         output: output,
+         recorded: Map.get(done, :recorded, false),
+         log: Map.get(done, :log, [])
+       }}
 
   defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
   defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}

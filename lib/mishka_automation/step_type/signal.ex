@@ -11,7 +11,7 @@ defmodule MishkaAutomation.StepType.Signal do
   `data` holds names and values. A value that is only `{{path}}` takes the value of the run at
   that path as it is (`{{steps.check.output.status}}` is a number), and `{{path}}` inside a longer
   text is written in (`"Site {{input.address}} is down"`); a path the run does not have is empty.
-  Paths read as a condition's rules do (`MishkaAutomation.StepType.Condition.read/2`).
+  Paths read as a condition's rules do (`MishkaAutomation.StepType.Helpers.filled/2`).
 
   Its output says which triggers heard it (`heard`, each with its trigger, title and workflow),
   how many (`count`) and how deep in a chain of signals it was (`depth`). It starts something on
@@ -39,11 +39,10 @@ defmodule MishkaAutomation.StepType.Signal do
     settings: MishkaAutomation.StepType.Signal.Settings
 
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.StepType.Condition
+  alias MishkaAutomation.StepType.Helpers
 
   @sent [:mishka_cms, :automation_signal, :sent]
   @too_deep [:mishka_cms, :automation_signal, :too_deep]
-  @placeholder ~r/\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}/
 
   defmodule Settings do
     @moduledoc """
@@ -92,7 +91,7 @@ defmodule MishkaAutomation.StepType.Signal do
   @doc "What a sandbox run writes down: the signal's name and its data, filled from the run."
   @spec preview(struct(), map()) :: map()
   def preview(settings, context) do
-    %{"signal" => settings.name, "data" => filled(settings.data, context[:data] || %{})}
+    %{"signal" => settings.name, "data" => Helpers.filled(settings.data, context[:data] || %{})}
   end
 
   @impl MishkaAutomation.StepType
@@ -112,7 +111,7 @@ defmodule MishkaAutomation.StepType.Signal do
     with {:ok, run} <- run_of(context[:run_id]),
          depth = run.signal_depth + 1,
          :ok <- deep_enough(run, settings.name, depth) do
-      payload = filled(settings.data, data)
+      payload = Helpers.filled(settings.data, data)
 
       heard =
         MishkaAutomation.Resources.Actions.SignalTriggers.heard(
@@ -184,37 +183,4 @@ defmodule MishkaAutomation.StepType.Signal do
       "title" => trigger.title,
       "workflow_id" => trigger.workflow_id
     }
-
-  @doc """
-  `data` with each `{{path}}` filled from the run's `given` data: a value that is only a
-  placeholder takes the value as it is, one inside a text is written in, and a path the run does
-  not have is empty.
-  """
-  @spec filled(map() | nil, map()) :: map()
-  def filled(nil, _given), do: %{}
-
-  def filled(data, given) when is_map(data),
-    do: Map.new(data, fn {name, value} -> {to_string(name), fill(value, given)} end)
-
-  defp fill(value, given) when is_binary(value) do
-    case Regex.run(@placeholder, value) do
-      [^value, path] ->
-        Condition.read(given, path)
-
-      _text ->
-        Regex.replace(@placeholder, value, fn _whole, path ->
-          text(Condition.read(given, path))
-        end)
-    end
-  end
-
-  defp fill(value, _given), do: value
-
-  defp text(nil), do: ""
-  defp text(value) when is_binary(value), do: value
-
-  defp text(value) when is_number(value) or is_boolean(value) or is_atom(value),
-    do: to_string(value)
-
-  defp text(value), do: JSON.encode!(value)
 end

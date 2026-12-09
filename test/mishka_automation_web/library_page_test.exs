@@ -97,6 +97,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert has_element?(view, "[data-testid=library-missing-none]")
     end
 
+    test "the core's own steps are on their shelves: Write to the log among Logic", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, @path)
+
+      for {key, label} <- [{"flow.log", "Write to the log"}] do
+        assert has_element?(view, ~s([data-testid=library-step-type][data-key="#{key}"]), label)
+      end
+    end
+
     test "Used the most counts the site's workflows, never another site's", ctx do
       other = create_site!()
 

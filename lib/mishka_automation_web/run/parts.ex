@@ -1052,7 +1052,14 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   defp journal_tone(kind)
-       when kind in ["step_failed", "run_failed", "step_retried", "run_resumed"],
+       when kind in [
+              "step_failed",
+              "run_failed",
+              "step_retried",
+              "run_resumed",
+              "log_warn",
+              "log_error"
+            ],
        do: "text-[#f2c27a]"
 
   defp journal_tone(kind) when kind in ["step_done", "run_finished", "gate_closed"],

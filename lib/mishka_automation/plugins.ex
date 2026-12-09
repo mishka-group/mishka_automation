@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Plugins do
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
-  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua` |
+  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count`, `approvals`, `script` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
@@ -84,7 +84,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.Caught,
         StepType.Recover,
         StepType.Signal,
-        StepType.Script
+        StepType.Script,
+        StepType.Log
       ]
     },
     group_modes: %{

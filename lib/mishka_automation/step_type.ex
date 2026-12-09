@@ -135,6 +135,9 @@ defmodule MishkaAutomation.StepType do
   It returns:
 
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
+      It may add `log: [%{level: "info", message: text}]`: lines the engine writes in the step's
+      log and the run's journal at that level (`debug`, `info`, `warn` or `error`), kept once per
+      attempt (`MishkaAutomation.Engine.Lines.step_log/4`); a step never writes them itself.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.
     * `{:ok, %{wait: %{decision: map}}}`: stop until a person answers (`MishkaAutomation.Decision`
       in #11); the answer becomes the outcome. Besides `prompt`, `answered_by`, `form` and
