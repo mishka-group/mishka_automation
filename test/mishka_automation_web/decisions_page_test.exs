@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     MishkaAutomation.Wait
     |> Ash.Query.filter(run_id == ^soon.id)
     |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
-    |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), 600)})
+    |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), 630)})
 
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
@@ -569,13 +569,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         |> LazyHTML.query("[data-testid=card-left]")
         |> Enum.to_list()
 
-      assert LazyHTML.attribute(left, "phx-hook") == [
-               "MishkaAutomationWeb.Decisions.Parts.TimeLeft"
-             ]
-
-      assert [_iso] = LazyHTML.attribute(left, "data-ends-at")
+      assert LazyHTML.attribute(left, "phx-hook") == ["Countdown"]
+      assert [_iso] = LazyHTML.attribute(left, "datetime")
       assert has_element?(view, "[data-testid=chosen-status]", ~r/Waiting · \d+ h \d+ min left/)
-      assert has_element?(view, "[data-testid=chosen-status] [phx-hook][data-ends-at]")
+      assert has_element?(view, "[data-testid=chosen-status] [phx-hook=Countdown][datetime]")
     end
 
     for role <- [:site_admin, :master] do

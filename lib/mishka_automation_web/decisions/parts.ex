@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @page MishkaAutomation.Events.decisions_page()
   @areas [
@@ -435,7 +436,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def risk(_decision), do: nil
 
-  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "50 h 3 min", and whole days from three days on: "3 days".)
+  @whole_days 259_200
+
+  @doc ~s(How long is left until `until`, as the design says it, in whole units counted down: "45 s", "52 min", "2 h 10 min", "50 h 3 min", and whole days from three days on: "3 days".)
   @spec left(DateTime.t(), DateTime.t()) :: String.t()
   def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
     case max(DateTime.diff(until, now), 0) do
@@ -443,9 +446,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         left_words(:seconds, n: seconds)
 
       seconds when seconds < 3600 ->
-        left_words(:minutes, n: div(seconds + 59, 60))
+        left_words(:minutes, n: div(seconds, 60))
 
-      seconds when seconds < 259_200 ->
+      seconds when seconds < @whole_days ->
         left_words(:hours, h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
 
       seconds ->
@@ -459,19 +462,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   @doc """
   The time left until `until` that counts down in the browser, in the words of `left/2`: the
-  server draws `left/2`'s text, so the first paint (and a page with no JavaScript) says what it
-  always said, and the `.TimeLeft` hook below rewrites it every second from `data-ends-at`, with
-  no message from the server. When the server moves the end, the new `data-ends-at` is read on
-  the next patch (`phx-update="ignore"` keeps the hook's text and still merges `data-*`).
-
-  The hook is the one piece `Phoenix.LiveView.JS` cannot do: a clock that ticks. It knows only
-  the thresholds and the rounding of `left/2`; the words are `left/2`'s own translations, drawn
-  in `data-seconds`, `data-minutes` and `data-hours` with `{n}`, `{h}` and `{m}` where the numbers
-  go. From three days on `left/2` says whole days, a plural the browser cannot pick for every
-  language, so the hook leaves that text as the server drew it until less than three days are
-  left. It is a colocated hook (`Phoenix.LiveView.ColocatedHook`), extracted at compile time into
-  `phoenix-colocated/mishka_automation`, which the host's admin bundle imports; no inline script
-  reaches the page.
+  core's countdown (`MishkaCmsCoreWeb.Live.Admin.LivePage.countdown/1`), which every admin page
+  ticks with the core's `Countdown` hook, so the host imports nothing for Automation. The server
+  draws `left/2`'s text, so the first paint (and a page with no JavaScript) says what it always
+  said; the hook rewrites it every second from the end time, with no message from the server, in
+  `left/2`'s own translations handed as the countdown's `seconds`, `minutes` and `hours` (no
+  `days`, so hours count past a day, "50 h 3 min", as `left/2` does). From three days on `left/2`
+  says whole days, a plural the browser cannot pick for every language, so the countdown's
+  `within` keeps that text until less than three days are left. When the server moves the end,
+  the new end is read on the next patch.
 
   `text` is the translated sentence the time sits in, with `%{left}` where it goes
   (`gettext("Soonest: %{time} left", time: "%{left}")`); only the time ticks. `warn` is a number
@@ -495,66 +494,27 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec time_left(map()) :: Phoenix.LiveView.Rendered.t()
   def time_left(assigns) do
     [before, rest_text] = String.split(assigns.text, "%{left}", parts: 2)
-    now = DateTime.utc_now()
 
     assigns =
       assign(assigns,
         before: before,
         rest_text: rest_text,
-        left: left(assigns.until, now),
-        ends_at: assigns.until |> DateTime.truncate(:millisecond) |> DateTime.to_iso8601(),
-        warning: assigns.warn != nil and DateTime.diff(assigns.until, now) < assigns.warn
+        left: left(assigns.until),
+        within: @whole_days
       )
 
     ~H"""
-    {@before}<span
+    {@before}<LivePage.countdown
       id={@id}
-      phx-hook=".TimeLeft"
-      phx-update="ignore"
-      data-ends-at={@ends_at}
-      data-seconds={left_words(:seconds, n: "{n}")}
-      data-minutes={left_words(:minutes, n: "{n}")}
-      data-hours={left_words(:hours, h: "{h}", m: "{m}")}
-      data-warn={@warn}
-      data-warning={@warning}
+      at={@until}
+      warn={@warn}
+      seconds={left_words(:seconds, n: "%{s}")}
+      minutes={left_words(:minutes, n: "%{m}")}
+      hours={left_words(:hours, h: "%{h}", m: "%{m}")}
+      within={@within}
       class={@class}
       {@rest}
-    >{@left}</span>{@rest_text}
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".TimeLeft">
-      export function leftText(seconds, words) {
-        if (seconds < 60) return words.seconds.replace("{n}", seconds);
-        if (seconds < 3600) return words.minutes.replace("{n}", Math.floor((seconds + 59) / 60));
-        if (seconds >= 259200) return null;
-
-        const hours = Math.floor(seconds / 3600);
-        const minutes = Math.floor((seconds % 3600) / 60);
-        return words.hours.replace("{h}", hours).replace("{m}", minutes);
-      }
-
-      export default {
-        mounted() {
-          this.tick();
-          this.timer = setInterval(() => this.tick(), 1000);
-        },
-        updated() {
-          this.tick();
-        },
-        destroyed() {
-          clearInterval(this.timer);
-        },
-        tick() {
-          const ends = Date.parse(this.el.dataset.endsAt);
-          if (Number.isNaN(ends)) return;
-
-          const seconds = Math.max(0, Math.floor((ends - Date.now()) / 1000));
-          const warn = Number.parseInt(this.el.dataset.warn, 10);
-          this.el.toggleAttribute("data-warning", seconds < warn);
-
-          const text = leftText(seconds, this.el.dataset);
-          if (text !== null && text !== this.el.textContent) this.el.textContent = text;
-        },
-      };
-    </script>
+    >{@left}</LivePage.countdown>{@rest_text}
     """
   end
 

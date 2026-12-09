@@ -175,7 +175,7 @@ defmodule MishkaAutomation.RunNumberTest do
     now = ~U[2026-12-07 10:00:00Z]
 
     assert Parts.left(~U[2026-12-07 10:00:45Z], now) == "45 s"
-    assert Parts.left(~U[2026-12-07 10:51:10Z], now) == "52 min"
+    assert Parts.left(~U[2026-12-07 10:52:50Z], now) == "52 min"
     assert Parts.left(~U[2026-12-07 12:10:00Z], now) == "2 h 10 min"
     assert Parts.left(~U[2026-12-10 10:00:00Z], now) == "3 days"
     assert Parts.left(~U[2026-12-07 09:00:00Z], now) == "0 s"

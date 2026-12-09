@@ -433,7 +433,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     test "says the soonest end of every card waiting, the one the Runs tile says", ctx do
       for name <- ~w(One Two Three Four), do: asking!(ctx, "Publish #{name}")
       now = DateTime.utc_now()
-      soonest = DateTime.add(now, 54 * 60 - 30)
+      soonest = DateTime.add(now, 54 * 60 + 30)
 
       [first, second, third, last] = waits(ctx)
       Ash.Seed.update!(first, %{until: nil})

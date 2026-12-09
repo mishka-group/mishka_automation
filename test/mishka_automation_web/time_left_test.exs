@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.TimeLeftTest do
   @moduledoc """
   The time left that counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`,
-  #76): the server's first words are `left/2`'s, and the colocated hook, run in Node, says the same
-  words as `left/2` for the same seconds left.
+  #76): it is the core's countdown, so the core's `Countdown` hook ticks it with no import of the
+  host's; its first words are `left/2`'s, and the words the hook ticks in are `left/2`'s own.
   """
   use ExUnit.Case, async: true
 
@@ -14,40 +14,54 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
 
   alias MishkaAutomationWeb.Decisions.Parts
 
-  @samples [0, 1, 45, 59, 60, 61, 119, 3000, 3599, 3600, 3661, 7800, 86_399, 86_400, 259_199]
-
   defp draw(assigns) do
     html = render_component(&Parts.time_left/1, assigns)
     LazyHTML.from_fragment(html)
   end
 
   defp attribute(html, name) do
-    [value] = html |> LazyHTML.query("#t") |> LazyHTML.attribute(name)
-    value
+    case html |> LazyHTML.query("#t") |> LazyHTML.attribute(name) do
+      [value] -> value
+      [] -> nil
+    end
   end
 
-  test "draws left/2's words first, its end time, and the words the hook fills in" do
-    until = DateTime.add(DateTime.utc_now(), 600)
+  test "is the core's countdown, drawn in left/2's words with left/2's templates to tick in" do
+    until = DateTime.add(DateTime.utc_now(), 630)
     html = draw(id: "t", until: until)
 
+    assert html |> LazyHTML.text() |> String.trim() == Parts.left(until)
     assert html |> LazyHTML.text() |> String.trim() == "10 min"
-    assert attribute(html, "phx-hook") == "MishkaAutomationWeb.Decisions.Parts.TimeLeft"
+    assert attribute(html, "phx-hook") == "Countdown"
     assert attribute(html, "phx-update") == "ignore"
-    assert {:ok, ends, 0} = DateTime.from_iso8601(attribute(html, "data-ends-at"))
+    assert {:ok, ends, 0} = DateTime.from_iso8601(attribute(html, "datetime"))
     assert DateTime.diff(until, ends, :millisecond) == 0
-    assert attribute(html, "data-seconds") == "{n} s"
-    assert attribute(html, "data-minutes") == "{n} min"
-    assert attribute(html, "data-hours") == "{h} h {m} min"
+    assert attribute(html, "data-seconds") == "%{s} s"
+    assert attribute(html, "data-minutes") == "%{m} min"
+    assert attribute(html, "data-hours") == "%{h} h %{m} min"
+    assert attribute(html, "data-days") == nil
     assert html |> LazyHTML.query("script") |> Enum.empty?()
   end
 
+  test "keeps left/2's whole days until less than three days are left" do
+    far = DateTime.add(DateTime.utc_now(), 4 * 86_400 + 60)
+    html = draw(id: "t", until: far)
+
+    assert html |> LazyHTML.text() |> String.trim() == "4 days"
+    assert attribute(html, "data-within") == "259200"
+
+    near = draw(id: "t", until: DateTime.add(DateTime.utc_now(), 50 * 3600 + 30 * 60 + 30))
+    assert near |> LazyHTML.text() |> String.trim() == "50 h 30 min"
+  end
+
   test "sits in its sentence, and carries data-warning only under warn" do
-    soon = DateTime.add(DateTime.utc_now(), 600)
+    soon = DateTime.add(DateTime.utc_now(), 630)
     later = DateTime.add(DateTime.utc_now(), 7200)
     html = draw(id: "t", until: soon, text: "Soonest: %{left} left", warn: 3600)
 
     assert html |> LazyHTML.text() |> String.trim() == "Soonest: 10 min left"
     assert html |> LazyHTML.query("#t") |> LazyHTML.text() == "10 min"
+    assert attribute(html, "data-warn") == "3600"
     assert html |> LazyHTML.query("#t[data-warning]") |> Enum.count() == 1
 
     assert draw(id: "t", until: later, warn: 3600)
@@ -55,32 +69,13 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
            |> Enum.empty?()
   end
 
-  @tag :tmp_dir
-  test "the hook says what left/2 says for the same seconds", %{tmp_dir: dir} do
-    node = System.find_executable("node") || flunk("Node is needed to run the colocated hook")
+  test "left/2 counts whole units down, as the browser ticks them" do
+    now = ~U[2026-12-07 10:00:00Z]
+    at = &DateTime.add(now, &1)
 
-    [hook] =
-      [Mix.Project.build_path(), "phoenix-colocated", "mishka_automation", inspect(Parts), "*.js"]
-      |> Path.join()
-      |> Path.wildcard()
+    assert Enum.map([0, 59, 60, 119, 3599, 3600, 86_400 + 61, 259_199], &Parts.left(at.(&1), now)) ==
+             ["0 s", "59 s", "1 min", "1 min", "59 min", "1 h 0 min", "24 h 1 min", "71 h 59 min"]
 
-    File.cp!(hook, Path.join(dir, "hook.mjs"))
-
-    File.write!(Path.join(dir, "check.mjs"), """
-    import { leftText } from "./hook.mjs";
-    const [words, samples] = JSON.parse(process.argv[2]);
-    console.log(JSON.stringify(samples.map((seconds) => leftText(seconds, words))));
-    """)
-
-    html = draw(id: "t", until: DateTime.utc_now())
-    words = Map.new(~w(seconds minutes hours), &{&1, attribute(html, "data-" <> &1)})
-    args = [Path.join(dir, "check.mjs"), JSON.encode!([words, @samples ++ [259_200]])]
-    {out, 0} = System.cmd(node, args)
-
-    now = DateTime.utc_now()
-    server = Enum.map(@samples, &Parts.left(DateTime.add(now, &1), now))
-
-    assert JSON.decode!(out) == server ++ [nil]
-    assert Parts.left(DateTime.add(now, 259_200), now) == "3 days"
+    assert Parts.left(at.(259_200), now) == "3 days"
   end
 end

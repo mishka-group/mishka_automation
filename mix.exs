@@ -86,11 +86,9 @@ defmodule MishkaAutomation.MixProject do
 
   # `:ash_signals` finds every listener of each Ash signal once per build and writes its dispatch
   # modules into the project that compiles it, so only the top project may run it: the CMS does,
-  # for every extension. This suite, run on its own, is the top project. `:phoenix_live_view`
-  # writes the manifest of the colocated hooks (`phoenix-colocated/mishka_automation`) and clears
-  # the outdated ones, as mishka_gervaz does.
-  defp compilers(:test), do: [:ash_signals, :phoenix_live_view] ++ Mix.compilers()
-  defp compilers(_env), do: [:phoenix_live_view] ++ Mix.compilers()
+  # for every extension. This suite, run on its own, is the top project.
+  defp compilers(:test), do: [:ash_signals] ++ Mix.compilers()
+  defp compilers(_env), do: Mix.compilers()
 
   defp description do
     "Workflows, durable runs, human decisions, AI agents and an MCP hub for Mishka CMS, as an extension."
