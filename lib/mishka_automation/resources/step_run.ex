@@ -157,9 +157,14 @@ defmodule MishkaAutomation.StepRun do
     end
 
     read :open_in_gate do
-      description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
+      description "The step runs still running or waiting in a gate's branches that have not ended, each at its branch's current step: the ones `:gate_closed` skips. A card's step that woke and went on keeps its waiting row."
       argument :gate_id, :uuid, allow_nil?: false
-      filter expr(branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting])
+
+      filter expr(
+               branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting] and
+                 branch.state not in [:succeeded, :failed] and
+                 branch.current_step_id == step_id
+             )
     end
 
     update :count_branch do

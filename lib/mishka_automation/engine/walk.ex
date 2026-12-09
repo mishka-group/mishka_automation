@@ -93,6 +93,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Trust.Gate
@@ -558,12 +559,32 @@ defmodule MishkaAutomation.Engine.Walk do
         ran_ms: ran_ms(piece)
       })
 
-    Lines.step_done(state.run, piece.step, settled, outcome, recorded?, Map.get(piece, :ran_ms))
+    Lines.step_done(
+      state.run,
+      piece.step,
+      settled,
+      outcome,
+      recorded?,
+      Map.get(piece, :ran_ms),
+      woke_by(piece, outcome, state)
+    )
 
     state
     |> put_step(piece.step["id"], outcome, output)
     |> go_on(outcome, output)
   end
+
+  # How a person's step woke, as its journal line says it: a card nobody answered in time says
+  # what followed (its wait's card, read once, only then); an answer says the step's outcome.
+  defp woke_by(%{resume: %{"timeout" => true}} = piece, _outcome, state) do
+    case opened(state, Piece.durable_id(Map.put(piece, :resume, nil))) do
+      %{decision: decision} when is_map(decision) -> {:expired, Card.expired_text(decision)}
+      _none -> {:expired, nil}
+    end
+  end
+
+  defp woke_by(%{resume: %{"answer" => _answer}}, outcome, _state), do: {:answered, outcome}
+  defp woke_by(_piece, _outcome, _state), do: nil
 
   defp go_on(%{current: id} = state, "changes", %{"back_to" => to})
        when is_binary(to) and is_map_key(state.steps, to) do
