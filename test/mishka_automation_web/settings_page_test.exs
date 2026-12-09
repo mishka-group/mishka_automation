@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
     assert has_element?(view, "[data-testid=settings-menu-models][aria-selected=true]")
-    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "12")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "15")
     assert has_element?(view, "[data-testid=settings-models]")
 
     Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())

@@ -274,7 +274,10 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "case_days",
                "hub_calls",
                "starts",
-               "count_waiting"
+               "count_waiting",
+               "scripts_on",
+               "script_seconds",
+               "script_memory"
              ]
 
       rows = SiteLimits.rows(ctx.site.id)

@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | the MCP hub, still to come |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
+  | Run Lua scripts | `automation.scripts.enabled` | on or off | a Run a Lua script step as it runs (`MishkaAutomation.Script`) |
+  | Longest Lua script | `automation.scripts.max_ms` | seconds, 1 to 10 | a Run a Lua script step as it runs; a step may ask for less |
+  | Memory of one Lua script | `automation.scripts.max_mb` | MB, 2 to 64 | a Run a Lua script step as it runs; a step may ask for less |
 
   ## Another extension's row
 
@@ -322,6 +325,40 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         note: gettext_noop("off: a run's time stands still while a card waits"),
         default: shipped.runs.count_waiting,
         order: 120
+      },
+      %Row{
+        name: "scripts_on",
+        key: MishkaAutomation.Script.enabled_key(),
+        type: :boolean,
+        label: gettext_noop("Run Lua scripts"),
+        note: gettext_noop("off: every Run a Lua script step fails, and says so"),
+        default: true,
+        order: 130
+      },
+      %Row{
+        name: "script_seconds",
+        key: keys.script_ms,
+        type: :integer,
+        label: gettext_noop("Longest Lua script"),
+        note: gettext_noop("then the script is stopped and its step fails"),
+        unit: gettext_noop("seconds"),
+        scale: 1000,
+        min: 1,
+        max: div(shipped.ceilings.script_ms, 1000),
+        default: div(shipped.scripts.max_ms, 1000),
+        order: 140
+      },
+      %Row{
+        name: "script_memory",
+        key: keys.script_mb,
+        type: :integer,
+        label: gettext_noop("Memory of one Lua script"),
+        note: gettext_noop("then the script is stopped and its step fails"),
+        unit: gettext_noop("MB"),
+        min: 2,
+        max: shipped.ceilings.script_mb,
+        default: shipped.scripts.max_mb,
+        order: 150
       }
     ]
   end
