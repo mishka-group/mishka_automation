@@ -731,6 +731,17 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     refute has_element?(view, "[data-testid=control-trace-sandbox]")
   end
 
+  @tag :capture_log
+  test "Escape closes an open trace, as it closes a box's sheet", ctx do
+    run = ran!(ctx, workflow!(ctx, "Weekly digest"))
+    view = open(ctx.admin, @path <> "?trace=#{run.id}")
+    assert has_element?(view, "[data-testid=control-trace]")
+
+    view |> element("[data-testid=control-trace]") |> render_keydown(%{"key" => "Escape"})
+
+    refute has_element?(view, "[data-testid=control-trace]")
+  end
+
   describe "a site of a thousand workflows" do
     # Six workflows made through their actions, one of them failing, then a thousand more in
     # twelve projects written in one insert, as the design-scale seed writes them.

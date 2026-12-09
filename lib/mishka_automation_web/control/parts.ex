@@ -1657,6 +1657,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <div
         role="region"
         aria-label={gettext("Trace %{id}", id: @trace.id)}
+        phx-window-keydown="trace"
+        phx-key="Escape"
+        phx-value-run=""
         class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#dcdaf7] bg-[#faf9ff] px-4 py-3.5 max-[640px]:absolute max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:m-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-none max-[640px]:rounded-t-[24px] max-[640px]:border-0 max-[640px]:bg-white max-[640px]:px-[18px] max-[640px]:pt-2.5 max-[640px]:pb-[22px]"
         data-testid="control-trace"
         data-run={@trace.run_id}
