@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Decisions.Notices do
   @moduledoc """
   What the people who may answer a card are told, through the core's notifications
-  (`MishkaCmsCore.Notify`: the bell, and mail where the site sends cards by email):
+  (`MishkaCmsCore.Notify`, the bell):
 
     * `automation:card:given` to the person a card was given to;
     * `automation:card:new` when a card is made, to the people it names (`user:`), the holders of
@@ -15,16 +15,40 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   Each links to the card on the Decisions page. The audience is read with no actor: who may
   answer is the card's own rule, not the reader's.
+
+  ## By email
+
+  When the site sends cards by email too ("Send cards to", `automation.cards.channels`,
+  `MishkaAutomation.Decisions.Settings`), each of these people also gets one email through the
+  core's mail (`MishkaCmsCore.Mail`, the site's own provider and sender), about the card
+  (`about: {MishkaAutomation.Wait, id}`) and with the purpose of its type
+  (`automation_card_new`, `automation_card_reminder`, `automation_card_given`). The people are
+  resolved as the bell's are (`MishkaCmsCore.Notify.Delivery.stream/2`), and the same switches
+  hold: a type the site turned off, or a person turned off for themselves, sends no email.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_card, :emailed]` when a card's emails were handed to the mail
+      (sent, or kept as not sent on the site's Email tab when it has no provider), with
+      `:site_id`, `:wait_id`, `:type`; measurement `:count` (the people emailed).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaCmsCore.Notify
+  alias MishkaCmsCore.{Mail, Notify}
+  alias MishkaCmsCore.Notify.Delivery
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @source "mishka_automation"
+  @emailed [:mishka_cms, :automation_card, :emailed]
+
+  @doc "The telemetry event of a card's emails, see the moduledoc."
+  @spec emailed_event() :: [atom()]
+  def emailed_event, do: @emailed
 
   @doc "The address of the card `wait` on the Decisions page."
   @spec card_path(map()) :: String.t()
@@ -84,8 +108,80 @@ defmodule MishkaAutomation.Decisions.Notices do
       audience ++ [site_id: wait.site_id, actor: actor]
     )
 
+    if "email" in Settings.get(wait.site_id).channels, do: email(wait, type, title, audience)
     :ok
   end
+
+  defp email(wait, type, title, audience) do
+    site_id = wait.site_id
+    url = card_url(wait)
+    people = recipients(wait, type, audience)
+    Enum.each(people, &send_email(&1, wait, type, title, url))
+
+    :telemetry.execute(@emailed, %{count: length(people)}, %{
+      site_id: site_id,
+      wait_id: wait.id,
+      type: type
+    })
+  end
+
+  # The people of the audience, once each, as the bell resolves them, and only while the site and
+  # the person keep the type on.
+  defp recipients(wait, type, audience) do
+    case MishkaCmsCore.Settings.get(Notify.setting_key(type), true, wait.site_id) do
+      true ->
+        pref = Notify.user_setting_key(type)
+
+        audience
+        |> Enum.flat_map(fn
+          {:users, ids} -> [{:users, ids}]
+          {:tenant_permissions, names} -> [{:permission, names, wait.site_id}]
+        end)
+        |> Stream.flat_map(&Delivery.stream(&1, []))
+        |> Stream.uniq_by(& &1.id)
+        |> Enum.filter(&(&1.email && MishkaCmsCore.Settings.get_user(pref, &1.id, true)))
+
+      _off ->
+        []
+    end
+  end
+
+  defp send_email(person, wait, type, title, url) do
+    subject = Gettext.gettext(MishkaCmsCore.Gettext, title)
+    open = gettext("Open the card")
+    key = Enum.join([type, wait.id, person.id, wait.reminders_sent, wait.given_at], ":")
+
+    email =
+      Mail.email(wait.site_id,
+        to: to_string(person.email),
+        subject: subject,
+        html: """
+        <p>#{escape(wait.title)}</p>
+        <p><a href="#{escape(url)}">#{escape(open)}</a></p>
+        """,
+        text: "#{wait.title}\n\n#{open}: #{url}\n"
+      )
+
+    Mail.deliver(email,
+      site_id: wait.site_id,
+      purpose: String.replace(type, ":", "_"),
+      about: {MishkaAutomation.Wait, wait.id},
+      idempotency_key: key
+    )
+  end
+
+  defp card_url(wait) do
+    case SiteState.get(wait.site_id) do
+      {:ok, %{host: host}} when is_binary(host) ->
+        MishkaCmsCore.Helpers.site_url(host, card_path(wait))
+
+      _no_host ->
+        card_path(wait)
+    end
+  end
+
+  defp escape(text),
+    do: text |> to_string() |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   # The people a card names: users by id, permission holders of its site, and the members of the
   # run's project holding at least the role.
