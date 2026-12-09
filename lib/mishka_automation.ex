@@ -10,9 +10,29 @@ defmodule MishkaAutomation do
   `MishkaAutomation.WorkflowDraft`s. The admin
   pages, the sidebar entry and the install plugin are wired in `MishkaAutomationWeb.Routes` and
   `MishkaAutomationWeb.SidebarMenu`.
+
+  ## What a Lua script may call
+
+  A script step (`MishkaAutomation.StepType.Script`) calls only the actions labelled `:script`
+  below (`AshLua.Domain`), as the run's actor on the run's site, through every policy: today
+  reading the site's runs (`automation.runs.list`) and workflows (`automation.workflows.list`).
+  `MishkaAutomation.Script` builds the surface from these labels once.
   """
 
-  use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
+  use Ash.Domain,
+    otp_app: :mishka_automation,
+    validate_config_inclusion?: false,
+    extensions: [AshLua.Domain]
+
+  lua do
+    namespace "automation.runs" do
+      action :list, MishkaAutomation.Run, :read, labels: [:script]
+    end
+
+    namespace "automation.workflows" do
+      action :list, MishkaAutomation.Workflow, :read, labels: [:script]
+    end
+  end
 
   resources do
     resource MishkaAutomation.Builder.Rename

@@ -16,9 +16,11 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
 
   The page opens it with `site_id`, the site picked so far (none until the master picks one), in
   `defaults`.
+
+  A Lua script never reaches it (`AshLua.Resource`, `expose? false`).
   """
 
-  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource, AshLua.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   mishka_gervaz do
@@ -60,6 +62,10 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+  end
+
+  lua do
+    expose?(false)
   end
 
   actions do

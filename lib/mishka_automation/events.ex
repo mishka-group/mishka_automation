@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Events do
   | `step_after_run/0` | `"automation:step:after_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_on_error/0` | `"automation:step:on_error"` | `MishkaAutomation.Engine.Hooks` |
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
+  | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
 
   ## Page keys
 
@@ -116,6 +117,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The risk class of each tool of the Library, by its name: `"automation:tool_risks"`.)
   @spec tool_risks() :: String.t()
   def tool_risks, do: "automation:tool_risks"
+
+  @doc ~s(The `Lua.API` modules a Lua script may call besides Automation's own: `"automation:script_api"`.)
+  @spec script_api() :: String.t()
+  def script_api, do: "automation:script_api"
 
   @doc ~s(The engine's limits and defaults, changed by code: `"automation:limits"`.)
   @spec limits() :: String.t()
