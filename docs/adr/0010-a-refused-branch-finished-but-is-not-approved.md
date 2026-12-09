@@ -13,8 +13,8 @@ a card nobody answered, must never count as a yes.
 ## The decision
 
 1. **A branch whose person's step ended in a rejection, or whose card ended with no answer, with
-   no pipe for that answer, is refused.** It finished (its rows are written, it is not open), but what it asked for was not
-   granted. The gate keeps the count as `refused`, a part of `ok`.
+   no pipe for that answer, is refused.** It finished (its rows are written, it is not open), but
+   what it asked for was not granted. The gate keeps the count as `refused`, a part of `ok`.
 2. **Rules that count successes count approved branches** (`JoinRule.approved/1`: `ok - refused`).
    The core's `count` and `approvals` do. `count` still ends as succeeded once every branch ended
    (its output says how many were refused); `approvals` ("Enough approvals") fails the group as
