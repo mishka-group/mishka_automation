@@ -15,6 +15,8 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
   alias MishkaAutomation.{Connection, ConnectionChange}
 
   @base "http://93.184.215.14"
@@ -176,6 +178,69 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
                ctx.opts
              )
              |> Ash.create()
+  end
+
+  describe "replaced with check" do
+    test "the new secret is sealed, then tested, and both are kept in the history", ctx do
+      ref = watch_telemetry([MishkaAutomation.Resources.Changes.TestConnection.tested_event()])
+
+      replaced =
+        MishkaAutomation.update_connection!(
+          ctx.connection,
+          %{secret: @new_secret, reason: "Rotated", check: true},
+          ctx.opts
+        )
+
+      refute replaced.sealed_secret == ctx.connection.sealed_secret
+      assert %{outcome: :answered} = replaced.__metadata__.test
+      assert_received {_event, ^ref, _measures, %{outcome: :answered}}
+
+      assert [
+               %{kind: :tested, outcome: :answered},
+               %{kind: :secret_replaced, reason: "Rotated"},
+               %{kind: :added}
+             ] = history(ctx.connection, ctx.opts)
+
+      assert [%{source: :test, outcome: :answered}] =
+               MishkaAutomation.ConnectionCall
+               |> Ash.Query.filter(connection_id == ^ctx.connection.id)
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "a refused check keeps the new secret, marks it refused and says why", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+
+      assert {:ok, replaced} =
+               MishkaAutomation.update_connection(
+                 ctx.connection,
+                 %{secret: @new_secret, reason: "Rotated", check: true},
+                 Keyword.put(ctx.opts, :load, [:health])
+               )
+
+      refute replaced.sealed_secret == ctx.connection.sealed_secret
+      assert replaced.health == :refused
+      assert %{outcome: :refused, status: 401, message: message} = replaced.__metadata__.test
+      assert message =~ "401"
+
+      assert [%{kind: :tested, outcome: :refused}, %{kind: :secret_replaced} | _rest] =
+               history(ctx.connection, ctx.opts)
+    end
+
+    test "without check, or with no new secret, nothing is tested", ctx do
+      MishkaAutomation.update_connection!(
+        ctx.connection,
+        %{secret: @new_secret, reason: "Rotated"},
+        ctx.opts
+      )
+
+      MishkaAutomation.update_connection!(
+        ctx.connection,
+        %{description: "Stock", check: true},
+        ctx.opts
+      )
+
+      refute Enum.any?(history(ctx.connection, ctx.opts), &(&1.kind == :tested))
+    end
   end
 
   describe "saved with check" do

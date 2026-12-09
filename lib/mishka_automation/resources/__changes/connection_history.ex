@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
 
     * a create: `added`, then `tested` when it was checked on save (`check`);
     * an update: `secret_replaced` for a new secret, `paused` or `resumed` when `paused_at` moved,
-      and `changed` when its name, sentence, kind, options, address or end date did;
+      and `changed` when its name, sentence, kind, options, address or end date did; then `tested`
+      when the new secret was checked (`check`, "Seal it and test");
     * a test (`:test`, `:master_test`): `tested`, with how it ended, which
       `MishkaAutomation.Resources.Changes.TestConnection` puts in the changeset's context
       (`:connection_test`);
@@ -34,18 +35,17 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
     Changeset.after_action(changeset, fn changeset, connection ->
       changeset
       |> entries(connection)
-      |> Enum.reduce_while({:ok, connection}, fn entry, ok ->
-        case Ash.Signals.emit(
-               changeset,
-               Signals,
-               :connection_changed,
-               fields(entry, connection, changeset, context)
-             ) do
-          :ok -> {:cont, ok}
-          {:error, error} -> {:halt, {:error, error}}
-        end
-      end)
+      |> Enum.reduce_while({:ok, connection}, &emit(&1, &2, changeset, context))
     end)
+  end
+
+  defp emit(entry, {:ok, connection} = ok, changeset, context) do
+    fields = fields(entry, connection, changeset, context)
+
+    case Ash.Signals.emit(changeset, Signals, :connection_changed, fields) do
+      :ok -> {:cont, ok}
+      {:error, error} -> {:halt, {:error, error}}
+    end
   end
 
   defp entries(%Changeset{action_type: :create} = changeset, _connection),
@@ -53,12 +53,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionHistory do
 
   defp entries(%Changeset{action_type: :destroy}, _connection), do: [%{kind: :removed}]
 
-  defp entries(%Changeset{action_type: :update} = changeset, connection) do
-    case tested(changeset) do
-      [] -> updated(changeset, connection)
-      tested -> tested
-    end
-  end
+  defp entries(%Changeset{action_type: :update} = changeset, connection),
+    do: updated(changeset, connection) ++ tested(changeset)
 
   defp tested(%Changeset{context: %{connection_test: %{outcome: outcome}}}),
     do: [%{kind: :tested, outcome: outcome}]

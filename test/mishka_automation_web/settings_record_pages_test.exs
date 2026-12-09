@@ -307,6 +307,84 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=connection-site]")
       refute has_element?(view, "[data-testid=connection-page]", "Shop desk")
     end
+
+    test "Seal it and test seals the new secret, tests it and says how the test went", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      assert has_element?(view, "[data-testid=connection-secret-save]", "Seal it and test")
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{"secret" => "wh-new-secret-for-the-page", "reason" => "Rotated"}
+      })
+
+      settled(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-replaced][data-outcome=answered]",
+               "The new secret is sealed and the test passed."
+             )
+
+      assert has_element?(view, "[data-testid=connection-change][data-kind=secret_replaced]")
+      assert has_element?(view, "[data-testid=connection-change][data-kind=tested]")
+    end
+
+    test "a refused test after Replace keeps the new secret and says the check failed", ctx do
+      api =
+        MishkaAutomation.create_connection!(
+          %{
+            name: "Stock API",
+            kind: "api_key",
+            base_url: "http://93.184.215.14",
+            secret: @secret
+          },
+          ctx.opts
+        )
+
+      {:ok, view, _html} = live(ctx.site_conn, path(api))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{"form" => %{"secret" => "a-new-but-wrong-key", "reason" => "Rotated"}})
+
+      settled(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-replaced][data-outcome=refused]",
+               "The new secret is sealed, but the check failed"
+             )
+
+      assert has_element?(view, "[data-testid=connection-replaced]", "401")
+      kept = MishkaAutomation.get_connection!(api.id, ctx.opts)
+      refute kept.sealed_secret == api.sealed_secret
+      assert kept.refused_at
+    end
+
+    test "with Test it after saving off, the secret is sealed and nothing is tested", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "reason" => "Rotated",
+          "check" => "false"
+        }
+      })
+
+      assert settled(view) =~ "The new secret of &quot;Help desk&quot; is sealed."
+      refute has_element?(view, "[data-testid=connection-replaced]")
+      refute has_element?(view, "[data-testid=connection-change][data-kind=tested]")
+    end
   end
 
   describe "one provider" do

@@ -34,7 +34,10 @@ defmodule MishkaAutomation.Connection do
   changed, tested, paused, resumed, removed, each with who, when and the `reason` an update or a
   destroy was given. Created with `check: true` it is tested before it is saved
   (`MishkaAutomation.Resources.Changes.TestConnection`): a refused or failed check saves nothing
-  and says why under its secret.
+  and says why under its secret. A new secret given to `:update` with `check: true` ("Seal it and
+  test") is sealed and then tested the same way, and the history keeps both; a refused or failed
+  check keeps the new secret, as it is what the person gave, and marks the connection refused on a
+  401 or 403, so the page says plainly that the check failed and why.
 
   A secret that ends soon can be reminded of: `:remind_me` (`:master_remind_me`) keeps a reminder
   for the person who asks, `:forget_reminder` takes it back, and every minute the `:remind` trigger
@@ -238,8 +241,15 @@ defmodule MishkaAutomation.Connection do
         description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
       end
 
+      argument :check, :boolean do
+        default false
+
+        description "Test a new secret once it is sealed: the result is kept, the secret stays."
+      end
+
       validate {TenantContext, require_master: false}
       change Changes.ConnectionSetup
+      change {Changes.TestConnection, on_replace: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -269,9 +279,16 @@ defmodule MishkaAutomation.Connection do
         description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
       end
 
+      argument :check, :boolean do
+        default false
+
+        description "Test a new secret once it is sealed: the result is kept, the secret stays."
+      end
+
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.ConnectionSetup
+      change {Changes.TestConnection, on_replace: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end

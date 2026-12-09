@@ -33,7 +33,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory).
   Pause and Remove ask why first (`MishkaCmsCoreWeb.Live.Admin.Ask`, a needed reason), and
   Replace the secret asks why in its form (`MishkaAutomation.Settings.SecretForm`, filled in for
-  a secret that ended or ends soon); the reason is kept in the history and shown there.
+  a secret that ended or ends soon); the reason is kept in the history and shown there. Its "Seal
+  it and test" seals the new secret and runs the connection's test, unless "Test it after saving"
+  is off; a band under the head then says how it went, and a failed check says why while the new
+  secret is kept.
 
   What uses it and its calls are read from what its steps kept (`MishkaAutomation.Connection.Calls`):
   the numbers in one aggregate query, Used by in one query (and its count), and Calls a page at a
@@ -105,7 +108,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         calls_loading?: true,
         followed: nil,
         testing?: false,
-        tested: nil
+        tested: nil,
+        replaced: nil
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
@@ -248,6 +252,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_async(_name, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :calls_loading?, false)}
 
+  defp replaced_tone(%{outcome: outcome}) when outcome != :answered, do: :warn
+  defp replaced_tone(_passed_or_untested), do: :ok
+
+  defp replaced_why(%{outcome: :refused, status: status}),
+    do: gettext("The service answered %{status} and does not take this secret.", status: status)
+
+  defp replaced_why(test), do: tested_text(test)
+
   defp tested_tone(%{outcome: :answered}), do: :ok
   defp tested_tone(%{outcome: :refused}), do: :error
   defp tested_tone(_test), do: :warn
@@ -294,7 +306,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     new_socket =
       socket
-      |> assign(testing?: true, tested: nil)
+      |> assign(testing?: true, tested: nil, replaced: nil)
       |> start_async(:test, fn -> Scope.update(connection, :test, %{}, actor) end)
 
     {:noreply, new_socket}
@@ -515,14 +527,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %SecretForm{}}, socket) do
+  def handle_info({:form_saved, :create, %SecretForm{test: test}}, socket) do
     new_socket =
       socket
       |> Windows.close(@secret)
       |> update(:round, &(&1 + 1))
+      |> assign(replaced: test, tested: nil)
       |> reload()
       |> Toast.push(
-        :ok,
+        replaced_tone(test),
         gettext(~s(The new secret of "%{name}" is sealed.),
           name: to_string(socket.assigns.connection.name)
         )
@@ -701,6 +714,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <.testing :if={@testing?} />
       <.tested :if={@tested && !@testing?} test={@tested} />
+      <.replaced :if={@replaced && !@testing?} test={@replaced} />
       <.band :if={!@testing?} connection={@connection} gone?={@gone?} />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="connection-stats">
@@ -796,8 +810,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             type="submit"
             form={@secret_form <> "-form"}
             data-testid="connection-secret-save"
+            phx-disable-with={gettext("Sealing the secret…")}
           >
-            {gettext("Seal it")}
+            {gettext("Seal it and test")}
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
@@ -911,6 +926,41 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   defp tested(assigns), do: ~H""
+
+  attr(:test, :map, required: true)
+
+  defp replaced(%{test: %{outcome: :answered}} = assigns) do
+    ~H"""
+    <section data-testid="connection-replaced" data-outcome={@test.outcome}>
+      <.plain
+        tone={:ok}
+        icon="check"
+        title={gettext("The new secret is sealed and the test passed.")}
+        text={tested_text(@test)}
+      />
+    </section>
+    """
+  end
+
+  defp replaced(assigns) do
+    ~H"""
+    <section data-testid="connection-replaced" data-outcome={@test.outcome}>
+      <.plain
+        tone={:bad}
+        icon="warn"
+        title={gettext("The new secret is sealed, but the check failed")}
+        text={
+          gettext(
+            "%{why} The new secret is kept, as you gave it. Check it at the service, then test it again or replace it.",
+            why: replaced_why(@test)
+          )
+        }
+      >
+        <Components.action_button phx-click="test">{gettext("Test it again")}</Components.action_button>
+      </.plain>
+    </section>
+    """
+  end
 
   attr(:connection, Connection, required: true)
   attr(:gone?, :boolean, required: true)
