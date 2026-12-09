@@ -11,8 +11,6 @@ defmodule MishkaAutomation.RunLogTest do
 
   use MishkaAutomation.Test.Case, async: false
 
-  require Ash.Query
-
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
 
@@ -53,7 +51,7 @@ defmodule MishkaAutomation.RunLogTest do
     %{run: run, workflow: workflow}
   end
 
-  defp read(ctx, args \\ %{}) do
+  defp read(ctx, args) do
     RunEvent
     |> Ash.Query.for_read(:log, args, opts(ctx))
     |> Ash.Query.load([:level, :source, :run_number, :workflow_name])
@@ -103,7 +101,7 @@ defmodule MishkaAutomation.RunLogTest do
     assert read(ctx, %{q: "100%_off"}) == []
   end
 
-  test "a site reads only its own lines", ctx do
+  test "a site reads only its own lines", _ctx do
     other = create_site!(name: "elsewhere")
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
 
