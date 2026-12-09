@@ -45,6 +45,9 @@ defmodule MishkaAutomation.Run.List do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.{Run, Wait, Workflow}
 
   alias MishkaAutomation.Settings.Features
@@ -196,7 +199,7 @@ defmodule MishkaAutomation.Run.List do
   def search(query, _text), do: query
 
   defp word(word, query) do
-    like = "%" <> escape(word) <> "%"
+    like = "%" <> Value.escape_like(word) <> "%"
 
     text =
       Ash.Expr.expr(
@@ -204,22 +207,11 @@ defmodule MishkaAutomation.Run.List do
           ilike(started_by_label, ^like) or ilike(started_by.email, ^like)
       )
 
-    case number(word) do
+    case Helpers.run_number(word) do
       nil -> Ash.Query.filter(query, ^text)
       number -> Ash.Query.filter(query, number == ^number or ^text)
     end
   end
-
-  defp number(word) do
-    digits = word |> String.trim_leading("#") |> String.replace(",", "")
-
-    case Integer.parse(digits) do
-      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
-      _other -> nil
-    end
-  end
-
-  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
 
   defp state(query, word) when is_binary(word) do
     case shown_states(word) do
@@ -359,11 +351,11 @@ defmodule MishkaAutomation.Run.List do
 
     counts =
       Run
-      |> Ash.Query.for_read(read(user, :list), %{}, reader(user))
+      |> Ash.Query.for_read(read(user, :list), %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort, :load])
       |> Ash.Query.filter(inserted_at >= ^since or state in [:queued, :running, :waiting])
-      |> Ash.aggregate(aggregates, reader(user))
-      |> counted()
+      |> Ash.aggregate(aggregates, Reads.reader(user))
+      |> Reads.counted()
 
     runs = Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
     Map.put(runs, :well_share, if(runs.total > 0, do: runs.well / runs.total))
@@ -383,7 +375,7 @@ defmodule MishkaAutomation.Run.List do
   def cards(user, workflow_id \\ nil, read \\ :cards) do
     query =
       Wait
-      |> Ash.Query.for_read(read, %{}, reader(user))
+      |> Ash.Query.for_read(read, %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort])
       |> Ash.Query.filter(kind == :decision and state == :open)
       |> then(
@@ -392,8 +384,11 @@ defmodule MishkaAutomation.Run.List do
 
     counts =
       query
-      |> Ash.aggregate([{:waiting, :count}, {:soonest_until, :min, field: :until}], reader(user))
-      |> counted()
+      |> Ash.aggregate(
+        [{:waiting, :count}, {:soonest_until, :min, field: :until}],
+        Reads.reader(user)
+      )
+      |> Reads.counted()
 
     %{waiting: Map.get(counts, :waiting) || 0, soonest_until: Map.get(counts, :soonest_until)}
   end
@@ -402,18 +397,15 @@ defmodule MishkaAutomation.Run.List do
 
   defp workflows(user, _workflow_id) do
     Workflow
-    |> Ash.Query.for_read(read(user, :lanes), %{}, reader(user))
+    |> Ash.Query.for_read(read(user, :lanes), %{}, Reads.reader(user))
     |> Ash.Query.unset([:load])
     |> Ash.Query.filter(state != :archived)
-    |> Ash.count(reader(user))
+    |> Ash.count(Reads.reader(user))
     |> case do
       {:ok, count} -> count
       {:error, _error} -> 0
     end
   end
-
-  defp counted({:ok, counts}), do: counts
-  defp counted({:error, _error}), do: %{}
 
   @doc "The read of `resource`'s list for `user`: `own` on one site, its master read on every site."
   @spec read(map(), atom()) :: atom()
@@ -421,6 +413,4 @@ defmodule MishkaAutomation.Run.List do
   def read(%{site_id: nil}, :export), do: :master_export
   def read(%{site_id: nil}, :lanes), do: :master_read
   def read(_user, own), do: own
-
-  defp reader(user), do: [actor: user, tenant: user.site_id]
 end

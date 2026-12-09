@@ -40,6 +40,9 @@ defmodule MishkaAutomation.Run.Log do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Run.Helpers
+
   @errors ~w(run_failed step_failed)
   @warns ~w(step_retried run_cancelled wait_opened card_passed)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened)
@@ -208,30 +211,19 @@ defmodule MishkaAutomation.Run.Log do
   def search(query, _text), do: query
 
   defp word("tr-" <> tail, query) when byte_size(tail) >= 4 do
-    like = "%" <> escape(String.downcase(tail))
+    like = "%" <> Value.escape_like(String.downcase(tail))
     Ash.Query.filter(query, like(fragment("(?)::text", run_id), ^like))
   end
 
   defp word(word, query) do
-    like = "%" <> escape(word) <> "%"
+    like = "%" <> Value.escape_like(word) <> "%"
     text = Ash.Expr.expr(ilike(message, ^like) or ilike(workflow_name, ^like))
 
-    case number(word) do
+    case Helpers.run_number(word) do
       nil -> Ash.Query.filter(query, ^text)
       number -> Ash.Query.filter(query, run_number == ^number or ^text)
     end
   end
-
-  defp number(word) do
-    digits = word |> String.trim_leading("#") |> String.replace(",", "")
-
-    case Integer.parse(digits) do
-      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
-      _other -> nil
-    end
-  end
-
-  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
 
   defp by(query, "person"), do: Ash.Query.filter(query, by_person)
   defp by(query, "engine"), do: Ash.Query.filter(query, not by_person)
