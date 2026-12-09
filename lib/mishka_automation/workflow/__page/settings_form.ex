@@ -191,12 +191,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :tell_owner, :select do
-          options fn ->
-            [
-              {dgettext("mishka_gervaz", "In the admin"), "admin"},
-              {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
-            ]
-          end
+          options &__MODULE__.tell_owner_choices/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell the owner") end
@@ -419,6 +414,18 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     do: site_default(MishkaAutomation.Decisions.Settings.defaults() |> site_values(), field)
 
   defp site_values(cards), do: %{card_hours: cards.ends_after, remind_minutes: cards.remind_after}
+
+  @doc """
+  The choices of "Tell the owner", which this form and the builder's Workflow tab
+  (`MishkaAutomation.Builder.TellOwner`) offer: in the admin, or in the admin and by email. A chat
+  comes once Automation has a chat channel.
+  """
+  @spec tell_owner_choices() :: [{String.t(), String.t()}]
+  def tell_owner_choices,
+    do: [
+      {dgettext("mishka_gervaz", "In the admin"), "admin"},
+      {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
+    ]
 
   @doc "The fields `:update_settings` saves, every one but the project."
   @spec fields() :: [atom()]
