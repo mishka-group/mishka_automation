@@ -225,7 +225,10 @@ defmodule MishkaAutomation.Wait do
                     ]}
     end
 
-    bypass [action([:engine_read, :open, :expire, :remind]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :open, :expire, :remind, :count_cards]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -243,7 +246,16 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open, :open_level, :expire, :close, :remind]) do
+    policy action([
+             :engine_read,
+             :open_of_gate,
+             :open,
+             :open_level,
+             :expire,
+             :close,
+             :remind,
+             :count_cards
+           ]) do
       forbid_if always()
     end
 
