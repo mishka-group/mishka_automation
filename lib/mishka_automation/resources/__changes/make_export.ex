@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Run.Export
 
   @made [:mishka_cms, :automation_export, :made]
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
     actor = context.actor
 
     cond do
-      not own_site?(actor, changeset.tenant) ->
+      not Helpers.own_site?(actor, changeset.tenant) ->
         Ash.Changeset.add_error(changeset,
           field: :range,
           message: gettext("You can export only the runs of your own site.")
@@ -72,10 +73,6 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
       {:ok, export}
     end)
   end
-
-  defp own_site?(nil, _tenant), do: false
-  defp own_site?(%{site_id: nil}, _tenant), do: true
-  defp own_site?(%{site_id: site_id}, tenant), do: site_id == tenant
 
   defp made(changeset, maker) do
     {:ok, export} = Ash.Changeset.apply_attributes(changeset)

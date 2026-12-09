@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Signals
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Scope
   alias MishkaAutomation.Workflow.Trust
 
@@ -46,7 +47,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   end
 
   defp decide(_changeset, _wait, _actor),
-    do: refuse(gettext("A request to go up is approved or refused."))
+    do: Helpers.refuse_answer(gettext("A request to go up is approved or refused."))
 
   defp done(:approved, _changeset, wait, workflow, decision, snapshot, actor) do
     case Trust.missing(workflow.evidence, decision["evidence"]) do
@@ -62,7 +63,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
              do: {:ok, wait}
 
       missing ->
-        refuse(
+        Helpers.refuse_answer(
           gettext("A promotion without evidence is refused. Not on record yet: %{lines}.",
             lines: Enum.map_join(missing, ", ", &Trust.name/1)
           )
@@ -95,7 +96,4 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
       load: [:evidence]
     )
   end
-
-  defp refuse(message),
-    do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :answer, message: message)}
 end

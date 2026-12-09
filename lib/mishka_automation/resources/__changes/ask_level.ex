@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   alias Ash.Changeset
   alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
         decision: card,
         title: card["title"],
         asked: card["answered_by"],
-        remind_at: remind_at(now, Settings.get(workflow.site_id))
+        remind_at: Helpers.remind_at(now, Settings.get(workflow.site_id))
       },
       tenant: workflow.site_id,
       authorize?: false
@@ -165,9 +166,6 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   defp tone(true), do: "ok"
   defp tone(false), do: "bad"
-
-  defp remind_at(_now, %{remind_after: 0}), do: nil
-  defp remind_at(now, %{remind_after: minutes}), do: DateTime.add(now, minutes * 60, :second)
 
   @doc "The sentence of why a workflow may not ask to go up, for each reason of `Trust.may_ask/1`."
   @spec refusal(atom()) :: String.t()

@@ -47,6 +47,7 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
 
   alias MishkaAutomation.Decisions.{Notices, People, Settings}
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @ended [:succeeded, :failed, :cancelled, :skipped]
 
@@ -149,7 +150,7 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
   defp until(wait, run) do
     now = DateTime.utc_now()
     span = max(DateTime.diff(wait.until || now, wait.inserted_at, :second), 60)
-    until = earliest(DateTime.add(now, span, :second), limit(run))
+    until = Helpers.earliest(DateTime.add(now, span, :second), limit(run))
 
     case DateTime.compare(until, now) do
       :gt -> {:ok, until}
@@ -159,9 +160,6 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
 
   defp limit(%{waiting_counts: true, deadline_at: deadline}), do: deadline
   defp limit(_run), do: nil
-
-  defp earliest(at, nil), do: at
-  defp earliest(at, limit), do: if(DateTime.compare(at, limit) == :gt, do: limit, else: at)
 
   defp given(wait, rule, person, until) do
     answered_by = answered_by(rule, wait.decision["answered_by"] || [], person)

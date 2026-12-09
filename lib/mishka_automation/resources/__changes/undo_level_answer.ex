@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Signals
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Workflow.Trust
 
@@ -87,7 +88,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
          :ok <- back(answered.answer_kind, changeset, answered, workflow, entry, actor) do
       {:ok, wait}
     else
-      message when is_binary(message) -> refuse(message)
+      message when is_binary(message) -> Helpers.refuse_answer(message)
       {:error, error} -> {:error, error}
     end
   end
@@ -161,7 +162,4 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   end
 
   defp until_before(_entry), do: nil
-
-  defp refuse(message),
-    do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :answer, message: message)}
 end

@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomation.Engine.Advance
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -62,12 +64,12 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
       title: card["title"],
       asked: card["answered_by"] || [],
       until: until,
-      remind_at: remind_at(now, defaults)
+      remind_at: Helpers.remind_at(now, defaults)
     })
   end
 
   defp plain(decision) do
-    given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
+    given = Value.string_keys(decision)
     Map.merge(given, %{"title" => String.slice(given["prompt"] || "", 0, 160), "next" => []})
   end
 
@@ -79,16 +81,10 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     case card["expires_at"] do
       nil ->
         hours = Settings.card_hours(nil, card_hours, defaults)
-        earliest(DateTime.add(now, hours * 3600, :second), given)
+        Helpers.earliest(DateTime.add(now, hours * 3600, :second), given)
 
       _own ->
         given
     end
   end
-
-  defp earliest(at, nil), do: at
-  defp earliest(at, given), do: if(DateTime.compare(at, given) == :gt, do: given, else: at)
-
-  defp remind_at(_now, %{remind_after: 0}), do: nil
-  defp remind_at(now, %{remind_after: minutes}), do: DateTime.add(now, minutes * 60, :second)
 end
