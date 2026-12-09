@@ -94,8 +94,18 @@ defmodule MishkaAutomationWeb.Control.MapZoom do
 
   def read_fit(_fit), do: nil
 
-  @doc "The words of a zoom for its button: \"Fit\" or the percent."
-  @spec label(t()) :: String.t()
-  def label("fit"), do: gettext("Fit")
-  def label(zoom), do: "#{round(zoom * 100)}%"
+  @doc """
+  The words of the zoom shown: its percent, the fit's too once the hook measured it, else "Fit".
+
+  ## Examples
+
+      iex> MishkaAutomationWeb.Control.MapZoom.label("fit", 0.344)
+      "34%"
+
+      iex> MishkaAutomationWeb.Control.MapZoom.label(1.25, 0.344)
+      "125%"
+  """
+  @spec label(t(), float() | nil) :: String.t()
+  def label("fit", nil), do: gettext("Fit")
+  def label(zoom, fit), do: "#{round(shown(zoom, fit) * 100)}%"
 end

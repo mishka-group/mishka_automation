@@ -219,6 +219,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:links, :integer, required: true)
   attr(:held, :any, default: nil)
   attr(:zoom, :any, default: "fit")
+  attr(:fit, :float, default: nil)
 
   def live_map(assigns) do
     lit = Enum.count(assigns.map.nodes, & &1.lit?)
@@ -302,11 +303,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
       </div>
 
       <div
-        class="mt-3 hidden items-center gap-1.5 max-[1420px]:flex"
+        class="mt-3 hidden flex-wrap items-center gap-1.5 max-[1420px]:flex"
         data-testid="control-map-zoom"
         data-zoom={@zoom}
       >
-        <span class="min-w-0 flex-auto truncate text-[11px] font-semibold text-[#6f6d68]">
+        <span class="min-w-0 flex-auto text-[11px] font-semibold text-[#6f6d68] max-[640px]:basis-full">
           {gettext("Drag to move, pinch to zoom")}
         </span>
         <button
@@ -315,7 +316,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           phx-value-to="out"
           disabled={@zoom == "fit"}
           aria-label={gettext("Zoom out")}
-          class={zoom_button()}
+          class={[zoom_button(), "max-[640px]:ms-auto"]}
           data-testid="control-map-zoom-out"
         >
           <Components.glyph name="minus" size={16} stroke="2.2" />
@@ -325,7 +326,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           aria-live="polite"
           data-testid="control-map-zoom-level"
         >
-          {MapZoom.label(@zoom)}
+          {MapZoom.label(@zoom, @fit)}
         </span>
         <button
           type="button"

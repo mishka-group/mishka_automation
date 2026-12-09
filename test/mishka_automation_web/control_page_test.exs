@@ -599,11 +599,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert zoom(view) == {"0.65", "65%"}
 
       press.("fit")
-      assert zoom(view) == {"fit", "Fit"}
+      assert zoom(view) == {"fit", "34%"}
 
       press.("in")
       press.("out")
-      assert zoom(view) == {"fit", "Fit"}
+      assert zoom(view) == {"fit", "34%"}
 
       for _ <- 1..12, do: render_click(view, "map_zoom", %{"to" => "in"})
       assert zoom(view) == {"2.0", "200%"}
@@ -622,7 +622,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert zoom(view) == {"2.0", "200%"}
 
       render_hook(view, "map_zoom", %{"zoom" => 0.4})
-      assert zoom(view) == {"fit", "Fit"}
+      assert zoom(view) == {"fit", "50%"}
     end
 
     test "a fit the hook sends out of range is kept between 5% and 100%", ctx do

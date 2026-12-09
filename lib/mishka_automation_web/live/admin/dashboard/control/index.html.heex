@@ -118,6 +118,7 @@ SPDX-License-Identifier: Apache-2.0
       links={length(@graph.links)}
       held={@live_held}
       zoom={@map_zoom}
+      fit={@map_fit}
     />
     <%= if node = sheet_node(@view, @sheet) do %>
       <Parts.box_sheet node={node} focus={@focus} />
