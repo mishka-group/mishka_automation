@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Control.{Alerts, Page, Parts, Sample, Trace}
+  alias MishkaAutomationWeb.Control.{Alerts, MapZoom, Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
-      |> assign(download: nil, sheet: nil)
+      |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
@@ -558,6 +558,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     socket
     |> assign(:sheet, nil)
     |> patch(%{"focus" => if(focus(focus), do: focus)})
+  end
+
+  def handle_event("map_zoom", %{"fit" => fit}, socket),
+    do: {:noreply, assign(socket, :map_fit, MapZoom.read_fit(fit))}
+
+  def handle_event("map_zoom", %{"zoom" => zoom}, socket) when is_number(zoom),
+    do: {:noreply, assign(socket, :map_zoom, MapZoom.pinch(zoom, socket.assigns.map_fit))}
+
+  def handle_event("map_zoom", %{"to" => to}, socket) do
+    %{map_zoom: zoom, map_fit: fit} = socket.assigns
+    {:noreply, assign(socket, :map_zoom, MapZoom.press(zoom, to, fit))}
   end
 
   def handle_event("sheet", %{"box" => ""}, socket), do: {:noreply, assign(socket, :sheet, nil)}

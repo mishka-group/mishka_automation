@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
-  alias MishkaAutomationWeb.Control.{Page, Trace}
+  alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
 
   @path "/admin/dashboard/automation/control"
@@ -537,10 +537,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     refute has_element?(quiet, "[data-testid=control-log-clear]")
   end
 
-  test "a box on the phone's stage list opens its sheet, which focuses on it and shuts", ctx do
+  test "a box of the map opens its sheet on a touch screen, which focuses on it and shuts", ctx do
     workflow = workflow!(ctx, "Weekly digest")
     view = open(ctx.admin)
-    box = "[data-testid=control-stage-box][data-id='wf:#{workflow.id}']"
+
+    box =
+      "[data-testid=control-node][data-id='wf:#{workflow.id}'] [data-testid=control-node-sheet]"
 
     view |> element(box) |> render_click()
     assert has_element?(view, "[data-testid=control-box-sheet][data-id='wf:#{workflow.id}']")
@@ -559,6 +561,93 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     view |> element(box) |> render_click()
     view |> element("[data-testid=control-box-sheet] button[aria-label=Close]") |> render_click()
     refute has_element?(view, "[data-testid=control-box-sheet]")
+  end
+
+  describe "The map below 1420px" do
+    test "keeps its desktop shape in a box that pans and zooms, with no stage list", ctx do
+      workflow!(ctx, "Weekly digest")
+      view = open(ctx.admin)
+
+      assert has_element?(view, "#control-map-view[phx-hook=PanZoom][data-zoom-event=map_zoom]")
+      assert has_element?(view, "#control-map-view[data-zoom-width='#{Parts.map_width()}']")
+      assert has_element?(view, "[data-testid=control-map]:not(.max-\\[1420px\\]\\:hidden)")
+      assert has_element?(view, "[data-testid=control-map-view] [data-testid=control-canvas]")
+      refute has_element?(view, "[data-testid=control-stages]")
+
+      assert zoom(view) == {"fit", "Fit"}
+      assert has_element?(view, "[data-testid=control-map-zoom-out][disabled]")
+      assert has_element?(view, "[data-testid=control-map-zoom-fit][disabled]")
+      assert drawing_zoom(view) =~ "--pz-zoom: var(--pz-fit, 1)"
+    end
+
+    test "+ and - step the zoom from the fit the box measured, and Fit goes back", ctx do
+      view = open(ctx.admin)
+      render_hook(view, "map_zoom", %{"fit" => 0.344})
+
+      press = fn to ->
+        view |> element("[data-testid=control-map-zoom-#{to}]") |> render_click()
+      end
+
+      press.("in")
+      assert zoom(view) == {"0.35", "35%"}
+      assert drawing_zoom(view) =~ "--pz-zoom: 0.35"
+
+      for _ <- 1..3, do: press.("in")
+      assert zoom(view) == {"0.8", "80%"}
+
+      press.("out")
+      assert zoom(view) == {"0.65", "65%"}
+
+      press.("fit")
+      assert zoom(view) == {"fit", "Fit"}
+
+      press.("in")
+      press.("out")
+      assert zoom(view) == {"fit", "Fit"}
+
+      for _ <- 1..12, do: render_click(view, "map_zoom", %{"to" => "in"})
+      assert zoom(view) == {"2.0", "200%"}
+      assert has_element?(view, "[data-testid=control-map-zoom-in][disabled]")
+    end
+
+    test "a pinch keeps the zoom the fingers lifted at, no bigger than 200%, no smaller than the fit",
+         ctx do
+      view = open(ctx.admin)
+      render_hook(view, "map_zoom", %{"fit" => 0.5})
+
+      render_hook(view, "map_zoom", %{"zoom" => 1.137})
+      assert zoom(view) == {"1.137", "114%"}
+
+      render_hook(view, "map_zoom", %{"zoom" => 9})
+      assert zoom(view) == {"2.0", "200%"}
+
+      render_hook(view, "map_zoom", %{"zoom" => 0.4})
+      assert zoom(view) == {"fit", "Fit"}
+    end
+
+    test "a fit the hook sends out of range is kept between 5% and 100%", ctx do
+      view = open(ctx.admin)
+
+      render_hook(view, "map_zoom", %{"fit" => 7})
+      render_click(view, "map_zoom", %{"to" => "in"})
+      assert zoom(view) == {"1.25", "125%"}
+
+      render_hook(view, "map_zoom", %{"fit" => "wide"})
+      render_click(view, "map_zoom", %{"to" => "fit"})
+      assert zoom(view) == {"fit", "Fit"}
+    end
+  end
+
+  defp zoom(view) do
+    html = view |> element("[data-testid=control-map-zoom]") |> render()
+    [data] = Regex.run(~r/data-zoom="([^"]+)"/, html, capture: :all_but_first)
+    {data, text(view, "[data-testid=control-map-zoom-level]")}
+  end
+
+  defp drawing_zoom(view) do
+    html = view |> element("[data-testid=control-map-drawing]") |> render()
+    [style] = Regex.run(~r/style="([^"]+)"/, html, capture: :all_but_first)
+    style
   end
 
   test "on a phone All runs, New alert and Export the log come first, over the vital signs",

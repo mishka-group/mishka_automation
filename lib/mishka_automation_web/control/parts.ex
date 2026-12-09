@@ -25,9 +25,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
+  alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
+
+  @map_width 1092
 
   @grid "70px 62px 112px minmax(0,1fr) 132px 56px"
 
@@ -56,8 +59,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       .cr-flow{animation:mk-flow .9s linear infinite}
       .cr-held .cr-flow{animation-play-state:paused}
       .cr-span{transition:background .15s}.cr-span:hover{background:#f2f1fc!important}
-      .cr-stage[open] .cr-chev{transform:rotate(180deg)}
-      .cr-stage summary::-webkit-details-marker{display:none}
+      @media (hover:none){.cr-node .cr-tip{display:none!important}}
     </style>
     <style :if={@trace} nonce={@nonce} data-testid="control-trace-style">
       {".cr-line[data-run=\"#{@trace}\"]{background:#fbfaff}.cr-line[data-run=\"#{@trace}\"] .cr-tr{background:#5b57d6;border-color:#5b57d6;color:#fff}"}
@@ -200,6 +202,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
   (`map`, `MishkaAutomationWeb.Control.Map.layout/2`), and the legend. `focus` is the focus the
   address names, `events` the box whose events the log shows, `picks` the selects (`%{name:,
   label:, value:, options:, hot:}`), `held` the page's `@live_held`.
+
+  Below 1420px the map keeps its desktop shape: the column heads and the canvas are drawn
+  `map_width/0` wide inside a box that scrolls by touch, drags with a mouse and zooms (the core's
+  `PanZoom` hook, which measures the fit and reads a pinch, since `Phoenix.LiveView.JS` cannot), at
+  `zoom` (`MishkaAutomationWeb.Control.MapZoom`), with "-", "+" and "Fit" over it. On a touch
+  screen a box opens its sheet (`box_sheet/1`) where a mouse shows its tip.
   """
   attr(:map, :map, required: true)
   attr(:cols, :list, required: true)
@@ -210,16 +218,25 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:picks, :list, default: [])
   attr(:links, :integer, required: true)
   attr(:held, :any, default: nil)
+  attr(:zoom, :any, default: "fit")
 
   def live_map(assigns) do
     lit = Enum.count(assigns.map.nodes, & &1.lit?)
     work_empty? = not Enum.any?(assigns.map.nodes, &(&1.col == 1))
-    assigns = assign(assigns, lit: lit, work_empty?: work_empty?)
+
+    assigns =
+      assign(assigns,
+        lit: lit,
+        work_empty?: work_empty?,
+        width: map_width(),
+        zoom_css: zoom_css(assigns.zoom),
+        top?: assigns.zoom != "fit" and assigns.zoom >= List.last(MapZoom.steps())
+      )
 
     ~H"""
     <section
       class={[
-        "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1420px]:hidden",
+        "min-w-0 rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[640px]:p-3.5",
         @held && "cr-held"
       ]}
       data-testid="control-map"
@@ -247,13 +264,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
       </div>
 
       <div class="mt-3.5 flex flex-wrap items-center gap-2">
-        <span class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+        <span class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54] max-[1420px]:hidden">
           {gettext("Focus")}
         </span>
-        <.focus_chip
-          :for={chip <- focus_chips(@counts, @focus)}
-          chip={chip}
-        />
+        <span class="contents max-[1420px]:hidden">
+          <.focus_chip
+            :for={chip <- focus_chips(@counts, @focus)}
+            chip={chip}
+          />
+        </span>
         <span class="flex-[1_1_12px]"></span>
         <form
           :for={pick <- @picks}
@@ -282,57 +301,135 @@ defmodule MishkaAutomationWeb.Control.Parts do
         </form>
       </div>
 
-      <div class="mt-4 grid" style={"grid-template-columns: #{@map.grid}"}>
-        <div
-          :for={{col, index} <- Enum.with_index(@cols)}
-          class="pb-2"
-          style={"grid-column: #{index * 2 + 1}; border-bottom: 2px solid #{col.line}"}
+      <div
+        class="mt-3 hidden items-center gap-1.5 max-[1420px]:flex"
+        data-testid="control-map-zoom"
+        data-zoom={@zoom}
+      >
+        <span class="min-w-0 flex-auto truncate text-[11px] font-semibold text-[#6f6d68]">
+          {gettext("Drag to move, pinch to zoom")}
+        </span>
+        <button
+          type="button"
+          phx-click="map_zoom"
+          phx-value-to="out"
+          disabled={@zoom == "fit"}
+          aria-label={gettext("Zoom out")}
+          class={zoom_button()}
+          data-testid="control-map-zoom-out"
         >
-          <div class={["text-[13px] font-semibold text-[#17161a]", Components.space_font()]}>
-            {col.name}
-          </div>
-          <div class="truncate text-[10.5px] font-semibold text-[#6f6d68]">{col.sub}</div>
-        </div>
+          <Components.glyph name="minus" size={16} stroke="2.2" />
+        </button>
+        <span
+          class="min-w-11 text-center text-xs font-bold text-[#3a382f]"
+          aria-live="polite"
+          data-testid="control-map-zoom-level"
+        >
+          {MapZoom.label(@zoom)}
+        </span>
+        <button
+          type="button"
+          phx-click="map_zoom"
+          phx-value-to="in"
+          disabled={@top?}
+          aria-label={gettext("Zoom in")}
+          class={zoom_button()}
+          data-testid="control-map-zoom-in"
+        >
+          <Components.glyph name="plus" size={16} stroke="2.2" />
+        </button>
+        <button
+          type="button"
+          phx-click="map_zoom"
+          phx-value-to="fit"
+          disabled={@zoom == "fit"}
+          class={[zoom_button(), "w-auto! px-3 text-xs font-bold"]}
+          data-testid="control-map-zoom-fit"
+        >
+          {gettext("Fit")}
+        </button>
       </div>
 
-      <div class="relative mt-3" style={"height: #{@map.height}px"} data-testid="control-canvas">
-        <svg
-          viewBox={"0 0 1000 #{@map.height}"}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          class="absolute top-0 left-0 h-full w-full overflow-visible"
-        >
-          <path class="cr-link" d={line(@map.paths.dim)} style="stroke: #f0efea; stroke-width: 1" />
-          <path class="cr-link" d={line(@map.paths.idle)} style="stroke: #e0ddd6; stroke-width: 1" />
-          <path
-            class="cr-link"
-            d={line(@map.paths.warn)}
-            style="stroke: #e0a23a; stroke-width: 1.3; stroke-dasharray: 3 4"
-          />
-          <path class="cr-link" d={line(@map.paths.wait)} style="stroke: #e0a23a; stroke-width: 1.7" />
-          <path class="cr-link" d={line(@map.paths.fail)} style="stroke: #c8546d; stroke-width: 1.7" />
-          <path
-            class="cr-link cr-flow"
-            d={line(@map.paths.run)}
-            style="stroke: #6d69e6; stroke-width: 1.7; stroke-dasharray: 6 12"
-            data-testid="control-run-lines"
-          />
-        </svg>
+      <div
+        id="control-map-view"
+        phx-hook="PanZoom"
+        phx-mounted={JS.ignore_attributes(["style", "data-pinching"])}
+        data-zoom-width={@width}
+        data-zoom-event="map_zoom"
+        data-zoom-max={List.last(MapZoom.steps())}
+        class="mt-4 max-[1420px]:mt-2 max-[1420px]:max-h-[min(70vh,760px)] max-[1420px]:touch-pan-x max-[1420px]:touch-pan-y max-[1420px]:cursor-grab max-[1420px]:overflow-auto max-[1420px]:overscroll-contain max-[1420px]:rounded-xl max-[1420px]:border max-[1420px]:border-[#f0efea] max-[1420px]:bg-[#fcfcfa] max-[1420px]:select-none"
+        data-testid="control-map-view"
+      >
         <div
-          :for={cap <- @map.caps}
-          class="absolute flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#8a877f]"
-          style={"left: #{cap.x}%; top: #{cap.y}px; line-height: 14px"}
+          class="max-[1420px]:w-(--pz-width) max-[1420px]:p-3 max-[1420px]:[zoom:var(--pz-zoom)] max-[1420px]:[[data-pinching]_&]:[zoom:var(--pz-pinch)]"
+          style={"--pz-width: #{@width}px; --pz-zoom: #{@zoom_css}"}
+          data-testid="control-map-drawing"
         >
-          {cap.text}
-          <Components.sample_chip
-            :if={cap.sample?}
-            title={sample_why(cap.text)}
-            class="!py-0 !text-[9px] !leading-[12px]"
-            testid="control-group-sample"
-          />
+          <div class="grid" style={"grid-template-columns: #{@map.grid}"}>
+            <div
+              :for={{col, index} <- Enum.with_index(@cols)}
+              class="pb-2"
+              style={"grid-column: #{index * 2 + 1}; border-bottom: 2px solid #{col.line}"}
+            >
+              <div class={["text-[13px] font-semibold text-[#17161a]", Components.space_font()]}>
+                {col.name}
+              </div>
+              <div class="truncate text-[10.5px] font-semibold text-[#6f6d68]">{col.sub}</div>
+            </div>
+          </div>
+
+          <div class="relative mt-3" style={"height: #{@map.height}px"} data-testid="control-canvas">
+            <svg
+              viewBox={"0 0 1000 #{@map.height}"}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              class="absolute top-0 left-0 h-full w-full overflow-visible"
+            >
+              <path class="cr-link" d={line(@map.paths.dim)} style="stroke: #f0efea; stroke-width: 1" />
+              <path
+                class="cr-link"
+                d={line(@map.paths.idle)}
+                style="stroke: #e0ddd6; stroke-width: 1"
+              />
+              <path
+                class="cr-link"
+                d={line(@map.paths.warn)}
+                style="stroke: #e0a23a; stroke-width: 1.3; stroke-dasharray: 3 4"
+              />
+              <path
+                class="cr-link"
+                d={line(@map.paths.wait)}
+                style="stroke: #e0a23a; stroke-width: 1.7"
+              />
+              <path
+                class="cr-link"
+                d={line(@map.paths.fail)}
+                style="stroke: #c8546d; stroke-width: 1.7"
+              />
+              <path
+                class="cr-link cr-flow"
+                d={line(@map.paths.run)}
+                style="stroke: #6d69e6; stroke-width: 1.7; stroke-dasharray: 6 12"
+                data-testid="control-run-lines"
+              />
+            </svg>
+            <div
+              :for={cap <- @map.caps}
+              class="absolute flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#8a877f]"
+              style={"left: #{cap.x}%; top: #{cap.y}px; line-height: 14px"}
+            >
+              {cap.text}
+              <Components.sample_chip
+                :if={cap.sample?}
+                title={sample_why(cap.text)}
+                class="!py-0 !text-[9px] !leading-[12px]"
+                testid="control-group-sample"
+              />
+            </div>
+            <.map_box :for={node <- @map.nodes} node={node} focus={@focus} events={@events} />
+            <.work_empty :if={@work_empty?} place={MapLayout.column(1)} />
+          </div>
         </div>
-        <.map_box :for={node <- @map.nodes} node={node} focus={@focus} events={@events} />
-        <.work_empty :if={@work_empty?} place={MapLayout.column(1)} />
       </div>
 
       <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#f0efea] pt-3">
@@ -416,6 +513,21 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </.link>
     """
   end
+
+  @doc """
+  The width in px the map is drawn at inside its box below 1420px: its column heads and canvas are
+  1068px wide on a 1440px screen, and the box adds 12px of padding on each side, so the map keeps
+  that shape.
+  """
+  @spec map_width() :: pos_integer()
+  def map_width, do: @map_width
+
+  defp zoom_css("fit"), do: "var(--pz-fit, 1)"
+  defp zoom_css(zoom) when is_float(zoom), do: to_string(zoom)
+
+  defp zoom_button,
+    do:
+      "inline-flex h-10 w-10 flex-none cursor-pointer items-center justify-center rounded-[10px] border border-[#ecebe6] bg-white text-[#3a382f] disabled:cursor-default disabled:opacity-40"
 
   defp line(""), do: "M0 0"
   defp line(path), do: path
@@ -641,6 +753,16 @@ defmodule MishkaAutomationWeb.Control.Parts do
           </span>
         <% end %>
       </.box_link>
+      <button
+        type="button"
+        phx-click="sheet"
+        phx-value-box={@node.id}
+        aria-label={"#{@node.kind}: #{@node.name}"}
+        aria-haspopup="dialog"
+        class="absolute top-0 left-0 hidden w-full cursor-pointer border-0 bg-transparent p-0 [@media(hover:none)]:block"
+        style={"height: #{@node.box}px"}
+        data-testid="control-node-sheet"
+      ></button>
       <div
         :if={@node.minis}
         class="mt-1 flex h-4 items-center gap-1 pl-2.5"
@@ -835,146 +957,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp look(dot, bd, bg, label, st_bg, st_fg),
     do: %{dot: dot, bd: bd, bg: bg, label: label, st_bg: st_bg, st_fg: st_fg}
 
-  ## The map on a phone
+  ## A box on a touch screen
 
   @doc """
-  The map where its five columns do not fit their labels (below 1420px) and on a phone: one
-  folding stage for each column, its boxes as rows, and under each the lines that leave it to the
-  right. Under a focus a stage keeps only its lit boxes, and the lines
-  between lit boxes, as the design's phone does.
-  """
-  attr(:map, :map, required: true)
-  attr(:cols, :list, required: true)
-  attr(:links, :list, required: true)
-
-  def stages(assigns) do
-    by_col = Enum.group_by(assigns.map.nodes, & &1.col)
-    lit = for node <- assigns.map.nodes, node.lit?, into: MapSet.new(), do: node.id
-    count = length(assigns.cols)
-
-    stages =
-      for {col, index} <- Enum.with_index(assigns.cols) do
-        all = Map.get(by_col, index, [])
-        nodes = Enum.filter(all, & &1.lit?)
-        ids = MapSet.new(nodes, & &1.id)
-
-        out =
-          Enum.filter(assigns.links, &(MapSet.member?(ids, &1.a) and MapSet.member?(lit, &1.b)))
-
-        carry = Enum.count(out, &(&1.tone == :run))
-        look = Enum.count(out, &(&1.tone in [:fail, :wait, :warn]))
-
-        %{
-          index: index,
-          col: col,
-          nodes: nodes,
-          empty?: all == [],
-          dots: stage_dots(nodes),
-          flow: if(index < count - 1, do: flow_words(length(out), carry, look)),
-          flow_ink: flow_ink(carry, look)
-        }
-      end
-
-    assigns = assign(assigns, :stages, stages)
-
-    ~H"""
-    <div class="hidden flex-col max-[1420px]:flex" data-testid="control-stages">
-      <div :for={stage <- @stages}>
-        <details
-          class="cr-stage overflow-hidden rounded-[14px] border border-[#ecebe6] bg-white"
-          open={stage.index == 1}
-          data-testid="control-stage"
-        >
-          <summary
-            class="flex min-h-[52px] cursor-pointer list-none items-center gap-2.5 px-3"
-            style={"box-shadow: inset 4px 0 0 #{stage.col.line}"}
-          >
-            <span class="min-w-0 flex-auto">
-              <span class={[
-                "block text-[14.5px] font-semibold text-[#17161a]",
-                Components.space_font()
-              ]}>
-                {stage.col.name}
-              </span>
-              <span class="block text-[10.5px] font-semibold text-[#6f6d68]">
-                {ngettext("1 box · %{sub}", "%{count} boxes · %{sub}", length(stage.nodes),
-                  sub: stage.col.sub
-                )}
-              </span>
-            </span>
-            <span class="flex gap-[3px]">
-              <span
-                :for={dot <- stage.dots}
-                class="h-[7px] w-[7px] rounded-[2px]"
-                style={"background: #{dot}"}
-              ></span>
-            </span>
-            <span class="cr-chev flex text-[#6f6d68] transition-transform duration-150">
-              <Components.glyph name="chevd" size={15} stroke="2.2" />
-            </span>
-          </summary>
-          <div class="flex flex-col gap-1 px-2 pb-2">
-            <div
-              :if={stage.empty? and stage.index == 1}
-              class="rounded-[11px] border border-dashed border-[#e2e0d9] bg-[#faf9f6] px-3 py-3"
-              data-testid="control-stage-work-empty"
-            >
-              <.work_empty_words />
-            </div>
-            <button
-              :for={node <- stage.nodes}
-              type="button"
-              phx-click="sheet"
-              phx-value-box={node.id}
-              aria-label={"#{node.kind}: #{node.name}"}
-              aria-haspopup="dialog"
-              class="flex min-h-[44px] w-full cursor-pointer items-center gap-[9px] rounded-[11px] border px-[11px] text-left text-inherit"
-              style={"border-color: #{tone(node.state).bd}; background: #{if node.head, do: "#f6f5f2", else: tone(node.state).bg}"}
-              data-testid="control-stage-box"
-              data-id={node.id}
-            >
-              <span
-                class={[
-                  "h-2 w-2 flex-none",
-                  (node.live and node.state in [:run, :wait]) && pulse(node.state)
-                ]}
-                style={"background: #{tone(node.state).dot}; border-radius: #{if node.head, do: "2px", else: "50%"}"}
-              ></span>
-              <span class="min-w-0 flex-auto">
-                <span
-                  class="block truncate text-[13px] text-[#17161a]"
-                  style={"font-weight: #{if node.head, do: 800, else: 600}"}
-                >
-                  {node.name}
-                </span>
-                <span :if={node.sub} class="block truncate text-[10.5px] font-semibold text-[#6f6d68]">
-                  {node.sub}
-                </span>
-              </span>
-              <Components.sample_chip :if={node.sample?} title={sample_title(node)} />
-              <span class="flex-none text-[11px] font-semibold text-[#5c5a54]">{node.n}</span>
-            </button>
-          </div>
-        </details>
-        <div
-          :if={stage.flow}
-          class="flex h-6 items-center gap-[7px] pl-[22px] text-[10.5px] font-semibold"
-          style={"color: #{stage.flow_ink}"}
-          data-testid="control-stage-flow"
-        >
-          <span
-            class="h-4 w-0"
-            style={"border-left: 2px #{if stage.flow_ink == "#8a877f", do: "solid", else: "dashed"} currentColor"}
-          ></span>
-          {stage.flow}
-        </div>
-      </div>
-    </div>
-    """
-  end
-
-  @doc """
-  A box of the stage list opened as a sheet from the bottom, as the design's phone does: its
+  A box of the map opened as a sheet from the bottom on a touch screen, as the design's phone does: its
   kind and state, its name and what it is, its numbers, "Focus on it" and "Open its page". The
   page under it keeps its place; the shade or Close shuts it.
   """
@@ -1062,38 +1048,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </div>
     """
   end
-
-  # One dot for each box of a stage that is doing something or wants a look (running, waiting,
-  # failing, slow, held, off), at most seven, as the design's stage heads show them.
-  defp stage_dots(nodes) do
-    nodes
-    |> Enum.reject(&(&1.state == :ok and not &1.held?))
-    |> Enum.map(&tone(if &1.held?, do: :wait, else: &1.state).dot)
-    |> Enum.take(7)
-  end
-
-  defp flow_words(lines, carry, 0) when carry > 0,
-    do:
-      gettext("%{count} lines to the right: %{carry} carry work now", count: lines, carry: carry)
-
-  defp flow_words(lines, 0, look) when look > 0,
-    do: gettext("%{count} lines to the right: %{look} need a look", count: lines, look: look)
-
-  defp flow_words(lines, carry, look) when carry > 0 and look > 0,
-    do:
-      gettext("%{count} lines to the right: %{carry} carry work now, %{look} need a look",
-        count: lines,
-        carry: carry,
-        look: look
-      )
-
-  defp flow_words(lines, _carry, _look),
-    do:
-      ngettext("1 line to the right, quiet now", "%{count} lines to the right, quiet now", lines)
-
-  defp flow_ink(_carry, look) when look > 0, do: "#8a5a00"
-  defp flow_ink(carry, _look) when carry > 0, do: "#4f4bcc"
-  defp flow_ink(_carry, _look), do: "#8a877f"
 
   ## The log
 

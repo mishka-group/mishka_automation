@@ -117,8 +117,8 @@ SPDX-License-Identifier: Apache-2.0
       picks={@view.picks}
       links={length(@graph.links)}
       held={@live_held}
+      zoom={@map_zoom}
     />
-    <Parts.stages map={@view.map} cols={@graph.cols} links={@graph.links} />
     <%= if node = sheet_node(@view, @sheet) do %>
       <Parts.box_sheet node={node} focus={@focus} />
     <% end %>
@@ -132,8 +132,8 @@ SPDX-License-Identifier: Apache-2.0
         <div class="mk-skel h-[26px] w-1/2 rounded-[7px]"></div>
       </div>
     </div>
-    <div class="rounded-2xl border border-[#ecebe6] bg-white p-5 max-[1420px]:hidden">
-      <div class="grid h-[660px] grid-cols-5 gap-10">
+    <div class="rounded-2xl border border-[#ecebe6] bg-white p-5 max-[1420px]:max-h-[min(70vh,760px)] max-[1420px]:overflow-hidden">
+      <div class="grid h-[660px] grid-cols-5 gap-10 max-[1420px]:w-[1092px] max-[1420px]:[zoom:0.4]">
         <div :for={_col <- 1..5} class="flex flex-col gap-3.5">
           <div :for={_row <- 1..6} class="mk-skel h-9 rounded-[7px]"></div>
         </div>

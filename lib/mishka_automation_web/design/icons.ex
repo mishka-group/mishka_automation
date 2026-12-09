@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Design.Icons do
     "loop" => "M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5",
     "mail" => "M4 6h16v12H4zM4 7l8 6 8-6",
     "menu" => "M4 7h16M4 12h16M4 17h16",
+    "minus" => "M5 12h14",
     "moon" => "M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z",
     "more" => "M12 6h.01M12 12h.01M12 18h.01",
     "pause" => "M8 5v14M16 5v14",
