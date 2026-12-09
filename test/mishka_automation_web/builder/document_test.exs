@@ -5,6 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.DocumentTest do
   use MishkaAutomation.Test.Case, async: true
 
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
@@ -686,6 +687,41 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       assert :ok = Document.check(%{kind: :rename, id: "fetch", label: long}, plain, %{})
       assert {:error, _} = Document.check(%{kind: :rename, id: "fetch", label: " "}, plain, %{})
+    end
+  end
+
+  describe "Lua, written only with the script permission" do
+    setup ctx do
+      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.workflow.project_id, user_id: editor.id, role: :editor},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+      %{editor: editor, graph: graph, plain: Graph.dump(graph)}
+    end
+
+    defp lua_node(id, code),
+      do: %{
+        "id" => id,
+        "type" => "script.lua",
+        "label" => "Lua",
+        "data" => %{"settings" => %{"code" => code}}
+      }
+
+    test "a save the workflow refuses says the rule's sentence, never \"Validation failed\"",
+         %{graph: graph, editor: editor, workflow: workflow} do
+      {:ok, op} = Op.build(%{kind: :add_node, container: "collect", item: lua_node("lua", "")})
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+
+      assert {:error, sentence} =
+               Document.save(Graph.dump(with_lua), %{actor: editor, id: workflow.id})
+
+      assert sentence == ScriptWriter.refusal()
+      refute sentence =~ "Validation failed"
     end
   end
 

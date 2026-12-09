@@ -869,7 +869,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
            MishkaAutomation.Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
       {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
     else
-      {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
+      {:error, error} -> {:error, MishkaGervaz.Errors.extract_error_message(error, Workflow)}
     end
   end
 

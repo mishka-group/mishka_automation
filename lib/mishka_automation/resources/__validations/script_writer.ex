@@ -33,27 +33,41 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
     after_save = scripts(Ash.Changeset.get_argument(changeset, :draft))
     before = scripts(changeset.data.draft)
 
-    case written?(after_save, before) and not writer?(context.actor, changeset) do
-      false ->
-        :ok
-
-      true ->
-        {:error,
-         field: :draft,
-         message:
-           gettext(
-             "Writing or changing a Lua script needs the script permission (admin:dashboard:automation:script)."
-           )}
+    case written?(after_save, before) and not writer?(context.actor, changeset.context) do
+      false -> :ok
+      true -> {:error, field: :draft, message: refusal()}
     end
   end
 
-  defp written?(after_save, before),
+  @doc """
+  Whether `actor` may write Lua: it holds the script permission of the surface `context` (an
+  action's context) says the request came from, the dashboard's when it says none. The workflow
+  builder asks it with the editor's actor to refuse a change before it lands, and the Library and
+  the forms of a step or a group to show a script read-only. No query when the actor's
+  permissions are loaded, as an admin page's `current_user`'s are.
+  """
+  @spec writer?(map() | nil, map()) :: boolean()
+  def writer?(actor, context \\ %{})
+  def writer?(nil, _context), do: false
+
+  def writer?(actor, context),
+    do: AccessPermissions.match?(actor, %{context: context}, permissions: @permissions)
+
+  @doc """
+  Whether the Lua `after_save` holds (`scripts/1`) adds a script or changes one `before` holds.
+  A script taken away is not a write.
+  """
+  @spec written?(map(), map()) :: boolean()
+  def written?(after_save, before),
     do: Enum.any?(after_save, fn {place, code} -> Map.get(before, place) != code end)
 
-  defp writer?(nil, _changeset), do: false
-
-  defp writer?(actor, changeset),
-    do: AccessPermissions.match?(actor, %{context: changeset.context}, permissions: @permissions)
+  @doc "The sentence a person without the script permission is refused with."
+  @spec refusal() :: String.t()
+  def refusal,
+    do:
+      gettext(
+        "Writing or changing a Lua script needs the script permission (admin:dashboard:automation:script)."
+      )
 
   @doc """
   The Lua a draft holds, by its place: `{:step, id}` for a script step's code and `{:group, key}`

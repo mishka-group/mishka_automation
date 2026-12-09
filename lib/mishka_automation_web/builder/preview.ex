@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
          }}
 
       {:error, error} ->
-        {:error, MishkaGervaz.Errors.format_flash_message(error, Run)}
+        {:error, MishkaGervaz.Errors.extract_error_message(error, Run)}
     end
   end
 
@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         said_stopped(Enum.find(cancelled, &match?({:error, _error}, &1)))
 
       {:error, error} ->
-        {:error, MishkaGervaz.Errors.format_flash_message(error, Run)}
+        {:error, MishkaGervaz.Errors.extract_error_message(error, Run)}
     end
   end
 
