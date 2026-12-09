@@ -181,4 +181,16 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     render_hook(view, "tree_rename", %{"type" => "node", "id" => "wait", "value" => "Pause"})
     assert has_element?(view, "#pb-kind-inspector-name", "Pause")
   end
+
+  test "the publish window lists what the publish changes and the Audit's warnings before it asks",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_hook(view, "stage_publish", %{})
+
+    window = view |> element("[data-testid=builder-publish-window]") |> render()
+    assert window =~ "Nothing is live yet"
+    assert window =~ "Adds 1 step: Wait"
+    assert window =~ "Never tried in the sandbox"
+    assert window =~ "What changed"
+  end
 end

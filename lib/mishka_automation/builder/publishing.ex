@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   require Ash.Query
 
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.{Scope, Version, Workflow}
   alias MishkaAutomation.Workflow.{Draft, ToDo}
 
@@ -286,12 +287,30 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
+  @doc """
+  What a publish of `workflow` (read with its `live_version`, as `read/1` hands it) changes, by
+  name (`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`): the draft built as the
+  version would keep it, against the live version's definition; everything is new before the first
+  publish. A draft that does not build yet is compared as it is stored. No query.
+  """
+  @spec changes(Workflow.t() | nil) :: [%{kind: atom(), names: [String.t()]}]
+  def changes(%Workflow{} = workflow) do
+    live = workflow.live_version && workflow.live_version.definition
+    VersionChanges.named(live, built(workflow))
+  end
+
+  def changes(_workflow), do: []
+
+  defp built(workflow) do
+    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
+      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition)
+      {:error, _problems} -> workflow.draft
+    end
+  end
+
   defp changed?(_workflow, nil), do: true
 
   defp changed?(workflow, %Version{definition: stored}) do
-    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
-      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition) != stored
-      {:error, _problems} -> true
-    end
+    built(workflow) != stored
   end
 end

@@ -112,4 +112,66 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     </ul>
     """
   end
+
+  attr(:changes, :list,
+    required: true,
+    doc: "`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`"
+  )
+
+  attr(:same, :string, required: true, doc: "what it says when nothing changed")
+
+  @doc """
+  What one version changed against another, one line a kind: "Adds 2 steps: Fetch, Write",
+  "Changes the pipes". The Publish window and Compare draw it.
+  """
+  def changes(assigns) do
+    ~H"""
+    <p :if={@changes == []} class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)">
+      {@same}
+    </p>
+    <ul :if={@changes != []} class="m-0 flex list-none flex-col gap-1 p-0">
+      <li
+        :for={change <- @changes}
+        data-testid="version-change"
+        data-kind={change.kind}
+        class="text-[12px] font-medium text-(--pb-text-2)"
+      >
+        {change_line(change)}
+      </li>
+    </ul>
+    """
+  end
+
+  @doc "One line of `changes/1`."
+  @spec change_line(%{kind: atom(), names: [String.t()]}) :: String.t()
+  def change_line(%{kind: :steps_added, names: names}),
+    do:
+      ngettext("Adds 1 step: %{names}", "Adds %{count} steps: %{names}", length(names),
+        names: joined(names)
+      )
+
+  def change_line(%{kind: :steps_removed, names: names}),
+    do:
+      ngettext("Removes 1 step: %{names}", "Removes %{count} steps: %{names}", length(names),
+        names: joined(names)
+      )
+
+  def change_line(%{kind: :steps_changed, names: names}),
+    do:
+      ngettext("Changes 1 step: %{names}", "Changes %{count} steps: %{names}", length(names),
+        names: joined(names)
+      )
+
+  def change_line(%{kind: :groups_changed, names: names}),
+    do:
+      ngettext("Changes 1 group: %{names}", "Changes %{count} groups: %{names}", length(names),
+        names: joined(names)
+      )
+
+  def change_line(%{kind: :trigger_changed}), do: gettext("Changes how it starts")
+  def change_line(%{kind: :pipes_changed}), do: gettext("Changes the pipes")
+  def change_line(%{kind: :settings_changed}), do: gettext("Changes its limits or inputs")
+  def change_line(%{kind: :about_changed}), do: gettext("Changes its name or description")
+
+  defp joined(names), do: Enum.join(names, ", ")
 end

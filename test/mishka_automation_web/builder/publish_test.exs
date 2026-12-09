@@ -6,10 +6,11 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
   use MishkaAutomation.Test.Case, async: true
 
   alias MishkaAutomation.Builder.{PublishNote, RollBack}
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Workflow
   import Phoenix.LiveViewTest
 
-  alias MishkaAutomationWeb.Builder.FormWindow
+  alias MishkaAutomationWeb.Builder.{Document, FormWindow}
 
   @draft %{
     "triggers" => [%{"type" => "manual"}],
@@ -120,11 +121,111 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
              "3 runs are in flight. They finish on v2. New runs use v3."
   end
 
-  defp publish_window(ctx) do
+  describe "what the publish window shows before it publishes" do
+    test "a first publish lists every step as new", ctx do
+      html = publish_window(ctx)
+
+      assert html =~ "Nothing is live yet"
+      assert html =~ "Adds 1 step: Wait"
+    end
+
+    test "after a publish it lists what changed since the live version, by name", ctx do
+      tried(ctx)
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      {:ok, workflow} = MishkaAutomation.go_live(ctx.workflow, %{note: "One"}, opts)
+
+      [wait] = @draft["steps"]
+
+      draft = %{
+        @draft
+        | "steps" => [
+            put_in(wait, ["settings", "seconds"], 3),
+            %{wait | "id" => "rest", "name" => "Rest"}
+          ]
+      }
+
+      {:ok, _workflow} = MishkaAutomation.save_draft(workflow, draft, opts)
+
+      html = publish_window(ctx)
+      assert html =~ "Since v1"
+      assert html =~ "Adds 1 step: Rest"
+      assert html =~ "Changes 1 step: Wait"
+      refute html =~ "Removes"
+    end
+
+    test "with nothing changed since the live version it says so", ctx do
+      tried(ctx)
+
+      {:ok, _live} =
+        MishkaAutomation.go_live(ctx.workflow, %{note: "One"},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert publish_window(ctx) =~ "The draft is the same as v1."
+    end
+
+    test "the Audit's warnings are listed, and none when there are none", ctx do
+      html = publish_window(ctx, @draft)
+      assert html =~ "data-testid=\"publish-warning\""
+      assert html =~ "Never tried in the sandbox"
+
+      tried(ctx)
+      refute publish_window(ctx, @draft) =~ "data-testid=\"publish-warning\""
+    end
+  end
+
+  test "the named changes between two definitions leave made steps and drawing out" do
+    before = %{
+      "steps" => [
+        %{"id" => "a", "name" => "A", "type" => "delay", "settings" => %{"seconds" => 1}},
+        %{"id" => "b", "name" => "B", "type" => "delay", "position" => %{"x" => 1}},
+        %{"id" => "main__join", "name" => "Made", "type" => "join"}
+      ],
+      "groups" => [%{"key" => "main", "name" => "Main", "x" => 0}],
+      "pipes" => [%{"from" => "main", "to" => "next"}],
+      "limits" => %{}
+    }
+
+    now = %{
+      "steps" => [
+        %{"id" => "a", "name" => "A", "type" => "delay", "settings" => %{"seconds" => 2}},
+        %{"id" => "b", "name" => "B", "type" => "delay", "position" => %{"x" => 9}},
+        %{"id" => "c", "name" => "C", "type" => "delay"}
+      ],
+      "groups" => [%{"key" => "main", "name" => "Main", "x" => 500}],
+      "pipes" => [%{"from" => "main", "to" => "next", "route" => %{"bend" => 4}}],
+      "limits" => %{"max_run_seconds" => 60}
+    }
+
+    assert VersionChanges.named(before, now) == [
+             %{kind: :steps_added, names: ["C"]},
+             %{kind: :steps_changed, names: ["A"]},
+             %{kind: :settings_changed, names: []}
+           ]
+
+    assert VersionChanges.named(before, before) == []
+    assert [%{kind: :steps_added, names: ["A", "B"]}] = VersionChanges.named(nil, before)
+  end
+
+  defp publish_window(ctx, draft \\ nil) do
     render_component(FormWindow.Publish,
       id: "publish",
-      session: %{resource_id: ctx.workflow.id},
+      session: session(ctx, draft),
       current_user: ctx.admin
     )
+  end
+
+  defp session(ctx, nil), do: %{resource_id: ctx.workflow.id}
+
+  defp session(ctx, draft) do
+    {:ok, graph} = draft |> Document.to_graph() |> MishkaCmsBuilder.Graph.builder()
+
+    %{
+      resource_id: ctx.workflow.id,
+      document: graph,
+      document_module: MishkaCmsBuilder.Graph,
+      token: nil
+    }
   end
 end
