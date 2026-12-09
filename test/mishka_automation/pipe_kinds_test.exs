@@ -438,10 +438,13 @@ defmodule MishkaAutomation.PipeKindsTest do
     test "an item makes the pressed pipe its kind" do
       document = Graph.dump(graph())
 
-      assert {:ops, _ops, "Made it the failure path"} =
-               PipeMenu.failure(%{target: {:edge, "go"}, document: document, ctx: %{}})
+      press = %{action: "pipe_kind:failure", document: document, ctx: %{}}
 
-      assert :none = PipeMenu.failure(%{target: {:node, "wait"}, document: document, ctx: %{}})
+      assert {:ops, _ops, "Made it the failure path"} =
+               PipeMenu.run(Map.put(press, :target, {:edge, "go"}))
+
+      assert :none = PipeMenu.run(Map.put(press, :target, {:node, "wait"}))
+      assert Enum.all?(PipeMenu.entries(), &(&1.run == {PipeMenu, :run}))
     end
 
     test "the item of the kind the pipe already is changes nothing and says so" do
@@ -449,7 +452,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
 
       assert %{"kind" => kind} = Document.pipe_of(document, "go")
-      assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
+      assert {:error, said} = PipeMenu.run(Map.put(payload, :action, "pipe_kind:" <> kind))
       assert said =~ "already"
     end
 
