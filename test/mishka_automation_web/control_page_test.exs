@@ -917,6 +917,16 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       end
     end
 
+    # Waits for the page to show a read of `count` alerts. A change of the page's own is read twice
+    # (the page reads it, and its broadcast reads it again in place of the first), so a test waits
+    # for the read that shows it, not for the task render_async happened to see.
+    defp await_alerts(ref, ctx, count) do
+      site_id = ctx.site.id
+
+      assert_receive {[:mishka_cms, :automation_control, :read], ^ref, %{alerts: ^count},
+                      %{site_id: ^site_id}}
+    end
+
     defp chip(_view, alert), do: "[data-testid=control-alert-chip][data-id='#{alert.id}']"
 
     defp alert_names(view), do: all(view, "[data-testid=control-alert-chip]", "data-id")
@@ -924,6 +934,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     test "New alert makes an alert of the site, shows its chip under the log, and Undo takes it away",
          ctx do
       view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
       assert text(view, "[data-testid=control-alerts-text]") == "No alert watches this log"
 
       view |> element("[data-testid=control-alerts-new]") |> render_click()
@@ -949,7 +960,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         }
       })
 
-      render_async(view)
+      await_alerts(ref, ctx, 1)
       assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
       assert alert.name == "Shop 401"
       assert alert.site_id == ctx.site.id
@@ -959,7 +970,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
 
       send(view.pid, {:toast_undo, {:alert_gone, alert.id}})
-      render_async(view)
+      await_alerts(ref, ctx, 0)
       assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
       assert alert_names(view) == []
     end
@@ -1011,13 +1022,14 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     test "Delete asks first, and Undo on its toast makes the alert again", ctx do
       alert = alert!(ctx)
       view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
 
       view |> element(chip(view, alert)) |> render_click()
       view |> element("[data-testid=control-alert-delete]") |> render_click()
       assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) != []
 
       render_submit(view, "question_confirm", %{})
-      render_async(view)
+      await_alerts(ref, ctx, 0)
       assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
       assert alert_names(view) == []
 
@@ -1037,7 +1049,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
           ]), ctx.site.id}}
       )
 
-      render_async(view)
+      await_alerts(ref, ctx, 1)
       assert [back] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
       assert back.name == alert.name
       assert alert_names(view) == [back.id]

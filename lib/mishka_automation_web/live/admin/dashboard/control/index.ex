@@ -43,7 +43,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   ## Telemetry
 
     * `[:mishka_cms, :automation_control, :read]` once the vital signs and the map are shown, with
-      the measurements `:workflows` and `:running`, and the metadata `:site_id`.
+      the measurements `:workflows`, `:running` and `:alerts` (the alerts on the log), and the
+      metadata `:site_id`.
     * `[:mishka_cms, :automation_control, :log]` once lines are shown, with the measurements
       `:lines` (the lines it added) and `:matched` (the lines its filters keep), and the metadata
       `:site_id` and `:newer` (true for the lines that arrived live).
@@ -234,7 +235,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_async(:read, {:ok, data}, socket) do
     :telemetry.execute(
       @read_event,
-      %{workflows: data.work.total, running: data.runs.running},
+      %{workflows: data.work.total, running: data.runs.running, alerts: length(data.alerts)},
       %{site_id: socket.assigns.current_user.site_id}
     )
 
