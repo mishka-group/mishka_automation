@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.ScriptSetup do
+  @moduledoc """
+  The Setup of a Run a Lua script step (`MishkaAutomation.StepType.Script`): its code in the
+  admin's code editor (the core UI adapter's CodeMirror over a textarea, `extra %{code: "lua"}`),
+  its time limit and its memory limit, saved as you type (`MishkaAutomation.Builder.Typed`).
+  Under the code it names what a script may call: `input()`, `settings()`, `log(text)` and the
+  Automation actions labelled for scripts (`MishkaAutomation.Script.manifest/0`).
+
+  Saving a change of the code needs `admin:dashboard:automation:script`; the workflow's save
+  refuses it otherwise (`MishkaAutomation.Resources.Validations.ScriptWriter`).
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Builder.Typed
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :script_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field :code, :textarea do
+          required true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Code") end
+            rows 12
+            span 2
+            description &MishkaAutomation.Builder.ScriptSetup.api_words/1
+            extra %{code: "lua"}
+          end
+        end
+
+        field :time_limit_ms, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Time limit") end
+            suffix fn -> dgettext("mishka_gervaz", "ms") end
+            description fn -> dgettext("mishka_gervaz", "Empty: the site's limit.") end
+          end
+        end
+
+        field :memory_mb, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Memory limit") end
+            suffix fn -> dgettext("mishka_gervaz", "MB") end
+            description fn -> dgettext("mishka_gervaz", "Empty: the site's limit.") end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  @doc """
+  What a script may call, in words, under the code: Automation's own functions and the actions
+  of the script surface by their Lua names.
+  """
+  @spec api_words(map()) :: String.t()
+  def api_words(_state) do
+    actions =
+      MishkaAutomation.Script.manifest().entrypoints
+      |> Enum.map_join(", ", &AshLua.Surface.path_string/1)
+
+    dgettext(
+      "mishka_gervaz",
+      "Read the run with input() and the step's settings with settings(), write a line with log(text), and call: %{actions}. Return the result the next step reads.",
+      actions: actions
+    )
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept [:code, :time_limit_ms, :memory_mb]
+      manual Typed.Kept
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :code, :string, public?: true, constraints: [trim?: false, allow_empty?: true]
+    attribute :time_limit_ms, :integer, public?: true
+    attribute :memory_mb, :integer, public?: true
+  end
+end

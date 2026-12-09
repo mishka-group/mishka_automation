@@ -30,6 +30,13 @@ defmodule MishkaAutomation.StepTypeOutputTest.Approval do
     output: %{"answer" => "approved", "note" => "Fine", "by" => "lena@site.test"}
 end
 
+defmodule MishkaAutomation.StepTypeOutputTest.Script do
+  @moduledoc "A script step hands on what the script returned and what it logged."
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepType.Script,
+    output: %{"result" => %{"ok" => true}, "log" => ["checked"]}
+end
+
 defmodule MishkaAutomation.StepTypeOutputTest.Delay do
   @moduledoc "A delay says nothing of what it hands on."
   use MishkaAutomation.Test.StepTypeCase, module: MishkaAutomation.StepType.Delay
@@ -51,7 +58,7 @@ defmodule MishkaAutomation.StepTypeOutputTest do
       MishkaAutomation.Test.StepTypeCase.check_output!(module, nil)
     end
 
-    assert Enum.count(MishkaAutomation.Plugins.core(:step_types), &Output.of/1) == 5
+    assert Enum.count(MishkaAutomation.Plugins.core(:step_types), &Output.of/1) == 6
   end
 
   test "the output is drawn as code, a value per line with its kind and doc" do

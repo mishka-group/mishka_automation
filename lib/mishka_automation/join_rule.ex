@@ -6,7 +6,7 @@ defmodule MishkaAutomation.JoinRule do
   @moduledoc """
   When a together or for-each group is done: asked by its gate each time a branch ends, under the
   gate's row lock (`MishkaAutomation.Resources.Changes.CloseGate`). The core's are `all`,
-  `count` and `approvals`; an extension adds its own on `"automation:join_rules"` (`MishkaAutomation.Plugins`).
+  `count`, `approvals` and `script` (a Lua expression, `MishkaAutomation.JoinRule.Script`); an extension adds its own on `"automation:join_rules"` (`MishkaAutomation.Plugins`).
 
       defmodule MyExtension.JoinRule.Majority do
         use MishkaAutomation.JoinRule,

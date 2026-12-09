@@ -40,6 +40,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
+    resource MishkaAutomation.Builder.ScriptSetup
     resource MishkaAutomation.Builder.AskSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.StepSandbox
