@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       .cr-flow{animation:mk-flow .9s linear infinite}
       .cr-held .cr-flow{animation-play-state:paused}
       .cr-span{transition:background .15s}.cr-span:hover{background:#f2f1fc!important}
-      .cr-stage[open] .cr-chev{transform:rotate(90deg)}
+      .cr-stage[open] .cr-chev{transform:rotate(180deg)}
       .cr-stage summary::-webkit-details-marker{display:none}
     </style>
     <style :if={@trace} nonce={@nonce} data-testid="control-trace-style">
@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         navigate={tile.href}
         class={[
           "mk-row block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-[13px] max-[640px]:py-2.5",
-          (index == 0 && "border-l border-transparent") || "border-l border-[#f0efea]",
+          index > 0 && "border-l border-[#f0efea]",
           index == 3 && "max-[1100px]:border-transparent",
           tile.phone == false && "max-[640px]:hidden",
           phone_order(tile.order)
@@ -100,6 +100,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
           ></span>
           <span class={["truncate", tile[:short] && "max-[640px]:hidden"]}>{tile.label}</span>
           <span :if={tile[:short]} class="hidden truncate max-[640px]:inline">{tile.short}</span>
+          <Components.sample_chip
+            :if={tile.sample}
+            title={tile.sample}
+            class="ml-auto normal-case !py-0 !text-[9px] !leading-[12px] max-[640px]:!leading-[11px]"
+            testid="control-vital-sample"
+          />
         </div>
         <div class="mt-[7px] flex items-end justify-between gap-2 max-[640px]:mt-[5px] max-[640px]:gap-1.5">
           <div class={[
@@ -125,12 +131,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
           <span :if={tile[:phone_note]} class="hidden min-w-0 truncate max-[640px]:inline">
             {tile.phone_note}
           </span>
-          <Components.sample_chip
-            :if={tile.sample}
-            title={tile.sample}
-            class="ml-auto flex-none !py-0 !leading-[14px] max-[640px]:!text-[9.5px] max-[640px]:!leading-[12px]"
-            testid="control-vital-sample"
-          />
         </div>
       </.link>
     </section>
@@ -490,9 +490,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
     """
   end
 
-  @doc "The focus chips alone, as the phone draws them over its stages."
+  @doc """
+  The focus chips alone, as the phone draws them over its stages. A box in focus (`focus` a
+  `{:node, id}`, `label` its name, `lit` the boxes it lights) adds its own lit chip, as the
+  design's phone does, and "Clear the focus" after the chips while any focus is on.
+  """
   attr(:counts, :map, required: true)
   attr(:focus, :any, default: nil)
+  attr(:label, :string, default: nil)
+  attr(:lit, :integer, default: 0)
 
   def phone_focus(assigns) do
     ~H"""
@@ -500,10 +506,30 @@ defmodule MishkaAutomationWeb.Control.Parts do
       class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[1100px]:flex"
       data-testid="control-phone-focus"
     >
-      <.focus_chip :for={chip <- focus_chips(@counts, @focus)} chip={chip} />
+      <.focus_chip :for={chip <- focus_chips(@counts, @focus, @label, @lit)} chip={chip} />
+      <button
+        :if={@focus}
+        type="button"
+        phx-click="focus"
+        phx-value-focus=""
+        class="inline-flex h-[30px] flex-none cursor-pointer items-center whitespace-nowrap rounded-[9px] border-0 bg-transparent px-2 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:h-10 max-[640px]:text-xs"
+        data-testid="control-phone-clear-focus"
+      >
+        {gettext("Clear the focus")}
+      </button>
     </div>
     """
   end
+
+  defp focus_chips(counts, {:node, id} = focus, label, lit) when is_binary(label) do
+    focus_chips(counts, focus) ++
+      [
+        {"node:" <> id, label, lit, "#5b57d6", true,
+         ngettext("1 box lit", "%{count} boxes lit", lit)}
+      ]
+  end
+
+  defp focus_chips(counts, focus, _label, _lit), do: focus_chips(counts, focus)
 
   attr(:node, :map, required: true)
   attr(:focus, :any, default: nil)
@@ -804,7 +830,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   @doc """
   The map on a phone: one folding stage for each column, its boxes as rows, and under each the
-  lines that leave it to the right.
+  lines that leave it to the right. Under a focus a stage keeps only its lit boxes, and the lines
+  between lit boxes, as the design's phone does.
   """
   attr(:map, :map, required: true)
   attr(:cols, :list, required: true)
@@ -812,13 +839,18 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   def stages(assigns) do
     by_col = Enum.group_by(assigns.map.nodes, & &1.col)
+    lit = for node <- assigns.map.nodes, node.lit?, into: MapSet.new(), do: node.id
     count = length(assigns.cols)
 
     stages =
       for {col, index} <- Enum.with_index(assigns.cols) do
-        nodes = Map.get(by_col, index, [])
+        all = Map.get(by_col, index, [])
+        nodes = Enum.filter(all, & &1.lit?)
         ids = MapSet.new(nodes, & &1.id)
-        out = Enum.filter(assigns.links, &MapSet.member?(ids, &1.a))
+
+        out =
+          Enum.filter(assigns.links, &(MapSet.member?(ids, &1.a) and MapSet.member?(lit, &1.b)))
+
         carry = Enum.count(out, &(&1.tone == :run))
         look = Enum.count(out, &(&1.tone in [:fail, :wait, :warn]))
 
@@ -826,6 +858,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           index: index,
           col: col,
           nodes: nodes,
+          empty?: all == [],
           dots: stage_dots(nodes),
           flow: if(index < count - 1, do: flow_words(length(out), carry, look)),
           flow_ink: flow_ink(carry, look)
@@ -866,13 +899,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
                 style={"background: #{dot}"}
               ></span>
             </span>
-            <span class="cr-chev text-[#6f6d68] transition-transform duration-150">
-              <Components.glyph name="chevr" size={14} />
+            <span class="cr-chev flex text-[#6f6d68] transition-transform duration-150">
+              <Components.glyph name="chevd" size={15} stroke="2.2" />
             </span>
           </summary>
           <div class="flex flex-col gap-1 px-2 pb-2">
             <div
-              :if={stage.nodes == [] and stage.index == 1}
+              :if={stage.empty? and stage.index == 1}
               class="rounded-[11px] border border-dashed border-[#e2e0d9] bg-[#faf9f6] px-3 py-3"
               data-testid="control-stage-work-empty"
             >
@@ -1339,7 +1372,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
           class="mk-row grid min-w-0 flex-auto cursor-pointer items-center gap-3 border-0 bg-transparent py-[7px] pl-5 text-left"
           style={"grid-template-columns: #{@grid}; box-shadow: inset 3px 0 0 #{@level.edge}"}
         >
-          <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{@line.time}</span>
+          <span class={["text-[11px] leading-[14.5px] text-[#5c5a54]", Components.mono_font()]}>
+            {@line.time}
+          </span>
           <span
             class="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.04em]"
             style={"color: #{@level.fg}"}
@@ -1385,7 +1420,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             aria-label={gettext("Open or close trace %{id}", id: @line.trace)}
             title={gettext("Open this run as a trace")}
             class={[
-              "cr-tr cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#4f4bcc]",
+              "cr-tr cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] leading-[13px] font-semibold text-[#4f4bcc]",
               Components.mono_font()
             ]}
             data-testid="control-line-trace"

@@ -5,7 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 --%>
 
 <div
-  class={["flex flex-col gap-4 max-[640px]:gap-3", Components.design_text()]}
+  class={[
+    "flex flex-col gap-4 max-[640px]:gap-3 min-[641px]:max-[980px]:px-[17px]",
+    Components.design_text()
+  ]}
   data-testid="automation-control"
 >
   <Components.design_styles
@@ -66,7 +69,12 @@ SPDX-License-Identifier: Apache-2.0
 
   <%= if @view do %>
     <Parts.vitals tiles={@view.vitals} />
-    <Parts.phone_focus counts={@view.counts} focus={@focus} />
+    <Parts.phone_focus
+      counts={@view.counts}
+      focus={@focus}
+      label={@view.focus_label}
+      lit={Enum.count(@view.map.nodes, & &1.lit?)}
+    />
     <Parts.live_map
       map={@view.map}
       cols={@graph.cols}
@@ -170,6 +178,30 @@ SPDX-License-Identifier: Apache-2.0
     />
     <div :if={@data} class="px-5 pb-3.5 max-[640px]:px-0">
       <Alerts.foot alerts={@data.alerts} />
+    </div>
+    <div
+      class="hidden flex-wrap gap-2 pb-3.5 max-[640px]:flex"
+      data-testid="control-phone-actions"
+    >
+      <Components.action_button
+        navigate={Routes.runs_path()}
+        icon="play"
+        icon_size={15}
+        class="h-10 text-xs"
+        data-testid="control-phone-all-runs"
+      >
+        {gettext("All runs")}
+      </Components.action_button>
+      <Components.action_button
+        phx-click="export"
+        icon="download"
+        icon_size={14}
+        disabled={is_nil(@log)}
+        class="h-10 text-xs"
+        data-testid="control-phone-export"
+      >
+        {gettext("Export the log")}
+      </Components.action_button>
     </div>
   </section>
 
