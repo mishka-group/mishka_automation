@@ -261,6 +261,81 @@ use MishkaAutomation.Test.PluginCase, kind: :join_rules, module: MyExtension.Joi
 the same way. `MishkaAutomation.plugins/1`, `MishkaAutomation.plugin/2` and
 `MishkaAutomation.plugin_infos/1` answer what Automation sees of a kind once the hook is in.
 
+## Every plugin point
+
+Each event of `MishkaAutomation.Events` is a plugin point. A probe test installs a hook on it
+with `plug_in/2` and checks that Automation uses what the hook answers. Every event has one
+(`test/mishka_automation/plugin_points_test.exs` lists where). That file fails when a new event
+has no probe or no row here.
+
+The twelve plugin kinds are handed `%{modules: core_modules}` and answer the modules to use:
+the core's first, then the plugin's own, a core one replaced by key, or one dropped
+(`MishkaAutomation.Plugins`). A module that does not use the kind's contract is dropped.
+
+| Event | Handed | Answers | Probe |
+|---|---|---|---|
+| `"automation:step_types"` | `%{modules: [...]}` | `MishkaAutomation.StepType` modules | `step_types_plugin_test.exs` |
+| `"automation:group_modes"` | `%{modules: [...]}` | `MishkaAutomation.GroupMode` modules | `plugins_test.exs` |
+| `"automation:join_rules"` | `%{modules: [...]}` | `MishkaAutomation.JoinRule` modules | `plugins_test.exs` |
+| `"automation:failure_rules"` | `%{modules: [...]}` | `MishkaAutomation.FailureRule` modules | `plugins_test.exs` |
+| `"automation:fallbacks"` | `%{modules: [...]}` | `MishkaAutomation.Fallback` modules | `plugin_points_test.exs` |
+| `"automation:step_families"` | `%{modules: [...]}` | `MishkaAutomation.StepFamily` modules | `plugin_points_test.exs` |
+| `"automation:card_classes"` | `%{modules: [...]}` | `MishkaAutomation.CardClass` modules | `decisions/card_test.exs` |
+| `"automation:connection_kinds"` | `%{modules: [...]}` | `MishkaAutomation.ConnectionKind` modules | `connection_test.exs` |
+| `"automation:trigger_types"` | `%{modules: [...]}` | `MishkaAutomation.TriggerType` modules | `plugin_points_test.exs` |
+| `"automation:templates"` | `%{modules: [...], entries:, context:}` | `MishkaAutomation.Template` modules and entries | `templates_test.exs` |
+| `"automation:pipe_kinds"` | `%{modules: [...]}` | `MishkaAutomation.PipeKind` modules | `pipe_kinds_test.exs` |
+| `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
+| `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
+| `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
+| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:}` choices of the event trigger | `plugin_points_test.exs` |
+| `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
+| `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
+| `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
+| `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
+| `"automation:step:before_run"` | `%{run:, step:, step_run:, item:, stop: nil}` | a sentence in `stop`, or new step settings | `engine/step_hooks_test.exs` |
+| `"automation:step:after_run"` | `%{run:, step:, step_run:, item:, outcome:, output:}` | the output, maybe changed | `engine/step_hooks_test.exs` |
+| `"automation:step:on_error"` | `%{run:, step:, step_run:, item:, error:}` | the data as handed (it only reads) | `engine/step_hooks_test.exs` |
+| `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
+| `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
+
+The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
+it). Four probes, each as `plugin_points_test.exs` runs it:
+
+```elixir
+# A fallback: what a group runs once its tries are used up ("retry" => %{"then" => key}).
+defmodule MyExtension.Fallback.PageOnCall do
+  use MishkaAutomation.Fallback,
+    key: "my_extension.page_on_call",
+    label: "Page the person on call",
+    summary: "Pages the person on call when the group's tries are used up."
+
+  @impl true
+  def compile(group, _context) do
+    page = MishkaAutomation.Workflow.Parts.made_step(group, "page", "caught", "Page on call")
+    %{steps: [page], edges: [], entry: page.id}
+  end
+end
+
+plug_in(:fallbacks, MyExtension.Test.Fallbacks)
+assert {:ok, compiled} = MishkaAutomation.Workflow.Draft.compile(draft_with_that_rule)
+
+# A step family: the builder's library puts the step types it claims under its own name.
+plug_in(:step_families, MyExtension.Test.Families)
+assert %{section: "my_extension.waits"} =
+         Enum.find(MishkaAutomationWeb.Builder.Library.steps(%{}), &(&1.type == "delay"))
+
+# A risk class: it names the tools it claims.
+plug_in(:risk_classes, MyExtension.Test.RiskClasses)
+assert MishkaAutomation.RiskClass.classify(%{tool: %{name: "my_extension:wallet:send"}}) ==
+         "my_extension.wallet"
+
+# An event of the event trigger: a choice in "Which event", with its label.
+plug_in(MishkaAutomation.Events.trigger_events(), MyExtension.Test.TriggerEvents)
+assert {:ok, %{label: "Shop: an order is paid"}} =
+         MishkaAutomation.Triggers.Events.fetch("shop:order:after_paid")
+```
+
 ## Rules the kit keeps
 
 - No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event
