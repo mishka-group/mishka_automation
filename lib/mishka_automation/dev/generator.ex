@@ -297,7 +297,7 @@ defmodule MishkaAutomation.Dev.Generator do
         workflow_id: nil,
         input: %{},
         sandbox: false,
-        stand_ins: nil,
+        stand_ins: %{},
         reason: nil,
         draft: false,
         start_key: nil,
