@@ -240,6 +240,52 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Notify people step picks who is told from the site's people and keeps its title and text",
+       %{conn: conn, workflow: workflow, site: site} do
+    mate = create_user!(site_id: site.id, email: "mate.one@site.test")
+    stranger = create_user!(site_id: create_site!().id, email: "mate.two@elsewhere.test")
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:cms.notify", "container" => "main"})
+
+    assert step_line(view, "notify") =~ "not set up yet"
+    view |> element("#pb-graph-node-notify") |> render_click()
+    assert has_element?(view, "#step-setup-notify-form", "Who is told")
+    picker = "[id^=multi-select-step-setup-notify][id$=-to]"
+
+    view
+    |> element(picker)
+    |> render_hook("relation_search", %{"filter" => "to", "value" => "mate"})
+
+    assert render(view) =~ "Mate One"
+    refute render(view) =~ "Mate Two"
+
+    view
+    |> element(picker)
+    |> render_hook("relation_toggle", %{"filter" => "to", "id" => mate.id, "label" => "Mate One"})
+
+    view
+    |> form("#step-setup-notify-form", %{
+      "form" => %{"settings" => %{"title" => "Order {{input.id}}", "text" => "It is in."}}
+    })
+    |> render_change()
+
+    refute step_line(view, "notify") =~ "not set up yet"
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "notify"))
+
+    assert saved_step(workflow, "notify")["settings"] == %{
+             "to" => ["user:" <> mate.id],
+             "title" => "Order {{input.id}}",
+             "text" => "It is in."
+           }
+
+    refute ("user:" <> stranger.id) in saved_step(workflow, "notify")["settings"]["to"]
+    assert has_element?(view, "#step-setup-notify-form", "Mate One")
+  end
+
   test "looking at an older version shows its step's fields, and leaving shows the draft's again",
        %{conn: conn, workflow: workflow, site: site, admin: admin} do
     opts = [actor: admin, tenant: site.id]

@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:new",
         gettext_noop("A decision waits for you"),
-        audience(wait),
+        audience(wait.asked, wait.site_id, wait.run_id),
         nil
       )
 
@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:reminder",
         gettext_noop("A decision still waits for you"),
-        audience(wait),
+        audience(wait.asked, wait.site_id, wait.run_id),
         nil
       )
 
@@ -169,18 +169,24 @@ defmodule MishkaAutomation.Decisions.Notices do
     )
   end
 
-  # The people a card names: users by id, permission holders of its site, and the members of the
-  # run's project holding at least the role.
-  defp audience(wait) do
+  @doc """
+  The audience of `MishkaCmsCore.Notify.deliver/2` for the names `asked` (`user:<id>`,
+  `permission:<name>`, `role:<role>`, as a card's `asked` and a step's `answered_by` hold them) on
+  `site_id`: the users by id, the holders of the permissions on the site, and the members of the
+  project of the run `run_id` holding at least the role (one query, only when a role is named).
+  Empty when nobody is named.
+  """
+  @spec audience([String.t()] | nil, String.t(), String.t() | nil) :: keyword()
+  def audience(asked, site_id, run_id) do
     {users, permissions, roles} =
-      Enum.reduce(wait.asked || [], {[], [], []}, fn
+      Enum.reduce(asked || [], {[], [], []}, fn
         "user:" <> id, {users, permissions, roles} -> {[id | users], permissions, roles}
         "permission:" <> name, {users, permissions, roles} -> {users, [name | permissions], roles}
         "role:" <> role, {users, permissions, roles} -> {users, permissions, [role | roles]}
         _other, acc -> acc
       end)
 
-    ids = users ++ members(wait, roles)
+    ids = users ++ members(roles, site_id, run_id)
 
     Enum.reject(
       [users: Enum.uniq(ids), tenant_permissions: permissions],
@@ -188,25 +194,24 @@ defmodule MishkaAutomation.Decisions.Notices do
     )
   end
 
-  defp members(_wait, []), do: []
+  defp members([], _site_id, _run_id), do: []
+  defp members(_roles, _site_id, nil), do: []
 
-  defp members(wait, roles) do
+  defp members(roles, site_id, run_id) do
     held =
       roles
       |> Enum.flat_map(fn role ->
         case Enum.find(ProjectRole.roles(), &(Atom.to_string(&1) == role)) do
           nil -> []
-          known -> ProjectRole.answering(known, wait.site_id)
+          known -> ProjectRole.answering(known, site_id)
         end
       end)
       |> Enum.uniq()
 
-    run_id = wait.run_id
-
     MishkaAutomation.ProjectMember
     |> Ash.Query.filter(role in ^held and exists(project.workflows, exists(runs, id == ^run_id)))
     |> Ash.Query.select([:user_id])
-    |> Ash.read!(tenant: wait.site_id, authorize?: false)
+    |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(& &1.user_id)
   end
 end

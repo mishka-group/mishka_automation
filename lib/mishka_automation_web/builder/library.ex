@@ -40,7 +40,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "fan_out" => "split",
     "for_each" => "list",
     "join" => "route",
-    "flow.log" => "doc"
+    "flow.log" => "doc",
+    "cms.notify" => "bell"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

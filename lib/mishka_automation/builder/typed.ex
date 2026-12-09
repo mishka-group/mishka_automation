@@ -151,12 +151,46 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp opped(rule), do: rule
 
-  defp with_picks(%{"answered_by" => _sent} = values, _state), do: values
-
   defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.AskSetup}} = state),
-    do: Map.put(values, "answered_by", Map.get(state.field_values || %{}, :answered_by, []))
+    do: picked(values, state, :answered_by)
+
+  defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.NotifySetup}} = state),
+    do: picked(values, state, :to)
 
   defp with_picks(values, _state), do: values
+
+  # The people picked in a form's people picker, which its params do not send.
+  defp picked(values, state, field) do
+    case Map.has_key?(values, Atom.to_string(field)) do
+      true ->
+        values
+
+      false ->
+        Map.put(values, Atom.to_string(field), Map.get(state.field_values || %{}, field, []))
+    end
+  end
+
+  # The settings of a form with a people picker: what its other keys typed, with the people under
+  # `key`. Each one picked is `user:<id>`; a `role:` or `permission:` the step named is kept.
+  defp with_people(values, was, key, keys) do
+    rest =
+      case values["settings"] do
+        %{} = typed -> KeyMap.parse_params(typed, %{keys: keys})
+        _none -> Map.delete(was, key)
+      end
+
+    picked =
+      case values do
+        %{^key => ids} ->
+          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.map(&("user:" <> &1))
+
+        _unsent ->
+          Enum.filter(List.wrap(was[key]), &String.starts_with?(&1, "user:"))
+      end
+
+    named = Enum.reject(List.wrap(was[key]), &String.starts_with?(&1, "user:"))
+    Map.put(rest, key, Enum.uniq(named ++ picked))
+  end
 
   @doc "The ops a form's typed values make, for its resource."
   @spec ops(module(), String.t(), map(), map()) :: [map()]
@@ -176,28 +210,16 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.AskSetup, id, values, %{settings: settings} = defaults) do
     was = texts(settings)
 
-    rest =
-      case values["settings"] do
-        %{} = typed -> KeyMap.parse_params(typed, %{keys: ask_keys(defaults)})
-        _none -> Map.delete(was, "answered_by")
-      end
-
-    picked =
-      case values do
-        %{"answered_by" => ids} ->
-          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.map(&("user:" <> &1))
-
-        _unsent ->
-          Enum.filter(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
-      end
-
-    named = Enum.reject(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
-
     settings =
-      rest
-      |> Map.put("answered_by", Enum.uniq(named ++ picked))
+      values
+      |> with_people(was, "answered_by", ask_keys(defaults))
       |> with_form(values, was)
 
+    put(id, ["settings"], settings)
+  end
+
+  def ops(MishkaAutomation.Builder.NotifySetup, id, values, %{settings: settings} = defaults) do
+    settings = with_people(values, texts(settings), "to", people_keys(defaults, :to))
     put(id, ["settings"], settings)
   end
 
@@ -438,6 +460,11 @@ defmodule MishkaAutomation.Builder.Typed do
     %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
   end
 
+  def setup_values(MishkaAutomation.Builder.NotifySetup, settings) do
+    settings = texts(settings)
+    %{to: for("user:" <> id <- List.wrap(settings["to"]), do: id)}
+  end
+
   def setup_values(MishkaAutomation.Builder.ScriptSetup, settings) do
     settings = texts(settings || %{})
 
@@ -457,7 +484,15 @@ defmodule MishkaAutomation.Builder.Typed do
   """
   @spec ask_keys(map()) :: [keyword()]
   def ask_keys(defaults),
-    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] in [:answered_by, :form]))
+    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] == :form))
+
+  @doc """
+  The keys of a Setup with a people picker (`MishkaAutomation.Builder.AskSetup`,
+  `MishkaAutomation.Builder.NotifySetup`): its `setup_keys/1` but `field`, which the picker holds.
+  """
+  @spec people_keys(map(), atom()) :: [keyword()]
+  def people_keys(defaults, field),
+    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] == field))
 
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
