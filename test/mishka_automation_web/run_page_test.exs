@@ -177,6 +177,29 @@ defmodule MishkaAutomationWeb.RunPageTest do
            )
   end
 
+  test "with the sandbox turned off, Stand-in outputs hide and a real run starts without them",
+       ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    form = "#run-again-form-1-form"
+
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    view |> form(form, %{"form" => %{"sandbox" => "false"}}) |> render_change()
+    refute has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    view |> form(form) |> render_submit()
+
+    [started] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    refute started.sandbox
+    assert started.stand_ins == %{}
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

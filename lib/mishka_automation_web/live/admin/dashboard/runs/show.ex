@@ -696,10 +696,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   # What the run's own steps answered, as stand-ins of a sandbox run started from it: the steps
-  # a person placed (not those the engine made, `__` in their id), each with its outcome and output.
+  # a person placed (not those the engine made, `__` in their id), each with its outcome and output,
+  # leaving out what the sandbox only wrote down, which no real step answered.
   defp stand_ins(%{data: %{"steps" => %{} = steps}}, true) do
     for {id, %{"outcome" => outcome} = step} <- steps,
         not String.contains?(id, "__"),
+        not match?(%{"recorded" => true}, step["output"]),
         into: %{},
         do:
           {id, %{"outcome" => outcome, "output" => Map.delete(step["output"] || %{}, "stand_in")}}
