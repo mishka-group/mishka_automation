@@ -58,12 +58,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{PipeKind, Plugins}
-  alias MishkaAutomation.PipeKind.{Always, Loop}
+  alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.Helpers
-  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
   @doc """
   Every finding of the workflow `document` (the builder's plain maps): the four "Before you
@@ -901,16 +900,18 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp always_ops(_document, _gone, _ctx), do: []
 
-  # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
-  # tone and the words on its badge change together; a cap the kind refuses is set as it is.
-  defp loop_ops(document, id, params, ctx) do
-    case Document.convert(
-           document,
-           id,
-           Plugins.key(Loop),
-           params,
-           fix_extra(ctx)
-         ) do
+  # A pipe made a pipe back through the pipe kinds (`Document.convert/5`): its own kind when that
+  # is a kind for a pipe back (an extension's "While" stays one), else the first such kind (the
+  # loop), so its cap, its kind, its tone and the words on its badge change together; a cap the
+  # kind refuses is set as it is.
+  defp loop_ops(document, id, params, ctx),
+    do: loop_ops(back_kind(Document.pipe_of(document, id)), document, id, params, ctx)
+
+  defp loop_ops(nil, _document, id, params, _ctx),
+    do: [%{kind: :set_edge, id: id, item: %{"max_visits" => params["max_visits"] || loop_cap()}}]
+
+  defp loop_ops(kind, document, id, params, ctx) do
+    case Document.convert(document, id, Plugins.key(kind), params, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -921,13 +922,18 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             id: id,
             item: %{
               "max_visits" => params["max_visits"] || loop_cap(),
-              "tone" => Loop.info().tone
+              "tone" => Plugins.values(kind).tone
             }
           },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
-          %{kind: :set_data, id: id, path: ["kind"], value: Plugins.key(Loop)}
+          %{kind: :set_data, id: id, path: ["kind"], value: Plugins.key(kind)}
         ]
     end
+  end
+
+  defp back_kind(pipe) do
+    kinds = Enum.filter(Plugins.all(:pipe_kinds), &PipeKind.back?/1)
+    Enum.find(kinds, List.first(kinds), &(Plugins.key(&1) == (pipe || %{})["kind"]))
   end
 
   defp fix_extra(ctx), do: %{actor: ctx[:actor], workflow_id: ctx[:id]}

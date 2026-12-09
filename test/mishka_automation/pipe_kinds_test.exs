@@ -43,7 +43,7 @@ defmodule MishkaAutomation.PipeKindsTest do
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Test.Hooks.ColouredPipes
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.{Document, PipeRail, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Audit, Document, PipeRail, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.KindParts
@@ -624,6 +624,24 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       assert Document.pipe_kinds(graph(), "back") |> Enum.map(&Plugins.key/1) ==
                ~w(loop test.redo)
+    end
+
+    test "the Audit caps its pipe back and keeps it its own kind, in its own tone" do
+      pipes = [hd(@draft["pipes"]), Enum.at(@draft["pipes"], 1)]
+      redo = %{"from" => "fix", "to" => "fix", "kind" => "test.redo"}
+
+      {:ok, graph} =
+        %{@draft | "pipes" => pipes ++ [redo]} |> Document.to_graph() |> Graph.builder()
+
+      document = Graph.dump(graph)
+
+      assert [%{edge: id, fixes: [%{fix: "cap"}]}] =
+               document |> Audit.findings(%{}) |> Enum.filter(&(&1.rule == "loop_cap"))
+
+      assert {:ops, ops, _label} = Audit.fix("loop_cap", "cap", [{:edge, id}], document, %{})
+      edge = graph |> applied({:ops, ops, nil}) |> Graph.get(id)
+
+      assert {edge.data["kind"], edge.tone, edge.max_visits} == {"test.redo", "redo", 2}
     end
   end
 end
