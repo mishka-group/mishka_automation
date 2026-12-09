@@ -9,21 +9,27 @@ defmodule MishkaAutomationWeb.Control.MapZoom do
   core's `PanZoom` hook).
 
   A zoom is `"fit"`, the map as wide as its box (the box's width over the map's, which the hook
-  measures and the page keeps as `fit`), or a number up to the largest of `steps/0`. `+` goes to
-  the next step over the zoom shown, `-` to the one under it and back to `"fit"` once it would be
-  no bigger than the fit, and a pinch keeps the zoom the fingers lifted at.
+  measures and the page keeps as `fit`), or a number up to `max/0`. `+` multiplies the zoom shown
+  by `factor/0` and `-` divides it, back to `"fit"` once it would be no bigger than the fit, so a
+  few presses take a phone's 30% fit to readable text; a pinch or the wheel keeps the zoom the
+  fingers or the wheel stopped at.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @steps [0.25, 0.35, 0.5, 0.65, 0.8, 1.0, 1.25, 1.5, 2.0]
+  @factor 1.5
+  @max 2.0
 
-  @typedoc "A zoom: the map fitted to its box, or a number up to the largest step."
+  @typedoc "A zoom: the map fitted to its box, or a number up to `max/0`."
   @type t() :: String.t() | float()
 
-  @doc "The zooms past the fit, smallest first."
-  @spec steps() :: [float()]
-  def steps, do: @steps
+  @doc "The most the map zooms to."
+  @spec max() :: float()
+  def max, do: @max
+
+  @doc "What one press of + multiplies the zoom by, and one press of - divides it by."
+  @spec factor() :: float()
+  def factor, do: @factor
 
   @doc """
   The zoom after a press: `"in"`, `"out"` or `"fit"`, from `zoom` with the box's `fit` (nil before
@@ -32,9 +38,9 @@ defmodule MishkaAutomationWeb.Control.MapZoom do
   ## Examples
 
       iex> MishkaAutomationWeb.Control.MapZoom.press("fit", "in", 0.34)
-      0.35
+      0.51
 
-      iex> MishkaAutomationWeb.Control.MapZoom.press(0.35, "out", 0.34)
+      iex> MishkaAutomationWeb.Control.MapZoom.press(0.51, "out", 0.34)
       "fit"
 
       iex> MishkaAutomationWeb.Control.MapZoom.press(2.0, "in", 0.34)
@@ -44,26 +50,21 @@ defmodule MishkaAutomationWeb.Control.MapZoom do
   def press(_zoom, "fit", _fit), do: "fit"
 
   def press(zoom, "in", fit) do
-    now = shown(zoom, fit)
-    Enum.find(@steps, List.last(@steps), &(&1 > now + 0.001))
+    (shown(zoom, fit) * @factor) |> Float.round(2) |> min(@max)
   end
 
   def press(zoom, "out", fit) do
-    now = shown(zoom, fit)
-    least = shown("fit", fit) + 0.001
+    smaller = Float.round(shown(zoom, fit) / @factor, 2)
 
-    case @steps |> Enum.filter(&(&1 < now - 0.001)) |> List.last() do
-      step when is_float(step) and step > least -> step
-      _fit_or_smaller -> "fit"
-    end
+    if smaller <= shown("fit", fit) + 0.01, do: "fit", else: smaller
   end
 
   def press(zoom, _other, _fit), do: zoom
 
   @doc """
-  The zoom a pinch lifted at: `value` itself, kept to at most the largest step, or `"fit"` when it
-  is no bigger than the box's `fit`. It is not rounded to a step, so the map stays where the
-  fingers left it.
+  The zoom a pinch or the wheel stopped at: `value` itself, kept to at most `max/0`, or `"fit"`
+  when it is no bigger than the box's `fit`. It is not rounded to a step, so the map stays where
+  the fingers left it.
 
   ## Examples
 
@@ -78,7 +79,7 @@ defmodule MishkaAutomationWeb.Control.MapZoom do
   """
   @spec pinch(number(), float() | nil) :: t()
   def pinch(value, fit) when is_number(value) do
-    zoom = value |> min(List.last(@steps)) |> Kernel.*(1.0) |> Float.round(3)
+    zoom = value |> min(@max) |> Kernel.*(1.0) |> Float.round(3)
     if zoom <= shown("fit", fit) + 0.005, do: "fit", else: zoom
   end
 

@@ -589,14 +589,14 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       end
 
       press.("in")
-      assert zoom(view) == {"0.35", "35%"}
-      assert drawing_zoom(view) =~ "--pz-zoom: 0.35"
+      assert zoom(view) == {"0.52", "52%"}
+      assert drawing_zoom(view) =~ "--pz-zoom: 0.52"
 
-      for _ <- 1..3, do: press.("in")
-      assert zoom(view) == {"0.8", "80%"}
+      for _ <- 1..2, do: press.("in")
+      assert zoom(view) == {"1.17", "117%"}
 
       press.("out")
-      assert zoom(view) == {"0.65", "65%"}
+      assert zoom(view) == {"0.78", "78%"}
 
       press.("fit")
       assert zoom(view) == {"fit", "34%"}
@@ -605,7 +605,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       press.("out")
       assert zoom(view) == {"fit", "34%"}
 
-      for _ <- 1..12, do: render_click(view, "map_zoom", %{"to" => "in"})
+      for _ <- 1..6, do: render_click(view, "map_zoom", %{"to" => "in"})
       assert zoom(view) == {"2.0", "200%"}
       assert has_element?(view, "[data-testid=control-map-zoom-in][disabled]")
     end
@@ -630,7 +630,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       render_hook(view, "map_zoom", %{"fit" => 7})
       render_click(view, "map_zoom", %{"to" => "in"})
-      assert zoom(view) == {"1.25", "125%"}
+      assert zoom(view) == {"1.5", "150%"}
 
       render_hook(view, "map_zoom", %{"fit" => "wide"})
       render_click(view, "map_zoom", %{"to" => "fit"})

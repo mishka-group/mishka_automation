@@ -231,7 +231,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         work_empty?: work_empty?,
         width: map_width(),
         zoom_css: zoom_css(assigns.zoom),
-        top?: assigns.zoom != "fit" and assigns.zoom >= List.last(MapZoom.steps())
+        top?: assigns.zoom != "fit" and assigns.zoom >= MapZoom.max()
       )
 
     ~H"""
@@ -357,7 +357,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         phx-mounted={JS.ignore_attributes(["style", "data-pinching"])}
         data-zoom-width={@width}
         data-zoom-event="map_zoom"
-        data-zoom-max={List.last(MapZoom.steps())}
+        data-zoom-max={MapZoom.max()}
         class="mt-4 max-[1420px]:mt-2 max-[1420px]:max-h-[min(70vh,760px)] max-[1420px]:touch-pan-x max-[1420px]:touch-pan-y max-[1420px]:cursor-grab max-[1420px]:overflow-auto max-[1420px]:overscroll-contain max-[1420px]:rounded-xl max-[1420px]:border max-[1420px]:border-[#f0efea] max-[1420px]:bg-[#fcfcfa] max-[1420px]:select-none"
         data-testid="control-map-view"
       >
