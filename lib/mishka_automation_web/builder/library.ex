@@ -176,23 +176,35 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   @doc """
   The small line under a step's name, read from the step as the draft holds it (`"type"`,
-  `"settings"`, `"retry"`): `new · not set up yet` while its settings are not all it needs
+  `"settings"`, `"retry"`): `Missing step type: gone.step` when no installed extension runs its
+  type (`installed?/1`), `new · not set up yet` while its settings are not all it needs
   (`set_up?/1`), then its type, and how often it is tried again when it fails only when the step
   sets that itself (`http · 2 retries`); otherwise the workflow's "When a step fails" decides.
   """
   @spec line(map()) :: String.t()
   def line(step) do
-    case {set_up?(step), get_in(step, ["retry", "max_attempts"])} do
-      {false, _attempts} ->
+    case {installed?(step["type"]), set_up?(step), get_in(step, ["retry", "max_attempts"])} do
+      {false, _set_up?, _attempts} ->
+        gettext("Missing step type: %{type}", type: step["type"])
+
+      {true, false, _attempts} ->
         gettext("new · not set up yet")
 
-      {true, attempts} when is_integer(attempts) and attempts > 1 ->
+      {true, true, attempts} when is_integer(attempts) and attempts > 1 ->
         step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", attempts - 1)
 
-      {true, _attempts} ->
+      {true, true, _attempts} ->
         step["type"]
     end
   end
+
+  @doc """
+  Whether an installed extension runs the step type `type` (`MishkaAutomation.Plugins`). A step
+  of a type that is not installed is drawn as a "Missing step type" card, the Audit flags it
+  (`step_type`) and a run refuses it.
+  """
+  @spec installed?(String.t() | nil) :: boolean()
+  def installed?(type), do: match?({:ok, _module}, Plugins.fetch(:step_types, type))
 
   @doc """
   Whether `step` (as the draft holds it) is set up: the check the Audit's draft makes of its

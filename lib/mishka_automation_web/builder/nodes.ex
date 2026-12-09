@@ -33,7 +33,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:marks, :list, default: [])
 
   @doc """
-  A step: its tile, its name, its small line, the marks of where lines meet
+  A step: its tile, its name, its small line (a step whose type no installed extension runs says
+  "Missing step type: {type}" on a warning tile, with `data-missing`), the marks of where lines meet
   (`MishkaAutomationWeb.Builder.Document.marks/2`) and its dot. The dot shows only while a run is
   drawn over the canvas, so a card with no run carries only the builder's problem marker. On a
   Layers row (`tree?`) the dot is left out: the row draws its own run dot beside it. What it shows is held as `face`, never
@@ -51,6 +52,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         tile: tile,
         ink: ink,
         dot: dot(assigns.overlay, assigns.node.id),
+        missing?: missing?(assigns.node),
         ran?: match?(%{shown?: true, run: %{}}, assigns.overlay)
       )
 
@@ -58,6 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     <span
       data-testid="automation-step"
       data-step={@face.id}
+      data-missing={@missing?}
       class={[
         "-mx-[5px] flex min-w-0 items-center gap-[9px] rounded-[9px]",
         @selected? && "bg-(--pb-focus-soft-4)"
@@ -89,6 +92,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     """
   end
 
+  defp missing?(%{type: "trigger"}), do: false
+  defp missing?(%{type: type}) when is_binary(type), do: not Library.installed?(type)
+  defp missing?(_node), do: false
+
   # The trigger's icon and line follow the trigger it holds, which the library sets with ops on its
   # data (`MishkaAutomationWeb.Builder.TriggerPart`).
   defp face(%{type: "trigger"} = node) do
@@ -106,7 +113,12 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   defp face(%{type: type, data: data} = node) when is_binary(type) do
     data = data || %{}
     step = %{"type" => type, "settings" => data["settings"], "retry" => data["retry"]}
-    %{node | line: Library.line(step)}
+    face = %{node | line: Library.line(step)}
+
+    case Library.installed?(type) do
+      true -> face
+      false -> %{face | icon: "warn", tone: "human"}
+    end
   end
 
   defp face(node), do: node

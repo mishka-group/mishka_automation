@@ -467,6 +467,22 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div
+        :if={is_nil(@info) and @step.type != "trigger"}
+        data-testid="step-missing-type"
+        role="note"
+        class="m-3 rounded-[12px] border border-(--pb-warning-line) bg-(--pb-warning-soft-5) p-3 [&_p]:m-0"
+      >
+        <p class="text-[12.5px] font-bold text-(--pb-warning-6)">
+          {gettext("No installed extension runs the step type %{type}.", type: @step.type)}
+        </p>
+        <p class="mt-1 text-[11.5px] font-medium text-(--pb-text-3)">
+          {gettext(
+            "A run stops at this step. Install the extension that adds it again, or remove the step."
+          )}
+        </p>
+      </div>
+
+      <div
         :if={@removing?}
         data-testid="step-remove-ask"
         class="m-3 rounded-[12px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) p-3"

@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
-         {:ok, definition} <- stored |> build(version_id, workflow) |> built(),
+         {:ok, definition} <- stored |> build(version_id, workflow) |> built(stored),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
@@ -245,10 +245,35 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         outcomes: Enum.join(outcomes, ", ")
       )
 
-  defp built({:ok, definition}), do: {:ok, definition}
+  defp built({:ok, definition}, _stored), do: {:ok, definition}
 
-  defp built({:error, _errors}),
-    do: {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+  defp built({:error, errors}, stored) do
+    case missing_type(errors, stored) do
+      %{} = step ->
+        message =
+          gettext(
+            "Step %{step} uses the step type %{type}, which no installed extension runs. Install it again, or remove the step in the builder.",
+            step: step["name"] || step["id"],
+            type: step["type"]
+          )
+
+        {:error, :workflow_id, message}
+
+      nil ->
+        {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+    end
+  end
+
+  # The first step a draft or a version names whose type no installed extension runs.
+  defp missing_type(errors, stored) do
+    steps = stored |> MishkaAutomation.Shapes.to_data() |> Map.get("steps") || []
+
+    Enum.find_value(List.wrap(errors), fn error ->
+      with "step_type" <- error[:rule],
+           id when is_binary(id) <- error[:step],
+           do: Enum.find(steps, &(is_map(&1) and &1["id"] == id))
+    end)
+  end
 
   defp input(nil, given), do: {:ok, given}
 
