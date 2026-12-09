@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   """
   use Phoenix.LiveComponent
   alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Builder.Helpers
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
@@ -175,8 +176,8 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   def untaken(%{nodes: nodes}, %{recent: %{"finished" => finished}, reached: reached})
       when is_integer(finished) and finished > 0 do
     nodes
-    |> Enum.reject(&(trigger?(&1) or MapSet.member?(reached, field(&1, :id))))
-    |> Enum.map(&(field(&1, :label) || field(&1, :id)))
+    |> Enum.reject(&(trigger?(&1) or MapSet.member?(reached, Helpers.field(&1, :id))))
+    |> Enum.map(&(Helpers.field(&1, :label) || Helpers.field(&1, :id)))
     |> Enum.take(5)
   end
 
@@ -185,7 +186,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   @doc "The risks the draft carries, as sentences: steps that reach outside, steps that cannot be undone."
   @spec risks(map() | nil) :: [String.t()]
   def risks(%{nodes: nodes}) do
-    effects = nodes |> Enum.reject(&trigger?/1) |> Enum.map(&effect(field(&1, :type)))
+    effects = nodes |> Enum.reject(&trigger?/1) |> Enum.map(&effect(Helpers.field(&1, :type)))
     outside = Enum.count(effects, &(&1 == :outside))
     permanent = Enum.count(effects, &(&1 == :permanent))
 
@@ -215,7 +216,5 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     end
   end
 
-  defp trigger?(node), do: TriggerPart.trigger?(%{"type" => field(node, :type)})
-
-  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
+  defp trigger?(node), do: TriggerPart.trigger?(%{"type" => Helpers.field(node, :type)})
 end

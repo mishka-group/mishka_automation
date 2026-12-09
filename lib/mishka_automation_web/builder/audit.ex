@@ -56,11 +56,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.PipeKind.{Always, Loop}
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.Helpers
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
 
   @doc """
@@ -112,7 +114,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp warning(found),
-    do: found |> stringified() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
+    do:
+      found |> Value.string_keys() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
 
   defp listed(error) do
     rule = error[:rule]
@@ -137,7 +140,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     at = document |> places() |> Map.put(:lead?, lead?)
 
     Enum.map(problems, fn problem ->
-      problem = stringified(problem)
+      problem = Value.string_keys(problem)
       rule = rule(problem, at)
 
       %{message: problem["message"], level: level(problem), rule: rule}
@@ -147,11 +150,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp places(document) do
-    nodes = Map.new(document.nodes, &{field(&1, :id), &1})
+    nodes = Map.new(document.nodes, &{Helpers.field(&1, :id), &1})
 
     pipes =
       document.edges
-      |> Enum.map(&field(&1, :id))
+      |> Enum.map(&Helpers.field(&1, :id))
       |> Enum.with_index(1)
       |> Map.new(fn {id, n} -> {n, id} end)
 
@@ -163,12 +166,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Map.new(fn {node, n} -> {n, node["id"]} end)
 
     %{
-      names: Map.new(document.containers, &{field(&1, :id), field(&1, :label)}),
+      names: Map.new(document.containers, &{Helpers.field(&1, :id), Helpers.field(&1, :label)}),
       nodes: nodes,
-      steps: Map.new(nodes, fn {id, node} -> {id, field(node, :label)} end),
+      steps: Map.new(nodes, fn {id, node} -> {id, Helpers.field(node, :label)} end),
       pipes: pipes,
       triggers: triggers,
-      edges: Map.new(document.edges, &{field(&1, :id), &1}),
+      edges: Map.new(document.edges, &{Helpers.field(&1, :id), &1}),
       document: document
     }
   end
@@ -423,7 +426,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp outermost(document, id, seen) do
     parent =
-      Enum.find_value(document.containers, &(field(&1, :id) == id && field(&1, :parent)))
+      Enum.find_value(
+        document.containers,
+        &(Helpers.field(&1, :id) == id && Helpers.field(&1, :parent))
+      )
 
     case parent in [nil, ""] or MapSet.member?(seen, parent) do
       true -> id
@@ -432,7 +438,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp label(document, id),
-    do: Enum.find_value(document.containers, id, &(field(&1, :id) == id && field(&1, :label)))
+    do:
+      Enum.find_value(
+        document.containers,
+        id,
+        &(Helpers.field(&1, :id) == id && Helpers.field(&1, :label))
+      )
 
   defp connect_fix(_document, nil), do: []
 
@@ -447,7 +458,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     starts = start_groups(document)
 
     for container <- document.containers,
-        id = field(container, :id),
+        id = Helpers.field(container, :id),
         empty?(document, id, filled) do
       start? = MapSet.member?(starts, id)
 
@@ -484,16 +495,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # No step anywhere inside it (`Draft.filled/2`), nor a trigger of its own.
   defp empty?(document, id, filled) do
     not MapSet.member?(filled, id) and
-      not Enum.any?(document.nodes, &(field(&1, :container) == id))
+      not Enum.any?(document.nodes, &(Helpers.field(&1, :container) == id))
   end
 
-  defp inner?(container), do: field(container, :parent) not in [nil, ""]
+  defp inner?(container), do: Helpers.field(container, :parent) not in [nil, ""]
 
   # How many groups the group `id` sits inside: an empty group goes after the groups inside it.
   defp depth(document, id) do
-    case Enum.find(document.containers, &(field(&1, :id) == id)) do
+    case Enum.find(document.containers, &(Helpers.field(&1, :id) == id)) do
       nil -> 0
-      container -> parent_depth(document, field(container, :parent))
+      container -> parent_depth(document, Helpers.field(container, :parent))
     end
   end
 
@@ -503,17 +514,17 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp outside_unasked(document) do
     steps = Enum.reject(document.nodes, &trigger?/1)
 
-    case Enum.any?(steps, &(info(field(&1, :type), :kind) == :human)) do
+    case Enum.any?(steps, &(info(Helpers.field(&1, :type), :kind) == :human)) do
       true ->
         []
 
       false ->
-        for node <- steps, info(field(node, :type), :effect) in [:outside, :permanent] do
+        for node <- steps, info(Helpers.field(node, :type), :effect) in [:outside, :permanent] do
           %{
             rule: "outside_unasked",
             level: :warning,
             group: people_group(),
-            node: field(node, :id),
+            node: Helpers.field(node, :id),
             message: gettext("Reaches outside with nobody asked"),
             detail:
               gettext(
@@ -609,13 +620,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # A top-level group no pipe leaves, in a workflow of more than one group: a run ends there. An
   # empty or otherwise flagged group is already a finding of its own.
   defp ways_out(document, found, filled) do
-    tops = Enum.filter(document.containers, &(field(&1, :parent) in [nil, ""]))
+    tops = Enum.filter(document.containers, &(Helpers.field(&1, :parent) in [nil, ""]))
     flagged = MapSet.new(found, & &1[:container])
-    leaving = MapSet.new(document.edges, &field(&1, :from))
+    leaving = MapSet.new(document.edges, &Helpers.field(&1, :from))
 
     for container <- tops,
         match?([_, _ | _], tops),
-        id = field(container, :id),
+        id = Helpers.field(container, :id),
         not MapSet.member?(leaving, id),
         not MapSet.member?(flagged, id),
         not empty?(document, id, filled) do
@@ -877,7 +888,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Any pipe becomes an `always` one through the pipe kinds (`Document.convert/5`); a loop, which
   # stays a loop with its cap, only loses the half-written rule.
   defp always_ops(document, %{} = edge, ctx) do
-    id = field(edge, :id)
+    id = Helpers.field(edge, :id)
 
     case Document.convert(document, id, Plugins.key(Always), %{}, fix_extra(ctx)) do
       {:ops, ops, _words} ->
@@ -932,7 +943,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp loop_cap, do: min(Defaults.get().loops.default, Defaults.loop_ceiling())
 
   defp defaults_of(at, node) do
-    settings = get_in(stringified(field(at.nodes[node], :data) || %{}), ["settings"]) || %{}
+    settings =
+      get_in(Value.string_keys(Helpers.field(at.nodes[node], :data) || %{}), ["settings"]) || %{}
 
     for {key, default} <- type_defaults(node_type(at, node)),
         settings[key] in [nil, ""],
@@ -957,16 +969,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp form_fields(at, node), do: form_of(at, node)["fields"] || []
 
   defp form_of(at, node) do
-    data = (at.nodes[node] && field(at.nodes[node], :data)) || %{}
+    data = (at.nodes[node] && Helpers.field(at.nodes[node], :data)) || %{}
 
-    case get_in(stringified(data), ["settings", "form"]) do
-      %{} = form -> stringified(form)
+    case get_in(Value.string_keys(data), ["settings", "form"]) do
+      %{} = form -> Value.string_keys(form)
       _none -> %{}
     end
   end
 
-  defp node_type(at, id), do: at.nodes[id] && field(at.nodes[id], :type)
-  defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
+  defp node_type(at, id), do: at.nodes[id] && Helpers.field(at.nodes[id], :type)
+  defp node_group(at, id), do: at.nodes[id] && Helpers.field(at.nodes[id], :container)
 
   # The groups a start begins in: each trigger's, or the first group when there is none.
   @doc """
@@ -976,16 +988,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec start_groups(map()) :: MapSet.t(String.t())
   def start_groups(document) do
     case Enum.filter(document.nodes, &trigger?/1) do
-      [] -> document.containers |> Enum.take(1) |> MapSet.new(&field(&1, :id))
-      triggers -> MapSet.new(triggers, &field(&1, :container))
+      [] -> document.containers |> Enum.take(1) |> MapSet.new(&Helpers.field(&1, :id))
+      triggers -> MapSet.new(triggers, &Helpers.field(&1, :container))
     end
   end
 
   # The top-level group drawn just before `group`, which a run would come from.
   defp before(document, group) do
     document.containers
-    |> Enum.filter(&(field(&1, :parent) in [nil, ""]))
-    |> Enum.map(&field(&1, :id))
+    |> Enum.filter(&(Helpers.field(&1, :parent) in [nil, ""]))
+    |> Enum.map(&Helpers.field(&1, :id))
     |> Enum.take_while(&(&1 != group))
     |> List.last()
   end
@@ -1009,11 +1021,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp groups_group, do: gettext("Groups and pipes")
   defp publish_group, do: gettext("Before you publish")
 
-  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
-
-  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
-  defp plain(map), do: stringified(map)
-
-  defp stringified(map) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> Value.string_keys()
+  defp plain(map), do: Value.string_keys(map)
 end

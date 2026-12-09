@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Draft, Trigger}
   alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.Helpers
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
   alias MishkaCmsBuilder.Graph
@@ -51,7 +52,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
   @doc "Whether a node of the builder's graph is the main trigger."
   @spec main?(map() | nil) :: boolean()
-  def main?(node) when is_map(node), do: trigger?(node) and field(node, :id) == main_id()
+  def main?(node) when is_map(node), do: trigger?(node) and Helpers.field(node, :id) == main_id()
   def main?(_node), do: false
 
   @doc "The trigger nodes of `nodes` in the draft's order: the main one first, then the others as they come."
@@ -174,7 +175,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
       node ->
         current = of_node(node)
-        id = field(node, :id)
+        id = Helpers.field(node, :id)
 
         trigger =
           case current["type"] do
@@ -212,7 +213,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   def chosen(document, ctx) do
     triggers = ordered(nodes(document))
 
-    Enum.find(triggers, &(field(&1, :container) == chosen_start(document, ctx))) ||
+    Enum.find(triggers, &(Helpers.field(&1, :container) == chosen_start(document, ctx))) ||
       List.first(triggers)
   end
 
@@ -221,9 +222,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   defp chosen_start(_document, _ctx), do: nil
 
   defp holder(document, id) do
-    case Enum.find(nodes(document), &(field(&1, :id) == id)) do
+    case Enum.find(nodes(document), &(Helpers.field(&1, :id) == id)) do
       nil -> id
-      node -> field(node, :container)
+      node -> Helpers.field(node, :container)
     end
   end
 
@@ -231,12 +232,12 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   defp top(document, id), do: top(document, id, [])
 
   defp top(document, id, seen) when is_binary(id) do
-    case Enum.find(containers(document), &(field(&1, :id) == id)) do
+    case Enum.find(containers(document), &(Helpers.field(&1, :id) == id)) do
       nil ->
         nil
 
       container ->
-        parent(document, id, field(container, :parent), seen)
+        parent(document, id, Helpers.field(container, :parent), seen)
     end
   end
 
@@ -277,7 +278,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   end
 
   defp start_ops(document, n) do
-    taken = document |> parts() |> MapSet.new(&field(&1, :id))
+    taken = document |> parts() |> MapSet.new(&Helpers.field(&1, :id))
     key = Enum.find(Stream.map(Stream.iterate(2, &(&1 + 1)), &"trigger_#{&1}"), &free?(&1, taken))
     group = Enum.find(Stream.map(Stream.iterate(n, &(&1 + 1)), &"start_#{&1}"), &free?(&1, taken))
     {x, y} = below(document)
@@ -333,7 +334,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   """
   @spec remove_start(map(), String.t()) :: {:ops, [map()], String.t()} | {:error, String.t()}
   def remove_start(document, id) do
-    case Enum.find(nodes(document), &(field(&1, :id) == id and trigger?(&1))) do
+    case Enum.find(nodes(document), &(Helpers.field(&1, :id) == id and trigger?(&1))) do
       nil ->
         {:error, gettext("That start is no longer on the canvas.")}
 
@@ -354,8 +355,8 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
       )
 
   defp removal_ops(document, node) do
-    id = field(node, :id)
-    group = field(node, :container)
+    id = Helpers.field(node, :id)
+    group = Helpers.field(node, :container)
     trigger_op = %{"kind" => "remove_node", "id" => id}
 
     case alone?(document, id, group) do
@@ -370,14 +371,21 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
     for edge <- edges(document),
         Document.meet?(edge),
-        MapSet.member?(line, field(edge, :from)) or MapSet.member?(line, field(edge, :to)),
-        do: %{"kind" => "remove_edge", "id" => field(edge, :id)}
+        MapSet.member?(line, Helpers.field(edge, :from)) or
+          MapSet.member?(line, Helpers.field(edge, :to)),
+        do: %{"kind" => "remove_edge", "id" => Helpers.field(edge, :id)}
   end
 
   defp alone?(document, id, group) do
-    not Enum.any?(nodes(document), &(field(&1, :container) == group and field(&1, :id) != id)) and
-      not Enum.any?(containers(document), &(field(&1, :parent) == group)) and
-      not Enum.any?(edges(document), &(group in [field(&1, :from), field(&1, :to)]))
+    not Enum.any?(
+      nodes(document),
+      &(Helpers.field(&1, :container) == group and Helpers.field(&1, :id) != id)
+    ) and
+      not Enum.any?(containers(document), &(Helpers.field(&1, :parent) == group)) and
+      not Enum.any?(
+        edges(document),
+        &(group in [Helpers.field(&1, :from), Helpers.field(&1, :to)])
+      )
   end
 
   defp removed_words(document, node),
@@ -397,10 +405,10 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
     froms =
       for edge <- edges(document),
           Document.meet?(edge),
-          MapSet.member?(own, field(edge, :to)),
+          MapSet.member?(own, Helpers.field(edge, :to)),
           {key, line} <- lines,
           key != id,
-          MapSet.member?(line, field(edge, :from)),
+          MapSet.member?(line, Helpers.field(edge, :from)),
           into: MapSet.new(),
           do: key
 
@@ -412,10 +420,10 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   @doc "The name a start is known by: its start group's name."
   @spec start_name(map(), map()) :: String.t()
   def start_name(document, node) do
-    group = field(node, :container)
+    group = Helpers.field(node, :container)
 
     Enum.find_value(containers(document), group, fn container ->
-      field(container, :id) == group && field(container, :label)
+      Helpers.field(container, :id) == group && Helpers.field(container, :label)
     end)
   end
 
@@ -432,8 +440,6 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   defp edges(_document), do: []
 
   defp parts(document), do: containers(document) ++ nodes(document) ++ edges(document)
-
-  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
 
   @doc "The name of a way to start, as the library's tile and the card say it."
   @spec label(String.t() | nil) :: String.t()
