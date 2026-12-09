@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         </div>
         <div class="mt-[7px] flex items-end justify-between gap-2 max-[640px]:mt-[5px] max-[640px]:gap-1.5">
           <div class={[
-            "h-[26px] overflow-hidden text-[26px] leading-none font-semibold tracking-[-0.02em] text-[#17161a] max-[640px]:h-[22px] max-[640px]:text-[22px]",
+            "h-[26px] flex-none overflow-hidden text-[26px] leading-none font-semibold tracking-[-0.02em] text-[#17161a] max-[640px]:h-[22px] max-[640px]:text-[22px]",
             Components.space_font()
           ]}>
             <span class="mk-tick" id={"control-vital-#{tile.key}-#{tile.value}"} data-role="value">
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       height="26"
       viewBox="0 0 74 26"
       aria-hidden="true"
-      class="flex-none overflow-visible max-[640px]:h-[22px] max-[640px]:w-[62px]"
+      class="min-w-10 shrink overflow-visible max-[640px]:h-[22px] max-[640px]:w-[62px]"
       preserveAspectRatio="none"
       data-role="spark"
     >
@@ -494,7 +494,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
   @doc """
   The focus chips alone, as the phone draws them over its stages. A box in focus (`focus` a
   `{:node, id}`, `label` its name, `lit` the boxes it lights) adds its own lit chip, as the
-  design's phone does, and "Clear the focus" after the chips while any focus is on.
+  design's phone does; while any focus is on, a line under the chips names it, with "Clear the
+  focus".
   """
   attr(:counts, :map, required: true)
   attr(:focus, :any, default: nil)
@@ -503,21 +504,28 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   def phone_focus(assigns) do
     ~H"""
-    <div
-      class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[1420px]:flex"
-      data-testid="control-phone-focus"
-    >
-      <.focus_chip :for={chip <- focus_chips(@counts, @focus, @label, @lit)} chip={chip} />
-      <button
+    <div class="hidden flex-col gap-2 max-[1420px]:flex" data-testid="control-phone-focus">
+      <div class="flex gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none]">
+        <.focus_chip :for={chip <- focus_chips(@counts, @focus, @label, @lit)} chip={chip} />
+      </div>
+      <div
         :if={@focus}
-        type="button"
-        phx-click="focus"
-        phx-value-focus=""
-        class="inline-flex h-[30px] flex-none cursor-pointer items-center whitespace-nowrap rounded-[9px] border-0 bg-transparent px-2 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:h-10 max-[640px]:text-xs"
-        data-testid="control-phone-clear-focus"
+        class="flex min-h-10 items-center justify-between gap-2.5 rounded-xl border border-[#dcdaf7] bg-[#faf9ff] ps-3 pe-1"
+        data-testid="control-phone-focus-on"
       >
-        {gettext("Clear the focus")}
-      </button>
+        <span class="min-w-0 truncate text-xs font-semibold text-[#3a382f]">
+          {gettext("Focus on %{name}: %{lit} boxes lit", name: @label, lit: @lit)}
+        </span>
+        <button
+          type="button"
+          phx-click="focus"
+          phx-value-focus=""
+          class="inline-flex h-10 flex-none cursor-pointer items-center whitespace-nowrap rounded-[9px] border-0 bg-transparent px-2.5 text-xs font-bold text-[#4f4bcc]"
+          data-testid="control-phone-clear-focus"
+        >
+          {gettext("Clear the focus")}
+        </button>
+      </div>
     </div>
     """
   end
