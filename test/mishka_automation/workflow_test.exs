@@ -119,6 +119,25 @@ defmodule MishkaAutomation.WorkflowTest do
     assert [%{"field" => "steps"} | _] = workflow.draft_problems
   end
 
+  test "its cards are answered by people of its site or masters, never by one of another site",
+       ctx do
+    assert {:error, error} = create(ctx, %{name: "Asks", answered_by: [ctx.stranger.id]})
+    assert Exception.message(error) =~ "people of this site"
+
+    assert {:error, _elsewhere} =
+             MishkaAutomation.Scope.create(
+               Workflow,
+               :create,
+               %{project_id: ctx.project.id, name: "Asks", answered_by: [ctx.stranger.id]},
+               ctx.master,
+               ctx.site.id
+             )
+
+    people = [ctx.publisher.id, ctx.master.id]
+    assert {:ok, workflow} = create(ctx, %{name: "Asks", answered_by: people})
+    assert workflow.draft["metadata"]["cards"]["answered_by"] == people
+  end
+
   test "starts from a given draft, whose name it takes when none is given", ctx do
     assert {:ok, workflow} = create(ctx, %{draft: good_draft("Imported")})
     assert workflow.name == "Imported"

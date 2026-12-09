@@ -365,6 +365,27 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       refute Map.has_key?(off.decision["evidence"], "scope")
     end
 
+    test "a line is seen by a person of the site or a master, never one of another site", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+      elsewhere = create_user_with_permissions!(@reader, site_id: create_site!().id)
+      line = %{line: "scope", text: "Own records"}
+
+      for actor <- [ctx.admin, ctx.master] do
+        assert {:error, error} =
+                 Scope.update(card, :put_evidence, Map.put(line, :by_id, elsewhere.id), actor)
+
+        assert Exception.message(error) =~ "people of this site"
+      end
+
+      for by <- [ctx.publisher, ctx.master] do
+        assert {:ok, put} =
+                 Scope.update(card, :put_evidence, Map.put(line, :by_id, by.id), ctx.admin)
+
+        assert put.decision["evidence"]["scope"]["by_id"] == by.id
+      end
+    end
+
     test "refusing keeps the reason in the ledger and the level stays", ctx do
       earned(ctx)
       card = ask!(ctx)

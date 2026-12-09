@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Alert do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Validations.AlertPeople
+  alias MishkaAutomation.Resources.Validations.SitePeople
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -290,7 +290,7 @@ defmodule MishkaAutomation.Alert do
       validate present(:people),
         message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
 
-      validate AlertPeople
+      validate SitePeople
       change relate_actor(:user, allow_nil?: true)
     end
 
@@ -304,7 +304,7 @@ defmodule MishkaAutomation.Alert do
         message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
 
       change TenantFromSite
-      validate AlertPeople
+      validate SitePeople
       change relate_actor(:user, allow_nil?: true)
     end
 
