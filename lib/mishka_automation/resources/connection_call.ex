@@ -56,6 +56,7 @@ defmodule MishkaAutomation.ConnectionCall do
     custom_indexes do
       index [:connection_id, :at]
       index [:workflow_id, :at]
+      index [:run_id], all_tenants?: true
     end
   end
 

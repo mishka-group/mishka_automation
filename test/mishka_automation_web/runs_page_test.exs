@@ -400,6 +400,18 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert render(view) =~ "The export was started. You get a link when it is ready."
   end
 
+  test "Export with no run says there is nothing to export and keeps no file", ctx do
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+
+    view
+    |> form("[id^=export-form] form")
+    |> render_submit(%{"form" => %{"range" => "today", "format" => "csv"}})
+
+    assert render(view) =~ "There is nothing to export."
+    refute has_element?(view, "[data-testid=runs-download]")
+    assert [] = Ash.read!(MishkaAutomation.RunExport, opts(ctx))
+  end
+
   test "the head draws its Export and All workflows as the page's own header parts", ctx do
     keys =
       "automation.runs"

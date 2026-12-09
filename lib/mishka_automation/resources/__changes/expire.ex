@@ -94,7 +94,8 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
   defp state_after(:waiter_ended), do: :cancelled
   defp state_after(:waiter_busy), do: :open
 
-  defp pass_on(%{data: %{kind: :decision, purpose: :step} = wait} = changeset, run) do
+  defp pass_on(%{data: %{kind: :decision, purpose: purpose} = wait} = changeset, run)
+       when purpose in [:step, :level_gate] do
     run = Ash.load!(run, :workflow, tenant: run.site_id, authorize?: false)
     rule = rule(run)
 

@@ -19,7 +19,9 @@ defmodule MishkaAutomation.RunEvent do
   the run's project role (`MishkaAutomation.Resources.Fragments.RunRecordPolicies`).
 
   Every line is broadcast on `automation:run_event:<run_id>` (`MishkaAutomation.Topics`), so the
-  One run page grows its log and its journal without a reload.
+  One run page grows its log and its journal without a reload, and on
+  `automation:run_event:<site_id>:created`, so the Control room's log grows as its site's runs
+  write (`MishkaAutomation.Resources.Fragments.RunEventLog`).
 
   A step's line that the journal also tells (`journal_kinds/0`: started, done, failed, tried
   again, a card sent, a group opened or joined) is written once, with its step run: the step's
@@ -38,7 +40,8 @@ defmodule MishkaAutomation.RunEvent do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
       MishkaAutomation.Resources.Fragments.JournalTrim,
-      MishkaAutomation.Resources.Fragments.RunRecordPolicies
+      MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      MishkaAutomation.Resources.Fragments.RunEventLog
     ]
 
   @journal_kinds [
@@ -70,6 +73,7 @@ defmodule MishkaAutomation.RunEvent do
     custom_indexes do
       index [:run_id, :seq]
       index [:step_run_id, :seq]
+      index [:site_id, :at]
     end
   end
 
@@ -122,6 +126,7 @@ defmodule MishkaAutomation.RunEvent do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:run_event"
     publish_all :create, [:run_id]
+    publish_all :create, [:site_id, "created"]
   end
 
   multitenancy do

@@ -7,7 +7,9 @@ defmodule MishkaAutomation.StepType.Http do
   Sends one HTTP request and passes on the answer: status, headers and body (decoded when it is
   JSON). A status outside `expect_status` (2xx when empty) fails the step. A request other than
   GET or HEAD carries the step's stable key as `idempotency-key`, so a server that honours it
-  does the work once when the engine repeats a step after a crash (ADR 0004).
+  does the work once when the engine repeats a step after a crash (ADR 0004). A GET or HEAD only
+  reads (`reads_when`), so the level gate treats it as a read; any other method is an outside
+  action (`MishkaAutomation.Trust.Gate`).
 
   A step that signs in names a `connection` of its site (`MishkaAutomation.Connection`): its `url`
   may then be only a path under the connection's address (`/orders`), and the connection's kind
@@ -23,6 +25,7 @@ defmodule MishkaAutomation.StepType.Http do
     summary: "Sends one HTTP request and passes the answer to the next step.",
     kind: :tool,
     effect: :outside,
+    reads_when: %{method: [nil, "GET", "HEAD"]},
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
 

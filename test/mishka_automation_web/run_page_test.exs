@@ -35,7 +35,12 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
+  alias MishkaAutomation.{RunEvent, StepRun}
   alias MishkaAutomation.Test.Work
+  alias MishkaAutomationWeb.Control.Trace
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -92,7 +97,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     run = run!(ctx)
 
     for {visit, attempt} <- [{2, 1}, {2, 2}] do
-      Ash.Seed.seed!(MishkaAutomation.StepRun, %{
+      Ash.Seed.seed!(StepRun, %{
         run_id: run.id,
         site_id: ctx.site.id,
         step_id: "b",
@@ -212,6 +217,52 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-log-line]")
   end
 
+  test "the log and the journal say their times in the site's time zone, and name it", ctx do
+    {:ok, _values} =
+      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+        "timezone" => "Asia/Kolkata"
+      })
+
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")
+    render_async(view)
+
+    {:ok, journal} = Show.journal(run, ctx.admin)
+    line = hd(journal)
+    local = Trace.clock(line.at, "Asia/Kolkata")
+    refute local == Calendar.strftime(line.at, "%H:%M:%S")
+
+    assert has_element?(view, "[data-testid=run-journal-zone]", "Times in Asia/Kolkata")
+    assert has_element?(view, "[data-testid=run-journal-line]", local <> " " <> line.message)
+
+    [first | _rest] =
+      RunEvent
+      |> Ash.Query.for_read(:of_step, %{step_run_id: step_run_id(ctx, run, "a")}, ctx.opts)
+      |> Ash.read!()
+
+    assert has_element?(
+             view,
+             "[data-testid=run-log-line]",
+             Trace.clock(first.at, "Asia/Kolkata")
+           )
+
+    {:ok, started} = DateTime.shift_zone(run.inserted_at, "Asia/Kolkata")
+    sub = view |> element("[data-testid=run-sub]") |> render()
+    assert sub =~ "at " <> Calendar.strftime(started, "%H:%M")
+    refute sub =~ "at " <> Calendar.strftime(run.inserted_at, "%H:%M")
+
+    days = MishkaAutomation.Settings.SiteLimits.journal_days(ctx.site.id)
+    {:ok, until} = DateTime.shift_zone(DateTime.add(run.inserted_at, days, :day), "Asia/Kolkata")
+    assert render(view) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
+  end
+
+  defp step_run_id(ctx, run, step_id) do
+    StepRun
+    |> Ash.Query.filter(run_id == ^run.id and step_id == ^step_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Map.fetch!(:id)
+  end
+
   @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})
@@ -318,6 +369,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
             "group" => "main",
             "type" => "test.work",
             "name" => "After",
+            "effect" => "outside",
             "retry" => %{"max_attempts" => 1}
           }
         ]

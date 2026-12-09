@@ -221,8 +221,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   own heading (`MishkaAutomationWeb.FieldTypes.TemplateCards`), as do the Settings page's limits
   and jobs (`MishkaAutomationWeb.FieldTypes.LimitRows`, `MishkaAutomationWeb.FieldTypes.JobRows`),
   so the one above them is not drawn; the boxes of a `:multi_select` lie in a wrapping row of chips (`checkbox/1`).
-  A unit of an input (its `ui` `prefix` or `suffix`) is plain grey words 8px beside it, the input
-  keeping its own corners.
+  A unit of an input (its `ui` `prefix` or `suffix`) is gervaz's addon joined to it in one white
+  box with one border, the whole box red while the field is in error.
   """
   def field_wrapper(assigns) do
     assigns
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
       [
         "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
-        "[&_[data-role=gervaz-input-units]]:items-center [&_[data-role=gervaz-input-units]]:gap-2 [&_[data-role=gervaz-input-units]_input]:rounded-[11px]! [&_[data-role=gervaz-input-prefix]]:border-0 [&_[data-role=gervaz-input-prefix]]:bg-transparent [&_[data-role=gervaz-input-prefix]]:px-0 [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:border-0 [&_[data-role=gervaz-input-suffix]]:bg-transparent [&_[data-role=gervaz-input-suffix]]:px-0 [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
+        "[&_[data-role=gervaz-input-units]]:bg-white [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
       ]
     end)
     |> assign_new(:label_class, fn ->

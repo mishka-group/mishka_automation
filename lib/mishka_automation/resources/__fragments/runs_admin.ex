@@ -17,6 +17,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   time counted as running), then the rest, newest first (`list_rank`). The page
   reads 14 rows, then 8 more at each "Load older runs" (`MishkaAutomationWeb.Run.TablePages`).
 
+  `:export` and `:master_export` read the runs of a `range` for a runs file
+  (`MishkaAutomation.Run.Export`): the same rules, kept by the same filter, but with no row's
+  loads and a thousand rows a page (keyset), so the file loads only its own columns and reads a
+  day of runs in a few queries.
+
   ## The table
 
   The design's rows are `MishkaAutomationWeb.Templates.RunRows`; the page owns its address
@@ -57,6 +62,22 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       argument :extra, :map
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.RunsList
+    end
+
+    read :export do
+      description "Reads one site's runs of a range for a runs file (`MishkaAutomation.Run.Export`), a thousand at a time, with none of a row's loads."
+      pagination keyset?: true, required?: false, max_page_size: 1_000
+      argument :range, :string
+      prepare {MishkaAutomation.Resources.Preparations.RunsList, rows?: false}
+    end
+
+    read :master_export do
+      description "Reads every site's runs of a range for a runs file: a master on All sites."
+      multitenancy :bypass
+      pagination keyset?: true, required?: false, max_page_size: 1_000
+      argument :range, :string
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare {MishkaAutomation.Resources.Preparations.RunsList, rows?: false}
     end
   end
 

@@ -17,6 +17,18 @@ defmodule MishkaAutomation.Tools do
     * `risk`: `:read` for a read action, `:person` ("Always a person") for one that deletes,
       `:outside` for one that makes something public (its name says publish or schedule), else
       `:change`; a `:person` tool is `locked?`: it stays with a person at every level;
+    * `risk_class`: the key of its `MishkaAutomation.RiskClass`, or nil: the class that claims it
+      (a tool that deletes is `delete`), then what the plugins of `"automation:tool_risks"`
+      answer, handed `%{risks: %{tool_name => key | nil}}` with every tool in it. A plugin names
+      the class of its own tools there; a key no risk class has is dropped:
+
+          defmodule MyExtension.Automation.ToolRisks do
+            use MishkaInstaller.Event.Hook, event: "automation:tool_risks", initial: %{priority: 50}
+
+            @impl true
+            def call(%{risks: risks} = data),
+              do: {:reply, %{data | risks: Map.put(risks, "shop:order:refund", "payments")}}
+          end
     * `default`, what it may do alone unless a site says otherwise: `:alone` for a read or a
       change, `:ask` for an outside action, `:never` for a locked one;
     * `takes`, the inputs of its action (what it accepts and its public arguments), and
@@ -31,6 +43,7 @@ defmodule MishkaAutomation.Tools do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.{Events, RiskClass}
   alias MishkaCmsCore.Agent.Operation
 
   @enforce_keys [:name]
@@ -45,6 +58,7 @@ defmodule MishkaAutomation.Tools do
     :default,
     :gives,
     :undo,
+    :risk_class,
     missing?: false,
     locked?: false,
     takes: [],
@@ -73,6 +87,7 @@ defmodule MishkaAutomation.Tools do
 
     operations
     |> Enum.map(&tool(&1, names))
+    |> classed()
     |> Enum.sort_by(&{&1.source, &1.name})
   end
 
@@ -82,8 +97,11 @@ defmodule MishkaAutomation.Tools do
     operations = Operation.all()
 
     case Enum.find(operations, &(&1.name == name)) do
-      nil -> %__MODULE__{name: name, missing?: true, summary: missing_summary()}
-      operation -> tool(operation, MapSet.new(operations, & &1.name))
+      nil ->
+        %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+
+      operation ->
+        operation |> tool(MapSet.new(operations, & &1.name)) |> List.wrap() |> classed() |> hd()
     end
   end
 
@@ -115,6 +133,23 @@ defmodule MishkaAutomation.Tools do
       needs: operation.visibility,
       checks: Enum.map(operation.required, &to_string/1)
     }
+  end
+
+  # Each tool's risk class: the class that claims it, then what the plugins answer, in one call.
+  defp classed(tools) do
+    defaults = Map.new(tools, &{&1.name, RiskClass.classify(%{tool: &1})})
+    known = MapSet.new(RiskClass.known())
+
+    risks =
+      case MishkaInstaller.Event.Hook.call(Events.tool_risks(), %{risks: defaults}) do
+        %{risks: %{} = risks} -> risks
+        _other -> defaults
+      end
+
+    Enum.map(tools, fn tool ->
+      class = Map.get(risks, tool.name)
+      %{tool | risk_class: (MapSet.member?(known, class) && class) || defaults[tool.name]}
+    end)
   end
 
   defp action(nil, _name), do: nil

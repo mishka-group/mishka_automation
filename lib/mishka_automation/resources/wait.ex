@@ -64,6 +64,8 @@ defmodule MishkaAutomation.Wait do
 
     custom_indexes do
       index [:site_id, :state]
+      index [:answered_by_id]
+      index [:run_id], all_tenants?: true
 
       index [:until],
         name: "mishka_automation_waits_open_until_index",
@@ -223,7 +225,10 @@ defmodule MishkaAutomation.Wait do
                     ]}
     end
 
-    bypass [action([:engine_read, :open, :expire, :remind]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :open, :expire, :remind, :count_cards]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -241,7 +246,16 @@ defmodule MishkaAutomation.Wait do
       authorize_if always()
     end
 
-    policy action([:engine_read, :open_of_gate, :open, :open_level, :expire, :close, :remind]) do
+    policy action([
+             :engine_read,
+             :open_of_gate,
+             :open,
+             :open_level,
+             :expire,
+             :close,
+             :remind,
+             :count_cards
+           ]) do
       forbid_if always()
     end
 
@@ -287,9 +301,9 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level]
+      constraints one_of: [:step, :retry, :level, :level_gate]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs."
     end
 
     attribute :key, :string do

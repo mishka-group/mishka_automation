@@ -353,10 +353,10 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert length(read.waiting.cards) == 3
       refute Enum.any?(read.waiting.cards, &(&1.id == last.id))
       assert read.waiting.count == tiles.waiting
-      assert DateTime.compare(read.waiting.oldest_until, soonest) == :eq
-      assert read.waiting.oldest_until == tiles.oldest_until
+      assert DateTime.compare(read.waiting.soonest_until, soonest) == :eq
+      assert read.waiting.soonest_until == tiles.soonest_until
 
-      assert note(open(ctx.admin), "overview-band-waiting") == "Oldest: 54 min left"
+      assert note(open(ctx.admin), "overview-band-waiting") == "Soonest: 54 min left"
 
       runs = open(ctx.admin, "/admin/dashboard/automation/runs")
       assert has_element?(runs, "[data-testid=runs-tile-waiting]", "54 min left")
@@ -366,7 +366,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       asking!(ctx, "Publish a post")
       for wait <- waits(ctx), do: Ash.Seed.update!(wait, %{until: nil})
 
-      assert Page.read(ctx.admin).waiting.oldest_until == nil
+      assert Page.read(ctx.admin).waiting.soonest_until == nil
       assert note(open(ctx.admin), "overview-band-waiting") == "No end time"
     end
   end

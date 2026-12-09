@@ -304,8 +304,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   @doc ~s[A person's name as the row can read it (`MishkaAutomation.People.display/1`), or "someone" when it may not.]
   @spec person_name(map() | nil) :: String.t()
-  def person_name(%{email: email}) when not is_nil(email),
-    do: MishkaAutomation.People.display(email)
+  def person_name(%{email: email} = person) when not is_nil(email),
+    do: MishkaAutomation.People.display(person)
 
   def person_name(_person), do: gettext("someone")
 

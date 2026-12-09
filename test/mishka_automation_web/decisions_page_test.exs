@@ -534,6 +534,47 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
              {:changes, "first", "Plainer."}
   end
 
+  test "the deck costs the same queries for many people and cards as for few", ctx do
+    deck = fn tab ->
+      MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index.deck(
+        ctx.admin,
+        ctx.site.id,
+        tab,
+        nil,
+        0
+      )
+    end
+
+    publisher! = fn ->
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id
+        )
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: person.id,
+        role: :publisher,
+        may_answer: true
+      })
+    end
+
+    publisher!.()
+    for name <- ["One", "Two"], do: run!(ctx, name, [ask("ask", "Approve #{name}")])
+    {%{cards: [_, _], people: people}, few} = queries(fn -> deck.("waiting") end)
+
+    for _ <- 1..6, do: publisher!.()
+    for name <- ["Three", "Four"], do: run!(ctx, name, [ask("ask", "Approve #{name}")])
+    {%{cards: [_, _, _, _], people: more}, many} = queries(fn -> deck.("waiting") end)
+
+    assert length(more) == length(people) + 6
+    assert length(many) == length(few)
+    assert length(many) <= 10
+    assert {_answered, answered} = queries(fn -> deck.("answered") end)
+    assert length(answered) <= 8
+  end
+
   test "Give it searches the people who may answer the card and hands it to the one picked",
        ctx do
     mate = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)

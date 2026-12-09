@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+  | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
   | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
   | `cards` | `cards/1` | `automation:wait:<site>:changed` |
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Topics do
   | `members` | `members/1` | `automation:project_member:<site>:changed` |
   | `removals` | `removals/1` | `automation:removal:<site>:changed` |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
+  | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
 
@@ -50,6 +52,10 @@ defmodule MishkaAutomation.Topics do
   @spec run_events(String.t()) :: String.t()
   def run_events(run_id), do: "automation:run_event:#{run_id}"
 
+  @doc "Every line the runs of a site write in their journals and logs: the Control room's log."
+  @spec log(String.t()) :: [String.t()]
+  def log(site_id), do: ["automation:run_event:#{site_id}:created"]
+
   @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."
   @spec workflows(String.t() | nil) :: [String.t()]
   def workflows(site_id), do: site(site_id, "automation:workflow", ~w(created updated destroyed))
@@ -62,6 +68,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The decision cards of a site: a card made, answered or expired."
   @spec cards(String.t()) :: [String.t()]
   def cards(site_id), do: ["automation:wait:#{site_id}:changed"]
+
+  @doc "The blocklist of a site (`MishkaAutomation.BlockRule`): a rule added or lifted."
+  @spec block_rules(String.t()) :: [String.t()]
+  def block_rules(site_id), do: ["automation:block_rule:#{site_id}:changed"]
 
   @doc "The signals a site stored, as they arrive."
   @spec signals(String.t()) :: [String.t()]
@@ -86,6 +96,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The saved and featured templates a site's gallery shows: made, changed or removed."
   @spec templates(String.t()) :: [String.t()]
   def templates(site_id), do: ["automation:template:#{site_id}:changed"]
+
+  @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
+  @spec alerts(String.t()) :: [String.t()]
+  def alerts(site_id), do: ["automation:alert:#{site_id}:changed"]
 
   @doc "The connections of a site: updated and destroyed. `nil` is every site's."
   @spec connections(String.t() | nil) :: [String.t()]

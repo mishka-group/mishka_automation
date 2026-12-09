@@ -5,7 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 --%>
 
 <div class="flex flex-col gap-4" data-testid="runs-page">
-  <Components.design_styles nonce={assigns[:csp_nonce]} />
+  <Components.design_styles
+    nonce={assigns[:csp_nonce]}
+    page={__MODULE__}
+    user={@current_user}
+  />
 
   <Components.page_head
     title={gettext("Runs")}

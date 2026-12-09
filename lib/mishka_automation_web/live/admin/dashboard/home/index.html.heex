@@ -8,7 +8,11 @@ SPDX-License-Identifier: Apache-2.0
   class={["flex flex-col gap-4 max-[640px]:gap-3", Components.design_text()]}
   data-testid="automation-home"
 >
-  <Components.design_styles nonce={@csp_nonce} />
+  <Components.design_styles
+    nonce={@csp_nonce}
+    page={__MODULE__}
+    user={@current_user}
+  />
 
   <div class="max-[640px]:hidden">
     <Components.page_head
@@ -23,9 +27,8 @@ SPDX-License-Identifier: Apache-2.0
         </span>
       </:sub>
       <:actions>
-        <%!-- TODO: open the Control room once it has its page; the Runs list shows what runs now until then --%>
         <Components.action_button
-          navigate={Routes.runs_path(state: "running")}
+          navigate={Routes.control_path()}
           icon="route"
           icon_size={15}
           class="h-10 text-[13px]"

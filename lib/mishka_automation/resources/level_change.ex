@@ -45,6 +45,7 @@ defmodule MishkaAutomation.LevelChange do
     custom_indexes do
       index [:workflow_id, :inserted_at]
       index [:site_id, :inserted_at]
+      index [:by_id]
     end
   end
 

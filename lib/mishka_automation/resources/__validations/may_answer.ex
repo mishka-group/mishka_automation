@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   run's project holding at least `role:<role>` whose membership lets the project's cards reach
   them (`MishkaAutomation.ProjectMember`'s `may_answer`), or a holder of `permission:<name>`. A
   master and a person holding all of Automation may answer any. A level card (a request to raise a workflow's
-  level) only a person who may raise levels answers (`MishkaAutomation.Workflow.Trust.raiser?/1`),
-  whoever it names. The membership is read as the actor, through
+  level) only a person who may raise the workflow that far answers
+  (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
+  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. The membership is read as the actor, through
   `MishkaAutomation.ProjectMember`'s own policies.
   """
 
@@ -24,34 +25,68 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @impl true
+  def validate(%{data: %{purpose: :level}} = changeset, _opts, context) do
+    case raising(changeset, Map.get(context, :actor)) do
+      :ok -> :ok
+      {:error, message} -> {:error, field: :answer, message: message}
+    end
+  end
+
   def validate(changeset, _opts, %{actor: actor}), do: allowed(changeset, may?(changeset, actor))
   def validate(changeset, _opts, _context), do: allowed(changeset, false)
 
   @doc """
   Whether `person` may answer the decision `changeset` is about, as the validation decides: the
   Decisions page asks it of the person a card is given to (`Validations.GivenMayAnswer`).
+
+  `members` is how a role is found: `:read`, one query of the person's role in the card's project
+  when the card asks for one; or the roles of that project read already, each a map with
+  `user_id`, `role`, `may_answer` and `raise_to` (the project of the card's run, or of its
+  workflow for a level card), so a page asking it of many people reads them once
+  (`MishkaAutomation.Decisions.People.may_answer/2`).
   """
-  @spec may?(Ash.Changeset.t(), map() | nil) :: boolean()
-  def may?(_changeset, %{site_id: nil}), do: true
+  @spec may?(Ash.Changeset.t(), map() | nil, :read | [map()]) :: boolean()
+  def may?(changeset, person, members \\ :read)
+  def may?(_changeset, %{site_id: nil}, _members), do: true
 
-  def may?(%{data: %{purpose: :level}}, person),
-    do: MishkaAutomation.Workflow.Trust.raiser?(person)
+  def may?(%{data: %{purpose: :level}} = changeset, person, :read),
+    do: raising(changeset, person) == :ok
 
-  def may?(changeset, %{id: _id} = person) do
+  def may?(%{data: %{purpose: :level} = wait}, %{id: id} = person, members) do
+    level = get_in(wait.decision || %{}, ["to"]) || 4
+
+    MishkaAutomation.Workflow.Trust.raiser?(person) or
+      Enum.any?(members, &(&1.user_id == id and is_integer(&1.raise_to) and &1.raise_to >= level))
+  end
+
+  def may?(changeset, %{id: _id} = person, members) do
     named = get_in(changeset.data.decision || %{}, ["answered_by"]) || []
 
     AccessPermissions.match?(person, %{}, permissions: @all) or
-      Enum.any?(named, &names?(&1, person, changeset))
+      Enum.any?(named, &names?(&1, person, changeset, members))
   end
 
-  def may?(_changeset, _person), do: false
+  def may?(_changeset, _person, _members), do: false
 
-  defp names?("user:" <> id, %{id: id}, _changeset), do: true
+  defp raising(_changeset, nil),
+    do: {:error, gettext("This decision is not one you may answer.")}
 
-  defp names?("permission:" <> name, actor, _changeset),
+  defp raising(%{data: wait}, person) do
+    level = get_in(wait.decision || %{}, ["to"]) || 4
+    MishkaAutomation.Workflow.Trust.may_raise(person, wait, level)
+  end
+
+  defp names?("user:" <> id, %{id: id}, _changeset, _members), do: true
+
+  defp names?("permission:" <> name, actor, _changeset, _members),
     do: AccessPermissions.match?(actor, %{}, permissions: [name])
 
-  defp names?("role:" <> role, actor, changeset) do
+  defp names?("role:" <> role, %{id: id}, changeset, members) when is_list(members) do
+    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
+    Enum.any?(members, &(&1.user_id == id and &1.role in roles and &1.may_answer))
+  end
+
+  defp names?("role:" <> role, actor, changeset, :read) do
     roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
     run_id = changeset.data.run_id
 
@@ -63,7 +98,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     |> Ash.exists?(actor: actor, tenant: changeset.tenant)
   end
 
-  defp names?(_name, _actor, _changeset), do: false
+  defp names?(_name, _actor, _changeset, _members), do: false
 
   defp known_role(role) when role in ["viewer", "runner", "editor", "publisher"],
     do: String.to_existing_atom(role)

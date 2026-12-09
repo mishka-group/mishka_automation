@@ -51,7 +51,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       workflow: [:actor_role, :trigger_kind, :live_version],
       version: [:number],
       site: [:name],
-      stopped_by: [:email],
+      stopped_by: [:email, :name],
       restarted_from: [:number],
       step_runs: step_runs,
       waits: waits
@@ -341,7 +341,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp who(card) do
-    names = card |> People.may_answer() |> Enum.map(&MishkaAutomation.People.display(&1.email))
+    names = card |> People.may_answer() |> Enum.map(&MishkaAutomation.People.display/1)
 
     case names do
       [] ->

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
 
   @impl true
   def load(_query, _opts, _context),
-    do: [:started_by_kind, :started_by_label, :started_by_id, started_by: [:email]]
+    do: [:started_by_kind, :started_by_label, :started_by_id, started_by: [:email, :name]]
 
   @impl true
   def calculate(runs, _opts, context) do
@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
 
   @doc """
   The phrase of `run` for the reader whose id is `me`, from its `started_by_kind`,
-  `started_by_label`, `started_by_id` and loaded `started_by` (with its `email`), or `name`, the
+  `started_by_label`, `started_by_id` and loaded `started_by` (with its `email` and `name`), or `name`, the
   person's name when the caller has it (`MishkaAutomation.People.names/3`). A list read
   across every site loads those and calls this, since the calculation's own load reads the run
   again in its site.
@@ -57,8 +57,8 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
   defp what(%{started_by_kind: :signal}), do: gettext("a signal")
   defp what(_run), do: gettext("a trigger")
 
-  defp who(%{started_by: %{email: email}}) when not is_nil(email),
-    do: MishkaAutomation.People.display(email)
+  defp who(%{started_by: %{email: email} = person}) when not is_nil(email),
+    do: MishkaAutomation.People.display(person)
 
   defp who(_run), do: gettext("someone")
 end

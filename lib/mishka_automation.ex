@@ -142,6 +142,21 @@ defmodule MishkaAutomation do
       define :get_run_export, action: :read, get_by: :id
     end
 
+    resource MishkaAutomation.LedgerExport do
+      define :make_ledger_export, action: :make
+      define :get_ledger_export, action: :read, get_by: :id
+    end
+
+    resource MishkaAutomation.Alert do
+      define :create_alert, action: :create
+      define :get_alert, action: :read, get_by: :id
+    end
+
+    resource MishkaAutomation.LogExport do
+      define :make_log_export, action: :make
+      define :get_log_export, action: :read, get_by: :id
+    end
+
     resource MishkaAutomation.Connection do
       define :create_connection, action: :create
       define :get_connection, action: :read, get_by: :id
@@ -156,6 +171,10 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.ConnectionCall do
       define :record_connection_call, action: :record
+    end
+
+    resource MishkaAutomation.BlockRule do
+      define :block_step, action: :create, args: [:pattern, :why]
     end
 
     resource MishkaAutomation.StepTypeSwitch do

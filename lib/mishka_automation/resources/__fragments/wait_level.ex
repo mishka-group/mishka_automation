@@ -18,12 +18,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       publisher of the workflow's project does it, while the request is open.
     * Answering it (`:answer`) approves or refuses the raise
       (`MishkaAutomation.Resources.Changes.LevelAnswered`): only a person who may raise levels
-      may (`MishkaAutomation.Resources.Validations.MayAnswer`).
+      may, up to their ceiling (`MishkaAutomation.Resources.Validations.MayAnswer`,
+      `MishkaAutomation.Workflow.Trust.ceiling/2`).
     * `:undo_level_answer` (`:master_undo_level_answer`) takes the answer back, for the person
       who gave it and only for `MishkaAutomation.Workflow.Trust.undo_seconds/0` after: a raise
       goes back down, and the request is open again with its evidence; the ledger keeps the undo
       (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). Only a person who may raise levels
-      runs it, as only such a person answers it.
+      runs it (the owner, a master, or a publisher with a ceiling), as only such a person answers it.
 
   It is the first of `MishkaAutomation.Wait`'s fragments, so its bypass for `:level_requests` is
   read before `MishkaAutomation.Resources.Fragments.RunRecordPolicies`, whose project check goes
@@ -117,6 +118,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     policy action([:undo_level_answer, :master_undo_level_answer]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     exists(
+                       workflow.project.members,
+                       user_id == ^actor(:id) and not is_nil(raise_to)
+                     )
+                   )
     end
 
     policy action([:put_evidence, :master_put_evidence]) do

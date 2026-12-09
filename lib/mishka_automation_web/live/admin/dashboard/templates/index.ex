@@ -580,7 +580,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def render(assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="templates-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <Components.page_head
         title={gettext("Templates")}

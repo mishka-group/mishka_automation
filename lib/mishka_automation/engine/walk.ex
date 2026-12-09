@@ -43,6 +43,16 @@ defmodule MishkaAutomation.Engine.Walk do
       A person's step refused with no edge for it (`rejected`, or `timed_out`: nobody answered
       in time) stops the cursor instead (`stopped/2`, #30: "Reject and stop the run"; "an ended
       card is never approved").
+    * Before a step acts, the level gate (`MishkaAutomation.Trust.Gate`) reads its kind and risk
+      class against the run's `level_at_start`: it runs alone, runs because a person's approval on
+      the way covers it, or waits on its own Decisions card (a `MishkaAutomation.Wait` of purpose
+      `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
+      timed out, it never runs and the owner stops the cursor (`stopped/2`). Its step run keeps
+      what the gate did (`level_gate`). A sandbox run is never held: nothing in it reaches the world.
+    * Before that, a step whose type the site's blocklist names (`MishkaAutomation.BlockRule`,
+      read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
+      step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
+      the cursor with the rule's why.
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
@@ -67,6 +77,11 @@ defmodule MishkaAutomation.Engine.Walk do
   `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
   its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
+  `[:mishka_cms, :automation_level_gate, :checked]` when the level gate decides about a step that
+  acts, with `:site_id`, `:run_id`, `:step_id`, `:level`, `:kind`, `:risk_class` and `:way`
+  (`:alone`, `:covered`, `:asked` when a person already let it, `:ask`, `:refused`, or `:blocked`
+  by the site's blocklist).
+
   `[:mishka_cms, :automation_wait, :opened]` when a cursor starts to wait, with `:site_id`,
   `:run_id`, `:branch_id` (nil for a run's own wait), `:step_id`, `:kind` and `:purpose`;
   measurement `:wait_ms`, the time until it ends by itself (0 when it has no time).
@@ -79,6 +94,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Trust.Gate
 
   @refused ["rejected", "timed_out"]
 
@@ -197,6 +213,10 @@ defmodule MishkaAutomation.Engine.Walk do
   defp run_step(%{current: id, data: data, owner: owner} = state, visit, attempt) do
     step = Map.fetch!(state.steps, id)
     place = owner.place(state)
+    {answer, resume} = gate_answer(resume(data["resume"], id, visit))
+    facts = Gate.of(step)
+    state = with_blocks(state)
+    way = way(state, step, facts, answer, visit)
 
     piece = %{
       run_id: state.run.id,
@@ -205,16 +225,28 @@ defmodule MishkaAutomation.Engine.Walk do
       visit: visit,
       attempt: attempt,
       data: owner.given(state),
-      resume: resume(data["resume"], id, visit),
+      resume: resume,
       sandbox: state.run.sandbox,
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
-    step_run = record!(state, Map.put(piece, :input, received(piece, state)), place)
+    step_run =
+      record!(state, Map.put(piece, :input, received(piece, state)), place, facts, gated(way))
+
     started(state.run, step, step_run, piece)
     piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
+    gate_checked(state, step, facts, way)
 
+    case way do
+      :ask -> ask_person(step_run, piece, state)
+      {:refused, reason} -> refused_to_run(step_run, piece, state, reason)
+      {:blocked, rule} -> blocked_to_run(step_run, piece, state, rule)
+      _go -> run_piece(step_run, step, piece, state |> clear(way, id, visit))
+    end
+  end
+
+  defp run_piece(step_run, step, piece, state) do
     case allowed(step_run, step, state) do
       {:stop, message} ->
         answered({:failed, message}, step_run, piece, state)
@@ -227,6 +259,167 @@ defmodule MishkaAutomation.Engine.Walk do
         answered(answer, step_run, Map.put(piece, :ran_ms, ran), state)
     end
   end
+
+  # The answer to a card the level gate opened comes back as `%{"level_gate" => answer}`
+  # (`MishkaAutomation.Resources.Changes.EmitWaitEnded`): it is the gate's, never the step's.
+  defp gate_answer(%{"level_gate" => answer}), do: {answer, nil}
+  defp gate_answer(resume), do: {nil, resume}
+
+  @doc """
+  What the level gate does before `step` of the cursor (`MishkaAutomation.Trust.Gate.decide/3`)
+  at the run's level, with no query: nil when it has nothing to say (a sandbox run, a step that
+  only steers), `:alone`, `:covered`, `:asked` (a person already let it run at this visit) or
+  `:ask`, or `:blocked` when the site's blocklist refuses it (`with_blocks/1`). The chunk lane of
+  a for-each asks it too, so a body with a step that would ask, or is blocked, runs one branch per
+  item.
+  """
+  @spec level_gate(state(), map()) :: nil | :alone | :covered | :asked | :ask | :blocked
+  def level_gate(state, step),
+    do: state |> with_blocks() |> way(step, Gate.of(step), nil, nil) |> gate_way()
+
+  @doc """
+  The cursor's state with its site's blocklist (`MishkaAutomation.BlockRule`) under `:blocks`:
+  read once for the job, kept as it goes on. A sandbox run reads none.
+  """
+  @spec with_blocks(state()) :: state()
+  def with_blocks(%{run: %{sandbox: true}} = state), do: Map.put_new(state, :blocks, [])
+
+  def with_blocks(state) do
+    Map.put_new_lazy(state, :blocks, fn ->
+      MishkaAutomation.BlockRule
+      |> Ash.Query.for_read(:read, %{}, state.opts)
+      |> Ash.Query.select([:pattern, :why])
+      |> Ash.read!()
+    end)
+  end
+
+  defp way(%{run: %{sandbox: true}}, _step, _facts, _answer, _visit), do: nil
+
+  defp way(state, step, facts, answer, visit) do
+    case Enum.find(state.blocks, &MishkaAutomation.BlockRule.blocks?(&1.pattern, step["type"])) do
+      nil -> unblocked(state, step, facts, answer, visit)
+      rule -> {:blocked, rule}
+    end
+  end
+
+  defp unblocked(_state, _step, _facts, %{"answer" => "approved"}, _visit), do: :asked
+
+  defp unblocked(_state, step, _facts, %{} = answer, _visit),
+    do: {:refused, not_let(step, answer)}
+
+  defp unblocked(state, %{"id" => id} = step, facts, nil, visit) do
+    case get_in(state.data, ["cleared", id]) do
+      ^visit when is_integer(visit) -> :asked
+      _not_yet -> Gate.decide(state.run.level_at_start || 2, facts, covered?(state, step))
+    end
+  end
+
+  defp covered?(state, %{"id" => id}) do
+    done = Map.merge(get_in(state.run.data || %{}, ["steps"]) || %{}, state.data["steps"] || %{})
+    Gate.covered?(id, state.steps, state.edges, done)
+  end
+
+  defp gated(:ask), do: :asked
+  defp gated({:refused, _reason}), do: :asked
+  defp gated({:blocked, _rule}), do: :blocked
+  defp gated(way), do: way
+
+  # A step a person let run keeps that answer for the attempts of this visit.
+  defp clear(state, :asked, id, visit), do: put_in_data(state, ["cleared", id], visit)
+  defp clear(state, _way, _id, _visit), do: state
+
+  defp gate_checked(_state, _step, _facts, nil), do: :ok
+
+  defp gate_checked(state, step, facts, way) do
+    :telemetry.execute([:mishka_cms, :automation_level_gate, :checked], %{}, %{
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      step_id: step["id"],
+      level: state.run.level_at_start,
+      kind: Gate.kind(facts),
+      risk_class: facts.risk_class,
+      way: gate_way(way)
+    })
+  end
+
+  defp gate_way({:refused, _reason}), do: :refused
+  defp gate_way({:blocked, _rule}), do: :blocked
+  defp gate_way(way), do: way
+
+  # The level gate holds the step: a card for that step, under its own key, so the step's own
+  # wait after it is a wait of its own.
+  defp ask_person(step_run, piece, state) do
+    settle!(state, step_run, %{state: :waiting, ran_ms: 0})
+
+    decision = %{
+      kind: "approval",
+      level_gate: true,
+      title: gettext(~s(Let "%{step}" run?), step: step_name(piece.step)),
+      prompt:
+        gettext(~s(At this workflow's level, "%{step}" waits for a person before it runs.),
+          step: step_name(piece.step)
+        ),
+      answered_by: ["role:publisher"],
+      may_send_back: false,
+      expires_at: nil
+    }
+
+    wait =
+      open_wait!(state, piece, %{
+        kind: :decision,
+        purpose: :level_gate,
+        until: nil,
+        decision: decision,
+        key: Piece.durable_id(piece) <> ":level_gate"
+      })
+
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+    state |> state.owner.asked() |> wait()
+  end
+
+  # A person did not let the step run: it never runs, and the run stops with why.
+  defp refused_to_run(step_run, piece, state, reason) do
+    step_run =
+      settle!(state, step_run, %{state: :failed, error: reason, ran_ms: 0, level_gate: :refused})
+
+    Lines.step_failed(state.run, piece.step, step_run, reason)
+    state.owner.stopped(state, reason)
+  end
+
+  # The site's blocklist refuses the step: it never runs, and the run stops with the rule's why.
+  defp blocked_to_run(step_run, piece, state, rule) do
+    reason =
+      gettext(~s("%{step}" is blocked on this site: %{why}),
+        step: step_name(piece.step),
+        why: String.trim_trailing(rule.why, ".")
+      )
+
+    step_run =
+      settle!(state, step_run, %{
+        state: :failed,
+        error: reason,
+        ran_ms: 0,
+        blocked_by: rule.pattern
+      })
+
+    Lines.step_failed(state.run, piece.step, step_run, reason)
+    state.owner.stopped(state, reason)
+  end
+
+  defp not_let(step, %{"timeout" => true}),
+    do:
+      gettext(~s(Nobody let "%{step}" run in time, and an ended card is never approved),
+        step: step_name(step)
+      )
+
+  defp not_let(step, %{"note" => note}) when is_binary(note) and note != "",
+    do:
+      gettext(~s("%{step}" was not let run: %{note}),
+        step: step_name(step),
+        note: String.trim_trailing(note, ".")
+      )
+
+  defp not_let(step, _answer), do: gettext(~s("%{step}" was not let run), step: step_name(step))
 
   # The plugins before the step may change what it is set to, for this call only.
   defp set_by_plugins(piece, :go), do: piece
@@ -592,7 +785,9 @@ defmodule MishkaAutomation.Engine.Walk do
     |> state.owner.waiting()
   end
 
-  defp record!(state, piece, place) do
+  defp record!(state, piece, place, facts \\ nil, level_gate \\ nil) do
+    facts = facts || Gate.of(piece.step)
+
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(
       :record,
@@ -605,7 +800,10 @@ defmodule MishkaAutomation.Engine.Walk do
         attempt: piece.attempt,
         key: Piece.key(piece.scope, piece.step["id"], piece.visit),
         execution_id: Piece.execution_id(piece),
-        input: Map.get(piece, :input)
+        input: Map.get(piece, :input),
+        risk_kind: Gate.kind(facts),
+        risk_class: facts.risk_class,
+        level_gate: level_gate
       },
       state.opts
     )
@@ -629,7 +827,7 @@ defmodule MishkaAutomation.Engine.Walk do
   # last write, then Oban's retry) gets the saved answer of the piece and finds its wait, so it
   # opens no second card and queues nothing again.
   defp open_wait!(state, piece, attributes) do
-    key = Piece.durable_id(piece)
+    {key, attributes} = Map.pop_lazy(attributes, :key, fn -> Piece.durable_id(piece) end)
 
     case opened(state, key) do
       nil -> open_new!(state, piece, Map.put(attributes, :key, key))

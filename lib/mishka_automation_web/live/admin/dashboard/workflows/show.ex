@@ -583,7 +583,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def render(%{workflow: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="workflow-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.not_here
         title={gettext("This workflow is not here")}
         text={gettext("It was deleted, or you may not see it.")}
@@ -597,7 +601,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def render(assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="workflow-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.head
         title={@workflow.name}
         title_class={Components.serif_font()}
@@ -714,7 +722,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     """
   end
 
-  # "Ask to go up": the window when the rule holds, else what is missing, in a toast.
+  # "Ask to go up": the window when the rule holds, else what is missing, in a warning toast.
   defp open_ask(socket, workflow, %{ask?: true}) do
     socket
     |> update(:form_round, &(&1 + 1))
@@ -722,11 +730,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     |> Windows.open(Parts.ask_window_id())
   end
 
-  defp open_ask(socket, _workflow, %{tone: tone, text: text}),
-    do: Toast.push(socket, toast_tone(tone), text, ms: 6000)
-
-  defp toast_tone(:ok), do: :info
-  defp toast_tone(_not_ready), do: :warn
+  defp open_ask(socket, _workflow, %{text: text}),
+    do: Toast.push(socket, :warn, text, ms: 6000)
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

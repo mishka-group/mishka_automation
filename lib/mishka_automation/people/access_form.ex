@@ -5,9 +5,12 @@
 defmodule MishkaAutomation.People.AccessForm do
   @moduledoc """
   "Give a person access" on People (#32) and "Add a role" and "Role of X in Y" on one person (#62)
-  as mishka_gervaz declares them: a person of the site, a project, their role in it, and whether
+  as mishka_gervaz declares them: a person of the site, a project, their role in it, whether
   the project's decision cards reach them ("May answer decision cards of this project",
-  `MishkaAutomation.ProjectMember`'s `may_answer`).
+  `MishkaAutomation.ProjectMember`'s `may_answer`) and, for a publisher, how far they may raise a
+  workflow of the project ("May raise a workflow up to", `raise_to`). Only the site's owner and the
+  masters see that last field (`MishkaAutomation.Workflow.Trust.raiser?/1`); for anyone else the
+  ceiling is kept as it is.
 
   It holds nothing of its own. Saving writes one role for one project through
   `MishkaAutomation.ProjectMember`'s own actions, as the person on the page, so the member's
@@ -15,13 +18,13 @@ defmodule MishkaAutomation.People.AccessForm do
   `:change_role` (`:master_change_role`) when they do, since a new role for the same project
   replaces the old one. A person removed from Automation (`MishkaAutomation.Removal`) gets no role
   until their roles are given back. The record it answers says what changed (`member_id`,
-  `created?`, `was_role`, `was_may_answer`), so the page can take it back (Undo).
+  `created?`, `was_role`, `was_may_answer`, `was_raise_to`), so the page can take it back (Undo).
 
   The page opens it with `defaults`: `site_id`, and for one person `user_id` (the Person field is
-  then not shown), and for a role's Edit `project_id`, `role` and `may_answer`.
+  then not shown), and for a role's Edit `project_id`, `role`, `may_answer` and `raise_to` (`"0"`:
+  cannot raise).
   """
 
-  # TODO: add the design's "May raise a workflow up to" once Trust keeps a ceiling per person; raising stays the owner's and the masters' (Trust.raiser?/1)
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -47,7 +50,7 @@ defmodule MishkaAutomation.People.AccessForm do
 
       groups do
         group :who do
-          fields [:site_id, :user_id, :project_id, :role, :may_answer]
+          fields [:site_id, :user_id, :project_id, :role, :may_answer, :raise_to]
         end
       end
 
@@ -87,8 +90,12 @@ defmodule MishkaAutomation.People.AccessForm do
             empty_text fn ->
               dgettext(
                 "mishka_gervaz",
-                "No user of this site without a role in Automation matches"
+                "Every user of this site has a role in Automation already."
               )
+            end
+
+            no_match_text fn ->
+              dgettext("mishka_gervaz", "No user of this site without a role matches.")
             end
 
             description fn ->
@@ -147,6 +154,16 @@ defmodule MishkaAutomation.People.AccessForm do
             end
           end
         end
+
+        field :raise_to, :select do
+          default "0"
+          options &__MODULE__.ceiling_options/0
+          visible &__MODULE__.offers_ceiling?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "May raise a workflow up to") end
+          end
+        end
       end
 
       submit do
@@ -167,14 +184,14 @@ defmodule MishkaAutomation.People.AccessForm do
 
     create :save do
       description "Gives a person of the person's own site one role in one project, or changes it."
-      accept [:user_id, :project_id, :role, :may_answer]
+      accept [:user_id, :project_id, :role, :may_answer, :raise_to]
       validate {TenantContext, require_master: false}
       manual __MODULE__.Save
     end
 
     create :master_save do
       description "Gives a person of the site `site_id` one role in one project, or changes it: a master."
-      accept [:site_id, :user_id, :project_id, :role, :may_answer]
+      accept [:site_id, :user_id, :project_id, :role, :may_answer, :raise_to]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       manual __MODULE__.Save
@@ -195,15 +212,44 @@ defmodule MishkaAutomation.People.AccessForm do
     end
 
     attribute :may_answer, :boolean, public?: true, allow_nil?: false, default: false
+
+    attribute :raise_to, :integer do
+      public? true
+      constraints min: 0, max: 4
+      description "How far a publisher may raise a workflow: 0 cannot; nil keeps what they have."
+    end
+
     attribute :member_id, :uuid, public?: true
     attribute :created?, :boolean, public?: true, default: true
     attribute :was_role, :atom, public?: true
     attribute :was_may_answer, :boolean, public?: true
+    attribute :was_raise_to, :integer, public?: true
   end
 
   @doc "Whether the form asks for the person: not when the page gave one (`defaults`, `user_id`)."
   @spec picks_person?(map()) :: boolean()
   def picks_person?(state), do: is_nil(Map.get(state.defaults || %{}, :user_id))
+
+  @doc """
+  Whether the form asks how far the person may raise a workflow: for a publisher, and only when
+  the person on the page is the site's owner or a master.
+  """
+  @spec offers_ceiling?(map()) :: boolean()
+  def offers_ceiling?(state) do
+    MishkaAutomationWeb.FormState.value(state, :role, "runner") == "publisher" and
+      MishkaAutomation.Workflow.Trust.raiser?(Map.get(state, :current_user))
+  end
+
+  @doc "How far a publisher may raise a workflow, as the design offers it."
+  @spec ceiling_options() :: [{String.t(), String.t()}]
+  def ceiling_options do
+    [
+      {dgettext("mishka_gervaz", "Cannot raise a level"), "0"},
+      {dgettext("mishka_gervaz", "Level 2"), "2"},
+      {dgettext("mishka_gervaz", "Level 3"), "3"},
+      {dgettext("mishka_gervaz", "Level 4"), "4"}
+    ]
+  end
 
   @doc "The four roles, each with what it allows, lowest first, as choice cards."
   @spec role_options() :: [keyword()]
@@ -216,7 +262,7 @@ defmodule MishkaAutomation.People.AccessForm do
   @doc """
   Takes back what a save (`saved`, the record the form answered) did, as `actor`, through the
   member's own actions so its policies decide: a role given anew is taken away (`:remove`), a
-  role changed gets its old role and its old "May answer" back (`:change_role`).
+  role changed gets its old role, its old "May answer" and its old ceiling back (`:change_role`).
   """
   @spec undo(struct(), map()) :: :ok | {:error, term()}
   def undo(%__MODULE__{member_id: id} = saved, actor) do
@@ -234,7 +280,11 @@ defmodule MishkaAutomation.People.AccessForm do
         MishkaAutomation.Scope.destroy(member, :remove, actor)
 
       {:ok, member} ->
-        params = %{role: saved.was_role, may_answer: saved.was_may_answer}
+        params = %{
+          role: saved.was_role,
+          may_answer: saved.was_may_answer,
+          raise_to: saved.was_raise_to
+        }
 
         with {:ok, _member} <- MishkaAutomation.Scope.update(member, :change_role, params, actor),
              do: :ok
@@ -248,7 +298,9 @@ defmodule MishkaAutomation.People.AccessForm do
     @moduledoc """
     Writes the one role: `:add` (`:master_add`) when the person holds none in the project,
     `:change_role` (`:master_change_role`) when they do, as the person on the page. A person whose
-    removal is open gets nothing.
+    removal is open gets nothing. A ceiling the form did not ask (`raise_to` nil) is kept, `0`
+    takes it away. The form never offers the ceiling to someone who may not raise a level, so a
+    `0` from them is only the field's default and keeps the ceiling too.
     """
     use Ash.Resource.ManualCreate
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -257,12 +309,13 @@ defmodule MishkaAutomation.People.AccessForm do
 
     alias Ash.Changeset
     alias MishkaAutomation.{ProjectMember, Removal, Scope}
+    alias MishkaAutomation.Workflow.Trust
 
     @impl true
     def create(changeset, _opts, context) do
       values =
         Map.new(
-          [:site_id, :user_id, :project_id, :role, :may_answer],
+          [:site_id, :user_id, :project_id, :role, :may_answer, :raise_to],
           &{&1, Changeset.get_attribute(changeset, &1)}
         )
 
@@ -302,14 +355,17 @@ defmodule MishkaAutomation.People.AccessForm do
       |> Ash.read_one(tenant: site_id, authorize?: false)
       |> case do
         {:ok, nil} ->
-          params = Map.take(values, [:project_id, :user_id, :role, :may_answer])
+          params =
+            values
+            |> Map.take([:project_id, :user_id, :role, :may_answer])
+            |> ceiling(values, actor)
 
           with {:ok, member} <- Scope.create(ProjectMember, :add, params, actor, site_id) do
             {:ok, %{member_id: member.id, created?: true}}
           end
 
         {:ok, member} ->
-          params = Map.take(values, [:role, :may_answer])
+          params = values |> Map.take([:role, :may_answer]) |> ceiling(values, actor)
 
           with {:ok, _changed} <- Scope.update(member, :change_role, params, actor) do
             {:ok,
@@ -317,7 +373,8 @@ defmodule MishkaAutomation.People.AccessForm do
                member_id: member.id,
                created?: false,
                was_role: member.role,
-               was_may_answer: member.may_answer
+               was_may_answer: member.may_answer,
+               was_raise_to: member.raise_to
              }}
           end
 
@@ -325,5 +382,16 @@ defmodule MishkaAutomation.People.AccessForm do
           error
       end
     end
+
+    defp ceiling(params, %{raise_to: nil}, _actor), do: params
+
+    defp ceiling(params, %{raise_to: 0}, actor) do
+      case Trust.raiser?(actor) do
+        true -> Map.put(params, :raise_to, nil)
+        false -> params
+      end
+    end
+
+    defp ceiling(params, %{raise_to: to}, _actor), do: Map.put(params, :raise_to, to)
   end
 end

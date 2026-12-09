@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Dev.Samples do
 
   ## Through the actions
 
-  Every row is made by the resource's own action, as the person who would make it: the people are
+  Every row is made by the resource's own action through `MishkaAutomation.Dev.Generator`, as
+  the person who would make it: the people are
   the core's role accounts (`MishkaCmsCore.Dev.Seeds.seed_role_accounts/2`); a master makes the
   projects, gives the people their roles and makes the workflows, starts the runs of a workflow
   that runs by itself, lowers a level and archives; a workflow's owner, a publisher of its project,
@@ -27,17 +28,19 @@ defmodule MishkaAutomation.Dev.Samples do
   running server of the same database may take a job first. A wait for its time (a delay step, the
   pause before a step's next try) is left to the engine's scheduler, as in production.
 
-  ## Connections and signals
+  ## Connections, rules and signals
 
   The site's sample connections (`MishkaAutomation.Dev.SampleWorkflows.connections/0`) are made
   with `:create` as the master, then used (`:used`) so each shows its state: in use, refused by the
   service, paused, or ending in a few days (one is left never used); the last use is moved back by
   the sample's age. The workflows that name a connection in an HTTP step are not run (a sample
   run would send a sample secret to a real service): their calls are kept as the step keeps them
-  (`MishkaAutomation.Connection.Calls.record/4`, from `SampleWorkflows.connection_calls/0`), with
-  one test by the master, and moved back over the last day. Every
+  (`MishkaAutomation.ConnectionCall`'s `:record`, sorted as `MishkaAutomation.Connection.Calls.record/4`
+  sorts a call, from `SampleWorkflows.connection_calls/0`), with one test by the master, and moved
+  back over the last day. Every
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
-  `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals.
+  `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals. The site's sample
+  blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master.
 
   ## The dates
 
@@ -59,15 +62,21 @@ defmodule MishkaAutomation.Dev.Samples do
   `opts`: `:many`, how many generated workflows to make besides the named ones (36 by default),
   and `:history`, the most older runs one workflow gets (all of its pattern by default; a workflow
   of Trust and budgets keeps all of its runs, the ones its level is earned by).
+
+  ## The design's scale
+
+  `scale: :design` makes the site look as the design's Overview board counts it: the samples above
+  (with no generated ones unless `:many` says so), then `MishkaAutomation.Dev.DesignSamples` fills
+  the site up to the board's numbers, 1,040 workflows and a day of about 8,500 runs, with `:days`
+  days of runs written in bulk (7 by default). `clear/2` with `scale: :design` removes those too.
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.Dev.SampleWorkflows
-
-  alias MishkaAutomation.Connection.Calls
+  alias MishkaAutomation.Dev.{DesignSamples, Generator, SampleWorkflows}
 
   alias MishkaAutomation.{
+    BlockRule,
     Connection,
     ConnectionCall,
     Project,
@@ -75,7 +84,6 @@ defmodule MishkaAutomation.Dev.Samples do
     Provision,
     Removal,
     Run,
-    Scope,
     Trigger,
     Version,
     Wait,
@@ -86,6 +94,7 @@ defmodule MishkaAutomation.Dev.Samples do
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Bootstrap
 
+  @engine %{private: %{ash_oban?: true}}
   @moving [:held, :queued, :running]
   @tries 200
   @pause_ms 50
@@ -112,7 +121,7 @@ defmodule MishkaAutomation.Dev.Samples do
     there = names(site_id)
 
     made =
-      for spec <- SampleWorkflows.all(people, Keyword.get(opts, :many, 36)),
+      for spec <- SampleWorkflows.all(people, many(opts)),
           not MapSet.member?(there, spec.name) do
         spec
         |> cut(Keyword.get(opts, :history))
@@ -123,20 +132,34 @@ defmodule MishkaAutomation.Dev.Samples do
 
     connections(site_id, master)
     connection_calls(site_id, master)
+    block_rules(site_id, master)
     signals(site_id, made)
+    filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
-    %{workflows: made}
+    %{workflows: made ++ filled}
   end
+
+  defp many(opts) do
+    default = if opts[:scale] == :design, do: 0, else: 36
+    Keyword.get(opts, :many, default)
+  end
+
+  defp design(:design, site_id, master, given, opts),
+    do: DesignSamples.fill(site_id, master, given, opts)
+
+  defp design(_small, _site_id, _master, _given, _opts), do: []
 
   @doc """
   Removes the sample workflows of `site_id`, the ones `seed/3` makes (by name, with the same
-  `:many`), and with them their versions, runs, cards and journal, whose rows go with their
-  workflow in the database. The site's people, projects and any other workflow stay. A seed after
-  it makes them again, so a changed sample shows. Answers how many workflows went.
+  `:many` and `:scale`), and with them their versions, runs, cards and journal, whose rows go
+  with their workflow in the database; then the sample connections and blocklist rules. The
+  site's people, projects and any other workflow stay.
+  A seed after it makes them again, so a changed sample shows. Answers how many workflows went.
   """
   @spec clear(String.t(), keyword()) :: non_neg_integer()
   def clear(site_id, opts \\ []) do
-    names = %{} |> SampleWorkflows.all(Keyword.get(opts, :many, 36)) |> Enum.map(& &1.name)
+    names = %{} |> SampleWorkflows.all(many(opts)) |> Enum.map(& &1.name)
+    names = if opts[:scale] == :design, do: names ++ DesignSamples.names(), else: names
     repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
 
     %{num_rows: removed} =
@@ -149,6 +172,12 @@ defmodule MishkaAutomation.Dev.Samples do
 
     Connection
     |> Ash.Query.filter(name in ^connections)
+    |> Ash.bulk_destroy!(:destroy, %{}, tenant: site_id, authorize?: false, strategy: :stream)
+
+    patterns = Enum.map(SampleWorkflows.block_rules(), & &1.pattern)
+
+    BlockRule
+    |> Ash.Query.filter(pattern in ^patterns)
     |> Ash.bulk_destroy!(:destroy, %{}, tenant: site_id, authorize?: false, strategy: :stream)
 
     removed
@@ -171,6 +200,10 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Map.new(fn {user, key} -> {key, user} end)
   end
 
+  @doc "The Automation areas every sample person holds, besides the site owner's all of Automation."
+  @spec areas() :: [String.t()]
+  def areas, do: @permissions
+
   # Alex Brandt is the site's owner: all of Automation, so Alex may raise levels.
   defp permissions(:alex), do: ["admin:dashboard:automation:*" | @permissions]
   defp permissions(_key), do: @permissions
@@ -181,8 +214,10 @@ defmodule MishkaAutomation.Dev.Samples do
       joined = joined(project_id, site_id)
 
       for {key, role} <- members, not MapSet.member?(joined, people[key].id) do
-        params = %{project_id: project_id, user_id: people[key].id, role: role}
-        {:ok, _member} = Scope.create(ProjectMember, :add, params, master, site_id)
+        [project_id: project_id, user_id: people[key].id, role: role]
+        |> by(master, site_id)
+        |> Generator.project_member()
+        |> Generator.generate()
       end
 
       {name, project_id}
@@ -197,7 +232,9 @@ defmodule MishkaAutomation.Dev.Samples do
         id
 
       nil ->
-        {:ok, project} = Scope.create(Project, :create, %{name: name}, master, site_id)
+        project =
+          [name: name] |> by(master, site_id) |> Generator.project() |> Generator.generate()
+
         project.id
     end
   end
@@ -216,6 +253,9 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
     |> MapSet.new(& &1.name)
   end
+
+  # The call options of a write `actor` makes on the site `site_id`.
+  defp by(input, actor, site_id), do: input ++ [actor: actor, tenant: site_id]
 
   ## People's states
 
@@ -236,8 +276,7 @@ defmodule MishkaAutomation.Dev.Samples do
     |> Ash.Query.filter(project_id == ^project_id and user_id == ^user_id and may_answer == true)
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.each(fn member ->
-      params = %{role: member.role, may_answer: false}
-      {:ok, _quiet} = Scope.update(member, :change_role, params, master)
+      member |> Generator.change_role(may_answer: false, actor: master) |> Generator.generate()
     end)
   end
 
@@ -253,10 +292,15 @@ defmodule MishkaAutomation.Dev.Samples do
         :ok
 
       false ->
-        params = %{project_id: projects[project], user_id: user_id, role: role}
-        {:ok, _member} = Scope.create(ProjectMember, :add, params, master, site_id)
-        removal = %{user_id: user_id, reason: "Moved to the shop team."}
-        {:ok, _removed} = Scope.create(Removal, :remove, removal, master, site_id)
+        [project_id: projects[project], user_id: user_id, role: role]
+        |> by(master, site_id)
+        |> Generator.project_member()
+        |> Generator.generate()
+
+        [user_id: user_id, reason: "Moved to the shop team."]
+        |> by(master, site_id)
+        |> Generator.removal()
+        |> Generator.generate()
     end
   end
 
@@ -265,16 +309,18 @@ defmodule MishkaAutomation.Dev.Samples do
   defp make(spec, project_id, site_id, master, people) do
     owner = people[spec.owner]
 
-    params = %{
-      name: spec.name,
-      project_id: project_id,
-      draft: spec.draft,
-      level: spec.level,
-      owner_id: owner.id
-    }
-
-    {:ok, workflow} = Scope.create(Workflow, :create, params, master, site_id)
-    workflow = publish(workflow, spec, owner)
+    workflow =
+      [
+        name: spec.name,
+        project_id: project_id,
+        draft: spec.draft,
+        level: spec.level,
+        owner_id: owner.id
+      ]
+      |> by(master, site_id)
+      |> Generator.workflow()
+      |> Generator.generate()
+      |> publish(spec, owner)
 
     who = %{
       master: master,
@@ -307,23 +353,21 @@ defmodule MishkaAutomation.Dev.Samples do
     notes
     |> Enum.with_index(1)
     |> Enum.reduce(workflow, fn {note, number}, workflow ->
-      saved = save(workflow, spec, number, count, author)
-      {:ok, published} = Scope.update(saved, :publish, %{note: note}, author)
-      published
+      workflow
+      |> save(spec, number, count, author)
+      |> Generator.publish(note: note, actor: author)
+      |> Generator.generate()
     end)
   end
 
   defp save(workflow, _spec, 1, 1, _author), do: workflow
 
-  defp save(workflow, spec, count, count, author) do
-    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: spec.draft}, author)
-    saved
-  end
+  defp save(workflow, spec, count, count, author),
+    do: workflow |> Generator.save_draft(draft: spec.draft, actor: author) |> Generator.generate()
 
   defp save(workflow, spec, number, _count, author) do
     draft = put_in(spec.draft, ["meta", "description"], "#{spec.description} (v#{number})")
-    {:ok, saved} = Scope.update(workflow, :save_draft, %{draft: draft}, author)
-    saved
+    workflow |> Generator.save_draft(draft: draft, actor: author) |> Generator.generate()
   end
 
   defp act({:run, input}, workflow, who), do: act({:run, input, []}, workflow, who)
@@ -341,27 +385,28 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp act({:again, input}, workflow, who) do
     %{state: :failed} = failed = start(workflow, %{input: input}, who)
-    {:ok, run} = Scope.create(Run, :start_from, %{run_id: failed.id}, who.owner, who.site_id)
-    settled(run, who.site_id)
+
+    run =
+      [run_id: failed.id]
+      |> by(who.owner, who.site_id)
+      |> Generator.run_from()
+      |> Generator.generate()
+      |> settled(who.site_id)
+
     [failed.id, run.id]
   end
 
   defp after_runs({:lower, level, reason}, workflow, who) do
-    {:ok, lowered} =
-      Scope.update(workflow, :lower_level, %{level: level, reason: reason}, who.master)
-
-    lowered
+    workflow
+    |> Generator.lower_level(level: level, reason: reason, actor: who.master)
+    |> Generator.generate()
   end
 
-  defp after_runs({:pause, reason}, workflow, who) do
-    {:ok, paused} = Scope.update(workflow, :pause, %{reason: reason}, who.owner)
-    paused
-  end
+  defp after_runs({:pause, reason}, workflow, who),
+    do: workflow |> Generator.pause(reason: reason, actor: who.owner) |> Generator.generate()
 
-  defp after_runs({:archive, reason}, workflow, who) do
-    {:ok, archived} = Scope.update(workflow, :archive, %{reason: reason}, who.master)
-    archived
-  end
+  defp after_runs({:archive, reason}, workflow, who),
+    do: workflow |> Generator.archive(reason: reason, actor: who.master) |> Generator.generate()
 
   ## Its level
 
@@ -378,25 +423,22 @@ defmodule MishkaAutomation.Dev.Samples do
   defp trust({:raise, asker, lines}, id, who, hours) do
     card = ask(id, asker, lines, who)
     approved = %{"answer" => "approved"}
-    {:ok, _raised} = Scope.update(card, :answer, %{answer: approved}, who.people[:alex])
+    card |> Generator.answer(answer: approved, actor: who.people[:alex]) |> Generator.generate()
     age_level(id, card, hours)
   end
 
   defp trust({:refuse, asker, why}, id, who, hours) do
     card = ask(id, asker, [], who)
     refused = %{"answer" => "rejected", "note" => why, "reason_kind" => "other"}
-    {:ok, _refused} = Scope.update(card, :answer, %{answer: refused}, who.people[:alex])
+    card |> Generator.answer(answer: refused, actor: who.people[:alex]) |> Generator.generate()
     age_level(id, card, hours)
   end
 
   defp trust({:lower, level, why}, id, who, hours) do
-    {:ok, _lowered} =
-      Scope.update(
-        workflow(id, who),
-        :lower_level,
-        %{level: level, reason: why},
-        who.people[:alex]
-      )
+    id
+    |> workflow(who)
+    |> Generator.lower_level(level: level, reason: why, actor: who.people[:alex])
+    |> Generator.generate()
 
     age_level(id, nil, hours)
   end
@@ -409,10 +451,7 @@ defmodule MishkaAutomation.Dev.Samples do
       [Ecto.UUID.dump!(id)]
     )
 
-    id
-    |> workflow(who)
-    |> Ash.Changeset.for_update(:drop_level, %{}, tenant: who.site_id, authorize?: false)
-    |> Ash.update!(authorize?: false)
+    id |> workflow(who) |> Generator.drop_level() |> Generator.generate()
 
     age_level(id, nil, hours)
   end
@@ -426,8 +465,12 @@ defmodule MishkaAutomation.Dev.Samples do
   defp ask(id, asker, lines, who) do
     person = who.people[asker]
     why = "It ran for weeks without a wrong action, and every card it asked was approved."
-    params = %{to_id: who.people[:alex].id, reason: why}
-    {:ok, workflow} = Scope.update(workflow(id, who), :ask_level, params, person)
+
+    workflow =
+      id
+      |> workflow(who)
+      |> Generator.ask_level(to_id: who.people[:alex].id, reason: why, actor: person)
+      |> Generator.generate()
 
     [card] =
       Wait
@@ -440,16 +483,18 @@ defmodule MishkaAutomation.Dev.Samples do
   defp record(card, "expiry", person) do
     %{until_days: days} = SampleWorkflows.evidence_line("expiry")
     until = DateTime.add(DateTime.utc_now(), days, :day)
-    params = %{line: "expiry", until: until}
-    {:ok, put} = Scope.update(card, :put_evidence, params, person)
-    put
+
+    card
+    |> Generator.put_evidence(line: "expiry", until: until, actor: person)
+    |> Generator.generate()
   end
 
   defp record(card, line, person) do
-    given = SampleWorkflows.evidence_line(line)
-    params = Map.merge(%{line: line, at: "today", by_id: person.id}, given)
-    {:ok, put} = Scope.update(card, :put_evidence, params, person)
-    put
+    given = line |> SampleWorkflows.evidence_line() |> Enum.to_list()
+
+    card
+    |> Generator.put_evidence([line: line, at: "today", by_id: person.id, actor: person] ++ given)
+    |> Generator.generate()
   end
 
   defp workflow(id, who), do: Ash.get!(Workflow, id, tenant: who.site_id, authorize?: false)
@@ -482,23 +527,28 @@ defmodule MishkaAutomation.Dev.Samples do
   # its owner, as a person on the site does.
   defp start(workflow, params, who) do
     starter = if who.by_hand?, do: who.owner, else: who.master
-    params = Map.put(params, :workflow_id, workflow.id)
-    {:ok, run} = Scope.create(Run, :start, params, starter, who.site_id)
-    settled(run, who.site_id)
+
+    [{:workflow_id, workflow.id} | Enum.to_list(params)]
+    |> by(starter, who.site_id)
+    |> Generator.run()
+    |> Generator.generate()
+    |> settled(who.site_id)
   end
 
   defp answer(run, :stop, who) do
-    {:ok, stopped} =
-      Scope.update(run, :cancel, %{reason: SampleWorkflows.stop_reason()}, who.owner)
-
-    settled(stopped, who.site_id)
+    run
+    |> Generator.cancel(reason: SampleWorkflows.stop_reason(), actor: who.owner)
+    |> Generator.generate()
+    |> settled(who.site_id)
   end
 
   defp answer(run, {:answer, person, seconds, answer}, who) do
     age(run, seconds)
 
-    {:ok, _answered} =
-      Scope.update(card(run, who), :answer, %{answer: answer}, person(person, who))
+    run
+    |> card(who)
+    |> Generator.answer(answer: answer, actor: person(person, who))
+    |> Generator.generate()
 
     settled(run, who.site_id)
   end
@@ -509,26 +559,22 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   defp answer(run, {:give, from, to, note}, who) do
-    params = %{to_id: who.people[to].id, note: note}
-    {:ok, _given} = Scope.update(card(run, who), :give, params, person(from, who))
+    run
+    |> card(who)
+    |> Generator.give(to_id: who.people[to].id, note: note, actor: person(from, who))
+    |> Generator.generate()
+
     run
   end
 
   defp answer(run, {:take_back, person}, who) do
-    {:ok, _back} = Scope.update(card(run, who), :take_back, %{}, person(person, who))
+    run |> card(who) |> Generator.take_back(actor: person(person, who)) |> Generator.generate()
     run
   end
 
   defp answer(run, {:remind, times}, who) do
     for _time <- 1..times//1 do
-      run
-      |> card(who)
-      |> Ash.Changeset.for_update(:remind, %{},
-        context: %{now: noon()},
-        tenant: who.site_id,
-        authorize?: false
-      )
-      |> Ash.update!(authorize?: false)
+      run |> card(who) |> Generator.remind(context: %{now: noon()}) |> Generator.generate()
     end
 
     run
@@ -541,16 +587,18 @@ defmodule MishkaAutomation.Dev.Samples do
     age(run, max(DateTime.diff(card.until, DateTime.utc_now()), 0) + 60)
 
     with %{state: :open} = open <- Ash.get!(Wait, card.id, tenant: who.site_id, authorize?: false) do
-      open
-      |> Ash.Changeset.for_update(:expire, %{}, tenant: who.site_id, authorize?: false)
-      |> Ash.update!(authorize?: false)
+      open |> Generator.expire() |> Generator.generate()
     end
 
     settled(run, who.site_id)
   end
 
   defp answer(run, answer, who) do
-    {:ok, _answered} = Scope.update(card(run, who), :answer, %{answer: answer}, who.owner)
+    run
+    |> card(who)
+    |> Generator.answer(answer: answer, actor: who.owner)
+    |> Generator.generate()
+
     settled(run, who.site_id)
   end
 
@@ -575,19 +623,51 @@ defmodule MishkaAutomation.Dev.Samples do
   # A reminder is sent at noon of today, outside any quiet hours.
   defp noon, do: %{DateTime.utc_now() | hour: 12, minute: 0, second: 0, microsecond: {0, 6}}
 
-  # The engine's jobs are run here; a job another node of the same database took is waited for,
-  # by reading the run again, until the run stops moving (or after about ten seconds).
-  defp settled(run, site_id, tries \\ @tries) do
+  @doc """
+  Runs the engine's queued jobs and reads `run` again until it stops moving (or after about ten
+  seconds), since a job another node of the same database took is waited for; a step the level
+  gate holds is approved by the workflow's owner on the way. Answers the run as it is then.
+  """
+  @spec settled(Run.t(), String.t(), non_neg_integer()) :: Run.t()
+  def settled(run, site_id, tries \\ @tries) do
     :ok = Engine.drain()
     now = Ash.get!(Run, run.id, tenant: site_id, authorize?: false)
 
-    case now.state in @moving and tries > 0 do
-      true ->
+    case now.state do
+      state when state in @moving and tries > 0 ->
         Process.sleep(@pause_ms)
         settled(now, site_id, tries - 1)
 
-      false ->
+      :waiting ->
+        let_through(now, site_id, tries)
+
+      _settled ->
         now
+    end
+  end
+
+  # A step the level gate holds (`MishkaAutomation.Trust.Gate`: an outside or permanent step at
+  # level 1 or 2, any step of a risk class) is let through by the workflow's owner, so a sample
+  # runs as its pattern says; a card of a step that asks a person stays open for the seed to
+  # answer as the sample says.
+  defp let_through(run, site_id, tries) do
+    Wait
+    |> Ash.Query.filter(run_id == ^run.id and state == :open and purpose == :level_gate)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> case do
+      [] ->
+        run
+
+      cards ->
+        %{workflow: %{owner: owner}} = Ash.load!(run, [workflow: :owner], authorize?: false)
+
+        for card <- cards do
+          card
+          |> Generator.answer(answer: %{"answer" => "approved"}, actor: owner)
+          |> Generator.generate()
+        end
+
+        settled(run, site_id, tries)
     end
   end
 
@@ -607,7 +687,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
     for spec <- Enum.reverse(SampleWorkflows.connections()),
         not MapSet.member?(there, spec.name) do
-      params = %{
+      [
         name: spec.name,
         description: spec.description,
         kind: spec.kind,
@@ -615,10 +695,12 @@ defmodule MishkaAutomation.Dev.Samples do
         base_url: spec.base_url,
         secret: spec.secret,
         ends_in: ends_in(spec.state)
-      }
-
-      {:ok, connection} = Scope.create(Connection, :create, params, master, site_id)
-      connection |> state(spec.state, master) |> dated(spec.state)
+      ]
+      |> by(master, site_id)
+      |> Generator.connection()
+      |> Generator.generate()
+      |> state(spec.state, master)
+      |> dated(spec.state)
     end
 
     :ok
@@ -629,8 +711,10 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp state(connection, {:paused, _seconds}, master) do
     used(connection, false)
-    {:ok, paused} = Scope.update(connection, :update, %{paused: true}, master)
-    paused
+
+    connection
+    |> Generator.change_connection(paused: true, actor: master)
+    |> Generator.generate()
   end
 
   defp state(connection, {:refused, _seconds}, _master) do
@@ -641,14 +725,8 @@ defmodule MishkaAutomation.Dev.Samples do
   defp state(connection, :new, _master), do: connection
   defp state(connection, _state, _master), do: used(connection, false)
 
-  defp used(connection, refused) do
-    connection
-    |> Ash.Changeset.for_update(:used, %{refused: refused},
-      tenant: connection.site_id,
-      authorize?: false
-    )
-    |> Ash.update!(authorize?: false)
-  end
+  defp used(connection, refused),
+    do: connection |> Generator.used(refused: refused) |> Generator.generate()
 
   # The times are counted back from the server's clock in UTC and sent as plain UTC times, as the
   # columns keep them: the database's `now()` is in its own time zone, and a column without one
@@ -679,9 +757,9 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp ago(seconds), do: NaiveDateTime.add(NaiveDateTime.utc_now(), -seconds, :second)
 
-  # The calls of the sample connections, kept as the HTTP step keeps them
-  # (`MishkaAutomation.Connection.Calls.record/4`), with the workflow and step that would make them,
-  # then moved back over the last day; one test of GitHub by the master, as Test it keeps it. A
+  # The calls of the sample connections, kept as the HTTP step keeps them (`:record`, sorted as
+  # `MishkaAutomation.Connection.Calls.record/4` sorts a call), with the workflow and step that
+  # would make them, then moved back over the last day; one test of GitHub by the master, as Test it keeps it. A
   # connection that already has calls gets none, so a second seed adds nothing.
   defp connection_calls(site_id, master) do
     connections =
@@ -700,16 +778,23 @@ defmodule MishkaAutomation.Dev.Samples do
         connection = connections[name],
         connection && connection.calls == [] do
       for {_minutes, status, ms} <- calls do
-        response = if status, do: {:ok, %{status: status}}, else: {:error, "timeout"}
-        answer = if status in [nil, 401, 403, 422], do: {:error, "HTTP #{status}"}, else: :ok
+        {outcome, message} = outcome(status)
 
-        Calls.record(connection, response, answer, %{
+        [
+          connection_id: connection.id,
           workflow_id: workflows[workflow],
           step_id: step_id,
           method: method,
-          url: (connection.base_url || "") <> path,
-          ms: ms
-        })
+          path: URI.parse((connection.base_url || "") <> path).path || "/",
+          status: status,
+          outcome: outcome,
+          ms: ms,
+          message: message,
+          tenant: connection.site_id,
+          context: @engine
+        ]
+        |> Generator.connection_call()
+        |> Generator.generate()
       end
 
       if name == "GitHub · mishka-group", do: tested(connection, master)
@@ -719,24 +804,24 @@ defmodule MishkaAutomation.Dev.Samples do
     :ok
   end
 
+  # What the service answered, as the HTTP step sorts it: no answer is a timeout, a 401 or 403 a
+  # refusal, a 422 a failed call.
+  defp outcome(nil), do: {:failed, "timeout"}
+  defp outcome(status) when status in [401, 403], do: {:refused, nil}
+  defp outcome(422), do: {:failed, "HTTP 422"}
+  defp outcome(_status), do: {:answered, nil}
+
   defp tested(connection, master) do
-    ConnectionCall
-    |> Ash.Changeset.for_create(
-      :record,
-      %{
-        connection_id: connection.id,
-        by_id: master.id,
-        source: :test,
-        method: "GET",
-        path: "/",
-        status: 200,
-        outcome: :answered,
-        ms: 212
-      },
+    [
+      connection_id: connection.id,
+      by_id: master.id,
+      source: :test,
+      ms: 212,
       tenant: connection.site_id,
-      context: %{private: %{ash_oban?: true}}
-    )
-    |> Ash.create!()
+      context: @engine
+    ]
+    |> Generator.connection_call()
+    |> Generator.generate()
   end
 
   # The calls were kept just now, the test last: each is moved back by its own minutes, the
@@ -759,11 +844,33 @@ defmodule MishkaAutomation.Dev.Samples do
     end
   end
 
+  ## The blocklist
+
+  # The site's sample rules (`SampleWorkflows.block_rules/0`), each added by the master unless one
+  # of its pattern is there.
+  defp block_rules(site_id, master) do
+    there =
+      BlockRule
+      |> Ash.Query.select([:pattern])
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+      |> MapSet.new(& &1.pattern)
+
+    for rule <- SampleWorkflows.block_rules(), not MapSet.member?(there, rule.pattern) do
+      [pattern: rule.pattern, why: rule.why]
+      |> by(master, site_id)
+      |> Generator.block_rule()
+      |> Generator.generate()
+    end
+
+    :ok
+  end
+
   ## Signals
 
   # Each workflow made in this seed that starts on a webhook, a CMS event or a signal hears one,
   # through the trigger's own `:fire` (the engine's), so the Triggers part's log reads every kind.
   # A schedule's signals come from the engine's scheduler, and a second seed fires nothing.
+  # The runs they start are left settled, so what comes after reads each workflow's state.
   defp signals(site_id, made) do
     triggers =
       Trigger
@@ -784,7 +891,12 @@ defmodule MishkaAutomation.Dev.Samples do
         )
     end)
 
-    Engine.drain()
+    :ok = Engine.drain()
+
+    Run
+    |> Ash.Query.filter(state in ^@moving and workflow.name in ^made)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Enum.each(&settled(&1, site_id))
   end
 
   ## The dates

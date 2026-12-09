@@ -218,7 +218,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   def render(%{record: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="step-type-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.not_here
         title={gettext("This step type is not here")}
         text={gettext("A step type's key is small letters, digits and _, like http or seo.titles.")}
@@ -232,7 +236,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   def render(assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="step-type-page">
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
       <RecordPage.head
         title={@record.label}
         title_class={Components.serif_font()}

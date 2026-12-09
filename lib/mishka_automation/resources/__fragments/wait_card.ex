@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
     * `card_class`: the kind of card, a key of a `MishkaAutomation.CardClass` (`pub`, `out`,
       `risk`, `ask`, or an extension's);
+    * `risk_class`: the key of the `MishkaAutomation.RiskClass` of a step it covers, when one
+      does, which the Trust page counts its asks by;
     * `title`: the card's title;
     * `asked`: who may answer, as the step named them (`user:<id>`, `role:<role>`,
       `permission:<name>`);
@@ -24,7 +26,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
   (`MishkaAutomation.Resources.Changes.Remind`), and after any change the site's open cards are
-  counted for the menu, after the commit (`MishkaAutomation.Resources.Notifiers.CountCards`).
+  counted for the menu, after the commit (`MishkaAutomation.Resources.Notifiers.CountCards`); when
+  a node starts, `:count_cards` (`@reboot`) counts every site's once.
 
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
@@ -76,6 +79,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Remind)
       end
     end
+
+    scheduled_actions do
+      schedule :count_cards, "@reboot" do
+        action :count_cards
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.CountCards)
+      end
+    end
   end
 
   validations do
@@ -84,6 +96,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   end
 
   actions do
+    action :count_cards do
+      description "Puts every site's number of open cards beside the menu entry, once a node starts (`MishkaAutomation.Resources.Notifiers.CountCards.count_all/0`)."
+
+      run fn _input, _context ->
+        MishkaAutomation.Resources.Notifiers.CountCards.count_all()
+        :ok
+      end
+    end
+
     read :deck_waiting do
       multitenancy :allow_global
       description "The cards waiting for an answer that the actor may answer, oldest first."
@@ -180,6 +201,12 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       public? true
       constraints max_length: 80
       description "The kind of card, a key of a `MishkaAutomation.CardClass`."
+    end
+
+    attribute :risk_class, :string do
+      public? true
+      constraints max_length: 80
+      description "The key of the `MishkaAutomation.RiskClass` of a step it covers, or nil."
     end
 
     attribute :title, :string do

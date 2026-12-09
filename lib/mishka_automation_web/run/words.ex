@@ -62,24 +62,49 @@ defmodule MishkaAutomationWeb.Run.Words do
   defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
   defp at(_running, step), do: gettext("at \"%{step}\"", step: step)
 
-  @doc ~s(A moment as a head says it: its time when it is today, "09:41", else `day_at/2`.)
-  @spec clock(DateTime.t(), DateTime.t()) :: String.t()
-  def clock(%DateTime{} = at, now \\ DateTime.utc_now()) do
+  @doc """
+  A moment as a head says it: its time when it is today, "09:41", else `day_at/3`; in `zone` when
+  given, as `day_at/3` says it.
+  """
+  @spec clock(DateTime.t(), DateTime.t(), String.t() | nil) :: String.t()
+  def clock(%DateTime{} = at, now \\ DateTime.utc_now(), zone \\ nil) do
+    at = local(at, zone)
+    now = local(now, zone)
+
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> Calendar.strftime(at, "%H:%M")
       _older -> day_at(at, now)
     end
   end
 
-  @doc ~s(A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".)
-  @spec day_at(DateTime.t(), DateTime.t()) :: String.t()
-  def day_at(%DateTime{} = at, now \\ DateTime.utc_now()) do
+  @doc """
+  A moment as the design says it: "today at 09:41", "yesterday at 18:02", "2 Oct at 07:15".
+
+  `zone` is the time zone the words are said in (the site's, `MishkaAutomation.Run.List.zone/1`);
+  both `at` and `now` move into it, so "today" is the site's today. Without it, `at` and `now` are
+  said in the zone they carry.
+  """
+  @spec day_at(DateTime.t(), DateTime.t(), String.t() | nil) :: String.t()
+  def day_at(%DateTime{} = at, now \\ DateTime.utc_now(), zone \\ nil) do
+    at = local(at, zone)
+    now = local(now, zone)
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
       0 -> gettext("today at %{time}", time: time)
       1 -> gettext("yesterday at %{time}", time: time)
       _older -> gettext("%{date} at %{time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+    end
+  end
+
+  @doc ~s(`at` in `zone`, or `at` as it is when no zone is given or the zone is unknown.)
+  @spec local(DateTime.t(), String.t() | nil) :: DateTime.t()
+  def local(%DateTime{} = at, nil), do: at
+
+  def local(%DateTime{} = at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> local
+      {:error, _zone} -> at
     end
   end
 

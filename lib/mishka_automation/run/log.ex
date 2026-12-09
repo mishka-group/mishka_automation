@@ -1,0 +1,256 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Run.Log do
+  @moduledoc """
+  The log of the Control room (#27, board "Control room"): every line the runs of a site wrote in
+  their journals and their steps' logs (`MishkaAutomation.RunEvent`), newest first, read through
+  `MishkaAutomation.RunEvent`'s `:log` (one site) and `:master_log` (every site, a master on All
+  sites).
+
+  A line's **level** and **source** come from its `kind` (`level_of/1`, `source_of/1`), as the
+  resource's `level` and `source` calculations say them in the database:
+
+  | Level | Kinds |
+  |---|---|
+  | error | `run_failed`, `step_failed` |
+  | warn | `step_retried`, `run_cancelled`, `wait_opened`, `card_passed` |
+  | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened` |
+  | info | every other kind |
+
+  | Source | Kinds |
+  |---|---|
+  | run | `run_*` |
+  | decision | `wait_opened`, `card_passed` |
+  | step | `step_*`, `gate_*`, `chunk_step`, `log` |
+  | system | an extension's kind (`name.kind`) |
+
+  The sources an AI step writes (models, tools, checks, channels, coding agents) are listed so the
+  page draws their chips, and count nothing until a plugin writes their kinds.
+
+  `filter/2` keeps the lines the read's arguments name; each adds up: `since` (the window),
+  `level` (this level and up), `source` (one or more), `q` (the message, the workflow's name, the run's number
+  with or without `#` and its thousands comma, or a trace id, `tr-` and the end of the run's id),
+  `by` (`"engine"` or `"person"`), `site_id` (one site of a master's All sites), and the entity a
+  box of the map names: `run_id`, `workflow_id`, `project_id` or `started_by` (a run's
+  `started_by_kind`).
+  """
+
+  require Ash.Expr
+  require Ash.Query
+
+  @errors ~w(run_failed step_failed)
+  @warns ~w(step_retried run_cancelled wait_opened card_passed)
+  @debugs ~w(step_started step_done step_kept chunk_step gate_opened)
+  @decision_kinds ~w(wait_opened card_passed)
+  @step_kinds ~w(step_started step_done step_retried step_failed step_kept step_waiting gate_opened gate_closed chunk_step log)
+  @person_kinds ~w(run_resumed run_restarted)
+  @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
+
+  @levels [:debug, :info, :warn, :error]
+  @sources [:run, :step, :model, :tool, :check, :decision, :channel, :agent, :system]
+  @windows [{"hour", 60 * 60}, {"day", 24 * 60 * 60}, {"week", 7 * 24 * 60 * 60}]
+
+  @doc "The kinds of error lines."
+  @spec errors() :: [String.t()]
+  def errors, do: @errors
+
+  @doc "The kinds of warning lines."
+  @spec warns() :: [String.t()]
+  def warns, do: @warns
+
+  @doc "The kinds of debug lines."
+  @spec debugs() :: [String.t()]
+  def debugs, do: @debugs
+
+  @doc "The kinds a decision card writes."
+  @spec decision_kinds() :: [String.t()]
+  def decision_kinds, do: @decision_kinds
+
+  @doc "The kinds a step writes."
+  @spec step_kinds() :: [String.t()]
+  def step_kinds, do: @step_kinds
+
+  @doc "The kinds a person's act writes, beside a run they started by hand."
+  @spec person_kinds() :: [String.t()]
+  def person_kinds, do: @person_kinds
+
+  @doc "The levels, lowest first."
+  @spec levels() :: [atom()]
+  def levels, do: @levels
+
+  @doc "The sources, in the order the page draws their chips."
+  @spec sources() :: [atom()]
+  def sources, do: @sources
+
+  @doc "The windows of the log, shortest first, each `{word, seconds}`."
+  @spec windows() :: [{String.t(), pos_integer()}]
+  def windows, do: @windows
+
+  @doc "The seconds of the window `word` names, the shortest for any other."
+  @spec window(term()) :: pos_integer()
+  def window(word) do
+    case List.keyfind(@windows, word, 0) do
+      {_word, seconds} -> seconds
+      nil -> @windows |> hd() |> elem(1)
+    end
+  end
+
+  @doc "The window after `word`, or nil for the longest."
+  @spec older(String.t()) :: String.t() | nil
+  def older(word) do
+    words = Enum.map(@windows, &elem(&1, 0))
+
+    case Enum.drop_while(words, &(&1 != word)) do
+      [_this, next | _rest] -> next
+      _last -> nil
+    end
+  end
+
+  @doc "The level of a line of `kind`."
+  @spec level_of(String.t()) :: atom()
+  def level_of(kind) when kind in @errors, do: :error
+  def level_of(kind) when kind in @warns, do: :warn
+  def level_of(kind) when kind in @debugs, do: :debug
+  def level_of(_kind), do: :info
+
+  @doc "The source of a line of `kind`."
+  @spec source_of(String.t()) :: atom()
+  def source_of("run_" <> _rest), do: :run
+  def source_of(kind) when kind in @decision_kinds, do: :decision
+  def source_of(kind) when kind in @step_kinds, do: :step
+
+  def source_of(kind) when is_binary(kind) do
+    if String.contains?(kind, "."), do: :system, else: :step
+  end
+
+  @doc "The levels a pick of `level` keeps: it and every one above it."
+  @spec from_level(atom() | String.t() | nil) :: [atom()]
+  def from_level(level) when is_binary(level), do: from_level(level_atom(level))
+  def from_level(level) when level in @levels, do: Enum.drop_while(@levels, &(&1 != level))
+  def from_level(_level), do: @levels
+
+  @doc "The level a word names, nil for any other."
+  @spec level_atom(term()) :: atom() | nil
+  def level_atom(word), do: Enum.find(@levels, &(to_string(&1) == to_string(word)))
+
+  @doc "The source a word names, nil for any other."
+  @spec source_atom(term()) :: atom() | nil
+  def source_atom(word), do: Enum.find(@sources, &(to_string(&1) == to_string(word)))
+
+  @doc "The trace id of a run: `tr-` and the last eight characters of its id."
+  @spec trace_id(String.t() | nil) :: String.t() | nil
+  def trace_id(run_id) when is_binary(run_id), do: "tr-" <> String.slice(run_id, -8, 8)
+  def trace_id(_run_id), do: nil
+
+  @doc "Keeps the lines every argument in `args` names (see the moduledoc)."
+  @spec filter(Ash.Query.t(), map()) :: Ash.Query.t()
+  def filter(query, args) do
+    query
+    |> since(args[:since])
+    |> keep_levels(args[:level])
+    |> keep_source(args[:source])
+    |> search(args[:q])
+    |> by(args[:by])
+    |> one_site(args[:site_id])
+    |> entity(:run_id, args[:run_id])
+    |> entity(:workflow_id, args[:workflow_id])
+    |> entity(:project_id, args[:project_id])
+    |> entity(:started_by, args[:started_by])
+  end
+
+  defp since(query, %DateTime{} = since), do: Ash.Query.filter(query, at >= ^since)
+  defp since(query, _since), do: query
+
+  @doc "Keeps the lines of `level` and up."
+  @spec keep_levels(Ash.Query.t(), atom() | String.t() | nil) :: Ash.Query.t()
+  def keep_levels(query, level) when level in [nil, "", :debug, "debug"], do: query
+
+  def keep_levels(query, level) do
+    levels = from_level(level)
+    Ash.Query.filter(query, level in ^levels)
+  end
+
+  @doc """
+  Keeps the lines of `sources`: one source, a list of them, or their words joined by commas
+  (`"run,step"`). nil, or no source it knows, keeps every source.
+  """
+  @spec keep_source(Ash.Query.t(), atom() | String.t() | [atom() | String.t()] | nil) ::
+          Ash.Query.t()
+  def keep_source(query, sources) do
+    case source_list(sources) do
+      [] -> query
+      sources -> Ash.Query.filter(query, source in ^sources)
+    end
+  end
+
+  @doc "The sources `sources` names, as `keep_source/2` reads them."
+  @spec source_list(term()) :: [atom()]
+  def source_list(sources) when is_list(sources),
+    do: sources |> Enum.map(&source_atom/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+  def source_list(sources) when is_binary(sources),
+    do: sources |> String.split(",", trim: true) |> source_list()
+
+  def source_list(source) when is_atom(source) and not is_nil(source), do: source_list([source])
+  def source_list(_none), do: []
+
+  @doc "Keeps the lines every word of `text` finds (see the moduledoc)."
+  @spec search(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def search(query, text) when is_binary(text) do
+    text
+    |> String.split()
+    |> Enum.take(8)
+    |> Enum.reduce(query, &word/2)
+  end
+
+  def search(query, _text), do: query
+
+  defp word("tr-" <> tail, query) when byte_size(tail) >= 4 do
+    like = "%" <> escape(String.downcase(tail))
+    Ash.Query.filter(query, like(fragment("(?)::text", run_id), ^like))
+  end
+
+  defp word(word, query) do
+    like = "%" <> escape(word) <> "%"
+    text = Ash.Expr.expr(ilike(message, ^like) or ilike(workflow_name, ^like))
+
+    case number(word) do
+      nil -> Ash.Query.filter(query, ^text)
+      number -> Ash.Query.filter(query, run_number == ^number or ^text)
+    end
+  end
+
+  defp number(word) do
+    digits = word |> String.trim_leading("#") |> String.replace(",", "")
+
+    case Integer.parse(digits) do
+      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
+      _other -> nil
+    end
+  end
+
+  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
+
+  defp by(query, "person"), do: Ash.Query.filter(query, by_person)
+  defp by(query, "engine"), do: Ash.Query.filter(query, not by_person)
+  defp by(query, _anyone), do: query
+
+  defp one_site(query, site_id) when is_binary(site_id) and site_id != "",
+    do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp one_site(query, _site_id), do: query
+
+  defp entity(query, _name, value) when value in [nil, ""], do: query
+  defp entity(query, :run_id, id), do: Ash.Query.filter(query, run_id == ^id)
+  defp entity(query, :workflow_id, id), do: Ash.Query.filter(query, workflow_id == ^id)
+  defp entity(query, :project_id, id), do: Ash.Query.filter(query, project_id == ^id)
+
+  defp entity(query, :started_by, kind) do
+    case Enum.find(@started_by, &(to_string(&1) == to_string(kind))) do
+      nil -> query
+      kind -> Ash.Query.filter(query, started_by_kind == ^kind)
+    end
+  end
+end

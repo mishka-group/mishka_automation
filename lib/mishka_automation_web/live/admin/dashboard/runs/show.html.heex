@@ -1,5 +1,9 @@
 <div data-testid="run-page">
-  <Components.design_styles nonce={assigns[:csp_nonce]} />
+  <Components.design_styles
+    nonce={assigns[:csp_nonce]}
+    page={__MODULE__}
+    user={@current_user}
+  />
 
   <RecordPage.not_here
     :if={is_nil(@run)}
@@ -34,7 +38,7 @@
         {gettext("follows the newest run")}
       </Components.chip>
     </:pill>
-    <:sub><span data-testid="run-sub">{sub(@run)}</span></:sub>
+    <:sub><span data-testid="run-sub">{sub(@run, @zone)}</span></:sub>
     <:actions>
       <LivePage.live_toggle held={@live_held} />
       <Components.action_button
@@ -138,7 +142,7 @@
 
         <div class="flex min-w-0 flex-col gap-4">
           <Parts.facts
-            facts={facts_of(@run, @current_user)}
+            facts={facts_of(@run, @current_user, @zone)}
             budget={MishkaAutomationWeb.Workflow.Sample.run_budget(@lane)}
             links={fact_links(@run)}
           >
@@ -164,8 +168,9 @@
           <Panel.panel :let={lines} async={@journal} key={:journal} rows={4}>
             <Parts.journal
               lines={lines}
+              zone={@zone}
               moving={@run.state in [:queued, :running]}
-              copy={LivePage.copy(Parts.journal_text(lines))}
+              copy={LivePage.copy(Parts.journal_text(lines, @zone))}
             />
           </Panel.panel>
         </div>

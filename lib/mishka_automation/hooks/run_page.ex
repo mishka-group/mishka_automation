@@ -11,8 +11,8 @@ defmodule MishkaAutomation.Hooks.RunPage do
   `:tab`, the tabs of the step record: `log` (10), `io` (20, "Input and output"), `config` (30)
   and `cost` (40). A plugin's tab is a
   function component or a LiveComponent given `record`: `%{run:, step:, definition:, log:,
-  config_note:, all:}`, the step the record shows (`step.step_run` its newest attempt, nil before
-  it ran) and that step in the run's definition.
+  zone:, config_note:, all:}`, the step the record shows (`step.step_run` its newest attempt, nil
+  before it ran), that step in the run's definition, and the site's time zone its times are said in.
 
   The page's other slots, `:fact`, `:panel` and `:header_action`, hold no part of ours.
   """

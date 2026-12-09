@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Branch do
 
     custom_indexes do
       index [:gate_id, :state]
-      index [:run_id]
+      index [:run_id], all_tenants?: true
 
       index [:id],
         name: "mishka_automation_branches_live_id_index",

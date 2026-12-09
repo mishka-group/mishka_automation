@@ -233,7 +233,7 @@ defmodule MishkaAutomation.SavedTemplate do
       argument :id, :uuid, description: "Only this one."
       validate {TenantContext, require_master: false}
       filter expr(is_nil(^arg(:id)) or id == ^arg(:id))
-      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email]])
+      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email, :name]])
     end
 
     read :master_usable do
@@ -252,7 +252,7 @@ defmodule MishkaAutomation.SavedTemplate do
                  (is_nil(^arg(:id)) or id == ^arg(:id))
              )
 
-      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email]])
+      prepare build(sort: [inserted_at: :desc], load: [saved_by: [:email, :name]])
     end
 
     read :master_get do

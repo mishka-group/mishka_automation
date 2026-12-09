@@ -20,9 +20,10 @@ defmodule MishkaAutomation.People do
     * for anybody else, a site's admin included: "a master", so a site never reads a master's
       address but still knows the person was not one of its own.
 
-  A person is shown by name (`display/1`): the core's account has no name of its own yet, so the
-  name is read from the part of the address before the `@`, `lena.fischer@site.test` is "Lena
-  Fischer".
+  A person is shown by name (`display/1`, `display/2`): the name the account carries (the core's
+  `MishkaCmsCore.Accounts.User` `name`) when it has one, else the name read from the part of the
+  address before the `@`, `lena.fischer@site.test` is "Lena Fischer". A read that shows people
+  loads or selects `email` and `name` together, so naming a person adds no query.
 
   The core's field policy asks `site_id == nil` of the reader, which a master looking at one site
   (`AdminSite.acting/2`) no longer is; that is why this module asks `AdminSite.master?/1` itself
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.People do
 
   @doc """
   The name of the person each of `records` points at through `relationship` (loaded with its
-  `email`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their name,
+  `email` and `name`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their name,
   "a master" (see the moduledoc) or "someone" when nobody can be named; nil for a record that points
   at nobody. At most one query, only when a record points at an account the load did not find.
   """
@@ -59,32 +60,38 @@ defmodule MishkaAutomation.People do
 
   @doc """
   The name of the person `id` for `actor`, given the account the relationship loaded (`person`,
-  nil when it found none) and the masters' addresses `masters/1` read.
+  nil when it found none) and the masters `masters/1` read.
   """
-  @spec name(map() | nil, String.t() | nil, map() | nil, %{String.t() => String.t()}) ::
+  @spec name(map() | nil, String.t() | nil, map() | nil, %{String.t() => map()}) ::
           String.t() | nil
   def name(_person, nil, _actor, _masters), do: nil
-  def name(%{email: email}, _id, _actor, _masters) when is_binary(email), do: display(email)
-  def name(%{email: %Ash.CiString{} = email}, _id, _actor, _masters), do: display(email)
 
-  def name(_person, id, %{id: id, email: email}, _masters) when not is_nil(email),
-    do: display(email)
+  def name(%{email: email} = person, _id, _actor, _masters) when is_binary(email),
+    do: display(person)
+
+  def name(%{email: %Ash.CiString{}} = person, _id, _actor, _masters), do: display(person)
+
+  def name(_person, id, %{id: id, email: email} = actor, _masters) when not is_nil(email),
+    do: display(actor)
 
   def name(_person, id, actor, masters) do
     case Map.fetch(masters, id) do
-      {:ok, email} -> if may_read_masters?(actor), do: display(email), else: gettext("a master")
+      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: gettext("a master")
       :error -> gettext("someone")
     end
   end
 
   @doc """
-  A person's name from their address, as every page shows a person: each word of the part before
-  the `@` (split at `.`, `_`, `-` and `+`) with a capital, `lena.fischer@site.test` is "Lena
-  Fischer", `jonas@site.test` "Jonas". Anything that is not an address is given back as it is.
+  A person's name, as every page shows a person. Given an account (any map with `email`, and
+  `name` when it was read), the name the account carries when it has one, else the name of its
+  address. Given an address alone, the name of the address: each word of the part before the `@`
+  (split at `.`, `_`, `-` and `+`) with a capital, `lena.fischer@site.test` is "Lena Fischer",
+  `jonas@site.test` "Jonas". Anything that is not an address is given back as it is.
   """
-  # TODO: read the person's own name once the core's accounts carry one
-  @spec display(String.t() | Ash.CiString.t()) :: String.t()
+  @spec display(String.t() | Ash.CiString.t() | map()) :: String.t()
   def display(%Ash.CiString{} = email), do: email |> to_string() |> display()
+
+  def display(%{email: email} = person), do: display(email, Map.get(person, :name))
 
   def display(email) when is_binary(email) do
     case String.split(email, "@", parts: 2) do
@@ -97,6 +104,14 @@ defmodule MishkaAutomation.People do
         email
     end
   end
+
+  @doc """
+  The name of the account with `email` and `name` (nil, empty or not read: none): `name` when it
+  is set, else the name of the address (`display/1`).
+  """
+  @spec display(String.t() | Ash.CiString.t(), String.t() | nil | term()) :: String.t()
+  def display(_email, name) when is_binary(name) and name != "", do: name
+  def display(email, _no_name), do: display(email)
 
   @doc ~s(The initials of a name for an avatar: "LF" for "Lena Fischer", "J" for "Jonas".)
   @spec initials(String.t()) :: String.t()
@@ -125,31 +140,34 @@ defmodule MishkaAutomation.People do
       ids ->
         User
         |> Ash.Query.filter(id in ^ids)
-        |> Ash.Query.select([:id, :email, :site_id])
+        |> Ash.Query.select([:id, :email, :name, :site_id])
         |> Ash.read!(authorize?: false, tenant: nil)
         |> Map.new(&{&1.id, %{id: &1.id, name: shown(&1, actor)}})
     end
   end
 
-  defp shown(%{site_id: nil, id: id, email: email}, actor) do
+  defp shown(%{site_id: nil, id: id} = master, actor) do
     case actor do
-      %{id: ^id} -> display(email)
-      _other -> if may_read_masters?(actor), do: display(email), else: gettext("a master")
+      %{id: ^id} -> display(master)
+      _other -> if may_read_masters?(actor), do: display(master), else: gettext("a master")
     end
   end
 
-  defp shown(%{email: email}, _actor), do: display(email)
+  defp shown(person, _actor), do: display(person)
 
-  @doc "The addresses of the masters among `ids`, by id: one query with no tenant, none for no ids."
-  @spec masters([String.t()]) :: %{String.t() => String.t()}
+  @doc """
+  The masters among `ids`, by id, each `%{email:, name:}` (the address as text): one query with no
+  tenant, none for no ids.
+  """
+  @spec masters([String.t()]) :: %{String.t() => %{email: String.t(), name: String.t() | nil}}
   def masters([]), do: %{}
 
   def masters(ids) do
     User
     |> Ash.Query.filter(id in ^ids and is_nil(site_id))
-    |> Ash.Query.select([:id, :email])
+    |> Ash.Query.select([:id, :email, :name])
     |> Ash.read!(authorize?: false)
-    |> Map.new(&{&1.id, to_string(&1.email)})
+    |> Map.new(&{&1.id, %{email: to_string(&1.email), name: &1.name}})
   end
 
   @doc "Whether `actor` may read a master's address: a master holding the user area."

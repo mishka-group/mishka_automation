@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   @moduledoc """
   Makes a decision wait a card when it opens (#30, ADR 0007): reads its run and the definition
   the run follows (`MishkaAutomation.Engine.Advance.definition/2`), and puts what the deck filters
-  and counts on (`card_class`, `title`, `asked`), the card's own map
+  and counts on (`card_class`, `risk_class`, `title`, `asked`), the card's own map
   (`MishkaAutomation.Decisions.Card`), its end time and its first reminder.
 
   The end time is the step's own when it set one; else the workflow's `limits.card_hours`, else
@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     Ash.Changeset.force_change_attributes(changeset, %{
       decision: Map.put(card, "expires_at", until),
       card_class: class,
+      risk_class: card["risk_class"],
       title: card["title"],
       asked: card["answered_by"] || [],
       until: until,

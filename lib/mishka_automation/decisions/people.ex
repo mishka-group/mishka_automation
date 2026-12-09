@@ -10,24 +10,30 @@ defmodule MishkaAutomation.Decisions.People do
   The candidates are the users of the card's site who hold the decision or the workflow area of
   Automation, and the members of the run's project the project's cards reach (`may_answer`; a
   level card has no run, so no members); each is asked the card's own rule
-  (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`). Read with no actor: who may answer
+  (`MishkaAutomation.Resources.Validations.MayAnswer.may?/3`, with the project's roles read once). Read with no actor: who may answer
   is the card's rule, not the reader's.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  import Ash.Expr
 
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
-  @doc "The people of the card `wait`'s site who may answer it, but `except` (an id), by email."
+  @doc """
+  The people of the card `wait`'s site who may answer it, but `except` (an id), by email. Three
+  queries, however many people the site has: its users, the roles of the card's project, and
+  their permissions.
+  """
   @spec may_answer(map(), String.t() | nil) :: [map()]
   def may_answer(wait, except \\ nil) do
     changeset = Ash.Changeset.new(wait) |> Ash.Changeset.set_tenant(wait.site_id)
-    members = members(wait)
+    roles = roles(wait)
+    reached = candidates(wait, roles)
 
     MishkaCmsCore.Accounts.User
     |> Ash.Query.filter(site_id == ^wait.site_id)
@@ -35,24 +41,30 @@ defmodule MishkaAutomation.Decisions.People do
     |> Ash.read!(authorize?: false, tenant: nil)
     |> Enum.filter(fn user ->
       user.id != except and
-        (user.id in members or AccessPermissions.match?(user, %{}, permissions: @areas)) and
-        MayAnswer.may?(changeset, user)
+        (user.id in reached or AccessPermissions.match?(user, %{}, permissions: @areas)) and
+        MayAnswer.may?(changeset, user, roles)
     end)
     |> Enum.sort_by(&to_string(&1.email))
   end
 
-  defp members(%{run_id: nil}), do: []
+  # The members a card's project sends its cards to; a level card has no run, so none.
+  defp candidates(%{run_id: nil}, _roles), do: []
+  defp candidates(_wait, roles), do: for(%{may_answer: true} = role <- roles, do: role.user_id)
 
-  defp members(wait) do
-    run_id = wait.run_id
+  # Every role in the project of the card's run, or of its workflow for a level card.
+  defp roles(%{run_id: run_id} = wait) when is_binary(run_id),
+    do: roles_where(wait, expr(exists(project.workflows, exists(runs, id == ^run_id))))
 
+  defp roles(%{workflow_id: workflow_id} = wait) when is_binary(workflow_id),
+    do: roles_where(wait, expr(exists(project.workflows, id == ^workflow_id)))
+
+  defp roles(_wait), do: []
+
+  defp roles_where(wait, filter) do
     MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(
-      may_answer == true and exists(project.workflows, exists(runs, id == ^run_id))
-    )
-    |> Ash.Query.select([:user_id])
+    |> Ash.Query.filter(^filter)
+    |> Ash.Query.select([:user_id, :role, :may_answer, :raise_to])
     |> Ash.read!(tenant: wait.site_id, authorize?: false)
-    |> Enum.map(& &1.user_id)
   end
 
   @doc "The sentence of who may answer a card, from what it names."

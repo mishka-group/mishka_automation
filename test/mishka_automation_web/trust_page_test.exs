@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   are listed with their gate, a line is put on record from its drawer, Raise approves a request
   whose gate is full (and says what is missing otherwise), Refuse keeps the reason in the ledger,
   Undo on either toast takes the answer back for the person who gave it, a moment after, and the
-  ledger is kept by kind and found by words, the reader's own entries saying "You". A site admin reads only their site; a master
-  on All sites reads every site, each row with its site.
+  ledger is kept by kind and found by words, the reader's own entries saying "You". What each
+  level may do is the engine's own rule, a kind's drawer naming its step types and this month's
+  calls. A site admin reads only their site; a master on All sites reads every site, each row with
+  its site.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -291,10 +293,84 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert has_element?(view, "[data-testid=trust-level-3-count]", "1")
   end
 
+  test "what each level may do is the engine's rule; a kind's drawer has its steps and calls",
+       ctx do
+    view = open(as(ctx.admin))
+
+    assert length(texts(view, "[data-testid=trust-kind]")) == 5
+    view |> element("[data-testid=trust-kind][phx-value-key=outside]") |> render_click()
+
+    assert has_element?(view, "[data-testid=trust-drawer-kind-steps]", "http")
+    assert has_element?(view, "[data-testid=trust-drawer-kind-month]", "No calls this month yet")
+  end
+
+  test "a rule added from its form is blocked at every level; its drawer lifts it after asking",
+       ctx do
+    view = open(as(ctx.admin))
+    assert has_element?(view, "[data-testid=trust-blocked-empty]")
+
+    view |> element("[data-testid=trust-blocked-add]") |> render_click()
+
+    view
+    |> form("[id^=trust-block-form] form")
+    |> render_submit(%{"form" => %{"pattern" => "deploy.*", "why" => "A person deploys."}})
+
+    assert render(view) =~ "is blocked at every level."
+    assert has_element?(view, "[data-testid=trust-blocked-rule]", "never tried this month")
+
+    view |> element("[data-testid=trust-blocked-rule]", "deploy.*") |> render_click()
+    assert has_element?(view, "[data-testid=trust-drawer-blocked]", "A person deploys.")
+    assert has_element?(view, "[data-testid=trust-drawer-blocked]", "Nobody has tried it.")
+
+    view |> element("[data-testid=trust-blocked-lift]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert render(view) =~ "is lifted."
+    assert has_element?(view, "[data-testid=trust-blocked-empty]")
+    assert Ash.read!(MishkaAutomation.BlockRule, ctx.opts) == []
+  end
+
+  test "a rule for a pattern already blocked says so under the pattern", ctx do
+    {:ok, _rule} = MishkaAutomation.block_step("deploy.*", "A person deploys.", ctx.opts)
+    view = open(as(ctx.admin))
+    view |> element("[data-testid=trust-blocked-add]") |> render_click()
+
+    view
+    |> form("[id^=trust-block-form] form")
+    |> render_submit(%{"form" => %{"pattern" => "deploy.*", "why" => "Twice."}})
+
+    assert render(view) =~ "This step type is already blocked."
+    assert [_one] = Ash.read!(MishkaAutomation.BlockRule, ctx.opts)
+  end
+
+  test "a master on All sites sees every site's rules with their site", ctx do
+    {:ok, _rule} = MishkaAutomation.block_step("http", "No calls out.", ctx.opts)
+    other = create_site!(name: "shop")
+
+    {:ok, _rule} =
+      MishkaAutomation.block_step("deploy.*", "A person deploys.",
+        tenant: other.id,
+        authorize?: false
+      )
+
+    view = open(ctx.conn)
+    assert length(texts(view, "[data-testid=trust-blocked-rule]")) == 2
+    assert has_element?(view, "[data-testid=trust-blocked-rule]", "shop")
+
+    view = open(as(ctx.admin))
+    assert texts(view, "[data-testid=trust-blocked-rule]") |> length() == 1
+  end
+
   test "the budget parts are samples whose presses say so", ctx do
     view = open(as(ctx.admin))
 
     assert has_element?(view, "[data-testid=trust-budget-month]")
+
+    assert has_element?(
+             view,
+             "[data-testid=trust-budget-month] [data-testid=trust-budget-month-sample]"
+           )
+
     view |> element("[data-testid=trust-budget-view-today]") |> render_click()
     assert has_element?(view, "[data-testid=trust-budget-today]")
     view |> element("[data-testid=trust-new-budget]") |> render_click()
@@ -403,5 +479,156 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert level(ctx.workflow) == 3
     assert request(ctx.workflow).state == :answered
     assert [%{kind: :raised}] = ledger(ctx.workflow)
+  end
+
+  describe "Export the ledger" do
+    defp lower!(workflow, person) do
+      fresh = Ash.get!(Workflow, workflow.id, tenant: workflow.site_id, authorize?: false)
+
+      {:ok, lowered} =
+        Scope.update(fresh, :lower_level, %{level: 1, reason: "Quiet week"}, person)
+
+      lowered
+    end
+
+    defp csv(body), do: String.split(body, "\r\n", trim: true)
+
+    defp download_src(view) do
+      [src] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=trust-ledger-download]")
+        |> LazyHTML.attribute("src")
+
+      src
+    end
+
+    test "Export downloads the ledger as the page keeps it and the bell keeps the link", ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin) |> refuse!(ctx.admin)
+      lower!(ctx.workflow, ctx.admin)
+
+      view = open(as(ctx.admin), @path <> "?kind=dropped")
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+
+      assert render(view) =~
+               "The ledger was exported: 1 entry as a CSV file. A link is in your notifications."
+
+      src = download_src(view)
+      conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
+      [header, row] = conn |> response(200) |> csv()
+
+      assert header == "when,kind,level,what,by,why,evidence"
+      assert row =~ ",dropped,1,Nightly check dropped 2 to 1,"
+      assert row =~ People.display(ctx.admin.email)
+      refute row =~ "You"
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "ledger-"
+
+      assert [%{link: ^src} = notice] =
+               MishkaCmsCore.Notify.Notification
+               |> Ash.Query.filter(
+                 user_id == ^ctx.admin.id and type == "automation:trust:ledger_export_ready"
+               )
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert MishkaCmsCore.Notify.download?(notice)
+
+      assert_error_sent(404, fn ->
+        build_conn_for_host() |> log_in(raiser!(ctx.site)) |> get(src)
+      end)
+    end
+
+    test "Export with no matching entry says there is nothing to export and makes no file", ctx do
+      lower!(ctx.workflow, ctx.admin)
+
+      view = open(as(ctx.admin), @path <> "?kind=refused")
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+
+      assert render(view) =~ "There is nothing to export."
+      refute has_element?(view, "[data-testid=trust-ledger-download]")
+      assert has_element?(view, "[data-testid=trust-ledger-export]")
+      assert [] = Ash.read!(MishkaAutomation.LedgerExport, ctx.opts)
+
+      assert [] =
+               MishkaCmsCore.Notify.Notification
+               |> Ash.Query.filter(
+                 user_id == ^ctx.admin.id and type == "automation:trust:ledger_export_ready"
+               )
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "the foot says older entries are in the export", ctx do
+      lower!(ctx.workflow, ctx.admin)
+      view = open(as(ctx.admin))
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-ledger-foot]",
+               "Showing 1 of 1 entries since the site began. Older ones are in the export."
+             )
+    end
+
+    test "a site admin exports only their site; a master on All sites every site, with its name",
+         ctx do
+      lower!(ctx.workflow, ctx.admin)
+      other = create_site!(name: "shop")
+      %{admin: other_admin, workflow: there} = live_workflow(%{"type" => "manual"}, site: other)
+      lower!(there, other_admin)
+
+      own = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      assert own.count == 1
+      refute own.body =~ "shop"
+
+      assert {:error, %Ash.Error.Invalid{} = error} =
+               MishkaAutomation.make_ledger_export(%{}, actor: ctx.admin, tenant: other.id)
+
+      assert Exception.message(error) =~ "only the ledger of your own site"
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(as(master))
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+      assert render(view) =~ "2 entries as a CSV file"
+
+      [header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert String.starts_with?(header, "site,when,")
+      assert Enum.any?(rows, &String.starts_with?(&1, "shop,"))
+      assert length(rows) == 2
+
+      picker = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(picker, ctx.site.id)
+      view = open(as(picker))
+      view |> element("[data-testid=trust-ledger-export]") |> render_click()
+      assert render(view) =~ "1 entry as a CSV file"
+
+      [header, _row] =
+        build_conn_for_host()
+        |> log_in(picker)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      refute header =~ "site"
+    end
+
+    test "a file is swept after 7 days", ctx do
+      lower!(ctx.workflow, ctx.admin)
+      kept = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      old = MishkaAutomation.make_ledger_export!(%{}, ctx.opts)
+      Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+      AshOban.Test.schedule_and_run_triggers({MishkaAutomation.LedgerExport, :sweep},
+        with_recursion: true
+      )
+
+      assert [%{id: id}] = Ash.read!(MishkaAutomation.LedgerExport, ctx.opts)
+      assert id == kept.id
+    end
   end
 end

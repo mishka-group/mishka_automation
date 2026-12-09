@@ -292,7 +292,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       class={["flex flex-col gap-4", Components.design_text()]}
       data-testid="automation-settings-page"
     >
-      <Components.design_styles nonce={assigns[:csp_nonce]} />
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
 
       <Components.page_head
         title={gettext("Settings")}

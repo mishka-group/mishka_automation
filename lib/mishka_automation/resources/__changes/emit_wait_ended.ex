@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   what the waiting step is handed: the person's answer as they gave it (`%{"answer" => "approved"}`
   to an approval, `%{"answer" => %{…the form…}}` to a question), `%{}` after a timer,
   `%{"timeout" => true}` when nobody answered in time, or nothing before the next attempt of a
-  failed step. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
+  failed step. The answer to a card the level gate opened is handed as `%{"level_gate" => answer}`, so
+  the engine tells it from the step's own (`MishkaAutomation.Engine.Walk`). `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
   transaction. A person's card then gives its run back the time it waited, when the run does not
   count waiting (`MishkaAutomation.Run :spare_waiting`).
 
@@ -86,6 +87,10 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   defp spare(_wait), do: :ok
 
   defp payload(%{purpose: :retry}), do: nil
+
+  defp payload(%{purpose: :level_gate} = wait),
+    do: %{"level_gate" => payload(%{wait | purpose: :step})}
+
   defp payload(%{state: :answered, answer: answer}), do: answer
   defp payload(%{state: :expired, kind: :decision}), do: %{"timeout" => true}
   defp payload(%{state: :expired, kind: :timer}), do: %{}

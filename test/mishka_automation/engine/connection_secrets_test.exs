@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
 
     %{project_id: ctx.project.id, draft: draft}
     |> published_workflow!(ctx.opts)
+    |> at_level!(4)
   end
 
   defp start!(ctx, workflow, sandbox \\ false) do

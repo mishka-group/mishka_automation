@@ -103,6 +103,9 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
     assert MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation/runs").trail ==
              ["automation", "automation.workflows", "automation.runs"]
+
+    assert MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation/control").trail ==
+             ["automation", "automation.overview", "automation.control_room"]
   end
 
   test "the entry is a link under Plugins with its pages under it, and every page is gated" do
@@ -113,6 +116,11 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
                path: "/admin/dashboard/automation"
              },
              %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
+             %{
+               key: "automation.control_room",
+               parent: "automation.overview",
+               path: "/admin/dashboard/automation/control"
+             },
              %{key: "automation.workflows", parent: "automation"},
              %{key: "automation.workflows.show", nav: false, mark: "automation.workflows"},
              %{key: "automation.runs", parent: "automation.workflows"},

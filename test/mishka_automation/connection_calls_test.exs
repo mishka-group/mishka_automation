@@ -55,7 +55,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
       ]
     }
 
-    published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    %{project_id: ctx.project.id, draft: draft} |> published_workflow!(ctx.opts) |> at_level!(4)
   end
 
   defp run!(ctx, workflow) do

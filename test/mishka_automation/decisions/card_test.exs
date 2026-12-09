@@ -95,7 +95,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert CardClass.classify(%{step: %{type: "question"}, after: [permanent]}) == "ask"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [out, permanent]}) == "risk"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "out"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "pub"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [out, own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
@@ -134,7 +135,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.remind_at
   end
 
-  test "a run's input card gives the card its words, its look, its evidence, its risk and its class",
+  test "a run's input card gives the card its words, its look, its evidence and its risk, never its class",
        ctx do
     card = %{
       "title" => "Approve the post \"Hello\"",
@@ -151,7 +152,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     wait = card!(ctx, [ask("ask")], [], %{}, %{"card" => card})
 
     assert wait.title == "Approve the post \"Hello\""
-    assert wait.card_class == "pub"
+    assert wait.card_class == "out"
     assert wait.decision["subject"] == "Hello"
     assert wait.decision["body"] == "A short post."
     assert wait.decision["chips"] == ["4 min read"]
@@ -164,19 +165,46 @@ defmodule MishkaAutomation.Decisions.CardTest do
     refute Map.has_key?(wait.decision, "unknown")
   end
 
-  test "a condition noted as a risky, public or outside action classes the card as one", ctx do
-    noted = fn note -> Map.put(check("then"), "note", note) end
+  test "the steps after a card class it by their own effect and risk class, never by a note",
+       ctx do
+    strict = fn fields -> Map.merge(check("then"), fields) end
     after_ask = [%{"from" => "ask", "to" => "then", "on" => "approved"}]
 
-    risky = card!(ctx, [ask("ask"), noted.("a risky action")], after_ask)
-    public = card!(ctx, [ask("ask"), noted.("a public change")], after_ask)
-    outside = card!(ctx, [ask("ask"), noted.("an outside action")], after_ask)
+    risky = card!(ctx, [ask("ask"), strict.(%{"effect" => "permanent"})], after_ask)
+    payment = card!(ctx, [ask("ask"), strict.(%{"risk_class" => "payments"})], after_ask)
+    public = card!(ctx, [ask("ask"), strict.(%{"publishes" => true})], after_ask)
+    outside = card!(ctx, [ask("ask"), strict.(%{"effect" => "outside"})], after_ask)
+
+    both =
+      card!(
+        ctx,
+        [ask("ask"), strict.(%{"publishes" => true}), http("send")],
+        after_ask ++ [%{"from" => "then", "to" => "send"}]
+      )
+
+    noted = card!(ctx, [ask("ask"), strict.(%{"note" => "a risky action"})], after_ask)
     plain = card!(ctx, [ask("ask"), check("then")], after_ask)
 
     assert {risky.card_class, hd(risky.decision["next"])["effect"]} == {"risk", "risky"}
+
+    assert {payment.card_class, hd(payment.decision["next"])["effect"],
+            payment.decision["risk_class"]} == {"risk", "risky", "payments"}
+
     assert {public.card_class, hd(public.decision["next"])["effect"]} == {"pub", "public"}
     assert {outside.card_class, hd(outside.decision["next"])["effect"]} == {"out", "outside"}
+    assert both.card_class == "pub"
+    assert noted.decision["next"] |> hd() |> Map.get("effect") == "own"
     assert plain.decision["next"] |> hd() |> Map.get("effect") == "own"
+    assert is_nil(plain.decision["risk_class"])
+  end
+
+  test "a step is never looser than its step type", ctx do
+    after_ask = [%{"from" => "ask", "to" => "send", "on" => "approved"}]
+    looser = Map.put(http("send"), "effect", "undoable")
+
+    wait = card!(ctx, [ask("ask"), looser], after_ask)
+
+    assert {wait.card_class, hd(wait.decision["next"])["effect"]} == {"out", "outside"}
   end
 
   test "a card ends after the site's hours unless the workflow or the step says", ctx do

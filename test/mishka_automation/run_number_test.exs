@@ -11,7 +11,9 @@ defmodule MishkaAutomation.RunNumberTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Run
+  alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Workflow.Tabs.Trust
 
   @draft %{
     "meta" => %{"name" => "Digest"},
@@ -142,6 +144,8 @@ defmodule MishkaAutomation.RunNumberTest do
     assert Words.day_at(~U[2026-12-07 09:41:00Z], now) == "today at 09:41"
     assert Words.day_at(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
     assert Words.day_at(~U[2026-10-02 07:15:00Z], now) == "2 Oct at 07:15"
+    assert Words.day_at(~U[2026-12-06 20:41:00Z], now, "Asia/Kolkata") == "today at 02:11"
+    assert Words.day_at(~U[2026-12-07 09:41:00Z], now, "Nowhere/Else") == "today at 09:41"
     assert Words.clock(~U[2026-12-07 09:41:00Z], now) == "09:41"
     assert Words.clock(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
     assert Words.day(~U[2026-12-07 09:41:00Z], now) == "today 09:41"
@@ -156,9 +160,18 @@ defmodule MishkaAutomation.RunNumberTest do
              "waits 6 min"
   end
 
-  test "a card says how long is left and what a yes leads to" do
-    alias MishkaAutomationWeb.Decisions.Parts
+  test "a stopped run names who stopped it by their account's name, else their address's" do
+    named = %{email: "lena.fischer@site.test", name: "Lena F."}
+    unnamed = %{email: "jonas.berg@site.test", name: nil}
 
+    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: named}, %{id: "me"}) ==
+             "Stopped by Lena F."
+
+    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: unnamed}, %{id: "me"}) ==
+             "Stopped by Jonas Berg"
+  end
+
+  test "a card says how long is left and what a yes leads to" do
     now = ~U[2026-12-07 10:00:00Z]
 
     assert Parts.left(~U[2026-12-07 10:00:45Z], now) == "45 s"
@@ -180,8 +193,6 @@ defmodule MishkaAutomation.RunNumberTest do
   end
 
   test "a level history entry names who made, raised, refused, lowered or dropped it" do
-    alias MishkaAutomationWeb.Workflow.Tabs.Trust
-
     made = %{from: nil, level: 2, reason: nil, by_text: "Owen Ward"}
     raised = %{from: 1, level: 2, reason: nil, by_text: "Alex Brandt", evidence: %{"clean" => 34}}
 

@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   ## Queries
 
-    * `top/2`: everyone with their numbers (one query, one for their permissions), the roles of the
+    * `top/2`: everyone with the three numbers the blocks count (one query, one for their
+      permissions; the table's page reads the rest for its ten rows), the roles of the
       site's projects (one) and its waiting cards (one): the numbers at the top, the segment counts,
       "Waiting on people" and "What a role allows", and one for who asked a level card when one
       waits. Each person's waiting cards are counted from
@@ -326,10 +327,10 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc "The name of `person` for the reader `user`, as `MishkaAutomation.People` names a master."
   @spec name(map(), map() | nil) :: String.t()
-  def name(%{email: email} = person, user) do
+  def name(%{email: _email} = person, user) do
     case masked?(person, user) do
       true -> gettext("a master")
-      false -> People.display(email)
+      false -> People.display(person)
     end
   end
 
@@ -415,7 +416,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   "On top of the roles": what `person` may do beside their roles, from the CMS permissions the
-  policies read and the projects whose cards reach them. A master or the owner of the site may do
+  policies read, the projects whose cards reach them and how far they may raise the workflows of a
+  project (`raise_to`, "Raises Content up to level 3"). A master or the owner of the site may do
   all of it, and raises levels (`MishkaAutomation.Workflow.Trust.raiser?/1`).
   """
   @spec extras(map()) :: [String.t()]
@@ -451,7 +453,16 @@ defmodule MishkaAutomationWeb.People.Page do
           ]
       end
 
-    held ++ answering
+    raising =
+      for %{raise_to: to} = role <- person.roles,
+          is_integer(to),
+          do:
+            gettext("Raises %{project} up to level %{n}",
+              project: role.project || gettext("a project"),
+              n: to
+            )
+
+    held ++ answering ++ raising
   end
 
   defp area_words("workflow"), do: gettext("Opens and runs workflows")

@@ -1,0 +1,515 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Alert do
+  @moduledoc """
+  An alert on the Control room's log (#122, "New alert"): it tells people in their bell when the
+  log shows a pattern. An alert never stops or pauses a run; budgets and levels do that.
+
+  The rule: lines of one `source` (nil: any) at `level` and up (`"warn"` or `"error"`), whose
+  message holds `contains` (nil: any message), more than `more_than` of them within `within`
+  minutes. `people` are told (`MishkaCmsCore.Notify`, the bell), people of the alert's site or
+  masters; the one who makes it is `user_id`.
+
+  Every minute the `:check` trigger reads every alert that is neither `muted` nor snoozed
+  (`snoozed_until` still ahead) and counts its matching lines (`MishkaAutomation.Alert.Watch`, one
+  count each). Over its line, it tells its people once for each window (`told_at`). With `quiet`,
+  between 22:00 and 07:00 in the site's time zone it tells nobody and keeps how many windows went
+  over (`held`), and the first check after 07:00 sends one message with them.
+
+  ## One site each
+
+  An alert is of one site (`site_id`, Ash's attribute multitenancy). Each write has a site action,
+  run with the person's own site (or a master's picked site) as the tenant, and a master action
+  run with no tenant (`:master_create`, `:master_set`, `:master_destroy`; `MishkaAutomation.Scope`
+  picks one). A site reads its own with `:list`; a master on All sites reads every site's with
+  `:master_list`.
+
+  Who may make, mute, snooze or delete one is who may read the run log: the run or workflow area
+  of Automation.
+
+  Every change a person makes, and every check that tells someone or keeps a window, is broadcast
+  on its site's `automation:alert:<site>:changed` (`MishkaAutomation.Topics.alerts/1`). A check
+  that changes nothing broadcasts nothing.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_alert, :told]` once its people are told, with the measurement
+      `:lines` (the matching lines, or the windows kept overnight) and the metadata `:alert_id`,
+      `:site_id` and `:held?` (the morning's message).
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [AshOban, MishkaGervaz.Resource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Validations.AlertPeople
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @areas [
+    "admin:dashboard:automation:run",
+    "admin:api:automation:run",
+    "admin:dashboard:automation:workflow",
+    "admin:api:automation:workflow"
+  ]
+  @fields [:name, :source, :level, :contains, :more_than, :within, :people, :quiet]
+  @sources ~w(run step model tool check decision channel agent system)
+
+  postgres do
+    table "mishka_automation_alerts"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :user, on_delete: :nilify
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :check do
+        action :check
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(not muted and (is_nil(snoozed_until) or snoozed_until < now()))
+        queue(:automation)
+        worker_priority(3)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(2)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Engine.Workers.CheckAlert)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.CheckAlert)
+      end
+    end
+  end
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :new_alert
+      end
+
+      source do
+        actions do
+          create {:master_create, :create}
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :rule do
+          fields [:site_id, :name, :source, :level, :contains, :more_than, :within]
+        end
+
+        group :tell do
+          fields [:people, :quiet]
+        end
+      end
+
+      fields do
+        field :site_id, :relation do
+          resource MishkaCmsCore.Runtime.Site
+          restricted true
+          show_on :create
+          display_field :name
+          search_field :name
+          mode :search
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Site") end
+          end
+        end
+
+        field :name, :text do
+          required true
+          max_length 60
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Name") end
+            placeholder fn -> dgettext("mishka_gervaz", "Tool errors on the shop") end
+          end
+        end
+
+        field :source, :select do
+          options &MishkaAutomation.Alert.source_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Source") end
+            description fn -> dgettext("mishka_gervaz", "Which kind of event it watches.") end
+          end
+        end
+
+        field :level, :select do
+          required true
+          default "error"
+          options &MishkaAutomation.Alert.level_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Level") end
+          end
+        end
+
+        field :contains, :text do
+          max_length 120
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "The message contains") end
+            placeholder "401"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Leave empty to match every event of the source and level."
+              )
+            end
+          end
+        end
+
+        field :more_than, :number do
+          required true
+          default 3
+          min 1
+          max 1000
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "More than") end
+            suffix fn -> dgettext("mishka_gervaz", "events") end
+          end
+        end
+
+        field :within, :number do
+          required true
+          default 5
+          min 1
+          max 1440
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Within") end
+            suffix fn -> dgettext("mishka_gervaz", "minutes") end
+          end
+        end
+
+        # TODO: offer the design's "Slack #ops", "Telegram" and "A decision card" once Automation has channels
+        field :people, :relation do
+          required true
+          resource MishkaCmsCore.Accounts.User
+          display_field &MishkaAutomationWeb.Templates.WorkflowParts.person_name/1
+          search_field :email
+          mode :search_multi
+          load_action :read
+          load &MishkaAutomationWeb.Pickers.people/2
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Tell, in their bell") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people of this site by email") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+          end
+        end
+
+        field :quiet, :toggle do
+          default true
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Quiet between 22:00 and 07:00") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "What it finds then is kept and sent as one message in the morning."
+              )
+            end
+          end
+        end
+      end
+
+      submit do
+        create do
+          label fn -> dgettext("mishka_gervaz", "Create the alert") end
+          loading_label fn -> dgettext("mishka_gervaz", "Creating…") end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :list do
+      description "The alerts of one site, by name: the Control room's log."
+      validate {TenantContext, require_master: false}
+      prepare build(sort: [name: :asc, id: :asc], load: [user: [:email, :name]])
+    end
+
+    read :master_list do
+      description "The alerts of every site, by name: a master on All sites."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      prepare build(sort: [name: :asc, id: :asc], load: [user: [:email, :name], site: [:name]])
+    end
+
+    read :engine_read do
+      description "The `:check` trigger's read: every site's alerts when no tenant is given (its scheduler), one site's when it is (its worker)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    create :create do
+      description "Makes an alert of the person's own site."
+      primary? true
+      accept @fields
+      validate {TenantContext, require_master: false}
+
+      validate present(:people),
+        message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
+
+      validate AlertPeople
+      change relate_actor(:user, allow_nil?: true)
+    end
+
+    create :master_create do
+      description "Makes an alert of the site `site_id`: a master."
+      accept [:site_id | @fields]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+
+      validate present(:people),
+        message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
+
+      change TenantFromSite
+      validate AlertPeople
+      change relate_actor(:user, allow_nil?: true)
+    end
+
+    update :set do
+      description "Mutes, unmutes, snoozes or wakes an alert."
+      accept [:muted, :snoozed_until]
+      validate {TenantContext, require_master: false}
+    end
+
+    update :master_set do
+      description "Mutes, unmutes, snoozes or wakes an alert of any site: a master."
+      require_atomic? false
+      accept [:muted, :snoozed_until]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+    end
+
+    update :check do
+      description "Counts the alert's lines and tells its people when they are over its line."
+      require_atomic? false
+      change MishkaAutomation.Resources.Changes.CheckAlert
+    end
+
+    destroy :destroy do
+      description "Deletes an alert; the log's lines stay."
+      primary? true
+      validate {TenantContext, require_master: false}
+    end
+
+    destroy :master_destroy do
+      description "Deletes an alert of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+    end
+  end
+
+  policies do
+    bypass [action([:engine_read, :check]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:engine_read, :check]) do
+      forbid_if always()
+    end
+
+    policy always() do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:alert"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+    publish :set, [:site_id, "changed"]
+    publish :master_set, [:site_id, "changed"]
+
+    publish :check, [:site_id, "changed"], filter: &MishkaAutomation.Alert.changed?/1
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :string do
+      public? true
+      allow_nil? false
+      constraints max_length: 60, trim?: true
+      description "What the alert is called."
+    end
+
+    attribute :source, :string do
+      public? true
+      constraints match: ~r/\A(run|step|model|tool|check|decision|channel|agent|system)\z/
+      description "The source of the lines it watches; nil: any source."
+    end
+
+    attribute :level, :string do
+      public? true
+      allow_nil? false
+      default "error"
+      constraints match: ~r/\A(warn|error)\z/
+      description "The lowest level it watches: warnings and errors, or errors only."
+    end
+
+    attribute :contains, :string do
+      public? true
+      constraints max_length: 120, trim?: true
+      description "Words the message holds; nil: any message."
+    end
+
+    attribute :more_than, :integer do
+      public? true
+      allow_nil? false
+      default 3
+      constraints min: 1, max: 1000
+      description "Its line: more than this many matching lines tell its people."
+    end
+
+    attribute :within, :integer do
+      public? true
+      allow_nil? false
+      default 5
+      constraints min: 1, max: 1440
+      description "The window, in minutes, the matching lines are counted in."
+    end
+
+    attribute :people, {:array, :uuid} do
+      public? true
+      allow_nil? false
+      default []
+      constraints max_length: 50
+      description "The people told in their bell."
+    end
+
+    attribute :quiet, :boolean do
+      public? true
+      allow_nil? false
+      default true
+
+      description "Tells nobody between 22:00 and 07:00 in the site's zone, and sends it in the morning."
+    end
+
+    attribute :muted, :boolean do
+      public? true
+      allow_nil? false
+      default false
+      description "A muted alert is not checked until it is unmuted."
+    end
+
+    attribute :snoozed_until, :utc_datetime_usec do
+      public? true
+      description "Not checked until then."
+    end
+
+    attribute :told_at, :utc_datetime_usec do
+      public? true
+      description "When its people were last told."
+    end
+
+    attribute :held, :integer do
+      public? true
+      allow_nil? false
+      default 0
+      description "The windows over its line kept in quiet hours, sent in the morning."
+    end
+
+    attribute :held_at, :utc_datetime_usec do
+      public? true
+      description "When the last window was kept in quiet hours."
+    end
+
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :user, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "Who made it."
+    end
+  end
+
+  @doc "The sources an alert may watch, with the choice of any source first, for its form."
+  @spec source_options() :: [{String.t(), String.t()}]
+  def source_options do
+    [{dgettext("mishka_gervaz", "Any source"), ""}] ++
+      Enum.map(@sources, &{MishkaAutomation.Alert.Watch.source_label(&1), &1})
+  end
+
+  @doc "The two levels an alert may watch, for its form."
+  @spec level_options() :: [{String.t(), String.t()}]
+  def level_options do
+    [
+      {dgettext("mishka_gervaz", "Errors only"), "error"},
+      {dgettext("mishka_gervaz", "Warnings and errors"), "warn"}
+    ]
+  end
+
+  @doc false
+  def changed?(%{changeset: changeset}),
+    do: Enum.any?([:told_at, :held], &Ash.Changeset.changing_attribute?(changeset, &1))
+
+  def changed?(_notification), do: false
+end

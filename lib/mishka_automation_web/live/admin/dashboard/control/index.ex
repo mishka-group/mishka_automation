@@ -1,0 +1,1206 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
+  @moduledoc """
+  The Control room (board "Control room: the live map and the trace explorer") at
+  `/admin/dashboard/automation/control`, opened from the Overview: the whole install, live.
+
+    * The vital signs: the runs going now and the site's places for them (its runs at once), the
+      runs of today and of the last minute, and the cards waiting for the reader, each with its
+      line of the last two minutes; model calls, tool calls and the spend of the month are samples.
+    * The live map (`MishkaAutomationWeb.Control.Map`): what starts work, the work, who does it,
+      what it uses and what guards it, joined by lines that carry each workflow's state. A focus
+      (a state, a box, a project or a team) lights what it touches.
+    * The log: every line the runs write (`MishkaAutomation.RunEvent`, read through
+      `MishkaAutomation.Run.Log`), newest first, forty at a time, by level, source, words, who did
+      it and (a master on All sites) site, or only a box's or a run's lines; the bars of the last two
+      minutes over it.
+    * The trace: one run's steps as spans on one timeline, with their tries, waits, held time and
+      connection calls (`MishkaAutomationWeb.Control.Trace`). A run the reader cannot see (gone, or
+      not of their site) says so in its place, as One run's page does.
+
+  "Export the log" makes a CSV file of the log as its filters keep it, at once
+  (`MishkaAutomation.LogExport`); the page downloads it in a hidden frame and the bell keeps its
+  link for 7 days. With no line to export it says so and makes no file.
+
+  The focus, the filters, the window and the trace are in the address (`focus`, `level`,
+  `source`, `q`, `by`, `site`, `box`, `trace`, `only`, `window`).
+
+  It reads off its first paint (`start_async/3`) through `MishkaAutomationWeb.Control.Page`,
+  whose moduledoc counts its queries. A site admin reads their site, a master the site picked,
+  or every site on All sites.
+
+  Live: it follows the site's runs, workflows, cards and log lines (`MishkaAutomation.Topics`).
+  A burst of changes is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a
+  workflow or a card reads the vital signs and the map again, at most once every two seconds
+  (`refresh_every/0`; a change sooner waits for its turn, and the changes that wait with it are
+  read with it), a log line reads the lines newer
+  than the newest shown, which slide in on top (a stream), and an open trace is read again while
+  its run goes. "Live tail. Pause" holds the page (`LivePage.hold/1`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_control, :read]` once the vital signs and the map are shown, with
+      the measurements `:workflows`, `:running` and `:alerts` (the alerts on the log), and the
+      metadata `:site_id`.
+    * `[:mishka_cms, :automation_control, :log]` once lines are shown, with the measurements
+      `:lines` (the lines it added) and `:matched` (the lines its filters keep), and the metadata
+      `:site_id` and `:newer` (true for the lines that arrived live).
+    * `[:mishka_cms, :automation_control, :trace]` once a trace is shown, with the measurement
+      `:spans` and the metadata `:run_id`.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  alias MishkaAutomation.{Alert, Scope}
+  alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Control.{Alerts, MapZoom, Page, Parts, Sample, Trace}
+  alias MishkaAutomationWeb.Control.Map, as: MapLayout
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.control_room")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  @read_event [:mishka_cms, :automation_control, :read]
+  @log_event [:mishka_cms, :automation_control, :log]
+  @trace_event [:mishka_cms, :automation_control, :trace]
+  @states ~w(wait fail run)
+  @params ~w(focus level source q by site box trace only window)
+
+  @doc "The telemetry event of the vital signs and the map shown, see the moduledoc."
+  @spec read_event() :: [atom()]
+  def read_event, do: @read_event
+
+  @doc "The telemetry event of log lines shown, see the moduledoc."
+  @spec log_event() :: [atom()]
+  def log_event, do: @log_event
+
+  @doc """
+  How often, at most, a change reads the vital signs and the map again, in milliseconds: two
+  seconds, or `config :mishka_automation, :control_refresh_every` (a test sets 0).
+  """
+  @spec refresh_every() :: non_neg_integer()
+  def refresh_every, do: Application.get_env(:mishka_automation, :control_refresh_every, 2_000)
+
+  @doc "The telemetry event of a trace shown, see the moduledoc."
+  @spec trace_event() :: [atom()]
+  def trace_event, do: @trace_event
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      socket
+      |> assign(
+        page_title: gettext("Control room"),
+        params: %{},
+        zone: RunList.zone(user.site_id)
+      )
+      |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
+      |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
+      |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
+      |> assign(alerting?: false, alert_round: 0, alert_open: nil)
+      |> assign(sites: sites(socket.assigns))
+      |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
+      |> stream(:lines, [])
+      |> LivePage.follow(&topics/1)
+      |> MishkaGervaz.Toast.attach()
+      |> Ask.attach()
+      |> Windows.attach(start_over: :alert_round)
+
+    {:ok, new_socket}
+  end
+
+  defp topics(site_id),
+    do:
+      Topics.runs(site_id) ++
+        Topics.workflows(site_id) ++
+        Topics.cards(site_id) ++ Topics.log(site_id) ++ Topics.alerts(site_id)
+
+  defp sites(%{all_sites: true}),
+    do:
+      SiteState.get_active_sites()
+      |> Enum.map(&Map.take(&1, [:id, :name]))
+      |> Enum.sort_by(& &1.name)
+
+  defp sites(_one_site), do: nil
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    params = Map.take(params, @params)
+
+    filters = %{
+      level: pick(params["level"], Enum.map(Log.levels(), &to_string/1), "info"),
+      source: Log.source_list(params["source"]),
+      q: String.slice(params["q"] || "", 0, 120),
+      by: pick(params["by"], ["engine", "person"], ""),
+      site: site_param(params["site"], socket.assigns.sites),
+      box: box_param(params["box"]),
+      trace: uuid(params["trace"]),
+      only?: params["only"] == "1" and uuid(params["trace"]) != nil,
+      window: pick(params["window"], Enum.map(Log.windows(), &elem(&1, 0)), "hour")
+    }
+
+    new_socket =
+      socket
+      |> assign(params: params, filters: filters, focus: focus(params["focus"]))
+      |> read_first()
+      |> read_log()
+      |> read_trace()
+      |> put_view()
+
+    {:noreply, new_socket}
+  end
+
+  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
+
+  defp focus(state) when state in @states, do: {:state, String.to_existing_atom(state)}
+  defp focus("node:" <> id) when byte_size(id) in 1..80, do: {:node, id}
+  defp focus(_none), do: nil
+
+  defp site_param(site, sites) when is_list(sites) do
+    if Enum.any?(sites, &(&1.id == site)), do: site, else: ""
+  end
+
+  defp site_param(_site, _one_site), do: ""
+
+  defp box_param(id) when is_binary(id) do
+    if MapLayout.events(id) == %{}, do: nil, else: id
+  end
+
+  defp box_param(_id), do: nil
+
+  defp uuid(value) when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, id} -> id
+      :error -> nil
+    end
+  end
+
+  defp uuid(_value), do: nil
+
+  defp page_path(socket, changes) do
+    query =
+      socket.assigns.params
+      |> Map.merge(changes)
+      |> Enum.reject(fn {key, value} -> value in [nil, "", false] or default?(key, value) end)
+      |> Enum.sort()
+
+    Routes.control_path(query)
+  end
+
+  defp default?("level", "info"), do: true
+  defp default?("window", "hour"), do: true
+  defp default?(_key, _value), do: false
+
+  defp patch(socket, changes),
+    do: {:noreply, push_patch(socket, to: page_path(socket, changes), replace: true)}
+
+  ## Reading the vital signs and the map
+
+  defp read_first(%{assigns: %{data: nil}} = socket) do
+    case connected?(socket) and not Map.get(socket.assigns, :reading?, false) do
+      true -> socket |> assign(reading?: true) |> read_top()
+      false -> socket
+    end
+  end
+
+  defp read_first(socket), do: socket
+
+  defp read_top(socket) do
+    user = socket.assigns.current_user
+
+    socket
+    |> assign(top_at: now_ms(), top_due: nil)
+    |> start_async(:read, fn -> Page.read(user) end)
+  end
+
+  @impl true
+  def handle_async(:read, {:ok, data}, socket) do
+    :telemetry.execute(
+      @read_event,
+      %{workflows: data.work.total, running: data.runs.running, alerts: length(data.alerts)},
+      %{site_id: socket.assigns.current_user.site_id}
+    )
+
+    new_socket =
+      socket
+      |> assign(data: data, graph: MapLayout.graph(data, socket.assigns.all_sites))
+      |> put_view()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:read, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  def handle_async(:log, {:ok, {args, {lines, more?, keyset}, counts, bars}}, socket) do
+    new_socket =
+      case args == socket.assigns.args do
+        true ->
+          socket
+          |> stream(:lines, Enum.map(lines, &row(&1, socket.assigns)), reset: true)
+          |> assign(log: log_state(lines, more?, keyset, counts, bars))
+          |> told_log(length(lines), counts, false)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:more, {:ok, {args, {lines, more?, keyset}}}, socket) do
+    new_socket =
+      case args == socket.assigns.args and socket.assigns.log != nil do
+        true ->
+          socket
+          |> stream(:lines, Enum.map(lines, &row(&1, socket.assigns)))
+          |> update(:log, &%{&1 | shown: &1.shown + length(lines), more?: more?, keyset: keyset})
+          |> told_log(length(lines), socket.assigns.log.counts, false)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:newer, {:ok, {args, lines, counts, bars}}, socket) do
+    new_socket =
+      case args == socket.assigns.args and socket.assigns.log != nil do
+        true ->
+          socket
+          |> insert_newer(lines)
+          |> update(:log, &%{&1 | counts: counts, bars: bars})
+          |> told_log(length(lines), counts, true)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:trace, {:ok, {run_id, {:ok, read}}}, socket) do
+    new_socket =
+      case socket.assigns.filters.trace == run_id do
+        true ->
+          trace = Trace.build(read)
+          :telemetry.execute(@trace_event, %{spans: length(trace.rows)}, %{run_id: run_id})
+          assign(socket, trace: trace, trace_read: read)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:trace, {:ok, {run_id, {:error, :not_found}}}, socket) do
+    new_socket =
+      case socket.assigns.filters.trace == run_id do
+        true -> assign(socket, trace: %{run_id: run_id, gone?: true}, trace_read: nil)
+        false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  ## Reading the log
+
+  # The log reads again when its arguments change: a filter, the window, the box or "Only its
+  # events". A new trace alone changes none of them.
+  defp read_log(socket) do
+    case connected?(socket) do
+      true ->
+        args = log_args(socket.assigns)
+
+        case args == socket.assigns.args do
+          true -> socket
+          false -> socket |> assign(args: args, log: nil) |> start_log(args)
+        end
+
+      false ->
+        socket
+    end
+  end
+
+  defp start_log(socket, args) do
+    user = socket.assigns.current_user
+    read = read_args(args)
+
+    start_async(socket, :log, fn ->
+      {args, Page.log(user, read), Page.log_counts(user, read), Page.bars(user, read)}
+    end)
+  end
+
+  defp since(args),
+    do: DateTime.add(DateTime.utc_now(), -Log.window(args.window), :second)
+
+  defp log_args(assigns) do
+    filters = assigns.filters
+
+    %{
+      level: filters.level,
+      source: Enum.join(filters.source, ","),
+      q: blank(filters.q),
+      by: blank(filters.by),
+      site_id: blank(filters.site),
+      run_id: if(filters.only?, do: filters.trace),
+      window: filters.window
+    }
+    |> Map.merge(box_args(filters.box))
+    |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+    |> Map.put_new(:window, "hour")
+  end
+
+  defp box_args(nil), do: %{}
+  defp box_args(box), do: MapLayout.events(box)
+
+  defp blank(""), do: nil
+  defp blank(value), do: value
+
+  defp read_args(args), do: args |> Map.delete(:window) |> Map.put(:since, since(args))
+
+  defp log_state(lines, more?, keyset, counts, bars) do
+    %{
+      shown: length(lines),
+      more?: more?,
+      keyset: keyset,
+      top: lines |> Enum.map(& &1.seq) |> Enum.max(fn -> 0 end),
+      counts: counts,
+      bars: bars
+    }
+  end
+
+  defp insert_newer(socket, []), do: socket
+
+  defp insert_newer(socket, lines) do
+    rows = lines |> Enum.sort_by(& &1.seq) |> Enum.map(&row(&1, socket.assigns))
+    top = lines |> Enum.map(& &1.seq) |> Enum.max()
+
+    socket
+    |> then(fn socket -> Enum.reduce(rows, socket, &stream_insert(&2, :lines, &1, at: 0)) end)
+    |> update(:log, &%{&1 | shown: &1.shown + length(lines), top: max(&1.top, top)})
+  end
+
+  defp told_log(socket, added, counts, newer?) do
+    :telemetry.execute(
+      @log_event,
+      %{lines: added, matched: matched(counts, socket.assigns.args)},
+      %{site_id: socket.assigns.current_user.site_id, newer: newer?}
+    )
+
+    socket
+  end
+
+  @doc false
+  def filtered?(%{level: level}) when level in ["warn", "error"], do: true
+  def filtered?(args), do: map_size(Map.drop(args, [:window, :level])) > 0
+
+  @doc false
+  def matched(%{levels: levels}, args),
+    do: Map.get(levels, Log.level_atom(args[:level] || "debug"), 0)
+
+  ## Reading the trace
+
+  defp read_trace(socket) do
+    case {connected?(socket), socket.assigns.filters.trace, socket.assigns.trace} do
+      {false, _run_id, _trace} ->
+        socket
+
+      {true, nil, _trace} ->
+        assign(socket, trace: nil, trace_read: nil)
+
+      {true, run_id, %{run_id: run_id}} ->
+        socket
+
+      {true, run_id, _other} ->
+        start_trace(socket, run_id)
+    end
+  end
+
+  defp start_trace(socket, run_id) do
+    user = socket.assigns.current_user
+    start_async(socket, :trace, fn -> {run_id, Page.trace(user, run_id)} end)
+  end
+
+  ## Live
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
+    part = if String.starts_with?(topic, "automation:run_event:"), do: :log, else: :top
+
+    new_socket =
+      socket
+      |> update(:dirty, &MapSet.put(&1, part))
+      |> LivePage.heard_row(message, %{}, &refresh/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(:read_top, socket), do: {:noreply, read_top(socket)}
+
+  def handle_info({:form_saved, :create, %Alert{} = alert}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Alerts.window_id())
+      |> assign(:alerting?, false)
+      |> MishkaGervaz.Toast.push(
+        :ok,
+        gettext(~s(The alert "%{name}" watches the log now.), name: alert.name),
+        undo: {:alert_gone, alert.id}
+      )
+      |> read_top()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, Alert}, socket),
+    do: {:noreply, socket |> Windows.close(Alerts.window_id()) |> assign(:alerting?, false)}
+
+  def handle_info({:toast_undo, {:alert_gone, id}}, socket) do
+    user = socket.assigns.current_user
+    action = if Scope.master?(user), do: :master_list, else: :list
+
+    new_socket =
+      with {:ok, alert} <- Ash.get(Alert, id, action: action, actor: user, tenant: user.site_id),
+           :ok <- Scope.destroy(alert, :destroy, user) do
+        read_top(socket)
+      else
+        _gone -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:alert_back, attrs, site_id}}, socket) do
+    {_changed, new_socket} = Alerts.restore(socket, attrs, site_id)
+    {:noreply, read_top(new_socket)}
+  end
+
+  def handle_info({:gervaz_filter, "control-log-filters", values}, socket) do
+    q = String.slice(String.trim(values[:q] || ""), 0, 120)
+    patch(socket, %{"q" => q, "by" => values[:by], "site" => values[:site]})
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  # One read for every part a burst changed: the vital signs and the map, the lines newer than the
+  # newest shown, and a trace whose run still goes.
+  defp refresh(socket) do
+    dirty = socket.assigns.dirty
+
+    socket
+    |> assign(dirty: MapSet.new())
+    |> refresh_top(MapSet.member?(dirty, :top))
+    |> refresh_log(MapSet.member?(dirty, :log))
+    |> refresh_trace(MapSet.size(dirty) > 0)
+  end
+
+  defp refresh_top(%{assigns: %{top_due: due}} = socket, true) when is_reference(due), do: socket
+
+  defp refresh_top(socket, true) do
+    every = refresh_every()
+    wait = Map.get(socket.assigns, :top_at, -every) + every - now_ms()
+
+    case wait > 0 do
+      true -> assign(socket, :top_due, Process.send_after(self(), :read_top, wait))
+      false -> read_top(socket)
+    end
+  end
+
+  defp refresh_top(socket, false), do: socket
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
+
+  defp refresh_log(%{assigns: %{log: %{top: top}, args: args}} = socket, true) do
+    user = socket.assigns.current_user
+    read = read_args(args)
+
+    start_async(socket, :newer, fn ->
+      {args, Page.newer(user, read, top), Page.log_counts(user, read), Page.bars(user, read)}
+    end)
+  end
+
+  defp refresh_log(socket, _dirty), do: socket
+
+  defp refresh_trace(
+         %{assigns: %{trace_read: %{run: %{finished_at: nil, id: id}}}} = socket,
+         true
+       ),
+       do: start_trace(socket, id)
+
+  defp refresh_trace(socket, _changed), do: socket
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("focus", %{"focus" => focus}, socket) do
+    socket
+    |> assign(:sheet, nil)
+    |> patch(%{"focus" => if(focus(focus), do: focus)})
+  end
+
+  def handle_event("map_zoom", %{"fit" => fit}, socket),
+    do: {:noreply, assign(socket, :map_fit, MapZoom.read_fit(fit))}
+
+  def handle_event("map_zoom", %{"zoom" => zoom}, socket) when is_number(zoom),
+    do: {:noreply, assign(socket, :map_zoom, MapZoom.pinch(zoom, socket.assigns.map_fit))}
+
+  def handle_event("map_zoom", %{"to" => to}, socket) do
+    %{map_zoom: zoom, map_fit: fit} = socket.assigns
+    {:noreply, assign(socket, :map_zoom, MapZoom.press(zoom, to, fit))}
+  end
+
+  def handle_event("sheet", %{"box" => ""}, socket), do: {:noreply, assign(socket, :sheet, nil)}
+
+  def handle_event("sheet", %{"box" => box}, socket) when byte_size(box) <= 120,
+    do: {:noreply, assign(socket, :sheet, box)}
+
+  def handle_event("pick", %{"site" => site}, socket) do
+    case AdminSite.keep(socket.assigns.current_user, site) do
+      :ok -> {:noreply, push_navigate(socket, to: Routes.control_path(), replace: true)}
+      _refused -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("pick", %{"project" => ""}, socket), do: patch(socket, %{"focus" => nil})
+
+  def handle_event("pick", %{"project" => id}, socket),
+    do: patch(socket, %{"focus" => "node:prj:" <> id})
+
+  def handle_event("pick", %{"team" => ""}, socket), do: patch(socket, %{"focus" => nil})
+
+  def handle_event("pick", %{"team" => id}, socket),
+    do: patch(socket, %{"focus" => "node:" <> id})
+
+  def handle_event("events", %{"box" => box}, socket),
+    do: patch(socket, %{"box" => box_param(box)})
+
+  def handle_event("level", %{"level" => level}, socket), do: patch(socket, %{"level" => level})
+
+  def handle_event("source", %{"source" => source}, socket) do
+    picked = socket.assigns.filters.source
+
+    sources =
+      case Log.source_atom(source) do
+        nil -> picked
+        source -> if source in picked, do: picked -- [source], else: picked ++ [source]
+      end
+
+    patch(socket, %{"source" => Enum.join(sources, ",")})
+  end
+
+  def handle_event("clear_filters", _params, socket) do
+    patch(socket, %{
+      "q" => nil,
+      "by" => nil,
+      "site" => nil,
+      "source" => nil,
+      "box" => nil,
+      "only" => nil,
+      "level" => "debug"
+    })
+  end
+
+  def handle_event("trace", %{"run" => run_id}, socket) do
+    current = socket.assigns.filters.trace
+
+    case uuid(run_id) do
+      id when is_nil(id) or id == current -> patch(socket, %{"trace" => nil, "only" => nil})
+      id -> patch(socket, %{"trace" => id})
+    end
+  end
+
+  def handle_event("trace_only", _params, socket) do
+    patch(socket, %{"only" => if(socket.assigns.filters.only?, do: nil, else: "1")})
+  end
+
+  def handle_event("more", _params, %{assigns: %{log: %{more?: true, keyset: keyset}}} = socket) do
+    user = socket.assigns.current_user
+    args = socket.assigns.args
+    read = read_args(args)
+
+    {:noreply, start_async(socket, :more, fn -> {args, Page.log(user, read, keyset)} end)}
+  end
+
+  def handle_event("older", _params, socket) do
+    case Log.older(socket.assigns.filters.window) do
+      nil -> {:noreply, socket}
+      window -> patch(socket, %{"window" => window})
+    end
+  end
+
+  def handle_event("export", _params, %{assigns: %{args: args}} = socket) when is_map(args) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case MishkaAutomation.make_log_export(export_args(args), actor: user, tenant: user.site_id) do
+        {:ok, export} ->
+          text =
+            ngettext(
+              "The log was exported: 1 event as a CSV file. A link is in your notifications.",
+              "The log was exported: %{count} events as a CSV file. A link is in your notifications.",
+              export.count
+            )
+
+          socket
+          |> assign(:download, Routes.log_export_path(export.id))
+          |> MishkaGervaz.Toast.push(:info, text, ms: 7000)
+
+        {:error, error} ->
+          MishkaGervaz.Toast.push(socket, :error, refusal(error), ms: 8000)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("new_alert", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:alerting?, true)
+      |> update(:alert_round, &(&1 + 1))
+      |> Windows.open(Alerts.window_id())
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("alert", %{"id" => id}, socket) do
+    new_socket =
+      case Alerts.entry(socket.assigns.data, id) do
+        nil -> socket
+        _entry -> socket |> assign(:alert_open, id) |> Windows.open(Alerts.drawer_id(), :drawer)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("show_alert", %{"id" => id}, socket) do
+    case Alerts.entry(socket.assigns.data, id) do
+      nil ->
+        {:noreply, socket}
+
+      %{alert: alert} ->
+        socket
+        |> Windows.close(Alerts.drawer_id())
+        |> assign(:alert_open, nil)
+        |> patch(Map.merge(%{"q" => nil, "source" => nil}, Watch.log_params(alert)))
+    end
+  end
+
+  def handle_event(event, params, socket)
+      when event in ~w(mute_alert snooze_alert delete_alert do_delete_alert) do
+    case Alerts.press(event, params, socket) do
+      {:ok, new_socket} -> {:noreply, read_top(new_socket)}
+      {:same, new_socket} -> {:noreply, new_socket}
+    end
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp export_args(args) do
+    read = read_args(args)
+
+    read
+    |> Map.take([:since, :level, :source, :q, :by, :run_id, :workflow_id, :project_id])
+    |> Map.put(:event_site_id, read[:site_id])
+    |> Map.put(:started_by, read[:started_by] && to_string(read[:started_by]))
+  end
+
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+       when is_binary(message),
+       do: message
+
+  defp refusal(_error), do: gettext("It could not be done.")
+
+  ## What the template draws
+
+  defp put_view(%{assigns: %{graph: nil}} = socket), do: socket
+
+  defp put_view(socket) do
+    %{graph: graph, data: data, focus: focus} = socket.assigns
+    lit = MapLayout.lit(graph, MapLayout.seeds(graph, focus))
+
+    assign(socket,
+      view: %{
+        map: MapLayout.layout(graph, lit),
+        counts: counts(graph, data.work),
+        focus_label: focus_label(graph, focus),
+        box_label: box_label(graph, socket.assigns.filters.box),
+        vitals: vitals(data, socket.assigns),
+        picks: picks(graph, focus, socket.assigns),
+        head: head_words(data, graph, socket.assigns)
+      }
+    )
+  end
+
+  # The focus chips count every workflow in each state, not only the ones the map draws.
+  defp counts(graph, work) do
+    %{
+      all: length(graph.nodes),
+      wait: work.states.waiting,
+      fail: work.states.failing,
+      run: work.states.running
+    }
+  end
+
+  defp focus_label(_graph, nil), do: nil
+  defp focus_label(_graph, {:state, :wait}), do: gettext("Needs you")
+  defp focus_label(_graph, {:state, :fail}), do: gettext("Failing")
+  defp focus_label(_graph, {:state, :run}), do: gettext("Running")
+
+  defp focus_label(graph, {:node, id}) do
+    case Enum.find(graph.nodes, &(&1.id == id)) do
+      nil -> gettext("a box")
+      node -> node.name
+    end
+  end
+
+  defp box_label(_graph, nil), do: nil
+
+  defp box_label(graph, id) do
+    case Enum.find(graph.nodes, &(&1.id == id)) do
+      nil -> gettext("one box")
+      node -> node.name
+    end
+  end
+
+  defp head_words(data, graph, assigns) do
+    where =
+      case assigns do
+        %{all_sites: true} -> gettext("every site")
+        _one_site -> site_name(assigns.current_user.site_id)
+      end
+
+    %{
+      where: where,
+      workflows:
+        ngettext("1 workflow", "%{count} workflows", data.work.total,
+          count: OverviewParts.number(data.work.total)
+        ),
+      boxes: length(graph.nodes)
+    }
+  end
+
+  @doc false
+  def head(words, nil, _window) do
+    gettext(
+      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map.",
+      words
+    )
+  end
+
+  def head(words, log, window) do
+    events =
+      ngettext("1 event", "%{count} events", log.counts.total,
+        count: OverviewParts.number(log.counts.total)
+      )
+
+    gettext(
+      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map, %{events} in %{window}.",
+      Map.merge(words, %{events: events, window: window_words(window)})
+    )
+  end
+
+  defp site_name(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _missing -> gettext("this site")
+    end
+  end
+
+  defp vitals(data, assigns) do
+    %{runs: runs, pulse: pulse, cards: cards} = data
+    calls = Sample.model_calls()
+    tools = Sample.tool_calls()
+    month = Sample.month()
+
+    [
+      %{
+        key: "running",
+        label: gettext("Running now"),
+        value: OverviewParts.number(runs.running),
+        note: running_note(runs.running, pulse, assigns),
+        phone_note:
+          ngettext("1 run today", "%{number} runs today", runs.total,
+            number: OverviewParts.number(runs.total)
+          ),
+        ink: "#6d69e6",
+        fill: "rgba(109,105,230,0.12)",
+        spark: pulse.flight,
+        href: Routes.runs_path(state: "running"),
+        blink: runs.running > 0,
+        sample: nil,
+        phone: true,
+        order: 1
+      },
+      %{
+        key: "today",
+        label: gettext("Runs today"),
+        value: OverviewParts.number(runs.total),
+        note:
+          ngettext(
+            "1 started in the last minute",
+            "%{count} started in the last minute",
+            pulse.last_minute
+          ),
+        ink: "#1f9d6b",
+        fill: "rgba(31,157,107,0.12)",
+        spark: pulse.started,
+        href: Routes.runs_path(range: "today"),
+        blink: false,
+        sample: nil,
+        phone: false,
+        order: 5
+      },
+      %{
+        key: "models",
+        label: gettext("Model calls a minute"),
+        short: gettext("Model calls a min"),
+        value: to_string(calls.count),
+        note: gettext("%{tokens} tokens", tokens: OverviewParts.number(calls.tokens)),
+        ink: "#6d69e6",
+        fill: "rgba(109,105,230,0.12)",
+        spark: calls.spans,
+        href: Routes.settings_path("models"),
+        blink: false,
+        sample: Sample.why(:calls),
+        phone: true,
+        order: 3
+      },
+      %{
+        key: "tools",
+        label: gettext("Tool calls a minute"),
+        short: gettext("Tool calls a min"),
+        value: to_string(tools.count),
+        note: gettext("%{count} slow or failed", count: tools.bad),
+        ink: "#3d55b8",
+        fill: "rgba(61,85,184,0.12)",
+        spark: tools.spans,
+        href: Routes.library_path(),
+        blink: false,
+        sample: Sample.why(:calls),
+        phone: true,
+        order: 4
+      },
+      %{
+        key: "waiting",
+        label: gettext("Waiting for you"),
+        value: OverviewParts.number(cards.deck.waiting),
+        note: waiting_note(cards.deck),
+        ink: "#e0a23a",
+        fill: "rgba(224,162,58,0.16)",
+        spark: cards.asks,
+        href: Routes.decisions_path(),
+        blink: cards.deck.waiting > 0,
+        sample: nil,
+        phone: true,
+        order: 2
+      },
+      # TODO: the spend's line of the last two minutes comes with the AI steps plugin's usage rows
+      %{
+        key: "spend",
+        label: gettext("Spend this month"),
+        value: "$" <> Integer.to_string(trunc(month.used)),
+        note: gettext("of $%{cap} · stops at the limit", cap: month.cap),
+        ink: "#17161a",
+        fill: "rgba(23,22,26,0.07)",
+        spark: [3, 4, 3, 5, 4, 6, 5, 4, 6, 5, 7, 6],
+        href: Routes.trust_path(),
+        blink: false,
+        sample: Sample.why(:spend),
+        phone: false,
+        order: 6
+      }
+    ]
+  end
+
+  defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: false})
+       when is_integer(at_once),
+       do:
+         ngettext(
+           "1 run, %{busy} of %{at_once} places in use",
+           "%{count} runs, %{busy} of %{at_once} places in use",
+           running,
+           busy: busy,
+           at_once: at_once
+         )
+
+  defp running_note(_running, %{held: held}, _assigns),
+    do: ngettext("1 waits for a free place", "%{count} wait for a free place", held)
+
+  defp waiting_note(%{waiting: 0}), do: gettext("All answered")
+
+  defp waiting_note(%{soonest_until: %DateTime{} = until}),
+    do: gettext("Soonest: %{time} left", time: DecisionParts.left(until))
+
+  defp waiting_note(_deck), do: gettext("No end time")
+
+  defp picks(graph, focus, assigns) do
+    projects =
+      for node <- graph.nodes,
+          node.col == 1,
+          node.head,
+          node.project,
+          do: {node.project, node.name}
+
+    teams = for node <- graph.nodes, node.col == 2, node.minis, do: {node.id, node.name}
+
+    project =
+      case focus do
+        {:node, "prj:" <> id} -> id
+        _other -> ""
+      end
+
+    team =
+      case focus do
+        {:node, "team:" <> _rest = id} -> id
+        _other -> ""
+      end
+
+    site_pick(assigns) ++
+      [
+        %{
+          name: "project",
+          label: gettext("Project"),
+          value: project,
+          options: [{"", gettext("Any project")} | projects],
+          hot: project != ""
+        },
+        %{
+          name: "team",
+          label: gettext("Team or bot"),
+          value: team,
+          options: [{"", gettext("Any team or bot")} | teams],
+          hot: team != ""
+        }
+      ]
+  end
+
+  defp site_pick(%{current_user: user} = assigns) do
+    case AdminSite.master?(user) do
+      true ->
+        sites = SiteState.get_active_sites() |> Enum.sort_by(& &1.name)
+
+        [
+          %{
+            name: "site",
+            label: gettext("Site"),
+            value: (assigns.all_sites && "all") || user.site_id,
+            options: [
+              {"all", gettext("All %{count} sites", count: length(sites))}
+              | Enum.map(sites, &{&1.id, &1.name})
+            ],
+            hot: false
+          }
+        ]
+
+      false ->
+        []
+    end
+  end
+
+  @doc false
+  def levels(counts) do
+    levels = (counts && counts.levels) || %{}
+
+    [
+      %{value: "debug", label: gettext("Everything"), count: Map.get(levels, :debug, 0)},
+      %{value: "info", label: gettext("Info and up"), count: Map.get(levels, :info, 0)},
+      %{value: "warn", label: gettext("Warnings"), count: Map.get(levels, :warn, 0)},
+      %{value: "error", label: gettext("Errors"), count: Map.get(levels, :error, 0)}
+    ]
+  end
+
+  @doc false
+  def sources(counts, picked) do
+    sources = (counts && counts.sources) || %{}
+
+    for source <- Log.sources() do
+      %{
+        value: to_string(source),
+        label: Parts.source_label(source),
+        icon: Parts.source_icon(source),
+        count: OverviewParts.number(Map.get(sources, source, 0)),
+        on?: source in picked
+      }
+    end
+  end
+
+  @doc false
+  def filter_values(filters) do
+    filters
+    |> Map.take([:q, :by, :site])
+    |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
+  end
+
+  @doc false
+  def window_words(window) do
+    case window do
+      "day" -> gettext("the last 24 hours")
+      "week" -> gettext("the last 7 days")
+      _hour -> gettext("the last 60 minutes")
+    end
+  end
+
+  @doc false
+  def older_words(window) do
+    case Log.older(window) do
+      "day" -> gettext("Load the last 24 hours")
+      "week" -> gettext("Load the last 7 days")
+      nil -> nil
+    end
+  end
+
+  @doc false
+  def quiet?(%{counts: %{total: 0}}, args), do: not filtered?(args)
+  def quiet?(_log, _args), do: false
+
+  @doc false
+  def empty_text(filters, true) do
+    gettext("No run wrote an event in %{window}. A run's events show here as it goes.",
+      window: window_words(filters.window)
+    )
+  end
+
+  def empty_text(filters, false) do
+    words = window_words(filters.window)
+
+    first =
+      case filters.q do
+        "" -> gettext("No event of %{window} passes these filters.", window: words)
+        q -> gettext("Nothing in %{window} holds \"%{q}\".", window: words, q: q)
+      end
+
+    first <> " " <> gettext("New events keep arriving, so this can change by itself.")
+  end
+
+  @doc false
+  def sheet_node(%{map: %{nodes: nodes}}, id) when is_binary(id),
+    do: Enum.find(nodes, &(&1.id == id))
+
+  def sheet_node(_view, _id), do: nil
+
+  ## A line of the log, as a row shows it
+
+  defp row(line, assigns) do
+    %{
+      id: "line-#{line.seq}",
+      seq: line.seq,
+      run_id: line.run_id,
+      time: Trace.clock(line.at, assigns.zone),
+      level: line.level,
+      source: line.source,
+      message: line.message,
+      who: if(line.by_person, do: gettext("A person"), else: gettext("The engine")),
+      took: took(line.meta),
+      site: row_site(line.site_id, assigns.sites),
+      trace: Log.trace_id(line.run_id),
+      attrs: attrs(line, assigns),
+      links: links(line),
+      json: json(line)
+    }
+  end
+
+  defp took(%{"ms" => ms}) when is_integer(ms) and ms >= 0, do: RunPage.ms(ms)
+  defp took(_meta), do: ""
+
+  defp row_site(_site_id, nil), do: nil
+
+  defp row_site(site_id, sites) do
+    case Enum.find(sites, &(&1.id == site_id)) do
+      %{name: name} -> name
+      nil -> nil
+    end
+  end
+
+  defp attrs(line, assigns) do
+    meta = line.meta || %{}
+
+    [
+      {gettext("Time"), Trace.clock(line.at, assigns.zone)},
+      {gettext("Level"), Parts.level_look(line.level).label},
+      {gettext("Source"), Parts.source_label(line.source)},
+      {gettext("Trace"), Log.trace_id(line.run_id)},
+      {gettext("Run"), line.run_number && "##{OverviewParts.number(line.run_number)}"},
+      {gettext("Workflow"), line.workflow_name},
+      {gettext("Step"), line.step_id},
+      {gettext("Try"), meta["attempt"] && to_string(meta["attempt"])},
+      {gettext("Outcome"), meta["outcome"] && to_string(meta["outcome"])},
+      {gettext("Took"), took(meta)},
+      {gettext("Started by"), started_by(line.started_by_kind)},
+      {gettext("Site"), row_site(line.site_id, assigns.sites)}
+    ]
+    |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+  end
+
+  defp started_by(nil), do: nil
+  defp started_by(:person), do: gettext("By hand")
+  defp started_by(:schedule), do: gettext("The schedule")
+  defp started_by(:event), do: gettext("A CMS event")
+  defp started_by(:webhook), do: gettext("A webhook")
+  defp started_by(:chat), do: gettext("A chat message")
+  defp started_by(:bot), do: gettext("A bot")
+  defp started_by(:signal), do: gettext("A signal")
+  defp started_by(_source), do: gettext("A trigger")
+
+  defp links(line) do
+    number = line.run_number && OverviewParts.number(line.run_number)
+
+    run =
+      line.run_id &&
+        {run_link_label(number, line.step_id),
+         RunPage.path(line.run_id, %{"step" => line.step_id}), "play"}
+
+    workflow =
+      line.workflow_id &&
+        {line.workflow_name || gettext("Its workflow"), Routes.workflow_path(line.workflow_id),
+         "flow"}
+
+    Enum.reject([run, workflow], &is_nil/1)
+  end
+
+  defp run_link_label(nil, _step), do: gettext("Open the run")
+  defp run_link_label(number, nil), do: gettext("Open run #%{number}", number: number)
+
+  defp run_link_label(number, step),
+    do: gettext("Open run #%{number} at %{step}", number: number, step: step)
+
+  defp json(line) do
+    %{
+      seq: line.seq,
+      at: line.at,
+      kind: line.kind,
+      level: line.level,
+      source: line.source,
+      message: line.message,
+      meta: line.meta,
+      run_id: line.run_id,
+      run_number: line.run_number,
+      workflow_id: line.workflow_id,
+      workflow: line.workflow_name,
+      step_id: line.step_id,
+      trace_id: Log.trace_id(line.run_id)
+    }
+    |> Jason.encode!(pretty: true)
+  end
+end

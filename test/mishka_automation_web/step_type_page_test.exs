@@ -241,7 +241,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-used-row]", "Weekly digest")
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=hooks")
-    assert has_element?(view, "[data-testid=step-type-place-before]", "2 hooks")
+    assert has_element?(view, "[data-testid=step-type-place-before]", "3 hooks")
 
     view
     |> element("[data-testid=step-type-hook-row]", "Call a web address")

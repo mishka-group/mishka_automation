@@ -11,6 +11,10 @@ defmodule MishkaAutomation.Workflow.Step do
   `group` names the Builder's group the step sits in (`MishkaAutomation.Workflow.Draft`). A step
   `MishkaAutomation.Workflow.Draft.compile/1` makes for a pipe's condition names that pipe
   instead (`pipe`, its place from 1), so a problem found on it is shown on the pipe.
+
+  A step may be stricter than its step type, never looser: `effect`, `publishes` and
+  `risk_class` add to what its type says (`MishkaAutomation.Trust.Gate.facts/2`), so a step the
+  author knows reaches further waits for a person where its type alone would not.
   """
 
   use GuardedStruct
@@ -88,6 +92,20 @@ defmodule MishkaAutomation.Workflow.Step do
     field :pipe, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=2000])",
       doc: "The place, from 1, of the pipe whose condition this step checks."
+
+    field :effect, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[enum=String[undoable::outside::permanent]])",
+      doc: "An effect stricter than its step type's; a looser one is ignored."
+
+    field :publishes, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc: "True when it makes something public, though its step type does not say so."
+
+    field :risk_class, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
+      doc: "A risk class its step type does not name (`MishkaAutomation.RiskClass`)."
   end
 
   @doc false

@@ -133,11 +133,17 @@ defmodule MishkaAutomationWeb.Components do
   The keyframes and hover rules of the design, as one `<style>` with the page's CSP nonce. Render
   it once per page, at the top. Reduced motion is respected: every loop stops, and meaning stays
   in colour, words and icons.
+
+  Given the page (its LiveView module, `page={__MODULE__}`) and the reader (`user`), it also draws
+  the phone's bar for the thumb (`MishkaAutomationWeb.ThumbBar`).
   """
   attr(:nonce, :string, default: nil)
+  attr(:page, :atom, default: nil)
+  attr(:user, :any, default: nil)
 
   def design_styles(assigns) do
     ~H"""
+    <MishkaAutomationWeb.ThumbBar.thumb_bar :if={@user} page={@page} user={@user} />
     <style nonce={@nonce} data-testid="automation-styles">
       @keyframes mk-pulse-g{0%{box-shadow:0 0 0 0 rgba(31,157,107,.5)}70%{box-shadow:0 0 0 7px rgba(31,157,107,0)}100%{box-shadow:0 0 0 0 rgba(31,157,107,0)}}
       @keyframes mk-pulse-i{0%{box-shadow:0 0 0 0 rgba(109,105,230,.55)}70%{box-shadow:0 0 0 7px rgba(109,105,230,0)}100%{box-shadow:0 0 0 0 rgba(109,105,230,0)}}
@@ -167,6 +173,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-btn{transition:filter .15s,transform .1s}.mk-btn:hover{filter:brightness(1.05)}.mk-btn:active{transform:translateY(1px)}
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
+      @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}}
       @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
     </style>
     """

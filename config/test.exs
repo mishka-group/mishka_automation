@@ -145,3 +145,7 @@ config :mishka_cms_core, extensions: [MishkaAutomationWeb]
 # Step types reach other servers through Req (`MishkaAutomation.StepType.Net`); in the suite every
 # request goes to a `Req.Test` stub instead of the network.
 config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepType.Net}]
+
+# The Control room reads its map at most once every two seconds while changes come; a test reads
+# each change at once, and the throttle's own test sets it back.
+config :mishka_automation, :control_refresh_every, 0

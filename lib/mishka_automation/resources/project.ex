@@ -233,6 +233,24 @@ defmodule MishkaAutomation.Project do
 
       description "Its workflows that are not archived, as the Workflows page's Project filter counts them."
     end
+
+    count :open_workflow_count, :workflows do
+      public? true
+      filter expr(state != :archived)
+      multitenancy :bypass
+      authorize? false
+
+      description "Its workflows that are not archived, unchecked: the Control room's map, whose reader sees every workflow of a project they may read."
+    end
+
+    count :urgent_workflow_count, :workflows do
+      public? true
+      filter expr(state != :archived and shown_state in [:failing, :waiting])
+      multitenancy :bypass
+      authorize? false
+
+      description "Its workflows that fail or wait for a person: the Control room's map draws the projects with the most first."
+    end
   end
 
   identities do

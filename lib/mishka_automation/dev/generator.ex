@@ -4,38 +4,86 @@
 
 defmodule MishkaAutomation.Dev.Generator do
   @moduledoc """
-  Generators for Automation's resources (`Ash.Generator`), the way `MishkaCmsCore.Dev.Generator`
-  makes the core's: a development seed and a test build their rows through the resource's own
-  create action, so its changes and validations run (a project's first publisher, a connection's
-  sealed secret, a trigger built from its type), never a row written around them. Hand one to
-  `generate/1` or `generate_many/2`:
+  Generators for Automation's rows (`Ash.Generator`), the way `MishkaCmsCore.Dev.Generator` and
+  `MishkaBlog.Dev.Generator` make theirs: a development seed (`MishkaAutomation.Dev.Samples`,
+  `MishkaAutomation.Dev.DesignSamples`, `MishkaAutomation.Dev.Seeds`) and a test build every row
+  through the resource's own action, so its changes, validations, policies and notifiers run (a
+  project's first publisher, a workflow's first version, a connection's sealed secret, a card's
+  answer that wakes its run), never a row written around them. Hand one to `generate/1` or
+  `generate_many/2`:
 
       generate(project(name: "Ops", actor: admin, tenant: site.id))
+      workflow |> publish(note: "First version", actor: owner) |> generate()
 
-  `opts` are the action's input, overriding the defaults, with three call options taken out of
-  them: `:actor`, `:tenant` (the site's id) and `:authorize?` (false when not given, as a seed has
-  no actor).
+  `opts` are the action's input, overriding the defaults, with four call options taken out of
+  them: `:actor`, `:tenant` (the site's id), `:authorize?` (true when an actor is given, as a
+  person's write is checked; false for a seed's or the engine's own write, which has none) and
+  `:context`.
 
-  ## Every attribute an action accepts is named
+  ## Who writes
+
+  Every write a person makes has a site action and a master twin (`MishkaAutomation.Scope`). A
+  generator picks the twin its actor runs, as the admin pages do: a master (a user of no site)
+  runs `:master_<action>` with no tenant, the site named in its `site_id`; anyone else runs
+  `<action>` under the site's tenant. An update takes the record's own site as its tenant. An
+  action no person runs (`:remind`, `:expire`, `:drop_level`, `:used`, `:record`) is the
+  engine's own and has no twin.
+
+  ## Every input an action takes is named
 
   One a generator leaves out is invented by `Ash.Generator` from its type (an optional one is
   sometimes left out, sometimes random), which is looser than the resource, so every attribute an
-  action accepts and every argument it takes has a default here, nil where the action has its own
-  answer for none (a workflow's empty draft, its maker as owner). A row that belongs to another
-  (`project_id`, `user_id`, `workflow_id`) defaults to nil and is always given: there is no
-  sensible project, person or workflow to invent.
+  action accepts and every argument it takes has a default here: nil where the action has its own
+  answer for none (a workflow's empty draft, its maker as owner), the record's own value for an
+  update that accepts attributes. A row that belongs to another (`project_id`, `user_id`,
+  `workflow_id`) defaults to nil and is always given: there is no sensible project, person or
+  workflow to invent. `MishkaAutomation.Dev.GeneratorNamesEveryInputTest` reads each `defaults`
+  list against its action and its master twin, so an input added to an action fails there first.
+
+  ## History no action can write
+
+  Four kinds of rows are the engine's alone and are written only as it runs: a run
+  (`MishkaAutomation.Run`, made by `:start` and moved by its jobs), its step runs
+  (`MishkaAutomation.StepRun`), its journal (`MishkaAutomation.RunEvent`) and its cards
+  (`MishkaAutomation.Wait`). Their dates (`inserted_at`, `at`, `finished_at`) are timestamps no
+  action accepts. A seed that shows a busy week of runs therefore writes the older ones as copies
+  of runs the engine made today, moved back in time (`past_run/2`, `past_step_run/2`,
+  `past_event/2`, `past_card/2`): `Ash.Generator.seed_generator/2` over the engine's own record,
+  so every attribute the engine wrote is carried and none is invented, written straight to the
+  data layer as `Ash.Seed` writes. `seed_all/1` writes many of them a chunk at a time, one insert
+  per chunk, since `Ash.Seed.seed!/1` writes one row per statement and a design-scale week is
+  about a million rows.
   """
 
   use Ash.Generator
 
-  @call [:actor, :tenant, :authorize?]
+  alias MishkaAutomation.{
+    BlockRule,
+    Connection,
+    ConnectionCall,
+    Project,
+    ProjectMember,
+    Removal,
+    Run,
+    RunEvent,
+    Scope,
+    StepRun,
+    Trigger,
+    Wait,
+    Workflow
+  }
+
+  @call [:actor, :tenant, :authorize?, :context]
+  @chunk 1_000
+
+  ## People and projects
 
   @doc "A project (`MishkaAutomation.Project`, `:create`); its actor becomes its first publisher."
   @spec project(keyword()) :: Ash.Generator.stream_data()
   def project(opts \\ []) do
     changeset_generator(
-      MishkaAutomation.Project,
-      :create,
+      Project,
+      twin(Project, :create, opts),
       options(opts,
         name: sequence(:automation_project_name, &"Project #{&1}"),
         description: nil,
@@ -46,16 +94,55 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   A person's role in a project (`MishkaAutomation.ProjectMember`, `:add`): `project_id` and
-  `user_id` are given, the role is `:viewer` unless named.
+  `user_id` are given, the role is `:viewer` unless named, and the person may answer its cards.
   """
   @spec project_member(keyword()) :: Ash.Generator.stream_data()
   def project_member(opts \\ []) do
     changeset_generator(
-      MishkaAutomation.ProjectMember,
-      :add,
-      options(opts, project_id: nil, user_id: nil, role: :viewer)
+      ProjectMember,
+      twin(ProjectMember, :add, opts),
+      options(opts,
+        project_id: nil,
+        user_id: nil,
+        role: :viewer,
+        may_answer: true,
+        raise_to: nil,
+        site_id: nil
+      )
     )
   end
+
+  @doc """
+  `member`'s role changed (`MishkaAutomation.ProjectMember`, `:change_role`): what is not named
+  stays as it is.
+  """
+  @spec change_role(ProjectMember.t(), keyword()) :: Ash.Generator.stream_data()
+  def change_role(%ProjectMember{} = member, opts \\ []) do
+    changeset_generator(
+      subject(member, opts),
+      twin(ProjectMember, :change_role, opts),
+      options(
+        opts,
+        [role: member.role, may_answer: member.may_answer, raise_to: member.raise_to],
+        member
+      )
+    )
+  end
+
+  @doc """
+  A person taken out of Automation on the site (`MishkaAutomation.Removal`, `:remove`):
+  `user_id` is given; their roles are kept to give back.
+  """
+  @spec removal(keyword()) :: Ash.Generator.stream_data()
+  def removal(opts \\ []) do
+    changeset_generator(
+      Removal,
+      twin(Removal, :remove, opts),
+      options(opts, user_id: nil, reason: nil, site_id: nil)
+    )
+  end
+
+  ## Workflows
 
   @doc """
   A workflow (`MishkaAutomation.Workflow`, `:create`) in the project `project_id`, a draft with a
@@ -64,13 +151,14 @@ defmodule MishkaAutomation.Dev.Generator do
   @spec workflow(keyword()) :: Ash.Generator.stream_data()
   def workflow(opts \\ []) do
     changeset_generator(
-      MishkaAutomation.Workflow,
-      :create,
+      Workflow,
+      twin(Workflow, :create, opts),
       options(opts,
         name: sequence(:automation_workflow_name, &"Workflow #{&1}"),
         project_id: nil,
         draft: nil,
         start_with: nil,
+        template: nil,
         description: nil,
         level: nil,
         trigger_type: nil,
@@ -91,24 +179,86 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
-  @doc """
-  A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
-  `kind` is named, which needs no address, and a secret that never ends.
-  """
-  @spec connection(keyword()) :: Ash.Generator.stream_data()
-  def connection(opts \\ []) do
+  @doc "`workflow`'s draft saved (`:save_draft`): `draft` is given."
+  @spec save_draft(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def save_draft(%Workflow{} = workflow, opts \\ []) do
     changeset_generator(
-      MishkaAutomation.Connection,
-      :create,
-      options(opts,
-        name: sequence(:automation_connection_name, &"Connection #{&1}"),
-        description: nil,
-        kind: "webhook_secret",
-        options: %{},
-        base_url: nil,
-        secret: sequence(:automation_connection_secret, &"generated-secret-#{&1}"),
-        ends_in: "never"
-      )
+      subject(workflow, opts),
+      twin(Workflow, :save_draft, opts),
+      options(opts, [draft: nil], workflow)
+    )
+  end
+
+  @doc "`workflow`'s draft published as its next version (`:publish`), with a change note."
+  @spec publish(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def publish(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :publish, opts),
+      options(opts, [note: nil], workflow)
+    )
+  end
+
+  @doc "`workflow` paused (`:pause`): it starts no run until it is resumed."
+  @spec pause(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def pause(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :pause, opts),
+      options(opts, [reason: nil], workflow)
+    )
+  end
+
+  @doc "`workflow` archived (`:archive`)."
+  @spec archive(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def archive(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :archive, opts),
+      options(opts, [reason: nil], workflow)
+    )
+  end
+
+  @doc "`workflow`'s level lowered (`:lower_level`): `level` and `reason` are given."
+  @spec lower_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def lower_level(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :lower_level, opts),
+      options(opts, [level: nil, reason: nil], workflow)
+    )
+  end
+
+  @doc """
+  A request for `workflow` to go up a level (`:ask_level`), sent to `to_id` with a `reason`: its
+  card waits on Decisions.
+  """
+  @spec ask_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def ask_level(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :ask_level, opts),
+      options(opts, [to_id: nil, reason: nil], workflow)
+    )
+  end
+
+  @doc "`workflow` raised a level (`:raise_level`) until `until`, with no evidence unless given."
+  @spec raise_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def raise_level(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :raise_level, opts),
+      options(opts, [level: nil, until: nil, reason: nil, evidence: %{}], workflow)
+    )
+  end
+
+  @doc "A raise whose time is over dropped back (`:drop_level`, the engine's `:level_ended`)."
+  @spec drop_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
+  def drop_level(%Workflow{} = workflow, opts \\ []) do
+    changeset_generator(
+      subject(workflow, opts),
+      twin(Workflow, :drop_level, opts),
+      options(opts, [], workflow)
     )
   end
 
@@ -119,11 +269,19 @@ defmodule MishkaAutomation.Dev.Generator do
   @spec trigger(keyword()) :: Ash.Generator.stream_data()
   def trigger(opts \\ []) do
     changeset_generator(
-      MishkaAutomation.Trigger,
-      :add,
-      options(opts, workflow_id: nil, type: "manual", settings: %{}, dedupe: true)
+      Trigger,
+      twin(Trigger, :add, opts),
+      options(opts,
+        workflow_id: nil,
+        type: "manual",
+        settings: %{},
+        dedupe: true,
+        site_id: nil
+      )
     )
   end
+
+  ## Runs
 
   @doc """
   A run (`MishkaAutomation.Run`, `:start`) of the workflow `workflow_id`, started by hand with no
@@ -133,21 +291,321 @@ defmodule MishkaAutomation.Dev.Generator do
   @spec run(keyword()) :: Ash.Generator.stream_data()
   def run(opts \\ []) do
     changeset_generator(
-      MishkaAutomation.Run,
-      :start,
+      Run,
+      twin(Run, :start, opts),
       options(opts,
         workflow_id: nil,
         input: %{},
         sandbox: false,
         reason: nil,
         draft: false,
-        start_key: nil
+        start_key: nil,
+        site_id: nil
       )
     )
   end
 
+  @doc "A failed run started again from its failed step (`MishkaAutomation.Run`, `:start_from`)."
+  @spec run_from(keyword()) :: Ash.Generator.stream_data()
+  def run_from(opts \\ []) do
+    changeset_generator(
+      Run,
+      twin(Run, :start_from, opts),
+      options(opts, run_id: nil, site_id: nil)
+    )
+  end
+
+  @doc "`run` stopped (`:cancel`), with why."
+  @spec cancel(Run.t(), keyword()) :: Ash.Generator.stream_data()
+  def cancel(%Run{} = run, opts \\ []) do
+    changeset_generator(
+      subject(run, opts),
+      twin(Run, :cancel, opts),
+      options(opts, [reason: nil], run)
+    )
+  end
+
+  ## Cards
+
+  @doc "`card` answered (`MishkaAutomation.Wait`, `:answer`): `answer` is given."
+  @spec answer(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def answer(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :answer, opts),
+      options(opts, [answer: nil], card)
+    )
+  end
+
+  @doc "`card` given to the person `to_id` (`:give`), with a note unless none is given."
+  @spec give(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def give(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :give, opts),
+      options(opts, [to_id: nil, note: nil], card)
+    )
+  end
+
+  @doc "A given `card` taken back (`:take_back`)."
+  @spec take_back(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def take_back(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :take_back, opts),
+      options(opts, [], card)
+    )
+  end
+
+  @doc """
+  A reminder of `card` sent (`:remind`, the engine's), at the time its `context`'s `:now` says.
+  """
+  @spec remind(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def remind(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :remind, opts),
+      options(opts, [], card)
+    )
+  end
+
+  @doc "`card` ended unanswered at its time (`:expire`, the engine's)."
+  @spec expire(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def expire(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :expire, opts),
+      options(opts, [], card)
+    )
+  end
+
+  @doc "A line of a level request's evidence put on record (`:put_evidence`): `line` is given."
+  @spec put_evidence(Wait.t(), keyword()) :: Ash.Generator.stream_data()
+  def put_evidence(%Wait{} = card, opts \\ []) do
+    changeset_generator(
+      subject(card, opts),
+      twin(Wait, :put_evidence, opts),
+      options(
+        opts,
+        [line: nil, text: nil, at: nil, by_id: nil, link: nil, until: nil, off: false],
+        card
+      )
+    )
+  end
+
+  ## Connections and rules
+
+  @doc """
+  A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
+  `kind` is named, which needs no address, and a secret that never ends.
+  """
+  @spec connection(keyword()) :: Ash.Generator.stream_data()
+  def connection(opts \\ []) do
+    changeset_generator(
+      Connection,
+      twin(Connection, :create, opts),
+      options(opts,
+        name: sequence(:automation_connection_name, &"Connection #{&1}"),
+        description: nil,
+        kind: "webhook_secret",
+        options: %{},
+        base_url: nil,
+        secret: sequence(:automation_connection_secret, &"generated-secret-#{&1}"),
+        ends_in: "never",
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  `connection` changed (`:update`): paused or resumed with `paused`; its secret and end date
+  are kept, and what is not named stays as it is.
+  """
+  @spec change_connection(Connection.t(), keyword()) :: Ash.Generator.stream_data()
+  def change_connection(%Connection{} = connection, opts \\ []) do
+    changeset_generator(
+      subject(connection, opts),
+      twin(Connection, :update, opts),
+      options(
+        opts,
+        [
+          name: connection.name,
+          description: connection.description,
+          kind: connection.kind,
+          options: connection.options,
+          base_url: connection.base_url,
+          secret: nil,
+          ends_in: "keep",
+          paused: nil
+        ],
+        connection
+      )
+    )
+  end
+
+  @doc "`connection` used by a step (`:used`, the engine's), or `refused: true` by the service."
+  @spec used(Connection.t(), keyword()) :: Ash.Generator.stream_data()
+  def used(%Connection{} = connection, opts \\ []) do
+    changeset_generator(
+      subject(connection, opts),
+      twin(Connection, :used, opts),
+      options(opts, [refused: false], connection)
+    )
+  end
+
+  @doc """
+  A call made with the connection `connection_id` (`MishkaAutomation.ConnectionCall`, `:record`,
+  the engine's and Test it's): a step's GET of `/` answered at once unless named.
+  """
+  @spec connection_call(keyword()) :: Ash.Generator.stream_data()
+  def connection_call(opts \\ []) do
+    changeset_generator(
+      ConnectionCall,
+      twin(ConnectionCall, :record, opts),
+      options(opts,
+        connection_id: nil,
+        run_id: nil,
+        workflow_id: nil,
+        step_id: nil,
+        by_id: nil,
+        source: :step,
+        method: "GET",
+        path: "/",
+        status: 200,
+        outcome: :answered,
+        ms: 120,
+        message: nil
+      )
+    )
+  end
+
+  @doc """
+  A rule of the site's blocklist (`MishkaAutomation.BlockRule`, `:create`): `pattern` names the
+  step types no workflow may run, `why` what a person reads where one was refused.
+  """
+  @spec block_rule(keyword()) :: Ash.Generator.stream_data()
+  def block_rule(opts \\ []) do
+    changeset_generator(
+      BlockRule,
+      twin(BlockRule, :create, opts),
+      options(opts,
+        pattern: sequence(:automation_block_rule, &"blocked_#{&1}.*"),
+        why: "A person does this, never a workflow.",
+        site_id: nil
+      )
+    )
+  end
+
+  ## History
+
+  @doc """
+  A copy of `run`, a run the engine made, with `changes` (its id, number, workflow, times):
+  history no action can write (see the moduledoc). Written by `generate/1` or `seed_all/1`.
+  """
+  @spec past_run(Run.t(), map() | keyword()) :: Ash.Generator.stream_data()
+  def past_run(%Run{} = run, changes), do: seed_generator(run, overrides: changes)
+
+  @doc "A copy of the engine's step run `step_run`, with `changes`, as `past_run/2`."
+  @spec past_step_run(StepRun.t(), map() | keyword()) :: Ash.Generator.stream_data()
+  def past_step_run(%StepRun{} = step_run, changes),
+    do: seed_generator(step_run, overrides: changes)
+
+  @doc """
+  A copy of the journal line `event`, with `changes`, as `past_run/2`: it gets the next `seq`
+  of the journal when it is written.
+  """
+  @spec past_event(RunEvent.t(), map() | keyword()) :: Ash.Generator.stream_data()
+  def past_event(%RunEvent{} = event, changes), do: seed_generator(event, overrides: changes)
+
+  @doc "A copy of the engine's card or wait `card`, with `changes`, as `past_run/2`."
+  @spec past_card(Wait.t(), map() | keyword()) :: Ash.Generator.stream_data()
+  def past_card(%Wait{} = card, changes), do: seed_generator(card, overrides: changes)
+
+  @doc """
+  Writes one record drawn from each seed generator of `generators` (one resource), straight to the
+  data layer as `Ash.Seed.seed!/1` writes a record: each attribute set as given (nil kept nil),
+  one the database makes (a journal line's `seq`) left to it, and no action, change or notifier. They go a chunk of a thousand
+  at a time, one insert per chunk (`Ash.DataLayer.bulk_create/3`). Answers how many were written.
+  """
+  @spec seed_all(Enumerable.t()) :: non_neg_integer()
+  def seed_all(generators) do
+    generators
+    |> Stream.map(&Enum.at(&1, 0))
+    |> Stream.chunk_every(@chunk)
+    |> Enum.reduce(0, fn records, count -> count + seed_chunk(records) end)
+  end
+
+  defp seed_chunk([%resource{} | _rest] = records) do
+    names =
+      for attribute <- Ash.Resource.Info.attributes(resource),
+          attribute.writable? or not attribute.generated?,
+          do: attribute.name
+
+    changesets = Enum.map(records, &seed_changeset(&1, resource, names))
+
+    :ok =
+      Ash.DataLayer.bulk_create(resource, changesets, %{
+        batch_size: @chunk,
+        return_records?: false,
+        upsert?: false,
+        tenant: nil,
+        action_select: []
+      })
+
+    length(records)
+  end
+
+  defp seed_changeset(record, resource, names) do
+    attributes =
+      for {key, value} <- Map.take(record, names),
+          not is_struct(value, Ash.NotLoaded),
+          into: %{},
+          do: {key, value}
+
+    resource
+    |> Ash.Changeset.new()
+    |> Ash.Changeset.force_change_attributes(attributes)
+    |> Ash.Changeset.set_defaults(:create, true)
+  end
+
+  ## Options
+
+  # The twin of `action` the actor runs (`MishkaAutomation.Scope`): a master's `:master_<action>`
+  # when `resource` has one, else `action` itself (the engine's own have none).
+  defp twin(resource, action, opts) do
+    master = "master_#{action}"
+
+    with true <- Scope.master?(opts[:actor]),
+         %{name: name} <-
+           Enum.find(Ash.Resource.Info.actions(resource), &(Atom.to_string(&1.name) == master)) do
+      name
+    else
+      _site -> action
+    end
+  end
+
+  # A record a master changes is written with no tenant, whatever read it.
+  defp subject(record, opts) do
+    case Scope.master?(opts[:actor]) do
+      true -> Ash.Resource.put_metadata(record, :tenant, nil)
+      false -> record
+    end
+  end
+
+  defp options(opts, defaults, record),
+    do: opts |> Keyword.put_new(:tenant, record.site_id) |> options(defaults)
+
   defp options(opts, defaults) do
     {call, overrides} = Keyword.split(opts, @call)
-    Keyword.merge([defaults: defaults, overrides: overrides, authorize?: false], call)
+    {tenant, call} = Keyword.pop(call, :tenant)
+    call = Keyword.put_new(call, :authorize?, Keyword.has_key?(call, :actor))
+
+    case Scope.master?(call[:actor]) do
+      true ->
+        [defaults: defaults, overrides: Keyword.put_new(overrides, :site_id, tenant)] ++ call
+
+      false ->
+        [defaults: defaults, overrides: overrides, tenant: tenant] ++ call
+    end
   end
 end

@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Decisions.Card do
       effect, up to the next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: one sentence from the workflow's level and the card's class;
+    * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
+      it covers that step only, so `next` is the step itself and its kind is read from it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
       against `loops.default`), so "Ask for changes" is offered only while it may;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
@@ -26,8 +28,12 @@ defmodule MishkaAutomation.Decisions.Card do
   Until AI steps exist no step type says the title, subject, body, chips, look or evidence of a
   card, so they are read once, here, from the run's input under `"card"` (`from_input/1`), the
   sample runs carrying them (`MishkaAutomation.Dev.SampleWorkflows`); a step type's own words win.
-  The steps after a card that stand in for a kind of step Automation has no type of yet (a
-  condition with a note) take their effect from their note (`stand_in/2`).
+
+  The card's kind (`MishkaAutomation.CardClass`) and the effect of each step in `next` come from
+  what the steps do (`MishkaAutomation.Trust.Gate.facts/2`): their step types' effect and risk
+  class, made stricter by the step itself. `risk_class` is the first risk class among the steps
+  after the card (or the step's own, on a card the level gate opened), which Trust counts the
+  asks of.
 
   The columns the deck filters, sorts and counts on (`card_class`, `title`, `asked`, …) are the
   wait's own (`MishkaAutomation.Resources.Fragments.WaitCard`).
@@ -38,6 +44,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.Walk
+  alias MishkaAutomation.Trust.Gate
 
   @max_next 12
 
@@ -87,6 +94,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :why, String.t(), derives: "validate(optional=[string, max_len=500])"
     field :risk, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=500])"
     field :card_class, String.t(), derives: "validate(optional=[string, max_len=80])"
+    field :risk_class, String.t(), derives: "validate(optional=[string, max_len=80])"
     field :step_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :step_number, integer(), derives: "validate(optional=[integer])"
     field :steps_total, integer(), derives: "validate(optional=[integer])"
@@ -95,6 +103,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
+    field :level_gate, boolean(), default: false, derives: "validate(boolean)"
   end
 
   @doc """
@@ -104,19 +113,24 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
     step = Enum.find(definition.steps, &(&1.id == step_id))
-    after_steps = next_steps(definition, step_id)
+    gate? = Map.get(decision, :level_gate) == true or Map.get(decision, "level_gate") == true
+    after_steps = covers(gate?, step, definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     input = from_input(run)
-    class = class_of(step, after_steps, given["card_class"] || input["card_class"])
+    class = class_of(step, after_steps, given["card_class"])
 
     card =
       definition
       |> read(step, step_id, after_steps, run)
       |> Map.put("subject", given["prompt"])
-      |> Map.put("why", why(class, run.level_at_start || 2))
+      |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
-      |> Map.merge(%{"card_class" => class, "title" => title(given, input, step)})
+      |> Map.merge(%{
+        "card_class" => class,
+        "title" => title(given, input, step),
+        "risk_class" => given["risk_class"] || risk_class(after_steps)
+      })
 
     case builder(card) do
       {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built), class}
@@ -124,9 +138,9 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk", "card_class"]
+  @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
 
-  # TODO: read the title, subject, body, chips, look, evidence, risk and class from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
+  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
   defp from_input(%{input: %{"card" => %{} = card}}),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
@@ -174,23 +188,28 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp info(%{type: type} = step) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> stand_in(step, module.info())
-      :error -> nil
+      {:ok, module} ->
+        module.info()
+        |> Map.from_struct()
+        |> Map.merge(Gate.facts(step, MishkaAutomation.Plugins.values(module)))
+
+      :error ->
+        nil
     end
   end
 
-  @stand_ins %{
-    "a public change" => %{publishes: true, effect: :undoable},
-    "a risky action" => %{effect: :permanent},
-    "an outside action" => %{effect: :outside},
-    "a change" => %{effect: :undoable}
-  }
+  defp risk_class(after_steps),
+    do: Enum.find_value(after_steps, fn {_step, type} -> type.risk_class end)
 
-  # TODO: drop the stand-in effects once tool and publish step types exist that say their effect, and re-seed the samples with them
-  defp stand_in(%{type: "condition", note: note}, info) when is_map_key(@stand_ins, note),
-    do: Map.merge(info, Map.fetch!(@stand_ins, note))
+  # What an approval covers: the steps after it; a card the level gate opened covers its own step.
+  defp covers(false, _step, definition, step_id), do: next_steps(definition, step_id)
 
-  defp stand_in(_step, info), do: info
+  defp covers(true, step, _definition, _step_id) do
+    case info(step) do
+      nil -> []
+      type -> [{step, type}]
+    end
+  end
 
   # The steps after `step_id`, in the order a run reaches them, up to the next one that asks a
   # person (not included), each with its type's info.
@@ -229,6 +248,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp next_item({step, type}),
     do: %{"id" => step.id, "text" => step.name, "effect" => effect_word(type)}
 
+  defp effect_word(%{risk_class: class}) when is_binary(class), do: "risky"
   defp effect_word(%{publishes: true}), do: "public"
   defp effect_word(%{effect: :permanent}), do: "risky"
   defp effect_word(%{effect: :outside}), do: "outside"
@@ -263,7 +283,14 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  defp why(class, level) do
+  defp why(true, _class, level) do
+    gettext(
+      "This workflow is at level %{level}, and at this level this step waits for a person before it runs.",
+      level: level
+    )
+  end
+
+  defp why(false, class, level) do
     gettext("This workflow is at level %{level}.", level: level) <> " " <> reason(class)
   end
 

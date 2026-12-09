@@ -909,22 +909,20 @@ defmodule MishkaAutomation.Settings.Sample do
   The hooks plugins add around a step, by place (`:before`, `:after`, `:error`): `key`, `name`,
   `by` (the plugin), `on?` as it ships, `lock?` (false: a plugin's hook can be switched off) and
   the `priority` it ships at, the design's, among the engine's own acts
-  (`MishkaAutomation.Engine.Hooks`). These are the plugins' still to come: undoing the finished
-  steps and asking a person when a step fails are not done by the engine around a step (a group's
-  "ask" fallback is a choice of the workflow, `MishkaAutomation.Fallback.Ask`), so they are
-  samples too.
+  (`MishkaAutomation.Engine.Hooks`). These are the plugins' still to come. The level gate is the
+  engine's own act now (`automation.level_gate`), not a sample. The AI plugin's (budget gate,
+  prompt, cost, fallback model) and the knowledge plugin's (notes, memory) come with the AI steps.
+  Running the checks, telling a channel, undoing the finished steps and asking a person when a step
+  fails are not AI, but each needs a plugin of its own that the design does not yet spell out (a
+  check's verdicts, a channel's sending, a way back for every step, the card a failure opens; a
+  group's "ask" fallback is a choice of the workflow, `MishkaAutomation.Fallback.Ask`), so they
+  stay samples.
   """
   # TODO: drop each hook here once its plugin registers on the step events; MishkaAutomation.Settings.Pipeline lists it from mishka_installer then
   @spec hooks() :: %{atom() => [map()]}
   def hooks do
     %{
       before: [
-        hook(
-          "trust.level_gate",
-          gettext("Level gate: may it run alone?"),
-          gettext("trust plugin"),
-          10
-        ),
         hook("ai.budget_gate", gettext("Budget gate"), gettext("ai plugin"), 20),
         hook(
           "knowledge.notes",

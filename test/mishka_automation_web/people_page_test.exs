@@ -158,6 +158,25 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=people-more]")
     end
 
+    test "the first read costs the same queries for many people as for few", ctx do
+      first = fn ->
+        top = Page.top(ctx.admin)
+        {top, Page.projects(ctx.admin), Page.table(ctx.admin, %{kind: "all"}, top, 0)}
+      end
+
+      card!(ctx, ["role:runner"])
+      {{top, _projects, _page}, few} = queries(first)
+
+      for _ <- 1..12, do: person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"])
+      {{many_top, _projects, page}, many} = queries(first)
+
+      assert length(many_top.everyone) == length(top.everyone) + 12
+      assert length(page.rows) == Page.per() and page.more?
+      assert length(many) == length(few)
+      assert length(many) <= 8
+    end
+
     test "with nobody waited on says so", ctx do
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=people-waits-empty]")
@@ -312,6 +331,49 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     end
   end
 
+  describe "Give access's person picker" do
+    @picker ~s|[id^="search-select-"][id$="-user_id"]|
+    @list ~s|[id^="search-select-"][id$="-user_id"] [data-role="gervaz-relation-list"]|
+
+    defp picker(ctx) do
+      view = open(as(ctx.admin))
+      view |> element("[data-testid=people-give]") |> render_click()
+      render_async(view)
+      view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "user_id"})
+      render_async(view)
+      view
+    end
+
+    defp searched(view, text) do
+      view
+      |> element(~s|form:has(input[name="_search_user_id"])|)
+      |> render_change(%{"_search_user_id" => text, "_target" => ["_search_user_id"]})
+
+      render_async(view)
+      view |> element(@list) |> render()
+    end
+
+    test "says a search for nobody matches, and lists a person it finds", ctx do
+      newcomer = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
+      view = picker(ctx)
+
+      list = searched(view, "nobody-by-this-name")
+      assert list =~ "No user of this site without a role matches."
+      refute list =~ "has a role in Automation already"
+
+      list = searched(view, newcomer.email |> to_string() |> String.slice(0, 6))
+      assert list =~ name(newcomer)
+      refute list =~ "No user of this site without a role matches."
+    end
+
+    test "says everyone has a role when nobody is left to pick", ctx do
+      list = ctx |> picker() |> element(@list) |> render()
+
+      assert list =~ "Every user of this site has a role in Automation already."
+      refute list =~ "No user of this site without a role matches."
+    end
+  end
+
   defp saved(ctx, params) do
     {:ok, saved} =
       AccessForm
@@ -463,6 +525,22 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
                "Changed #{name(holder)} from Publisher to Runner in #{project.name}."
 
       assert %{role: :runner} = member(ctx, holder)
+    end
+
+    test "a role's Edit draws \"May raise a workflow up to\" with no empty choice", ctx do
+      holder = person!(ctx, :publisher, true)
+      view = open(as(ctx.admin), @path <> "/" <> holder.id)
+
+      view |> element("[data-testid=person-role-edit]") |> render_click()
+
+      choices =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("select[name$='[raise_to]'] option")
+        |> Enum.map(&(&1 |> LazyHTML.attribute("value") |> List.first()))
+
+      assert choices == ["0", "2", "3", "4"]
     end
 
     test "Activity reads the same 30 days its counts do, each entry with a readable reference",

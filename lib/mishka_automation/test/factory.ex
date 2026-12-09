@@ -79,6 +79,17 @@ defmodule MishkaAutomation.Test.Factory do
   end
 
   @doc """
+  `workflow` standing at `level` (1 to 4), written as a seed: a new workflow is made at level 2
+  at most and earns the rest (`MishkaAutomation.Resources.Fragments.WorkflowTrust`), so a test of a
+  step that reaches outside, which waits for a person at level 2
+  (`MishkaAutomation.Trust.Gate`), puts its workflow at level 4 to see the step run alone. Call it
+  after publishing: a publish sets the level its draft says.
+  """
+  @spec at_level!(Ash.Resource.Record.t(), 1..4) :: Ash.Resource.Record.t()
+  def at_level!(workflow, level) when level in 1..4,
+    do: Ash.Seed.update!(workflow, %{level: level})
+
+  @doc """
   A run, started through `MishkaAutomation.Run`'s `:start`; `workflow_id` is given
   (`MishkaAutomation.Dev.Generator.run/1`). Its first job is queued: `drain/1` of
   `MishkaAutomation.Test.Engine` runs it.

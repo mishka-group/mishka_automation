@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.PutNumber do
 
   defp number(%{tenant: site_id} = changeset) when is_binary(site_id) do
     repo = AshPostgres.DataLayer.Info.repo(changeset.resource, :mutate)
-    Ecto.Adapters.SQL.query!(repo, "SELECT pg_advisory_xact_lock(hashtext($1))", [lock(site_id)])
+    lock(repo, site_id)
 
     highest = Ash.max!(changeset.resource, :number, tenant: site_id, authorize?: false) || 0
     Changeset.force_change_attribute(changeset, :number, highest + 1)
@@ -30,5 +30,14 @@ defmodule MishkaAutomation.Resources.Changes.PutNumber do
 
   defp number(changeset), do: changeset
 
-  defp lock(site_id), do: "mishka_automation_run_number:" <> site_id
+  @doc """
+  Takes the site's numbering lock in `repo`'s open transaction, held until it commits: whoever
+  numbers runs of `site_id` (a start, or a seed writing runs in bulk) takes it first.
+  """
+  @spec lock(module(), String.t()) :: :ok
+  def lock(repo, site_id) do
+    lock = "mishka_automation_run_number:" <> site_id
+    Ecto.Adapters.SQL.query!(repo, "SELECT pg_advisory_xact_lock(hashtext($1))", [lock])
+    :ok
+  end
 end

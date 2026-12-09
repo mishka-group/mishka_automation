@@ -26,9 +26,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   ## Export
 
-  "Export" opens the export form (`MishkaAutomation.RunExport`). Today and the last 7 days are made
-  at once and the page downloads the file in a hidden frame; the last 30 days are made in the
-  background and the bell says when the file is ready.
+  "Export" opens the export form (`MishkaAutomation.RunExport`). Today is made at once and the page
+  downloads the file in a hidden frame; the last 7 and 30 days are made in the background and the
+  bell says when the file is ready.
 
   ## What other extensions add
 
@@ -293,8 +293,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   defp tile_look("sandbox", _tiles),
     do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
 
-  defp waiting_note(%{waiting: waiting, oldest_until: %DateTime{} = until}) when waiting > 0,
-    do: gettext("the oldest has %{time} left", time: DecisionParts.left(until))
+  defp waiting_note(%{waiting: waiting, soonest_until: %DateTime{} = until}) when waiting > 0,
+    do: gettext("the soonest has %{time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_tiles), do: gettext("nothing waits")
 

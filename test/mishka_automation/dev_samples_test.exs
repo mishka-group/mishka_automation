@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Dev.SamplesTest do
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
@@ -12,11 +14,52 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   @small [many: 2, history: 3]
 
-  setup do
-    site = create_site!()
+  # The light samples of the clear test's site: every sample workflow, without its older runs.
+  @light [many: 2, history: 0]
+
+  # The seeds run once, for the whole module (`module_sandbox/0`): each runs every sample run
+  # through the engine, many seconds each time. The tests read the site seeded with `@small`;
+  # only "a second seed adds nothing" seeds it again, and that seed adds no row. The clear test's
+  # site is seeded, cleared and seeded again here, with `@light`, and the test reads what each step
+  # left, so no test writes rows another reads.
+  setup_all do
+    context = module_sandbox()
     master = create_user_with_permissions!(["admin:dashboard:*"])
-    %{site: site, master: master, made: Samples.seed(site.id, master, @small)}
+
+    {seeded, _log} =
+      with_log(fn ->
+        site = create_site!()
+        made = Samples.seed(site.id, master, @small)
+        %{site: site, made: made, cleared: clear_and_seed_again(master)}
+      end)
+
+    context |> Map.merge(seeded) |> Map.put(:master, master)
   end
+
+  # A site with the light samples and a workflow of its own, cleared and seeded again: what it
+  # held before, after `clear/2` and after the second seed.
+  defp clear_and_seed_again(master) do
+    site = create_site!()
+    ctx = %{site: site}
+    opts = [actor: master, tenant: site.id]
+    Samples.seed(site.id, master, @light)
+    project = create_project!(Keyword.put(opts, :name, "Elsewhere"))
+    other = create_workflow!(%{project_id: project.id, name: "Not a sample"}, opts)
+    before = %{workflows: map_size(workflows(ctx)), cards: cards(site)}
+    removed = Samples.clear(site.id, @light)
+    left = %{names: Map.keys(workflows(ctx)), cards: cards(site)}
+    made = Samples.seed(site.id, master, @light).workflows
+
+    again = %{
+      workflows: map_size(workflows(ctx)),
+      cards: cards(site),
+      other: workflows(ctx)["Not a sample"].id
+    }
+
+    %{other: other, before: before, removed: removed, left: left, made: made, again: again}
+  end
+
+  defp cards(site), do: Ash.count!(Wait, tenant: site.id, authorize?: false)
 
   defp workflows(ctx) do
     Workflow
@@ -194,22 +237,18 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     |> Map.new(&{to_string(&1.name), &1.health})
   end
 
-  @tag :capture_log
   test "clear removes only the samples, and a seed after it makes each once again", ctx do
-    opts = [actor: ctx.master, tenant: ctx.site.id]
-    project = create_project!(Keyword.put(opts, :name, "Elsewhere"))
-    other = create_workflow!(%{project_id: project.id, name: "Not a sample"}, opts)
-    cards = fn -> Ash.count!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) end
-    before = %{workflows: map_size(workflows(ctx)), cards: cards.()}
+    %{before: before, left: left, again: again} = ctx.cleared
 
-    assert Samples.clear(ctx.site.id, @small) == 31
-    assert Map.keys(workflows(ctx)) == ["Not a sample"]
-    assert cards.() == 0
+    assert before.cards > 0
+    assert ctx.cleared.removed == 31
+    assert left.names == ["Not a sample"]
+    assert left.cards == 0
 
-    assert length(Samples.seed(ctx.site.id, ctx.master, @small).workflows) == 31
-    assert map_size(workflows(ctx)) == before.workflows
-    assert cards.() == before.cards
-    assert workflows(ctx)["Not a sample"].id == other.id
+    assert length(ctx.cleared.made) == 31
+    assert again.workflows == before.workflows
+    assert again.cards == before.cards
+    assert again.other == ctx.cleared.other.id
   end
 
   @tag :capture_log

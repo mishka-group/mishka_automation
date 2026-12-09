@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Resources.Calculations.PersonText do
   @impl true
   def load(_query, opts, _context) do
     relationship = opts[:relationship]
-    [String.to_existing_atom("#{relationship}_id"), {relationship, [:email]}]
+    [String.to_existing_atom("#{relationship}_id"), {relationship, [:email, :name]}]
   end
 
   @impl true

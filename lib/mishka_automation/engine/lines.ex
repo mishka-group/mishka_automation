@@ -349,8 +349,8 @@ defmodule MishkaAutomation.Engine.Lines do
   # run's site would never find them.
   defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
     case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
-      {:ok, %{email: email}} ->
-        gettext("%{who}, by hand", who: MishkaAutomation.People.display(email))
+      {:ok, %{email: _email} = person} ->
+        gettext("%{who}, by hand", who: MishkaAutomation.People.display(person))
 
       _gone ->
         gettext("someone, by hand")

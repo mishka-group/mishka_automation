@@ -7,14 +7,17 @@ defmodule MishkaAutomation.PeopleTest do
   A master's name on a site's records (#56's Owner, #29's and #57's Started by): a master holding
   the user area reads the master's name, on All sites and looking at the site; a site's admin
   reads "a master" and never the name or the address; a site's own people keep their name. A name
-  is read from the address (`MishkaAutomation.People.display/1`).
+  is the one the account carries when it has one, else the one read from the address
+  (`MishkaAutomation.People.display/1`), and reading it adds no query.
   """
   use MishkaAutomation.Test.Case, async: false
 
   require Ash.Query
 
   alias MishkaAutomation.{People, ProjectMember, Run, Workflow}
-  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaAutomation.People.Roster
+  alias MishkaAutomationWeb.People.Page
+  alias MishkaCmsCore.Accounts.{AdminSite, User}
 
   @draft %{
     "triggers" => [%{"type" => "manual"}],
@@ -185,5 +188,96 @@ defmodule MishkaAutomation.PeopleTest do
     assert People.display("owen_ward@site.test") == "Owen Ward"
     assert People.initials("Lena Fischer") == "LF"
     assert People.initials("Tara") == "T"
+  end
+
+  defp name!(user, name) do
+    {:ok, stored} = Ash.get(User, user.id, action: :master_get, authorize?: false)
+
+    stored
+    |> Ash.Changeset.for_update(:master_form_update, %{name: name}, authorize?: false)
+    |> Ash.update!()
+  end
+
+  describe "the name an account carries" do
+    test "is shown when set, and the one read from the address otherwise" do
+      assert People.display(%{email: "lena.fischer@site.test", name: "Lena F."}) == "Lena F."
+      assert People.display(%{email: "lena.fischer@site.test", name: nil}) == "Lena Fischer"
+      assert People.display(%{email: "lena.fischer@site.test", name: ""}) == "Lena Fischer"
+
+      assert People.display(%{email: Ash.CiString.new("lena.fischer@site.test")}) ==
+               "Lena Fischer"
+
+      assert People.display("lena.fischer@site.test", "Lena F.") == "Lena F."
+      assert People.display("lena.fischer@site.test", nil) == "Lena Fischer"
+    end
+
+    test "names a site's owner on a workflow, with the same queries as the address does", ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      workflow =
+        create_workflow!(%{project_id: ctx.project.id, draft: @draft},
+          actor: owner,
+          tenant: ctx.site.id
+        )
+
+      {before_name, before} =
+        queries(fn -> read(Workflow, workflow.id, :owner_text, ctx.admin, ctx.site) end)
+
+      assert before_name == People.display(owner.email)
+
+      name!(owner, "Zed Quill")
+
+      {named, after_name} =
+        queries(fn -> read(Workflow, workflow.id, :owner_text, ctx.admin, ctx.site) end)
+
+      assert named == "Zed Quill"
+      assert length(after_name) == length(before)
+    end
+
+    test "names people read by id, a master by the reader's right to see them", ctx do
+      owner = create_user_with_permissions!(["probe:role"], site_id: ctx.site.id)
+      name!(owner, "Zed Quill")
+      name!(ctx.master, "Maria Lund")
+
+      for actor <- [ctx.admin, ctx.master] do
+        assert People.by_id([owner.id], actor)[owner.id].name == "Zed Quill"
+      end
+
+      assert People.by_id([ctx.master.id], ctx.admin)[ctx.master.id].name == "a master"
+      assert People.by_id([ctx.master.id], ctx.master)[ctx.master.id].name == "Maria Lund"
+    end
+
+    test "keeps a master's name from a site's admin, whichever way it is read", ctx do
+      master = name!(ctx.master, "Maria Lund")
+
+      assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "a master"
+      assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "a master, by hand"
+
+      other = AdminSite.acting(create_user_with_permissions!(["*"]), ctx.site.id)
+      assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == "Maria Lund"
+      assert read(Run, ctx.run.id, :started_by_text, other, ctx.site) == "Maria Lund, by hand"
+
+      me = AdminSite.acting(master, ctx.site.id)
+      assert read(Workflow, ctx.workflow.id, :owner_text, me, ctx.site) == "Maria Lund"
+    end
+
+    test "is the name on the People page, which finds a person by it too", ctx do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      name!(person, "Zed Quill")
+      reader = ctx.admin
+
+      %{people: [found]} = Roster.page(ctx.site.id, %{q: "quill"}, 0, 10)
+      assert found.id == person.id
+      assert found.name == "Zed Quill"
+      assert Page.name(found, reader) == "Zed Quill"
+
+      everyone = Roster.everyone(ctx.site.id)
+
+      assert Page.name(Enum.find(everyone, &(&1.id == ctx.admin.id)), reader) ==
+               People.display(ctx.admin.email)
+    end
   end
 end

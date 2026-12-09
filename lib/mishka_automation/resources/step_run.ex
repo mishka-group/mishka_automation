@@ -9,6 +9,11 @@ defmodule MishkaAutomation.StepRun do
   next visit is a new row. A step run made inside a branch of a group carries its `branch_id`.
   Only the engine writes them; reading follows the run's project role.
 
+  Each keeps the kind of step it was and its risk class (`risk_kind`, `risk_class`,
+  `MishkaAutomation.Trust.Gate`), as its step and step type said when it ran, so Trust counts the
+  calls of each kind from them, and what the level gate did before it (`level_gate`), and the
+  blocklist rule that refused it (`blocked_by`).
+
   ## The gate
 
   The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
@@ -43,6 +48,10 @@ defmodule MishkaAutomation.StepRun do
       reference :run, on_delete: :delete
       reference :branch, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:run_id], all_tenants?: true
+    end
   end
 
   actions do
@@ -50,7 +59,23 @@ defmodule MishkaAutomation.StepRun do
 
     create :record do
       description "The engine records a piece before it runs; running it again finds the same row."
-      accept [:run_id, :branch_id, :step_id, :type, :visit, :attempt, :key, :execution_id, :input]
+
+      accept [
+        :run_id,
+        :branch_id,
+        :step_id,
+        :type,
+        :visit,
+        :attempt,
+        :key,
+        :execution_id,
+        :input,
+        :risk_kind,
+        :risk_class,
+        :level_gate,
+        :blocked_by
+      ]
+
       upsert? true
       upsert_identity :one_per_execution
       upsert_fields []
@@ -127,6 +152,12 @@ defmodule MishkaAutomation.StepRun do
       filter expr(run_id == ^arg(:run_id))
     end
 
+    read :every_site do
+      description "Every site's step runs at once, for what a master on All sites counts (the Trust page)."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+    end
+
     read :open_in_gate do
       description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
       argument :gate_id, :uuid, allow_nil?: false
@@ -199,7 +230,18 @@ defmodule MishkaAutomation.StepRun do
 
     update :settle do
       description "The engine writes how the piece ended, and adds the time its last call ran."
-      accept [:state, :outcome, :output, :error, :finished_at, :recorded]
+
+      accept [
+        :state,
+        :outcome,
+        :output,
+        :error,
+        :finished_at,
+        :recorded,
+        :level_gate,
+        :blocked_by
+      ]
+
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
@@ -235,6 +277,10 @@ defmodule MishkaAutomation.StepRun do
 
     bypass [action([:open_in_gate, :skip]), signal_in(Signals, :gate_closed)] do
       authorize_if always()
+    end
+
+    policy action(:every_site) do
+      authorize_if actor_attribute_equals(:site_id, nil)
     end
 
     policy action([
@@ -348,6 +394,34 @@ defmodule MishkaAutomation.StepRun do
       constraints: [one_of: [:succeeded, :failed, :cancelled]]
 
     attribute :closed_at, :utc_datetime_usec, public?: true
+
+    attribute :risk_kind, :string do
+      public? true
+      constraints max_length: 20
+
+      description "The kind of step it was (`MishkaAutomation.Trust.Gate.kind/1`: read, undo, outside, permanent); nil for a step that only steers the run."
+    end
+
+    attribute :risk_class, :string do
+      public? true
+      constraints max_length: 80
+      description "The key of its risk class (`MishkaAutomation.RiskClass`), or nil."
+    end
+
+    attribute :level_gate, :atom do
+      public? true
+      constraints one_of: [:alone, :covered, :asked, :refused, :blocked]
+
+      description "What the level gate did before it (`MishkaAutomation.Trust.Gate`): ran it alone, found it covered by an approval, asked a person first, a person refused it, or the site's blocklist refused it; nil when it had nothing to say."
+    end
+
+    attribute :blocked_by, :string do
+      public? true
+      constraints max_length: 120
+
+      description "The pattern of the site's `MishkaAutomation.BlockRule` that refused it, when one did."
+    end
+
     create_timestamp :inserted_at, public?: true
   end
 

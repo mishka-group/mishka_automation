@@ -181,6 +181,36 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   @doc """
+  The site's sample blocklist (`MishkaAutomation.BlockRule`), as the design's Trust board lists it
+  under "Blocked at run time": each rule's `pattern` and `why`. They name step types and tools of
+  other extensions (a deploy, a refund through billing, deleting people, a shell), so nothing the
+  samples run is refused under them.
+  """
+  @spec block_rules() :: [%{pattern: String.t(), why: String.t()}]
+  def block_rules do
+    [
+      %{
+        pattern: "deploy.*",
+        why:
+          "A deploy to the live server is never an action of a workflow or a bot. A person does it."
+      },
+      %{
+        pattern: "billing.refund",
+        why: "Refunds go through Refund helper, which asks a person above $100."
+      },
+      %{
+        pattern: "users.delete",
+        why: "No tool for this is given to any workflow or bot."
+      },
+      %{
+        pattern: "shell.*",
+        why:
+          "The coding agent works in its own branch. Commands that rewrite or remove history are refused by its sandbox."
+      }
+    ]
+  end
+
+  @doc """
   What a sample trigger of `type` hears once when the samples are made, as `:fire` takes it: where
   it came from, its id and what arrived, so the Signals log reads every kind.
   """
@@ -557,12 +587,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  people[:sara],
                  24
                ),
-               has(
-                 "tool_refund",
-                 "Refund through the payment provider",
-                 "input.ticket",
-                 "a risky action"
-               ),
+               "tool_refund"
+               |> has("Refund through the payment provider", "input.ticket", "a risky action")
+               |> Map.put("risk_class", "payments"),
                has("ai_answer", "Answer the customer", "input.ticket", "an outside action")
              ])
            ], [], manual()}
@@ -672,7 +699,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                has("check_tone", "Check the tone", "input.post", "a judge with written rules")
              ]),
              group("post", "Post", [
-               has("tool_post", "Post to the channels", "input.post", "an outside action")
+               has("tool_post", "Post to the channels", "input.post")
              ])
            ],
            [
@@ -859,7 +886,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
              group("welcome", "Welcome", [
                has("auto_person", "Read the person", "input.email"),
                has("auto_language", "Pick the language", "input.language"),
-               has("tool_send", "Send the email", "input.email", "an outside action"),
+               has("tool_send", "Send the email", "input.email"),
                has("auto_record", "Record it", "input.email")
              ])
            ], [], manual()}
@@ -1391,6 +1418,43 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     |> then(&Map.put(&1, :draft, draft(&1)))
   end
 
+  @doc """
+  A workflow of the design's scale (`MishkaAutomation.Dev.DesignSamples`), from `given`:
+  `%{name:, thing:, project:, owner:, kind:, level:, index:}`, owned by `owner` (a person's key),
+  at `level` (1 or 2, the levels a workflow is made at), shaped as a generated workflow of `kind`
+  (`:healthy`, `:asks`, `:failing`, `:running`, `:paused` or `:draft`; `:asks` is the shape of a
+  waiting one, a step that asks a person). Its `history` and `now` say which inputs its runs take;
+  the design scale writes most of its runs itself. A schedule among its starts runs once a day at
+  most (a running one once a week), so a site of a thousand workflows stays quiet between them
+  and a running workflow keeps waiting for its batch.
+  """
+  @spec design(map(), map()) :: map()
+  def design(given, people) do
+    shape = if given.kind == :asks, do: :waiting, else: given.kind
+
+    given.name
+    |> spec(describe_design(given), given.project, given.owner, %{level: given.level})
+    |> Map.merge(kind(shape, 2, people[given.owner], given.index, given.thing))
+    |> Map.update!(:draft_parts, fn {groups, pipes, triggers} ->
+      {groups, pipes, design_triggers(shape, given.index, triggers)}
+    end)
+    |> then(&Map.put(&1, :draft, draft(&1)))
+  end
+
+  defp design_triggers(:running, _index, _triggers), do: schedule("30 7 * * 1")
+
+  defp design_triggers(_shape, index, [%{"type" => "schedule"}]),
+    do: schedule(Enum.at(["0 6 * * *", "0 2 * * *", "30 7 * * 1"], rem(div(index, 6), 3)))
+
+  defp design_triggers(_shape, _index, triggers), do: triggers
+
+  defp describe_design(%{name: name, thing: thing}) do
+    case String.split(name, " #{thing}", parts: 2) do
+      [verb, _scope] -> describe(verb, thing)
+      [_name] -> "Works through the #{thing} of the site and reports what it did."
+    end
+  end
+
   ## The workflows of Trust and budgets
 
   @all_lines ~w(scope failures silent undo expiry)
@@ -1478,6 +1542,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp verb_s("Index"), do: "Indexes"
   defp verb_s("Archive"), do: "Archives"
+  defp verb_s("Clean up"), do: "Cleans up"
+  defp verb_s("Notify about"), do: "Notifies about"
   defp verb_s(verb), do: verb <> "s"
 
   defp trigger_of(index) do
@@ -1642,8 +1708,19 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "retry" => %{"max_attempts" => 1}
     }
 
+  # A condition standing in for a step type Automation has no type of yet says what it does
+  # through the step's own, stricter effect (`MishkaAutomation.Trust.Gate.facts/2`).
+  @stand_in_effects %{
+    "a public change" => %{"effect" => "undoable", "publishes" => true},
+    "a risky action" => %{"effect" => "permanent"},
+    "an outside action" => %{"effect" => "outside"},
+    "a change" => %{"effect" => "undoable"}
+  }
+
   defp noted(step, nil), do: step
-  defp noted(step, note), do: Map.put(step, "note", note)
+
+  defp noted(step, note),
+    do: step |> Map.put("note", note) |> Map.merge(Map.get(@stand_in_effects, note, %{}))
 
   defp delay(id, name, seconds),
     do: %{"id" => id, "type" => "delay", "name" => name, "settings" => %{"seconds" => seconds}}

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
   Every kind of plugin another extension may add (step types, group rules, step families, pipe
-  kinds, connection kinds, trigger types, templates, card classes), each a contract found the same
+  kinds, connection kinds, trigger types, templates, card classes, risk classes), each a contract found the same
   way: the core's modules first, then every module a plugin hands back on the kind's
   mishka_installer event. A module that does not use the kind's contract is dropped, and when two
   have one key the first one wins. Nothing is cached, so turning a plugin off removes its modules
@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Plugins do
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `meet` |
+  | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -59,7 +60,8 @@ defmodule MishkaAutomation.Plugins do
   """
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
-  alias MishkaAutomation.{JoinRule, PipeKind, StepFamily, StepType, Template, TriggerType}
+  alias MishkaAutomation.{JoinRule, PipeKind, RiskClass, StepFamily, StepType, Template}
+  alias MishkaAutomation.TriggerType
 
   @kinds %{
     step_types: %{
@@ -113,7 +115,7 @@ defmodule MishkaAutomation.Plugins do
     card_classes: %{
       event: Events.card_classes(),
       behaviour: CardClass,
-      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub, CardClass.Level]
+      core: [CardClass.Ask, CardClass.Risk, CardClass.Pub, CardClass.Out, CardClass.Level]
     },
     connection_kinds: %{
       event: Events.connection_kinds(),
@@ -152,6 +154,17 @@ defmodule MishkaAutomation.Plugins do
         PipeKind.Loop,
         PipeKind.Meet
       ]
+    },
+    risk_classes: %{
+      event: Events.risk_classes(),
+      behaviour: RiskClass,
+      core: [
+        RiskClass.SignIn,
+        RiskClass.Payments,
+        RiskClass.Migrations,
+        RiskClass.Production,
+        RiskClass.Delete
+      ]
     }
   }
 
@@ -168,6 +181,7 @@ defmodule MishkaAutomation.Plugins do
           | :trigger_types
           | :templates
           | :pipe_kinds
+          | :risk_classes
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

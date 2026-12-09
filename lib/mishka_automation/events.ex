@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Events do
   | `trigger_types/0` | `"automation:trigger_types"` |
   | `templates/0` | `"automation:templates"` |
   | `pipe_kinds/0` | `"automation:pipe_kinds"` |
+  | `risk_classes/0` | `"automation:risk_classes"` |
 
   ## Other events
 
@@ -41,6 +42,7 @@ defmodule MishkaAutomation.Events do
   | `step_before_run/0` | `"automation:step:before_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_after_run/0` | `"automation:step:after_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_on_error/0` | `"automation:step:on_error"` | `MishkaAutomation.Engine.Hooks` |
+  | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
 
   ## Page keys
 
@@ -106,6 +108,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:pipe_kinds` kind: `"automation:pipe_kinds"`.)
   @spec pipe_kinds() :: String.t()
   def pipe_kinds, do: "automation:pipe_kinds"
+
+  @doc ~s(The event of the `:risk_classes` kind: `"automation:risk_classes"`.)
+  @spec risk_classes() :: String.t()
+  def risk_classes, do: "automation:risk_classes"
+
+  @doc ~s(The risk class of each tool of the Library, by its name: `"automation:tool_risks"`.)
+  @spec tool_risks() :: String.t()
+  def tool_risks, do: "automation:tool_risks"
 
   @doc ~s(The engine's limits and defaults, changed by code: `"automation:limits"`.)
   @spec limits() :: String.t()

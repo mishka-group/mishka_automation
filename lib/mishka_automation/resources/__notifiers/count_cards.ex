@@ -13,6 +13,11 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
   changes inside another action's transaction (a cancelled run closes its open cards with
   `:close`, inline in the cancel), and never for a change that was rolled back.
 
+  The numbers live in this node's memory, so a node that starts holds none until a card changes.
+  Once Oban starts, the `:count_cards` scheduled action of `MishkaAutomation.Wait` (cron
+  `@reboot`) fills them for every site with open cards in one query (`count_all/0`), so the menu
+  and the thumb bar show the number right after a restart.
+
   ## Telemetry
 
   `[:mishka_cms, :automation_card, :counted]` after the count, with `:site_id`; measurement
@@ -38,6 +43,24 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
 
   def notify(_notification), do: :ok
 
+  @doc """
+  Counts the open cards of every site in one read and puts each site's number beside the menu
+  entry, as `count/1` does for one; a site with none gets no entry, which reads as none. Returns
+  the numbers by site.
+  """
+  @spec count_all() :: %{String.t() => pos_integer()}
+  def count_all do
+    numbers =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(kind == :decision and state == :open)
+      |> Ash.Query.select([:site_id])
+      |> Ash.read!(action: :engine_read, authorize?: false)
+      |> Enum.frequencies_by(& &1.site_id)
+
+    Enum.each(numbers, fn {site_id, waiting} -> put(site_id, waiting) end)
+    numbers
+  end
+
   @doc "Counts the open cards of `site_id` and puts the number beside the menu entry."
   @spec count(String.t()) :: non_neg_integer()
   def count(site_id) do
@@ -46,6 +69,10 @@ defmodule MishkaAutomation.Resources.Notifiers.CountCards do
       |> Ash.Query.filter(kind == :decision and state == :open)
       |> Ash.count!(tenant: site_id, authorize?: false)
 
+    put(site_id, waiting)
+  end
+
+  defp put(site_id, waiting) do
     tone = if waiting > 0, do: :attention, else: :plain
     MishkaCmsCore.Sidebar.Counts.put(@key, waiting, tone, site_id)
 

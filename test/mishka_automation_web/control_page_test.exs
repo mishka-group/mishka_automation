@@ -1,0 +1,1288 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ControlPageTest do
+  @moduledoc """
+  The Control room: each vital sign, box and line is the read its page uses; a site admin, a
+  master in one site and a master on All sites each read their own; one site never sees another's
+  lines or runs; a run's lines slide into the log live; an empty site reads zeros and says no line
+  matches; a run with a retry, a wait and held time is drawn as its trace; and the page's read
+  costs the same queries whatever the number of workflows.
+  """
+  # serve_localhost!/1 marks the CMS installed for the whole node; the engine's processes share
+  # the sandbox.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  require Ash.Query
+
+  alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.RunEvent
+  alias MishkaAutomationWeb.Control.Map, as: ControlMap
+  alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
+
+  @path "/admin/dashboard/automation/control"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+    MishkaAutomation.Test.Work.reset()
+  end
+
+  defp draft(name, steps) do
+    %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
+      "pipes" =>
+        steps
+        |> Enum.chunk_every(2, 1, :discard)
+        |> Enum.map(fn [from, to] -> %{"from" => from["id"], "to" => to["id"]} end)
+    }
+  end
+
+  defp work(id, tries \\ 1),
+    do: %{
+      "id" => id,
+      "type" => "test.work",
+      "name" => "Work " <> id,
+      "retry" => %{"max_attempts" => tries, "backoff_seconds" => 1}
+    }
+
+  defp ask(id),
+    do: %{
+      "id" => id,
+      "type" => "approval",
+      "name" => "Approve the post",
+      "settings" => %{"prompt" => "Send it?", "answered_by" => ["role:publisher"]}
+    }
+
+  defp workflow!(ctx, name, steps \\ nil) do
+    %{project_id: ctx.project.id, draft: draft(name, steps || [work("a")])}
+    |> published_workflow!(opts(ctx))
+  end
+
+  defp ran!(ctx, workflow, input \\ %{}) do
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+    run
+  end
+
+  defp open(user, path \\ @path) do
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), path)
+    render_async(view)
+    view
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+
+  defp value(view, key), do: text(view, "[data-testid=control-vital-#{key}] [data-role=value]")
+
+  defp all(view, selector, attribute) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.attribute(attribute) |> List.first()))
+  end
+
+  defp lines(view), do: all(view, "[data-testid=control-line]", "data-seq")
+
+  defp events(ctx) do
+    RunEvent
+    |> Ash.Query.sort(seq: :desc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  describe "each part is its source's read" do
+    setup ctx do
+      quiet = workflow!(ctx, "Weekly digest")
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, quiet)
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      %{quiet: quiet, failing: failing}
+    end
+
+    @tag :capture_log
+    test "the vital signs are the Runs page's tiles and the reader's deck", ctx do
+      read = Page.read(ctx.admin)
+
+      assert read.runs == RunList.run_counts(ctx.admin, "today")
+      assert read.cards.deck == RunList.cards(ctx.admin, nil, :deck_waiting)
+      assert read.runs.total == 2
+      assert read.runs.failed == 1
+      assert Enum.sum(read.pulse.started) == 2
+      assert read.pulse.at_once == MishkaAutomation.Settings.Defaults.at_once(ctx.site.id)
+
+      view = open(ctx.admin)
+      assert value(view, "today") == "2"
+      assert value(view, "running") == to_string(read.runs.running)
+      assert value(view, "waiting") == "0"
+
+      assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
+               ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
+
+      refute has_element?(
+               view,
+               "[data-testid=control-vital-today] [data-testid=control-vital-sample]"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=control-vital-models] [data-testid=control-vital-sample]"
+             )
+    end
+
+    @tag :capture_log
+    test "the map's workflows and their states are the Workflows list's", ctx do
+      read = Page.read(ctx.admin)
+      graph = ControlMap.graph(read)
+
+      states =
+        for node <- graph.nodes,
+            node.col == 1,
+            not node.head,
+            into: %{},
+            do: {node.name, node.state}
+
+      assert states == %{"Weekly digest" => :ok, "Restock shelves" => :fail}
+
+      view = open(ctx.admin)
+      ids = all(view, "[data-testid=control-node]", "data-id")
+      assert "wf:#{ctx.failing.id}" in ids
+      assert "prj:#{ctx.project.id}" in ids
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-node][data-id="wf:#{ctx.failing.id}"][data-state=fail])
+             )
+
+      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
+      assert has_element?(view, ~s([data-testid=control-focus-fail][title="1 workflow failing"]))
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-focus-run][aria-label="0 workflows running"])
+             )
+    end
+
+    @tag :capture_log
+    test "the log's rows are the site's lines, newest first, and its counts their counts", ctx do
+      every = events(ctx)
+      view = open(ctx.admin, @path <> "?level=debug")
+
+      assert lines(view) == Enum.map(every, &to_string(&1.seq))
+
+      counts = Page.log_counts(ctx.admin, %{since: DateTime.add(DateTime.utc_now(), -3600)})
+      assert counts.total == length(every)
+      assert counts.levels.error == Enum.count(every, &(Log.level_of(&1.kind) == :error))
+      assert counts.sources.run == Enum.count(every, &(Log.source_of(&1.kind) == :run))
+
+      assert text(view, "[data-testid=control-source-run] [data-role=count]") ==
+               to_string(counts.sources.run)
+
+      assert text(view, "[data-testid=control-head-sub]") =~
+               "boxes on the map, #{counts.total} events in the last 60 minutes."
+    end
+
+    @tag :capture_log
+    test "a level, a source, a word and a box keep only their lines, in the address", ctx do
+      view = open(ctx.admin)
+
+      view |> element("[data-testid=control-levels-error]") |> render_click()
+      assert_patch(view, @path <> "?level=error")
+      render_async(view)
+      assert Enum.uniq(all(view, "[data-testid=control-line]", "data-level")) == ["error"]
+
+      view |> element("[data-testid=control-source-run]") |> render_click()
+      assert_patch(view, @path <> "?level=error&source=run")
+      render_async(view)
+      assert ["run_failed"] = Enum.map(lines(view), &kind_of(ctx, &1))
+
+      view = open(ctx.admin, @path <> "?level=debug&box=wf:#{ctx.quiet.id}")
+      assert has_element?(view, "[data-testid=control-events-chip]", "Weekly digest")
+      workflows = view |> lines() |> Enum.map(&workflow_of(ctx, &1)) |> Enum.uniq()
+      assert workflows == [ctx.quiet.id]
+
+      run = hd(events(ctx)).run_id
+      view = open(ctx.admin, @path <> "?level=debug&q=" <> Log.trace_id(run))
+      assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run]
+    end
+  end
+
+  defp line(ctx, seq) do
+    Enum.find(events(ctx), &(to_string(&1.seq) == seq))
+  end
+
+  defp kind_of(ctx, seq), do: line(ctx, seq).kind
+  defp run_of(ctx, seq), do: line(ctx, seq).run_id
+
+  defp workflow_of(ctx, seq) do
+    run_id = run_of(ctx, seq)
+    run = Ash.get!(MishkaAutomation.Run, run_id, tenant: ctx.site.id, authorize?: false)
+    run.workflow_id
+  end
+
+  describe "whose lines" do
+    setup ctx do
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      other_ctx = %{site: other, admin: other_admin}
+      other_project = create_project!(%{name: "Shop"}, actor: other_admin, tenant: other.id)
+
+      theirs =
+        %{project_id: other_project.id, draft: draft("Theirs", [work("a")])}
+        |> published_workflow!(actor: other_admin, tenant: other.id)
+
+      their_run = ran!(other_ctx, theirs)
+      ran!(ctx, workflow!(ctx, "Ours"))
+
+      %{other: other, other_admin: other_admin, their_run: their_run}
+    end
+
+    test "a site admin reads only their site's map, lines and runs", ctx do
+      view = open(ctx.admin, @path <> "?level=debug")
+
+      refute render(view) =~ "Theirs"
+      assert value(view, "today") == "1"
+
+      ours = events(ctx) |> Enum.map(&to_string(&1.seq)) |> MapSet.new()
+      assert view |> lines() |> MapSet.new() |> MapSet.subset?(ours)
+      refute has_element?(view, "[data-testid=control-event-site]")
+      refute has_element?(view, "[data-testid=control-pick-site]")
+
+      {lines, _more?, _keyset} = Page.log(ctx.admin, %{level: "debug"})
+      assert Enum.all?(lines, &(&1.site_id == ctx.site.id))
+
+      assert {:error, :not_found} = Page.trace(ctx.admin, ctx.their_run.id)
+      view = open(ctx.admin, @path <> "?trace=#{ctx.their_run.id}")
+      refute has_element?(view, "[data-testid=control-trace]")
+      assert has_element?(view, "[data-testid=control-trace-gone]", "This run is not here")
+
+      view |> element("[data-testid=control-trace-gone-close]") |> render_click()
+      assert_patch(view, @path)
+      refute has_element?(view, "[data-testid=control-trace-gone]")
+    end
+
+    test "a master reads every site on All sites, and one once it is picked", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      view = open(master, @path <> "?level=debug")
+      assert value(view, "today") == "2"
+      assert render(view) =~ "Theirs"
+      assert has_element?(view, "[data-testid=control-event-site]")
+      assert has_element?(view, "[data-testid=control-pick-site]")
+
+      assert MapSet.new(sites_of(ctx, lines(view))) == MapSet.new([ctx.site.id, ctx.other.id])
+
+      view = open(master, @path <> "?level=debug&site=#{ctx.other.id}")
+      assert ctx |> sites_of(lines(view)) |> Enum.uniq() == [ctx.other.id]
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      view = open(master, @path <> "?level=debug")
+      assert value(view, "today") == "1"
+      refute render(view) =~ "Theirs"
+      refute has_element?(view, "[data-testid=control-event-site]")
+      assert view |> lines() |> MapSet.new() == events(ctx) |> MapSet.new(&to_string(&1.seq))
+    end
+  end
+
+  defp sites_of(ctx, seqs) do
+    sites =
+      for site <- [ctx.site, ctx.other],
+          line <- Ash.read!(RunEvent, tenant: site.id, authorize?: false),
+          into: %{},
+          do: {to_string(line.seq), site.id}
+
+    Enum.map(seqs, &Map.fetch!(sites, &1))
+  end
+
+  @tag :capture_log
+  test "the log says its times in the site's time zone, and names it once", ctx do
+    {:ok, _values} =
+      MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+        "timezone" => "Asia/Kolkata"
+      })
+
+    ran!(ctx, workflow!(ctx, "Restock shelves"))
+    line = hd(events(ctx))
+    local = Trace.clock(line.at, "Asia/Kolkata")
+    refute local == Calendar.strftime(line.at, "%H:%M:%S")
+
+    view = open(ctx.admin, @path <> "?level=debug")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=control-line][data-seq="#{line.seq}"]),
+             local
+           )
+
+    assert has_element?(view, ~s([data-testid=control-log-zone][title="Times in Asia/Kolkata"]))
+  end
+
+  test "a run's lines slide into the log live, and its counts follow", ctx do
+    workflow = workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin, @path <> "?level=debug")
+    assert lines(view) == []
+
+    ref = watch_telemetry([Index.log_event(), Index.read_event()])
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+
+    assert_receive {[:mishka_cms, :automation_control, :log], ^ref, %{lines: added},
+                    %{newer: true}}
+                   when added > 0
+
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measurements, _meta}
+
+    shown = lines(view)
+    assert shown != []
+    assert Enum.all?(shown, &(run_of(ctx, &1) == run.id))
+    assert shown == Enum.sort_by(shown, &String.to_integer/1, :desc)
+    assert value(view, "today") == "1"
+    refute has_element?(view, "[data-testid=control-bars-quiet]")
+  end
+
+  test "an empty site reads zeros, an empty map column, quiet bars and no line", ctx do
+    view = open(ctx.admin)
+
+    assert value(view, "running") == "0"
+    assert value(view, "today") == "0"
+    assert value(view, "waiting") == "0"
+    assert lines(view) == []
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "Nothing happened yet")
+    refute has_element?(view, "[data-testid=control-log-clear]")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "Nothing happened")
+
+    refute Enum.any?(
+             all(view, "[data-testid=control-node]", "data-id"),
+             &String.starts_with?(&1, "wf:")
+           )
+
+    assert has_element?(view, "[data-testid=control-focus-all] [data-role=count]")
+  end
+
+  test "quiet bars say nothing happened, or with a filter on that nothing passes it", ctx do
+    ran!(ctx, workflow!(ctx, "Restock shelves"))
+
+    view = open(ctx.admin)
+    refute has_element?(view, "[data-testid=control-bars-quiet]")
+
+    view = open(ctx.admin, @path <> "?q=no-such-words")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
+    refute has_element?(view, "[data-testid=control-bars-quiet]", "Nothing happened")
+
+    view = open(ctx.admin, @path <> "?level=error")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
+
+    view = open(ctx.admin, @path <> "?source=check")
+    assert has_element?(view, "[data-testid=control-bars-quiet]", "passes these filters")
+  end
+
+  describe "a run as a trace" do
+    @tag :capture_log
+    test "shows its held time, its steps, each try, the pause before the retry and the card",
+         ctx do
+      workflow = workflow!(ctx, "Publish a post", [work("a", 2), ask("ask")])
+      run = ran!(ctx, workflow, %{"fail_once" => ["a"]})
+
+      [retry] =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and purpose == :retry)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      retry
+      |> Ash.Changeset.for_update(:expire, %{},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}},
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      drain()
+
+      first =
+        MishkaAutomation.StepRun
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.Query.sort(inserted_at: :asc)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> hd()
+
+      Ash.Seed.update!(run, %{inserted_at: DateTime.add(first.inserted_at, -5, :second)})
+
+      assert {:ok, read} = Page.trace(ctx.admin, run.id)
+      trace = Trace.build(read)
+
+      assert trace.id == Log.trace_id(run.id)
+      assert trace.state == :wait
+
+      kinds = Enum.map(trace.rows, &{&1.kind, &1.state, &1.child?})
+      assert {:held, :held, false} = hd(kinds)
+      assert hd(trace.rows).note =~ "waited 5"
+      assert Enum.count(trace.rows, &(&1.kind == :try)) == 2
+      assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :fail))
+      assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :done))
+
+      assert Enum.any?(
+               trace.rows,
+               &(&1.kind == :timer and &1.name =~ "pause before the next try")
+             )
+
+      assert Enum.any?(trace.rows, &(&1.kind == :human and &1.state == :wait))
+
+      assert Enum.any?(trace.rows, &(&1.kind != :try and &1.note =~ "2 tries"))
+
+      assert Enum.all?(trace.rows, &(&1.left >= 0 and &1.left + &1.width <= 100.01))
+
+      view = open(ctx.admin, @path <> "?trace=#{run.id}")
+      assert has_element?(view, "[data-testid=control-trace-title]", "Publish a post")
+      assert has_element?(view, "[data-testid=control-trace-state][data-state=wait]")
+      assert length(all(view, "[data-testid=control-span]", "data-kind")) == length(trace.rows)
+
+      view |> element("[data-testid=control-trace-only]") |> render_click()
+      assert_patch(view, @path <> "?only=1&trace=#{run.id}")
+      render_async(view)
+      assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run.id]
+    end
+  end
+
+  @tag :capture_log
+  test "a step that waits for its time draws its bar from its start to the run's now", ctx do
+    delay = %{
+      "id" => "later",
+      "type" => "delay",
+      "name" => "Wait",
+      "settings" => %{"seconds" => 60}
+    }
+
+    run = ran!(ctx, workflow!(ctx, "Check later", [work("a"), delay]))
+    now = DateTime.utc_now()
+    Ash.Seed.update!(run, %{inserted_at: DateTime.add(now, -10, :second)})
+
+    for step <- step_runs(run, tenant: ctx.site.id, authorize?: false) do
+      at = DateTime.add(now, if(step.step_id == "a", do: -9, else: -8), :second)
+      done = step.finished_at && DateTime.add(at, 1, :second)
+      Ash.Seed.update!(step, %{inserted_at: at, finished_at: done})
+    end
+
+    assert {:ok, read} = Page.trace(ctx.admin, run.id)
+    built = Trace.build(read)
+
+    waiting = Enum.find(built.rows, &(&1.name == "2. Wait"))
+    assert waiting.state == :wait
+    assert_in_delta waiting.left + waiting.width, 100.0, 0.1
+
+    work = Enum.find(built.rows, &(&1.name == "1. Work a"))
+    assert work.left <= waiting.left
+  end
+
+  @tag :capture_log
+  test "a trace's chips are the design's: a running run against its usual time, usage as Sample",
+       ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    ran!(ctx, workflow)
+    running = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+
+    assert {:ok, read} = Page.trace(ctx.admin, running.id)
+    built = Trace.build(read)
+    stats = Map.new(built.stats, &{&1.key, &1})
+
+    assert Enum.map(built.stats, & &1.key) ==
+             ~w(Started Took Steps Calls Tokens Cost Project Level)
+
+    assert stats["Took"].value =~ "of about"
+    assert stats["Project"].value == ctx.project.name
+    assert stats["Tokens"].sample
+    assert stats["Cost"].sample
+    refute stats["Steps"].sample
+  end
+
+  test "a filter no line passes says so and offers to clear the filters", ctx do
+    ran!(ctx, workflow!(ctx, "Weekly digest"))
+    view = open(ctx.admin, @path <> "?q=nothing-has-this-word")
+
+    assert lines(view) == []
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "No event matches")
+    assert has_element?(view, "[data-testid=control-log-clear]")
+  end
+
+  test "a filter over a window with no event says no event matches, and no count says 0 of 0",
+       ctx do
+    view = open(ctx.admin, @path <> "?q=nothing-has-this-word")
+
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "No event matches")
+    assert has_element?(view, "[data-testid=control-log-clear]")
+    refute has_element?(view, "[data-testid=control-log-count]")
+
+    quiet = open(ctx.admin)
+    assert has_element?(quiet, "[data-testid=control-log-empty-title]", "Nothing happened yet")
+    refute has_element?(quiet, "[data-testid=control-log-clear]")
+  end
+
+  test "a box of the map opens its sheet on a touch screen, which focuses on it and shuts", ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    view = open(ctx.admin)
+
+    box =
+      "[data-testid=control-node][data-id='wf:#{workflow.id}'] [data-testid=control-node-sheet]"
+
+    view |> element(box) |> render_click()
+    assert has_element?(view, "[data-testid=control-box-sheet][data-id='wf:#{workflow.id}']")
+
+    view |> element("[data-testid=control-sheet-focus]") |> render_click()
+    refute has_element?(view, "[data-testid=control-box-sheet]")
+
+    chip = "[data-testid=control-phone-focus] [aria-pressed=true]"
+    assert text(view, chip) =~ "Weekly digest"
+    assert has_element?(view, "[data-testid=control-phone-clear-focus]", "Clear the focus")
+
+    view |> element("[data-testid=control-phone-clear-focus]") |> render_click()
+    refute has_element?(view, "[data-testid=control-phone-clear-focus]")
+    refute text(view, chip) =~ "Weekly digest"
+
+    view |> element(box) |> render_click()
+    view |> element("[data-testid=control-box-sheet] button[aria-label=Close]") |> render_click()
+    refute has_element?(view, "[data-testid=control-box-sheet]")
+  end
+
+  describe "The map below 1420px" do
+    test "keeps its desktop shape in a box that pans and zooms, with no stage list", ctx do
+      workflow!(ctx, "Weekly digest")
+      view = open(ctx.admin)
+
+      assert has_element?(view, "#control-map-view[phx-hook=PanZoom][data-zoom-event=map_zoom]")
+      assert has_element?(view, "#control-map-view[data-zoom-width='#{Parts.map_width()}']")
+      assert has_element?(view, "[data-testid=control-map]:not(.max-\\[1420px\\]\\:hidden)")
+      assert has_element?(view, "[data-testid=control-map-view] [data-testid=control-canvas]")
+      refute has_element?(view, "[data-testid=control-stages]")
+
+      assert zoom(view) == {"fit", "Fit"}
+      assert has_element?(view, "#control-map-view[data-zoom-fit=true]")
+      assert text(view, "[data-testid=control-map-zoom-hint]") == "Pinch or press + to zoom in"
+      assert has_element?(view, "[data-testid=control-map-zoom-out][disabled]")
+      assert has_element?(view, "[data-testid=control-map-zoom-fit][disabled]")
+      assert drawing_zoom(view) =~ "--pz-zoom: var(--pz-fit, 1)"
+    end
+
+    test "+ and - step the zoom from the fit the box measured, and Fit goes back", ctx do
+      view = open(ctx.admin)
+      render_hook(view, "map_zoom", %{"fit" => 0.344})
+
+      press = fn to ->
+        view |> element("[data-testid=control-map-zoom-#{to}]") |> render_click()
+      end
+
+      press.("in")
+      assert zoom(view) == {"0.52", "52%"}
+      assert has_element?(view, "#control-map-view[data-zoom-fit=false]")
+      assert text(view, "[data-testid=control-map-zoom-hint]") == "Drag to move, pinch to zoom"
+      assert drawing_zoom(view) =~ "--pz-zoom: 0.52"
+
+      for _ <- 1..2, do: press.("in")
+      assert zoom(view) == {"1.17", "117%"}
+
+      press.("out")
+      assert zoom(view) == {"0.78", "78%"}
+
+      press.("fit")
+      assert zoom(view) == {"fit", "34%"}
+
+      press.("in")
+      press.("out")
+      assert zoom(view) == {"fit", "34%"}
+
+      for _ <- 1..6, do: render_click(view, "map_zoom", %{"to" => "in"})
+      assert zoom(view) == {"2.0", "200%"}
+      assert has_element?(view, "[data-testid=control-map-zoom-in][disabled]")
+    end
+
+    test "a pinch keeps the zoom the fingers lifted at, no bigger than 200%, no smaller than the fit",
+         ctx do
+      view = open(ctx.admin)
+      render_hook(view, "map_zoom", %{"fit" => 0.5})
+
+      render_hook(view, "map_zoom", %{"zoom" => 1.137})
+      assert zoom(view) == {"1.137", "114%"}
+
+      render_hook(view, "map_zoom", %{"zoom" => 9})
+      assert zoom(view) == {"2.0", "200%"}
+
+      render_hook(view, "map_zoom", %{"zoom" => 0.4})
+      assert zoom(view) == {"fit", "50%"}
+    end
+
+    test "a fit the hook sends out of range is kept between 5% and 100%", ctx do
+      view = open(ctx.admin)
+
+      render_hook(view, "map_zoom", %{"fit" => 7})
+      render_click(view, "map_zoom", %{"to" => "in"})
+      assert zoom(view) == {"1.5", "150%"}
+
+      render_hook(view, "map_zoom", %{"fit" => "wide"})
+      render_click(view, "map_zoom", %{"to" => "fit"})
+      assert zoom(view) == {"fit", "Fit"}
+    end
+  end
+
+  test "the page's styles open a box's sheet where there is no hover or the pointer is coarse" do
+    html = Phoenix.LiveViewTest.render_component(&Parts.styles/1, %{nonce: nil, trace: nil})
+
+    assert html =~ "@media (hover:none),(pointer:coarse){"
+    assert html =~ ".cr-node .cr-sheet{display:block}"
+  end
+
+  defp zoom(view) do
+    html = view |> element("[data-testid=control-map-zoom]") |> render()
+    [data] = Regex.run(~r/data-zoom="([^"]+)"/, html, capture: :all_but_first)
+    {data, text(view, "[data-testid=control-map-zoom-level]")}
+  end
+
+  defp drawing_zoom(view) do
+    html = view |> element("[data-testid=control-map-drawing]") |> render()
+    [style] = Regex.run(~r/style="([^"]+)"/, html, capture: :all_but_first)
+    style
+  end
+
+  test "on a phone All runs, New alert and Export the log come first, over the vital signs",
+       ctx do
+    view = open(ctx.admin)
+    render_async(view)
+    html = render(view)
+
+    assert has_element?(view, "[data-testid=control-phone-actions].max-\\[640px\\]\\:flex")
+
+    for {testid, words} <- [
+          {"control-phone-all-runs", "All runs"},
+          {"control-phone-new-alert", "New alert"},
+          {"control-phone-export", "Export the log"}
+        ] do
+      assert text(view, "[data-testid=control-phone-actions] [data-testid=#{testid}]") == words
+    end
+
+    [before_vitals, _after] = String.split(html, ~s(data-testid="control-vitals"), parts: 2)
+    assert before_vitals =~ ~s(data-testid="control-phone-actions")
+
+    view |> element("[data-testid=control-phone-new-alert]") |> render_click()
+    assert has_element?(view, "#control-alert-form-1-form")
+  end
+
+  test "the thumb bar marks Overview, counts the waiting cards and its More opens the section's sheet",
+       ctx do
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 3, :attention, ctx.site.id)
+
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    view = open(ctx.admin)
+
+    assert has_element?(view, ~s([data-testid=thumb-overview][aria-current=page]))
+    refute has_element?(view, ~s([data-testid=thumb-workflows][aria-current=page]))
+    assert text(view, "[data-testid=thumb-decisions-count]") == "3"
+    assert [more] = all(view, "[data-testid=thumb-more]", "phx-click")
+    assert more =~ "#admin-section-sheet"
+
+    sheet = view |> element("#admin-section-sheet-portal") |> render()
+    assert sheet =~ ~s(href="#{@path}")
+  end
+
+  test "the search keeps 120 characters, in the field and in the address", ctx do
+    view = open(ctx.admin)
+    assert has_element?(view, ~s([data-testid=control-search][maxlength="120"]))
+
+    long = String.duplicate("a", 300)
+
+    view
+    |> element("[data-testid=control-filters]")
+    |> render_change(%{"q" => long, "by" => "", "site" => ""})
+
+    assert_patch(view, @path <> "?q=" <> String.duplicate("a", 120))
+  end
+
+  @tag :capture_log
+  test "a sandbox run's trace carries the Sandbox pill, a real run's none", ctx do
+    workflow = workflow!(ctx, "Weekly digest")
+    sandbox = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+    real = ran!(ctx, workflow)
+
+    view = open(ctx.admin, @path <> "?trace=#{sandbox.id}")
+    assert has_element?(view, "[data-testid=control-trace-sandbox]", "Sandbox")
+
+    view = open(ctx.admin, @path <> "?trace=#{real.id}")
+    assert has_element?(view, "[data-testid=control-trace]")
+    refute has_element?(view, "[data-testid=control-trace-sandbox]")
+  end
+
+  @tag :capture_log
+  test "Escape closes an open trace, as it closes a box's sheet", ctx do
+    run = ran!(ctx, workflow!(ctx, "Weekly digest"))
+    view = open(ctx.admin, @path <> "?trace=#{run.id}")
+    assert has_element?(view, "[data-testid=control-trace]")
+
+    view |> element("[data-testid=control-trace]") |> render_keydown(%{"key" => "Escape"})
+
+    refute has_element?(view, "[data-testid=control-trace]")
+  end
+
+  describe "a site of a thousand workflows" do
+    # Six workflows made through their actions, one of them failing, then a thousand more in
+    # twelve projects written in one insert, as the design-scale seed writes them.
+    setup ctx do
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      for name <- ["Two", "Three", "Four", "Five", "Six"], do: workflow!(ctx, name)
+      %{failing: failing}
+    end
+
+    defp thousand!(ctx) do
+      projects =
+        for index <- 1..12,
+            do: create_project!(%{name: "Team #{index}"}, opts(ctx))
+
+      now = DateTime.utc_now()
+
+      rows =
+        for index <- 1..1_000 do
+          project = Enum.at(projects, rem(index, 12))
+
+          %{
+            id: Ecto.UUID.dump!(Ash.UUIDv7.generate()),
+            site_id: Ecto.UUID.dump!(ctx.site.id),
+            project_id: Ecto.UUID.dump!(project.id),
+            owner_id: Ecto.UUID.dump!(ctx.admin.id),
+            name: "Flow #{index}",
+            state: Enum.at(["draft", "active", "paused"], rem(index, 3)),
+            level: rem(index, 4) + 1,
+            draft: %{
+              "triggers" => [%{"type" => Enum.at(~w(schedule webhook event), rem(index, 3))}]
+            },
+            inserted_at: now,
+            updated_at: now
+          }
+        end
+
+      MishkaAutomation.Repo.insert_all("mishka_automation_workflows", rows)
+    end
+
+    @tag :capture_log
+    test "the page's read costs the same queries as for six and counts every workflow", ctx do
+      {six, few} = queries(fn -> Page.read(ctx.admin) end)
+      assert six.work.total == 6
+
+      thousand!(ctx)
+      {read, many} = queries(fn -> Page.read(ctx.admin) end)
+
+      assert length(few) == length(many)
+      assert length(many) <= 13
+
+      work = read.work
+      assert work.total == 1_006
+      assert work.projects == 13
+      assert work.states.failing == 1
+      assert work.states.draft == 333
+      assert Enum.sum(Map.values(work.levels)) == 1_006
+      assert Enum.sum(Enum.map(work.triggers, fn {_kind, counts} -> counts.total end)) == 1_006
+      assert work.owners == 1
+    end
+
+    @tag :capture_log
+    test "the map draws a capped few boxes, and folds the rest into More boxes", ctx do
+      thousand!(ctx)
+      read = Page.read(ctx.admin)
+      work = read.work
+
+      loaded = Enum.flat_map(work.shown, & &1.workflows)
+      assert length(work.shown) == Page.projects()
+      assert length(loaded) <= Page.projects() * Page.per_project()
+      assert Enum.all?(work.shown, &(length(&1.workflows) <= Page.per_project()))
+      assert hd(work.shown).id == ctx.project.id
+      assert hd(hd(work.shown).workflows).id == ctx.failing.id
+
+      graph = ControlMap.graph(read)
+      column = Enum.filter(graph.nodes, &(&1.col == 1))
+      assert length(column) <= 21
+      assert Enum.any?(column, &(&1.id == "more:projects" and &1.name == "+8 more projects"))
+      assert Enum.count(column, &String.starts_with?(&1.id, "more:")) == 6
+
+      view = open(ctx.admin)
+      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
+      assert text(view, "[data-testid=control-head-sub]") =~ "1006 workflows"
+
+      assert has_element?(
+               view,
+               ~s([data-testid=control-node][data-id="more:#{ctx.project.id}"])
+             )
+    end
+  end
+
+  test "a burst of changes reads the map at most once every refresh, the waiting ones with it",
+       ctx do
+    previous = Application.get_env(:mishka_automation, :control_refresh_every)
+    Application.put_env(:mishka_automation, :control_refresh_every, 60_000)
+    on_exit(fn -> Application.put_env(:mishka_automation, :control_refresh_every, previous) end)
+
+    workflow = workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin)
+    ref = watch_telemetry([Index.read_event()])
+
+    for _run <- 1..3, do: start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    # the first render follows the broadcasts, the second the burst's one read they asked for,
+    # and render_async any read it started
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert value(view, "today") == "0"
+    refute_received {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+
+    # its turn comes: the three runs are read at once
+    send(view.pid, :read_top)
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, %{workflows: 1}, _meta}
+    assert value(view, "today") == "3"
+  end
+
+  test "the Overview's Control room button opens the page", ctx do
+    view = open(ctx.admin, "/admin/dashboard/automation")
+
+    assert view |> element("[data-testid=home-control-room]") |> render() =~
+             ~s(href="#{@path}")
+  end
+
+  describe "Export the log" do
+    @describetag :capture_log
+
+    setup ctx do
+      quiet = workflow!(ctx, "Weekly digest")
+      failing = workflow!(ctx, "Restock shelves")
+      ran!(ctx, quiet)
+      ran!(ctx, failing, %{"fail_steps" => ["a"]})
+      :ok
+    end
+
+    defp csv(body), do: String.split(body, "\r\n", trim: true)
+
+    defp download_src(view) do
+      [src] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=control-log-download]")
+        |> LazyHTML.attribute("src")
+
+      src
+    end
+
+    defp notices(ctx) do
+      MishkaCmsCore.Notify.Notification
+      |> Ash.Query.filter(
+        user_id == ^ctx.admin.id and type == "automation:control:log_export_ready"
+      )
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "makes a CSV of the lines the filters keep, downloads it and keeps its link in the bell",
+         ctx do
+      ref =
+        :telemetry_test.attach_event_handlers(self(), [
+          [:mishka_cms, :automation_log_export, :made]
+        ])
+
+      errors = Enum.filter(events(ctx), &(Log.level_of(&1.kind) == :error))
+
+      view = open(ctx.admin, @path <> "?level=error")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      count = length(errors)
+
+      assert_received {[:mishka_cms, :automation_log_export, :made], ^ref, %{lines: ^count},
+                       _meta}
+
+      assert render(view) =~ "#{count} events as a CSV file"
+
+      src = download_src(view)
+      conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
+      [header | rows] = conn |> response(200) |> csv()
+
+      assert header == "when,level,source,kind,workflow,run,step,message,by,took,trace"
+      assert length(rows) == count
+      assert Enum.all?(rows, &(&1 =~ ",error,"))
+      assert Enum.any?(rows, &(&1 =~ "Restock shelves"))
+      refute Enum.any?(rows, &(&1 =~ "Weekly digest"))
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "log-"
+
+      assert [%{link: ^src} = notice] = notices(ctx)
+      assert MishkaCmsCore.Notify.download?(notice)
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      assert_error_sent(404, fn -> build_conn_for_host() |> log_in(stranger) |> get(src) end)
+    end
+
+    test "with no line to export says there is nothing to export and makes no file", ctx do
+      view = open(ctx.admin, @path <> "?q=nothing-says-this")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      assert render(view) =~ "There is nothing to export."
+      refute has_element?(view, "[data-testid=control-log-download]")
+      assert [] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
+      assert [] = notices(ctx)
+    end
+
+    test "a site admin exports only their site; a master on All sites every site, with its name",
+         ctx do
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      project = create_project!(%{name: "Shop"}, actor: other_admin, tenant: other.id)
+
+      theirs =
+        %{project_id: project.id, draft: draft("Theirs", [work("a")])}
+        |> published_workflow!(actor: other_admin, tenant: other.id)
+
+      ran!(%{site: other, admin: other_admin}, theirs)
+
+      own = MishkaAutomation.make_log_export!(%{level: "debug"}, opts(ctx))
+      assert own.count == length(events(ctx))
+      refute own.body =~ "Theirs"
+
+      assert {:error, %Ash.Error.Invalid{} = error} =
+               MishkaAutomation.make_log_export(%{}, actor: ctx.admin, tenant: other.id)
+
+      assert Exception.message(error) =~ "only the log of your own site"
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master, @path <> "?level=debug")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert String.starts_with?(header, "site,when,")
+      assert Enum.any?(rows, &String.starts_with?(&1, "elsewhere,"))
+      assert Enum.any?(rows, &(&1 =~ "Theirs"))
+
+      view = open(master, @path <> "?level=debug&site=#{other.id}")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [_header | rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      assert Enum.all?(rows, &String.starts_with?(&1, "elsewhere,"))
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      view = open(master, @path <> "?level=debug")
+      view |> element("[data-testid=control-export]") |> render_click()
+
+      [header | _rows] =
+        build_conn_for_host()
+        |> log_in(master)
+        |> get(download_src(view))
+        |> response(200)
+        |> csv()
+
+      refute header =~ "site"
+    end
+
+    test "a file is swept after 7 days", ctx do
+      kept = MishkaAutomation.make_log_export!(%{}, opts(ctx))
+      old = MishkaAutomation.make_log_export!(%{}, opts(ctx))
+      Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
+
+      AshOban.Test.schedule_and_run_triggers({MishkaAutomation.LogExport, :sweep},
+        with_recursion: true
+      )
+
+      assert [%{id: id}] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
+      assert id == kept.id
+    end
+  end
+
+  test "the log search keeps what was typed, tags too, in the box, the address and the search",
+       ctx do
+    view = open(ctx.admin)
+    render_async(view)
+    typed = "<script>alert(1)</script>"
+
+    view |> element("#control-log-filters form") |> render_change(%{"q" => typed})
+    to = assert_patch(view)
+    assert to |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query() |> Map.get("q") == typed
+
+    html = render_async(view)
+    assert all(view, "#control-log-filters input[name=q]", "value") == [typed]
+    assert text(view, "[data-testid=control-log-empty]") =~ typed
+    refute html =~ typed
+  end
+
+  describe "Alerts on the log" do
+    setup ctx do
+      run = ran!(ctx, workflow!(ctx, "Restock shelves"))
+      %{run: run}
+    end
+
+    defp alert!(ctx, attrs \\ %{}) do
+      %{name: "Step errors", source: "step", level: "error", more_than: 2, within: 5}
+      |> Map.merge(%{people: [ctx.admin.id], quiet: false})
+      |> Map.merge(attrs)
+      |> MishkaAutomation.create_alert!(opts(ctx))
+    end
+
+    defp failed_lines!(ctx, count, message \\ "The shop answered 401") do
+      for _line <- 1..count//1 do
+        Ash.Seed.seed!(RunEvent, %{
+          site_id: ctx.site.id,
+          run_id: ctx.run.id,
+          kind: "step_failed",
+          message: message
+        })
+      end
+    end
+
+    # Waits for the page to show a read of `count` alerts. A change of the page's own is read twice
+    # (the page reads it, and its broadcast reads it again in place of the first), so a test waits
+    # for the read that shows it, not for the task render_async happened to see.
+    defp await_alerts(ref, ctx, count) do
+      site_id = ctx.site.id
+
+      assert_receive {[:mishka_cms, :automation_control, :read], ^ref, %{alerts: ^count},
+                      %{site_id: ^site_id}}
+    end
+
+    defp chip(_view, alert), do: "[data-testid=control-alert-chip][data-id='#{alert.id}']"
+
+    defp alert_names(view), do: all(view, "[data-testid=control-alert-chip]", "data-id")
+
+    test "New alert makes an alert of the site, shows its chip under the log, and Undo takes it away",
+         ctx do
+      view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
+      assert text(view, "[data-testid=control-alerts-text]") == "No alert watches this log"
+
+      view |> element("[data-testid=control-alerts-new]") |> render_click()
+      assert has_element?(view, "#control-alert-form-1-form")
+      send(view.pid, {:form_cancelled, MishkaAutomation.Alert})
+      render(view)
+      refute has_element?(view, "#control-alert-form-1-form")
+
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      assert has_element?(view, "#control-alert-form-2-form")
+      refute has_element?(view, "#control-alert-window [phx-value-filter=site_id]")
+
+      view
+      |> form("#control-alert-form-2-form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Shop 401",
+          "source" => "step",
+          "level" => "error",
+          "contains" => "401",
+          "more_than" => "1",
+          "within" => "10"
+        }
+      })
+
+      await_alerts(ref, ctx, 1)
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert alert.name == "Shop 401"
+      assert alert.site_id == ctx.site.id
+      assert alert.people == [ctx.admin.id]
+      assert render(view) =~ "watches the log now"
+      assert text(view, "[data-testid=control-alerts-text]") == "1 alert watches this log"
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+
+      send(view.pid, {:toast_undo, {:alert_gone, alert.id}})
+      await_alerts(ref, ctx, 0)
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      assert alert_names(view) == []
+    end
+
+    test "New alert refuses a line or window that is not a whole number of 1 or more", ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      for {field, value, error} <- [
+            {"more_than", "-4", "must be 1 or more"},
+            {"more_than", "0", "must be 1 or more"},
+            {"more_than", "abc", "must be a number"},
+            {"more_than", "2.5", "is invalid"},
+            {"within", "-1", "must be 1 or more"},
+            {"within", "1441", "must be 1440 or less"}
+          ] do
+        values =
+          Map.put(
+            %{
+              "name" => "Probe",
+              "source" => "step",
+              "level" => "error",
+              "more_than" => "1",
+              "within" => "10"
+            },
+            field,
+            value
+          )
+
+        html = view |> form("#control-alert-form-1-form") |> render_submit(%{"form" => values})
+
+        assert html =~ error, "#{field} = #{inspect(value)} should say #{error}"
+        assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      end
+    end
+
+    test "Undo after Delete makes the alert again as it was, muted and snoozed", ctx do
+      until = DateTime.add(DateTime.utc_now(), 1, :hour)
+      alert = Ash.Seed.update!(alert!(ctx), %{muted: true, snoozed_until: until})
+      view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
+
+      view |> element(chip(view, alert)) |> render_click()
+      view |> element("[data-testid=control-alert-delete]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      await_alerts(ref, ctx, 0)
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      await_alerts(ref, ctx, 1)
+
+      assert [back] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert back.muted
+      assert DateTime.compare(back.snoozed_until, DateTime.truncate(until, :second)) != :lt
+      assert text(view, chip(view, back) <> " [data-role=count]") == "muted"
+    end
+
+    test "a chip counts its matching lines and turns red over its line", ctx do
+      over = alert!(ctx, %{contains: "401"})
+      under = alert!(ctx, %{name: "Timeouts", contains: "timeout", more_than: 5})
+      failed_lines!(ctx, 3)
+      failed_lines!(ctx, 2, "A timeout of the shop")
+
+      view = open(ctx.admin)
+      assert text(view, "[data-testid=control-alerts-text]") == "2 alerts watch this log"
+      assert text(view, chip(view, over) <> " [data-role=count]") == "3 now"
+      assert has_element?(view, chip(view, over) <> "[data-hot=true]")
+      assert text(view, chip(view, under) <> " [data-role=count]") == "2 now"
+      assert has_element?(view, chip(view, under) <> "[data-hot=false]")
+    end
+
+    test "its drawer mutes, snoozes and wakes it, and keeps the log to its rule", ctx do
+      alert = alert!(ctx, %{contains: "401", within: 120})
+      view = open(ctx.admin)
+
+      view |> element(chip(view, alert)) |> render_click()
+      assert render(view) =~ "Its rule"
+
+      view |> element("[data-testid=control-alert-mute]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "muted"
+      assert Ash.get!(MishkaAutomation.Alert, alert.id, opts(ctx)).muted
+
+      view |> element("[data-testid=control-alert-mute]") |> render_click()
+      render_async(view)
+      refute Ash.get!(MishkaAutomation.Alert, alert.id, opts(ctx)).muted
+
+      view |> element("[data-testid=control-alert-snooze-hour]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "snoozed"
+
+      view |> element("[data-testid=control-alert-wake]") |> render_click()
+      render_async(view)
+      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+
+      view |> element("[data-testid=control-alert-show]") |> render_click()
+      to = assert_patch(view)
+      params = to |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+      assert params == %{"level" => "error", "source" => "step", "q" => "401", "window" => "day"}
+    end
+
+    test "Delete asks first, and Undo on its toast makes the alert again", ctx do
+      alert = alert!(ctx)
+      view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
+
+      view |> element(chip(view, alert)) |> render_click()
+      view |> element("[data-testid=control-alert-delete]") |> render_click()
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) != []
+
+      render_submit(view, "question_confirm", %{})
+      await_alerts(ref, ctx, 0)
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+      assert alert_names(view) == []
+
+      send(
+        view.pid,
+        {:toast_undo,
+         {:alert_back,
+          Map.take(alert, [
+            :name,
+            :source,
+            :level,
+            :contains,
+            :more_than,
+            :within,
+            :people,
+            :quiet
+          ]), ctx.site.id}}
+      )
+
+      await_alerts(ref, ctx, 1)
+      assert [back] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert back.name == alert.name
+      assert alert_names(view) == [back.id]
+    end
+
+    test "a site admin sees only their site's alerts; a master on All sites sees every site's",
+         ctx do
+      ours = alert!(ctx)
+      other = create_site!(name: "elsewhere")
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      theirs = alert!(%{site: other, admin: other_admin}, %{name: "Theirs"})
+
+      view = open(ctx.admin)
+      assert alert_names(view) == [ours.id]
+      refute has_element?(view, "[data-testid=control-alert-chip] [data-role=site]")
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master)
+      assert MapSet.new(alert_names(view)) == MapSet.new([ours.id, theirs.id])
+      assert text(view, chip(view, theirs) <> " [data-role=site]") == "· elsewhere"
+
+      view |> element(chip(view, theirs)) |> render_click()
+      assert render(view) =~ "An alert on the log of elsewhere"
+      assert render(view) =~ "Made by"
+      refute render(view) =~ "Made by someone who left"
+
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      assert has_element?(view, "#control-alert-window [role=combobox][phx-value-filter=site_id]")
+    end
+  end
+end

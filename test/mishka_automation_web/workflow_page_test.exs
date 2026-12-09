@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -501,8 +502,6 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   describe "the Versions tab" do
     test "a change of its description or settings is a chip of its own" do
-      alias MishkaAutomation.Resources.Calculations.VersionChanges
-
       before = %{"meta" => %{"description" => "Old"}, "limits" => %{}, "steps" => []}
 
       now = %{
@@ -848,7 +847,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-budget]", "It calls no model.")
 
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
-      assert render(view) =~ "To ask for the next level it needs #{rule.runs} runs at this level"
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-toast][data-tone=warn]",
+               "To ask for the next level it needs #{rule.runs} runs at this level"
+             )
+
       refute has_element?(view, "[data-testid=ask-evidence]")
 
       view |> element("[data-testid=trust-lower]") |> render_click()
@@ -916,6 +921,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-evidence]", "It asked to go up.")
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
       refute render(view) =~ "workflow-ask-form-"
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=warn]", "It asked to go up.")
     end
 
     test "the may-do pills of its own level carry a thin border in their tone, never a ring",

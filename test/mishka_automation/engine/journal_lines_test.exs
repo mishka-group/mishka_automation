@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     workflow =
       create_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
 
-    MishkaAutomation.publish_workflow!(workflow, opts(ctx))
+    workflow |> MishkaAutomation.publish_workflow!(opts(ctx)) |> at_level!(4)
   end
 
   defp http(id, extra \\ %{}),

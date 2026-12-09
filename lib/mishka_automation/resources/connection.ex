@@ -24,6 +24,10 @@ defmodule MishkaAutomation.Connection do
     * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
       side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
 
+  A secret that ends soon can be reminded of: `:remind_me` (`:master_remind_me`) keeps a reminder
+  for the person who asks, `:forget_reminder` takes it back, and every minute the `:remind` trigger
+  sends the notes whose time has come (`MishkaAutomation.Resources.Changes.ConnectionRemind`).
+
   Only a person holding the Automation settings area of the site makes, changes or removes one,
   on their own site (`:create`, `:update`, `:destroy`); a master on any site (`:master_create`
   with the site in `site_id`, `:master_update`, `:master_destroy`, and `:master_read`,
@@ -43,6 +47,7 @@ defmodule MishkaAutomation.Connection do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban],
     fragments: [MishkaAutomation.Resources.Fragments.ConnectionAdmin]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -63,6 +68,28 @@ defmodule MishkaAutomation.Connection do
 
     references do
       reference :site, on_delete: :delete
+      reference :remind_to, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:remind_at], where: "remind_at IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :remind do
+        action :remind
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(not is_nil(remind_at) and remind_at <= now())
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.RemindConnection)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.RemindConnection)
+      end
     end
   end
 
@@ -230,6 +257,55 @@ defmodule MishkaAutomation.Connection do
       run MishkaAutomation.Resources.Actions.Sign
     end
 
+    read :engine_read do
+      description "The reminder's read: every site's connections when no tenant is given."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    update :remind_me do
+      description "Reminds the person in the bell before its secret ends: in 3 days, or the day before it ends."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change Changes.ConnectionRemind
+    end
+
+    update :master_remind_me do
+      description "Reminds the master in the bell before the secret of a connection of any site ends."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.ConnectionRemind
+    end
+
+    update :forget_reminder do
+      description "Takes the reminder back: no note is sent."
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:remind_at, nil)
+      change set_attribute(:remind_to_id, nil)
+    end
+
+    update :master_forget_reminder do
+      description "Takes the reminder of a connection of any site back: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:remind_at, nil)
+      change set_attribute(:remind_to_id, nil)
+    end
+
+    update :remind do
+      description "Its reminder came: the person who asked is told in the bell, and the reminder is cleared."
+      require_atomic? false
+      change Changes.ConnectionRemind
+    end
+
     update :used do
       description "The engine writes the last use, and whether the other side refused it."
       require_atomic? false
@@ -248,6 +324,14 @@ defmodule MishkaAutomation.Connection do
   end
 
   policies do
+    bypass [action([:engine_read, :remind]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:engine_read, :remind]) do
+      forbid_if always()
+    end
+
     policy action([:used, :sign]) do
       forbid_if always()
     end
@@ -334,6 +418,12 @@ defmodule MishkaAutomation.Connection do
       description "When the other side last refused it (401 or 403); nil once it is taken again."
     end
 
+    attribute :remind_at, :utc_datetime_usec do
+      public? true
+
+      description "When the person who asked (`remind_to`) is reminded that its secret ends; nil: no reminder."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -342,6 +432,14 @@ defmodule MishkaAutomation.Connection do
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
       public? true
+    end
+
+    belongs_to :remind_to, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Who is reminded that its secret ends (`remind_at`)."
     end
 
     has_many :calls, MishkaAutomation.ConnectionCall do
