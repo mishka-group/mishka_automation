@@ -254,7 +254,10 @@ defmodule MishkaAutomation.BlockRule do
   end
 
   identities do
-    identity :one_per_pattern, [:site_id, :pattern]
+    identity :one_per_pattern, [:site_id, :pattern] do
+      field_names [:pattern]
+      message "This step type is already blocked."
+    end
   end
 
   @doc "Whether `key`, a step type's key, is one `pattern` blocks (`*` stands for any part)."

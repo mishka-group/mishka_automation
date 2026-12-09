@@ -22,8 +22,10 @@ defmodule MishkaAutomation.Trust.BlockRuleTest do
     {:ok, rule} = MishkaAutomation.block_step("deploy.*", "A person deploys.", opts(ctx))
     assert {rule.site_id, rule.by_id} == {ctx.site.id, ctx.admin.id}
 
-    assert {:error, _taken} =
+    assert {:error, %Ash.Error.Invalid{errors: [taken]}} =
              MishkaAutomation.block_step("deploy.*", "Twice.", opts(ctx))
+
+    assert {taken.field, taken.message} == {:pattern, "This step type is already blocked."}
 
     assert {:error, _bad} = MishkaAutomation.block_step("Deploy now!", "Bad.", opts(ctx))
 

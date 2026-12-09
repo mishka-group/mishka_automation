@@ -330,6 +330,19 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert Ash.read!(MishkaAutomation.BlockRule, ctx.opts) == []
   end
 
+  test "a rule for a pattern already blocked says so under the pattern", ctx do
+    {:ok, _rule} = MishkaAutomation.block_step("deploy.*", "A person deploys.", ctx.opts)
+    view = open(as(ctx.admin))
+    view |> element("[data-testid=trust-blocked-add]") |> render_click()
+
+    view
+    |> form("[id^=trust-block-form] form")
+    |> render_submit(%{"form" => %{"pattern" => "deploy.*", "why" => "Twice."}})
+
+    assert render(view) =~ "This step type is already blocked."
+    assert [_one] = Ash.read!(MishkaAutomation.BlockRule, ctx.opts)
+  end
+
   test "a master on All sites sees every site's rules with their site", ctx do
     {:ok, _rule} = MishkaAutomation.block_step("http", "No calls out.", ctx.opts)
     other = create_site!(name: "shop")
