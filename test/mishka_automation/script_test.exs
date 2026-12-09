@@ -64,7 +64,11 @@ defmodule MishkaAutomation.ScriptTest do
 
   test "a busy loop runs out of its instruction budget", ctx do
     assert {:error, %{reason: :time, limit: :instructions}} =
-             Script.run("while true do end", site_id: ctx.site.id, time_ms: 1000)
+             Script.run("while true do end",
+               site_id: ctx.site.id,
+               time_ms: 1000,
+               instructions: 10_000
+             )
   end
 
   test "a script past its memory limit is killed", ctx do
