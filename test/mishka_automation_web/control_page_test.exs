@@ -505,12 +505,21 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     view |> element("[data-testid=control-sheet-focus]") |> render_click()
     refute has_element?(view, "[data-testid=control-box-sheet]")
 
+    chip = "[data-testid=control-phone-focus] [aria-pressed=true]"
+    assert text(view, chip) =~ "Weekly digest"
+    assert has_element?(view, "[data-testid=control-phone-clear-focus]", "Clear the focus")
+
+    view |> element("[data-testid=control-phone-clear-focus]") |> render_click()
+    refute has_element?(view, "[data-testid=control-phone-clear-focus]")
+    refute text(view, chip) =~ "Weekly digest"
+
     view |> element(box) |> render_click()
     view |> element("[data-testid=control-box-sheet] button[aria-label=Close]") |> render_click()
     refute has_element?(view, "[data-testid=control-box-sheet]")
   end
 
-  test "the thumb bar marks Overview, counts the waiting cards and lists the other pages", ctx do
+  test "the thumb bar marks Overview, counts the waiting cards and its More opens the section's sheet",
+       ctx do
     MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 3, :attention, ctx.site.id)
 
     on_exit(fn ->
@@ -522,9 +531,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert has_element?(view, ~s([data-testid=thumb-overview][aria-current=page]))
     refute has_element?(view, ~s([data-testid=thumb-workflows][aria-current=page]))
     assert text(view, "[data-testid=thumb-decisions-count]") == "3"
-    pages = all(view, "[data-testid=thumb-more-page]", "href")
-    assert @path in pages
-    refute Enum.any?(pages, &(&1 == "/admin/dashboard/automation"))
+    assert [more] = all(view, "[data-testid=thumb-more]", "phx-click")
+    assert more =~ "#admin-section-sheet"
+
+    sheet = view |> element("#admin-section-sheet-portal") |> render()
+    assert sheet =~ ~s(href="#{@path}")
   end
 
   test "the search keeps 120 characters, in the field and in the address", ctx do

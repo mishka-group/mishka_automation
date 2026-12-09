@@ -6,14 +6,16 @@ defmodule MishkaAutomationWeb.ThumbBar do
   @moduledoc """
   The bar for the thumb at the bottom of every Automation page on a phone (board "Mobile", "A bar
   for the thumb"): Overview, Workflows, Decisions with the number of cards waiting, and More, which
-  opens a sheet with the other Automation pages the reader may open.
+  opens the sheet of every Automation page the reader may open, the same sheet the section's name
+  opens in the phone's top bar (the core's `#admin-section-sheet`, drawn because the Automation
+  entry sets `phone_menu`, `MishkaCmsCore.Sidebar.section_menu/2`).
 
   The tab of a page is read from `MishkaAutomationWeb.SidebarMenu`: the entry of the page's
   LiveView, its `mark` or its parents up to Overview, Workflows or Decisions; any other page marks
-  More. The count is the sidebar's (`MishkaCmsCore.Sidebar.Counts`, in memory) and the pages of
-  More are the sidebar's entries the reader sees (`MishkaCmsCore.Sidebar.visible_to?/2`), so the bar
-  costs no query once the reader's permissions are loaded. The sheet opens and shuts in the
-  browser (`Phoenix.LiveView.JS`). Wider than 640px the bar is not drawn.
+  More. The count is the sidebar's (`MishkaCmsCore.Sidebar.Counts`, in memory) and the tabs are the
+  sidebar's entries the reader sees (`MishkaCmsCore.Sidebar.visible_to?/2`), so the bar costs no
+  query once the reader's permissions are loaded. The sheet opens in the browser
+  (`Phoenix.LiveView.JS`). Wider than 640px the bar is not drawn.
 
   `MishkaAutomationWeb.Components.design_styles/1` draws it when it is given the page and the
   reader, so every Automation page has it; its style sheet adds 66px to the foot of `main` while the
@@ -30,7 +32,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
   alias Phoenix.LiveView.JS
 
   @tabs ["automation.overview", "automation.workflows", "automation.decisions"]
-  @sheet "automation-more-sheet"
+  @sheet "admin-section-sheet"
 
   @doc "The bar for `user` on the page `page` (its LiveView module)."
   attr(:page, :atom, default: nil)
@@ -46,7 +48,6 @@ defmodule MishkaAutomationWeb.ThumbBar do
       assign(assigns,
         tab: tab(assigns.page),
         tabs: Enum.filter(tabs(), &MapSet.member?(keys, &1.key)),
-        more: Enum.filter(items, &more?/1),
         waiting: waiting(site_id),
         sheet: @sheet
       )
@@ -79,7 +80,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
       </.link>
       <button
         type="button"
-        phx-click={JS.show(to: "##{@sheet}", display: "block")}
+        phx-click={JS.show(to: "##{@sheet}")}
         aria-haspopup="dialog"
         aria-controls={@sheet}
         class={[
@@ -92,40 +93,6 @@ defmodule MishkaAutomationWeb.ThumbBar do
         {gettext("More")}
       </button>
     </nav>
-    <div id={@sheet} class="fixed inset-0 z-[80] hidden" data-testid="automation-more">
-      <button
-        type="button"
-        phx-click={JS.hide(to: "##{@sheet}")}
-        aria-label={gettext("Close")}
-        class="absolute inset-0 h-full w-full cursor-default border-0 bg-[rgba(23,22,26,0.42)]"
-      ></button>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={gettext("More of Automation")}
-        phx-window-keydown={JS.hide(to: "##{@sheet}")}
-        phx-key="Escape"
-        class="mk-in absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-[24px] bg-white px-[18px] pt-2.5 pb-[max(22px,env(safe-area-inset-bottom))]"
-      >
-        <div class="mx-auto h-[5px] w-11 rounded-[3px] bg-[#dcdad3]"></div>
-        <div class={[
-          "mt-4 text-[19px] font-semibold text-[#17161a]",
-          Components.space_font()
-        ]}>
-          {gettext("Automation")}
-        </div>
-        <div class="mt-3 grid grid-cols-2 gap-2">
-          <.link
-            :for={item <- @more}
-            navigate={item.path}
-            class="flex min-h-[64px] flex-col justify-center gap-1 rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] px-3.5 text-[13px] font-bold text-[#17161a] no-underline"
-            data-testid="thumb-more-page"
-          >
-            {Gettext.gettext(MishkaCmsCore.Gettext, item.label)}
-          </.link>
-        </div>
-      </div>
-    </div>
     """
   end
 
@@ -139,14 +106,6 @@ defmodule MishkaAutomationWeb.ThumbBar do
   end
 
   defp path(key), do: Enum.find_value(SidebarMenu.items(), &(&1.key == key && &1.path))
-
-  defp more?(%{nav: false}), do: false
-  defp more?(%{key: key}) when key in @tabs, do: false
-
-  defp more?(%{parent: parent}) when is_binary(parent),
-    do: String.starts_with?(parent, "automation")
-
-  defp more?(_item), do: false
 
   @doc "The tab the page `page` (a LiveView module) marks: an entry key of the bar, or `:more`."
   @spec tab(module() | nil) :: String.t() | :more

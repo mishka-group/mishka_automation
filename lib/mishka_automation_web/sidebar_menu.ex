@@ -70,7 +70,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              order: 30,
              permissions: @any_area,
              credit_name: "Mishka Automation",
-             credit_url: "https://mishka.tools/cms/extensions/automation"
+             credit_url: "https://mishka.tools/cms/extensions/automation",
+             phone_menu: true
            },
            %{
              extension: :mishka_automation,
