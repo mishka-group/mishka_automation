@@ -103,6 +103,7 @@ Before writing a new piece, find the same shape already built and follow it:
 | tenant rules, runtime state, boot, orchestration, provisioning | `mishka_cms_core/lib/mishka_cms_core/runtime/` (`handlers/`, `extension_provision.ex`, `extension_kit.ex`, `_tenant_required_errors.ex`) |
 | an extension's whole wiring: application, routes, sidebar, provision, kit, repo | `mishka_blog/lib/` and `mishka_document/lib/` |
 | plugins on installer events | `mishka_blog/lib/mishka_blog/plugins/` and `mishka_document/lib/mishka_document/plugins/` (`installer.ex`, `agent_operations.ex`, `page_*`, `sitemap_urls.ex`) |
+| every mishka_gervaz table, form, filter, search box, site picker and row action | `mishka_cms_core/lib/mishka_cms_core/runtime/resources/` (`page.ex`, `layout.ex`, `redirect.ex`), `mishka_blog/lib/mishka_blog/resources/` (`tag.ex`, `comment.ex`, `team.ex`) and `mishka_document/lib/mishka_document/resources/` (`section.ex`, `workspace_version.ex`) |
 | custom mishka_gervaz templates | `mishka_blog/lib/mishka_blog_web/templates/` (`post_card.ex`, `collection_card.ex`) and `mishka_document/lib/mishka_document_web/templates/`, with `MishkaCmsCoreWeb.Templates.CardChrome` |
 
 ## Hard rules
@@ -138,7 +139,9 @@ Before writing a new piece, find the same shape already built and follow it:
 6. **mishka_gervaz for every admin table and form**: declare them in the resource's DSL. When a list
    needs a shape the stock template cannot draw, write a custom template
    (`use MishkaGervaz.Table.Behaviours.Template`), as `MishkaBlogWeb.Templates.PostCard` does, not a
-   hand-written page.
+   hand-written page. Before declaring one, read how mishka_cms_core's runtime, mishka_blog and
+   mishka_document declare the same kind (the table in "Learn from the existing code") and follow
+   that shape: same sections, options, master and site handling, names.
 7. **Performance and safety first**: no `rescue`, `try` or `catch` on a path many users hit unless
    nothing else works; count the queries a change adds.
 8. **Local-only stays local**: an extension linked for development, and its config lines, are never
