@@ -581,8 +581,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp loop?(edge) do
     is_integer(Helpers.field(edge, :max_visits)) or
-      back_kind?(stored(Helpers.field(edge, :data))["kind"]) or
-      to_string(Helpers.field(edge, :tone)) == "loop"
+      back_kind?(stored(Helpers.field(edge, :data))["kind"])
   end
 
   defp back_kind?(key) when is_binary(key) do
@@ -1052,6 +1051,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
+
+  @doc """
+  The tones of the installed pipe kinds that are their own, with their colours
+  (`MishkaAutomation.PipeKind.edge_colours/0`), so the canvas draws an extension's kind of pipe
+  in its own colour beside the workflow's four tones.
+  """
+  @impl true
+  defdelegate edge_colours(), to: PipeKind
 
   @doc """
   Whether the group `container` goes with its last step when that step is deleted (the builder's
@@ -1718,7 +1725,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     edge = plain(edge)
 
     cond do
-      is_integer(edge["max_visits"]) or to_string(edge["tone"]) == "loop" ->
+      loop?(edge) ->
         {:error, gettext("Put the step in a group of the loop instead.")}
 
       match?(%{trigger: _}, entry_or_node) or match?(%{start: true}, entry_or_node) or

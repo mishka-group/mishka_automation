@@ -29,8 +29,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomationWeb.Builder.{Document, Parts}
+  alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsCore.Builder.Kind.Info
 
   @impl true
   def update(assigns, socket) do
@@ -254,7 +255,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   @doc """
   What a pipe's card shows: its id, tone, the group it goes to (`to`, by name), the words on its
-  pill, its rule in words and a loop's cap; `from` is the group it leaves, by id.
+  pill, its rule in words and a loop's cap; `from` is the group it leaves, by id. A tone of a pipe
+  kind's own (`MishkaAutomation.PipeKind` `colours`) brings its `colours` for the pill.
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
   def describe(graph, edge) do
@@ -266,6 +268,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       from: edge.from,
       to: edge.to,
       tone: edge.tone,
+      colours: own_colours(edge.tone),
       to_name: names[edge.to] || edge.to,
       pill: pill_words(edge, data),
       rule: rule(data["condition"], edge.max_visits),
@@ -274,7 +277,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     }
   end
 
-  defp pill_words(%{tone: :loop}, %{"name" => name}) when is_binary(name),
+  defp own_colours(tone) when is_binary(tone), do: Info.edge_tones(WorkflowKind)[tone]
+  defp own_colours(_workflow_tone), do: nil
+
+  defp pill_words(%{max_visits: cap}, %{"name" => name}) when is_integer(cap) and is_binary(name),
     do: gettext("%{name} (loop)", name: name)
 
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
@@ -304,7 +310,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       class="mb-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 py-2"
     >
       <div class="flex items-center gap-2">
-        <span class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(@pipe.tone)]}>
+        <span
+          class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(@pipe.tone)]}
+          style={pill_style(@pipe[:colours])}
+          data-testid="group-pipe-pill"
+          data-tone={@pipe.tone}
+        >
           {@pipe.pill}
         </span>
         <span class="min-w-0 flex-1 truncate text-[12px] font-bold text-(--pb-ink)">
@@ -358,4 +369,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill(:no), do: "bg-(--pb-danger-soft-6) text-(--pb-danger)"
   defp pill(:loop), do: "bg-(--pb-warning-soft-5) text-(--pb-warning-6)"
   defp pill(_plain), do: "bg-(--pb-fill) text-(--pb-text-3)"
+
+  defp pill_style(%{fill: fill, ink: ink}), do: "background-color:#{fill}; color:#{ink}"
+  defp pill_style(_workflow_tone), do: nil
 end

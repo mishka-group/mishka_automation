@@ -237,6 +237,37 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert edge("pause", "call").tone == :no
   end
 
+  test "an extension's kind in a tone of its own is offered, drawn in its colours and follows its own outcomes",
+       %{conn: conn, workflow: workflow} do
+    :ok = plug_in(:pipe_kinds, MishkaAutomation.Test.Hooks.ColouredPipes)
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge("pause", "call")
+    choose(view, plain.id)
+
+    assert setup_form(view) =~ "Late"
+
+    pick(view, %{"kind" => "test.late", "name" => ""})
+
+    late = edge("pause", "call")
+    assert {late.tone, late.on, late.label} == {"late", "error", "If late"}
+    assert hd(session().past).label == "Made it the late path"
+    assert has_element?(view, "#pb-graph-edge-#{late.id}[stroke='#0e7490']")
+    assert has_element?(view, "#pb-graph-edge-label-#{late.id}[style*='#ecfeff']")
+
+    assert has_element?(
+             view,
+             "[data-testid=pipe-setup] select[name='form[on]'] option[value=error]"
+           )
+
+    refute has_element?(view, "[data-testid=pipe-setup] select[name='form[on]'] option[value=ok]")
+
+    view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
+    assert_reply(view, %{items: items})
+    labels = for %{label: label} <- items, do: label
+    assert "Make it the late path" in labels
+    refute "Make it: Redo" in labels
+  end
+
   describe "the pipe's rule as a line" do
     test "a line reads into the pipe's condition and back" do
       steps = ["fetch"]

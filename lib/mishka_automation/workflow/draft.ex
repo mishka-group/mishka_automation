@@ -224,7 +224,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       field :tone, String.t(),
         default: "plain",
-        derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
+        derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
+        doc:
+          "How it is drawn, as its kind says (`MishkaAutomation.PipeKind` `tone`): `plain`, `ok`, `no`, `loop`, or the kind's own tone."
 
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
@@ -782,31 +784,38 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   # A pipe's kind is a registered one, and the fields that kind is made of are there: a condition
-  # its rule, a success or failure path the outcome it follows. A loop's rounds and an outcome the
-  # step before never ends with are the loop rules' and the Definition's own errors.
+  # its rule, a kind that follows an outcome (`PipeKind.outcomes?/1`, the success and failure
+  # paths) the outcome it follows. A loop's rounds and an outcome the step before never ends with
+  # are the loop rules' and the Definition's own errors.
   defp kind_error(%{kind: kind} = pipe, n) do
     case Plugins.fetch(:pipe_kinds, kind) do
-      {:ok, _module} ->
-        fields_error(kind, pipe, n)
+      {:ok, module} ->
+        fields_error(kind, module, pipe, n)
 
       :error ->
         pipe_kind_error(gettext(~s(This pipe's kind "%{kind}" is not installed.), kind: kind), n)
     end
   end
 
-  defp fields_error("condition", %{condition: nil}, n),
+  defp fields_error("condition", _module, %{condition: nil}, n),
     do: pipe_kind_error(gettext("This pipe is a condition with nothing written in When."), n)
 
-  defp fields_error(kind, %{on: on}, n) when kind in ["success", "failure"] and on in [nil, ""],
-    do:
-      pipe_kind_error(
-        gettext(
-          "A success or failure path names the outcome of its group's last step it follows in on, such as ok, approved or rejected."
-        ),
-        n
-      )
+  defp fields_error(_kind, module, %{on: on}, n) when on in [nil, ""] do
+    case PipeKind.outcomes?(module) do
+      true ->
+        pipe_kind_error(
+          gettext(
+            "This pipe follows an outcome of its group's last step: name it in on, such as ok, approved or rejected."
+          ),
+          n
+        )
 
-  defp fields_error(_kind, _pipe, _n), do: nil
+      false ->
+        nil
+    end
+  end
+
+  defp fields_error(_kind, _module, _pipe, _n), do: nil
 
   defp pipe_kind_error(message, n), do: error(:pipes, message, pipe: n, rule: "pipe_kind")
 

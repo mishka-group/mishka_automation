@@ -39,9 +39,25 @@ defmodule MishkaAutomation.PipeKind do
   A kind may also say its own menu and History words (`make_words`, `made_words`), be a kind for a
   pipe that goes back as the loop is (`back?`) or for one that joins another trigger's line as the
   meet is (`meets?`), and offer the Pipe tab's outcome select (`outcomes/1`); `make_words/1`,
-  `made_words/1`, `back?/1`, `meets?/1` and `outcomes/2` read them with the builder's defaults for
-  a kind that leaves them out. Its tone is one of the four the workflow kind
-  draws.
+  `made_words/1`, `back?/1`, `meets?/1`, `outcomes/2` and `outcomes?/1` read them with the
+  builder's defaults for a kind that leaves them out. The right-press menu, the Pipe tab's kinds
+  and outcomes, the canvas, the draft's checks and the Audit's loop fix read these, never a core
+  kind's key.
+
+  Its tone is how its pipe is drawn. One of the workflow's four (`plain`, `ok`, `no`, `loop`)
+  takes the workflow's colours, and `no` also marks a failure path (a group may still go on
+  beside it). Any other name is the kind's own tone, drawn in its `colours` (one CSS colour for
+  the line, the ports and the badge, or `line` with the badge's `fill`, `border` and `ink`), which
+  the workflow kind hands the canvas each time it draws (`edge_colours/0`). A builder colour token
+  (`var(--pb-…)`) follows dark mode; a plain colour stays as it is:
+
+      use MishkaAutomation.PipeKind,
+        key: "my_extension.on_timeout",
+        label: "On timeout",
+        summary: "Taken when the step before it timed out.",
+        tone: "timeout",
+        colours: %{line: "#0e7490", fill: "#ecfeff", ink: "#155e75"},
+        icon: "clock"
 
   `ctx` is what the Builder knows about the pipe where it stands:
 
@@ -73,6 +89,8 @@ defmodule MishkaAutomation.PipeKind do
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
+
   @typedoc "What the Builder knows about a pipe where it stands; see the moduledoc."
   @type ctx :: %{
           optional(:back?) => boolean(),
@@ -94,11 +112,25 @@ defmodule MishkaAutomation.PipeKind do
           optional(:at_cap) => String.t() | nil
         }
 
-  guardedstruct do
+  guardedstruct main_validator: {__MODULE__, :check} do
     field :tone, String.t(),
       enforce: true,
-      derives: "validate(enum=String[plain::ok::no::loop])",
-      doc: "Its tone: `plain`, `ok`, `no` or `loop`."
+      derives: "validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
+      doc: """
+      Its tone: one of the workflow's `plain`, `ok`, `no` and `loop`, or a name of its own drawn
+      in its `colours`.
+      """
+
+    sub_field :colours, struct(),
+      doc: """
+      The colours of a tone of its own: `line` (its line, ports and badge), and the badge's `fill`,
+      `border` and `ink` when it is tinted. Only for a tone that is not one of the workflow's.
+      """ do
+      field :line, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=120)"
+      field :fill, String.t(), derives: "validate(string, not_empty, max_len=120)"
+      field :border, String.t(), derives: "validate(string, not_empty, max_len=120)"
+      field :ink, String.t(), derives: "validate(string, not_empty, max_len=120)"
+    end
 
     field :icon, String.t(),
       enforce: true,
@@ -164,6 +196,42 @@ defmodule MishkaAutomation.PipeKind do
   end
 
   @badge 28
+  @tones ~w(plain ok no loop)
+
+  @doc false
+  @spec check(map()) :: {:ok, map()} | {:error, map()}
+  def check(attrs) do
+    case {Map.get(attrs, :tone), Map.get(attrs, :colours)} do
+      {tone, nil} when tone not in @tones ->
+        {:error,
+         %{field: :colours, action: :colours, message: "A tone of its own needs its colours."}}
+
+      {tone, %{}} when tone in @tones ->
+        {:error,
+         %{
+           field: :colours,
+           action: :colours,
+           message: "A workflow tone (plain, ok, no, loop) keeps the workflow's colours."
+         }}
+
+      _fits ->
+        {:ok, attrs}
+    end
+  end
+
+  @doc """
+  The tones of the installed kinds that are their own (not one of the workflow's four), each with
+  its colours as the builder takes them (`MishkaCmsCore.Builder.Kind.Document` `edge_colours/0`);
+  the first of two kinds with one tone wins.
+  """
+  @spec edge_colours() :: [{String.t(), keyword()}]
+  def edge_colours do
+    for kind <- Plugins.all(:pipe_kinds),
+        %{tone: tone, colours: %{} = colours} <- [Plugins.values(kind)],
+        do:
+          {tone,
+           colours |> Map.take([:line, :fill, :border, :ink]) |> Enum.reject(&is_nil(elem(&1, 1)))}
+  end
 
   @doc ~s[`kind`'s `make_words`, else "Make it: <its label>".]
   @spec make_words(module()) :: String.t()
@@ -194,11 +262,18 @@ defmodule MishkaAutomation.PipeKind do
   @doc "`kind`'s `outcomes/1` for `ctx`, else none."
   @spec outcomes(module(), ctx()) :: [String.t()]
   def outcomes(kind, ctx) do
-    case Code.ensure_loaded?(kind) and function_exported?(kind, :outcomes, 1) do
+    case outcomes?(kind) do
       true -> kind.outcomes(ctx)
       false -> []
     end
   end
+
+  @doc """
+  Whether `kind` follows an outcome of its group's last step (it answers `outcomes/1`, as the
+  success and failure paths do), so its pipe names one in `on`.
+  """
+  @spec outcomes?(module()) :: boolean()
+  def outcomes?(kind), do: Code.ensure_loaded?(kind) and function_exported?(kind, :outcomes, 1)
 
   @doc """
   The words of an outcome on a pipe's badge: "If approved", "If it fails" for `error`, "If it

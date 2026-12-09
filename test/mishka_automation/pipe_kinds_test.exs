@@ -41,11 +41,13 @@ defmodule MishkaAutomation.PipeKindsTest do
 
   alias MishkaAutomation.Hooks.PipeMenu
   alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.Test.Hooks.ColouredPipes
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Document, PipeRail, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsCore.Builder.Kind.Info
 
   defmodule Otherwise do
     use MishkaAutomation.PipeKind,
@@ -555,5 +557,73 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     draft = graph |> applied(answer) |> Graph.dump() |> Document.to_draft()
     assert {:ok, _definition} = Draft.definition(draft)
+  end
+
+  describe "an extension's kind in a tone of its own" do
+    setup do
+      :ok = plug_in(:pipe_kinds, ColouredPipes)
+    end
+
+    test "the canvas draws its pipe in its own colours, beside the workflow's four, after a reload too" do
+      tones = Info.edge_tones(WorkflowKind)
+
+      assert tones["late"] == %{
+               line: "#0e7490",
+               fill: "#ecfeff",
+               border: "#0e7490",
+               ink: "#155e75"
+             }
+
+      assert tones["redo"] == %{
+               line: "#7c3aed",
+               fill: "#ffffff",
+               border: "#7c3aed",
+               ink: "#7c3aed"
+             }
+
+      assert Enum.all?([:plain, :ok, :no, :loop], &Map.has_key?(tones, &1))
+
+      graph = graph()
+      late = applied(graph, Document.convert(graph, "go", "test.late", %{"on" => "error"}))
+      edge = Graph.get(late, "go")
+
+      assert {edge.tone, edge.on, edge.label, edge.data["kind"]} ==
+               {"late", "error", "If late", "test.late"}
+
+      assert PipeRail.describe(late, edge).colours == tones["late"]
+
+      draft = late |> Graph.dump() |> Document.to_draft()
+      assert {:ok, _definition} = Draft.definition(draft)
+      {:ok, again} = draft |> Document.to_graph() |> Graph.builder()
+
+      assert Enum.find(again.edges, &(&1.data["kind"] == "test.late")).tone == "late"
+    end
+
+    test "its outcome choices are the kind's own, and an outcome outside them is refused" do
+      graph = graph()
+      ctx = Document.pipe_ctx(Graph.dump(graph), "go")
+
+      assert PipeKind.outcomes(ColouredPipes.Late, ctx) == ["rejected", "error"]
+
+      edge = graph |> applied(Document.convert(graph, "go", "test.late", %{})) |> Graph.get("go")
+      assert edge.on == "rejected"
+      assert {:error, said} = Document.convert(graph, "go", "test.late", %{"on" => "approved"})
+      assert said =~ "rejected, error"
+    end
+
+    test "the right-press menu says its words and leaves its pipe back out" do
+      labels = Map.new(PipeMenu.entries(), &{&1.key, &1.label})
+
+      assert labels["pipe_kind:test.late"] == "Make it the late path"
+      refute Map.has_key?(labels, "pipe_kind:test.redo")
+
+      press = %{action: "pipe_kind:test.late", target: {:edge, "go"}, ctx: %{}}
+
+      assert {:ops, _ops, "Made it the late path"} =
+               PipeMenu.run(Map.put(press, :document, Graph.dump(graph())))
+
+      assert Document.pipe_kinds(graph(), "back") |> Enum.map(&Plugins.key/1) ==
+               ~w(loop test.redo)
+    end
   end
 end

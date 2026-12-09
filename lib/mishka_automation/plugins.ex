@@ -44,6 +44,10 @@ defmodule MishkaAutomation.Plugins do
         end
       end
 
+  A pipe kind may also bring its own tone and colours, its own menu and History words, the role
+  of a pipe back and the outcomes its Pipe tab offers (`MishkaAutomation.PipeKind`); the Builder
+  reads them from the kind and never asks for a core kind by its key.
+
   An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every kind is
   a contract (`GuardedStruct.Contract`): a module of it is `use Kind, key: ..., label: ...`, its
   values checked when it compiles, and `info/0` returns them with `key`, `label` and `summary`
