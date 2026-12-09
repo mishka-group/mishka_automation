@@ -56,6 +56,19 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     end
   end
 
+  test "Run a Lua script is pressed, never dragged, and says why to a person who may not write Lua" do
+    lua = fn ctx -> Enum.find(Library.steps(ctx), &(&1[:type] == "script.lua")) end
+    sentence = MishkaAutomation.Resources.Validations.ScriptWriter.refusal()
+
+    assert %{pick: false, locked: ^sentence, line: ^sentence, drag_tip: ^sentence} = lua.(%{})
+    assert lua.(%{}).ink == "var(--pb-text-disabled)"
+
+    writer = %{permissions: [%{name: "admin:dashboard:automation:script"}]}
+    offered = lua.(%{actor: writer})
+    refute Map.has_key?(offered, :locked)
+    refute Map.has_key?(offered, :pick)
+  end
+
   test "the families are plugins, the core's five first" do
     assert ~w(triggers ai logic actions people) ==
              :step_families |> Plugins.core() |> Enum.map(&Plugins.key(&1))

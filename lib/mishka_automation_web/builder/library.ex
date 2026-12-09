@@ -15,11 +15,17 @@ defmodule MishkaAutomationWeb.Builder.Library do
   family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
   there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
   (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepType.usable/1`).
+
+  Run a Lua script is shown to a person without the script permission
+  (`MishkaAutomation.Resources.Validations.ScriptWriter`) in muted colours, pressed rather than
+  dragged, with the reason as its hint: a press says that sentence and adds nothing
+  (`MishkaAutomationWeb.Builder.Document.new_node/3`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
@@ -65,19 +71,39 @@ defmodule MishkaAutomationWeb.Builder.Library do
       |> Enum.map(& &1.info())
       |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
 
+    writer? = ScriptWriter.writer?(ctx[:actor])
+
     for family <- families,
-        entry <- own(family) ++ Enum.map(Map.get(by_family, family, []), &step_entry/1) do
+        entry <-
+          own(family) ++
+            Enum.map(Map.get(by_family, family, []), &(&1 |> step_entry() |> locked(writer?))) do
       info = family.info()
       {tile, ink} = Map.get(@colours, info.tone, @colours.action)
 
-      Map.merge(entry, %{
-        section: info.key,
-        section_label: info.label,
-        tile: tile,
-        ink: ink
-      })
+      entry
+      |> Map.merge(%{section: info.key, section_label: info.label, tile: tile, ink: ink})
+      |> muted()
     end
   end
+
+  # Run a Lua script, for a person who may not write Lua: pressed, never dragged, saying why.
+  defp locked(%{type: type} = entry, false) do
+    case type == Plugins.key(MishkaAutomation.StepType.Script) do
+      true ->
+        sentence = ScriptWriter.refusal()
+        Map.merge(entry, %{pick: false, locked: sentence, line: sentence, drag_tip: sentence})
+
+      false ->
+        entry
+    end
+  end
+
+  defp locked(entry, _writer?), do: entry
+
+  defp muted(%{locked: _sentence} = entry),
+    do: %{entry | tile: "var(--pb-fill)", ink: "var(--pb-text-disabled)"}
+
+  defp muted(entry), do: entry
 
   # A master edits a workflow of any site: the library is the workflow's site's.
   defp site(%{site_id: site_id}) when is_binary(site_id), do: site_id

@@ -1683,6 +1683,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   @impl true
+  def new_node(%{locked: sentence}, _document, _ctx) when is_binary(sentence),
+    do: {:error, sentence}
+
   def new_node(%{copy_of: from} = node, document, _ctx),
     do: node |> plain() |> Map.put("id", from) |> copy(document)
 
