@@ -132,6 +132,9 @@ defmodule MishkaAutomation.StepType do
       `code:`, the exact thing the run will use), `next` (`[%{text:, effect:}]`, else read from
       the steps after it), `why` and `card_class` (a key of a `MishkaAutomation.CardClass`).
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
+      A failure another try would repeat (a limit it hit, code that does not compile, a feature
+      the site turned off) says so with Jido's retry hint, `{:error, %{message: sentence,
+      retryable: false}}` (`Jido.Error.retryable?/1`): the step takes `"error"` at once.
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
   again with `:resume` in the context: `%{}` after a timer, the

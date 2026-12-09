@@ -17,7 +17,10 @@ defmodule MishkaAutomation.StepType.Script do
   which only read (`MishkaAutomation`'s `lua` surface), so its effect is `:none` and a sandbox run
   runs it for real: the Builder's try is its test run. An error, a script that runs past its time
   limit or uses more than its memory limit fails the step with one short sentence, and the step's
-  failure path runs as it does for any step.
+  failure path runs as it does for any step. Only an error the script raised is tried again by the
+  step's retry rule: a script stopped by its limit, one that does not compile and one on a site
+  with Lua off fail the same way every time, so the step says so (`retryable: false`, see
+  `MishkaAutomation.StepType`) and takes its failure path at once.
 
   `time_limit_ms` and `memory_mb` may only lower the site's limits
   (`MishkaAutomation.Settings.Defaults.script_limits/1`, 1 s and 16 MB unless the site set them);
@@ -141,7 +144,8 @@ defmodule MishkaAutomation.StepType.Script do
   defp answered({:ok, done}),
     do: {:ok, %{outcome: "ok", output: %{"result" => done.result, "log" => done.log}}}
 
-  defp answered({:error, failure}), do: {:error, failure.message}
+  defp answered({:error, failure}),
+    do: {:error, %{message: failure.message, retryable: Script.retry?(failure)}}
 
   defp run_of(id) when is_binary(id) do
     case Ash.get(MishkaAutomation.Run, id, action: :read_any, authorize?: false) do

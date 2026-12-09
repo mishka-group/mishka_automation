@@ -117,6 +117,60 @@ defmodule MishkaAutomation.StepTypes.ScriptTest do
     end
   end
 
+  describe "a script that would fail the same way again" do
+    defp retried(id, code, settings \\ %{}),
+      do: %{
+        script(id, "g", code)
+        | "settings" => Map.put(settings, "code", code),
+          "retry" => %{"max_attempts" => 3, "backoff_seconds" => 10}
+      }
+
+    defp tries(ctx, run, id),
+      do: run |> step_runs(opts(ctx)) |> Enum.count(&(&1.step_id == id))
+
+    defp once!(ctx, step) do
+      run = run!(ctx, draft([%{"key" => "g", "name" => "g"}], [step]))
+      assert run.state == :failed
+      assert tries(ctx, run, step["id"]) == 1
+      refute run.error =~ "retryable"
+      run
+    end
+
+    test "is not tried again when it ran past its time limit", ctx do
+      run = once!(ctx, retried("loop", "while true do end", %{"time_limit_ms" => 100}))
+      assert run.error =~ "ran past its limit"
+    end
+
+    test "is not tried again when it used more than its memory", ctx do
+      code = """
+      local s = "x"
+      while true do s = s .. s end
+      """
+
+      run = once!(ctx, retried("grow", code, %{"memory_mb" => 2}))
+      assert run.error =~ "MB of memory"
+    end
+
+    test "is not tried again when it does not compile", ctx do
+      run = once!(ctx, retried("typo", "return (1 +"))
+      assert run.error =~ "The script does not compile"
+    end
+
+    test "is not tried again on a site that turned Lua off", ctx do
+      MishkaCmsCore.Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
+
+      run = once!(ctx, retried("off", "return 1"))
+      assert run.error =~ "Lua scripts are turned off on this site"
+    end
+
+    test "an error the script raised is tried again by its retry rule", ctx do
+      run = run!(ctx, draft([%{"key" => "g", "name" => "g"}], [retried("raise", "error('x')")]))
+
+      assert run.state == :waiting
+      assert tries(ctx, run, "raise") == 1
+    end
+  end
+
   describe "a group done by a Lua expression" do
     defp together!(ctx, expression) do
       groups = [

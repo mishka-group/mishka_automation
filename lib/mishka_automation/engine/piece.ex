@@ -18,6 +18,10 @@ defmodule MishkaAutomation.Engine.Piece do
       only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`).
     * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
+    * `{:final, message}`: the step failed and said another try would fail the same way
+      (`Jido.Error.retryable?/1` is false: a step type's `{:error, %{message: …, retryable: false}}`,
+      or a Jido error that is never retried, such as a validation error); the host follows
+      `error` at once.
     * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
       with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
@@ -36,7 +40,7 @@ defmodule MishkaAutomation.Engine.Piece do
 
   `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
   `:run_id`, `:step_id`, `:type`, `:visit` and `:attempt` (never its settings or data); `:stop`
-  adds `:answer`: `:done`, `:wait`, `:failed` or `:uncertain`.
+  adds `:answer`: `:done`, `:wait`, `:failed`, `:final` or `:uncertain`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -96,6 +100,7 @@ defmodule MishkaAutomation.Engine.Piece do
           | {:wait, map()}
           | {:continue, map()}
           | {:failed, String.t()}
+          | {:final, String.t()}
           | {:uncertain, String.t()}
 
   @doc "The stable key of a step at a visit, the one a step with an outside effect sends."
@@ -183,7 +188,7 @@ defmodule MishkaAutomation.Engine.Piece do
   defp exec_opts(piece), do: [max_attempts: 1, timeout: Map.get(piece, :timeout_ms, 300_000)]
 
   defp answer({:ok, %{state: :completed}}, id), do: id |> result() |> step_answer()
-  defp answer({:ok, %{state: :failed}}, id), do: {:failed, id |> result() |> failure()}
+  defp answer({:ok, %{state: :failed}}, id), do: id |> result() |> failed()
   defp answer({:ok, %{state: :uncertain}}, id), do: {:uncertain, id |> result() |> failure()}
 
   defp answer({:ok, %{state: state}}, _id),
@@ -206,10 +211,22 @@ defmodule MishkaAutomation.Engine.Piece do
   defp step_answer({:ok, _other}),
     do: {:failed, gettext("The step answered nothing the engine knows.")}
 
-  defp step_answer({:error, reason}), do: {:failed, message(reason)}
+  defp step_answer({:error, _reason} = failed), do: failed(failed)
+
+  defp failed({:error, reason}) do
+    case Jido.Error.retryable?(reason) do
+      true -> {:failed, message(reason)}
+      false -> {:final, message(reason)}
+    end
+  end
+
+  defp failed(_result), do: {:failed, gettext("The step failed.")}
 
   defp failure({:error, reason}), do: message(reason)
   defp failure(_result), do: gettext("The step failed.")
+
+  defp message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
+    do: message(reason)
 
   defp message(%{message: message}) when is_binary(message), do: message
   defp message(message) when is_binary(message), do: message

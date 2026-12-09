@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
       too, for each item of a fan-out and for a person's step: the sandbox tries the path a real
       answer would take. Its step run is marked `recorded`, and its output carries
       `"stand_in" => true`. The outcome `"error"` fails the step at once, with the output's
-      `"message"` or a sentence of its own, with no retry: the run takes the step's error path.
+      `"message"` or a sentence of its own, with no retry (`retryable: false`, as a step type
+      says it): the run takes the step's error path.
       The stand-in is the run's own (`MishkaAutomation.Run`'s `stand_ins`, from Run now), else the
       step's answer picked in the Builder (`MishkaAutomation.Workflow.Step.Sandbox`, mode
       `"answer"`), as `MishkaAutomation.Engine.Walk.stand_in/2` reads them.
@@ -53,7 +54,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   piece's context (with the step's run data as `:data`, for a preview that fills from it); `:run`
   when it runs for real (not a sandbox run, or a step with no effect).
   """
-  @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()} | {:error, String.t()}
+  @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()} | {:error, map()}
   def instead(
         module,
         _settings,
@@ -65,7 +66,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
     case outcome do
       "error" ->
-        {:error, output["message"] || gettext("The sandbox answered error in its place.")}
+        message = output["message"] || gettext("The sandbox answered error in its place.")
+        {:error, %{message: message, retryable: false}}
 
       _outcome ->
         {:ok, %{outcome: outcome, output: Map.put(output, "stand_in", true), recorded: true}}

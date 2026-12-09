@@ -25,7 +25,11 @@ defmodule MishkaAutomation.Script do
   ## The limits
 
   Three bounds, the first one reached stops the script, and the step fails with one short
-  sentence; the whole error goes to the log:
+  sentence; the whole error goes to the log. A script stopped by a bound would fail the same way
+  again, as would one that does not compile (`:compile`, told apart from an error it raised by
+  parsing it once it failed) or one on a site with Lua off: `retry?/1` says not to try them again.
+
+  The bounds:
 
     * **time**: the process is killed once it ran longer than its time limit, and the VM counts
       the instructions it runs (`max_instructions`, 20,000 a millisecond of the limit), so a busy
@@ -48,8 +52,8 @@ defmodule MishkaAutomation.Script do
       `:site_id`, `:run_id`, `:step_id`, `:time_ms` and `:memory_mb`; `:stop` adds `:outcome`
       (`:ok` or `:failed`) and `:limit` (`:time`, `:instructions`, `:memory` or nil).
     * `[:mishka_cms, :automation_script, :failed]` when a script failed, with the measurement
-      `:duration` and the span's metadata plus `:reason` (`:off`, `:time`, `:memory`, `:script` or
-      `:crashed`) and `:limit`.
+      `:duration` and the span's metadata plus `:reason` (`:off`, `:time`, `:memory`, `:compile`,
+      `:script` or `:crashed`) and `:limit`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -73,7 +77,7 @@ defmodule MishkaAutomation.Script do
   @message_bytes 300
 
   @typedoc "Why a script failed."
-  @type reason :: :off | :time | :memory | :script | :crashed
+  @type reason :: :off | :time | :memory | :compile | :script | :crashed
 
   @typedoc "A failed script: why, the limit it hit, and the sentence the step fails with."
   @type failure :: %{
@@ -84,6 +88,14 @@ defmodule MishkaAutomation.Script do
 
   @typedoc "What a script answered: its result as plain data, and the lines it logged."
   @type done :: %{result: term(), log: [String.t()]}
+
+  @doc """
+  Whether another try of a script that failed for `failure` may answer otherwise: only after an
+  error the script raised or a crash. A bound it hit, code that does not compile and Lua turned
+  off fail the same way every time.
+  """
+  @spec retry?(failure()) :: boolean()
+  def retry?(%{reason: reason}), do: reason in [:script, :crashed]
 
   @doc "The task supervisor every script runs under."
   @spec tasks() :: module()
@@ -162,7 +174,7 @@ defmodule MishkaAutomation.Script do
     task = Task.Supervisor.async_nolink(@tasks, fn -> evaluate(code, opts, limits, apis) end)
 
     answered = Task.yield(task, limits.ms) || Task.shutdown(task, :brutal_kill)
-    ended(answered, limits)
+    answered |> ended(limits) |> compiled(code)
   end
 
   defp evaluate(code, opts, limits, apis) do
@@ -190,6 +202,25 @@ defmodule MishkaAutomation.Script do
       source: "script.lua"
     )
   end
+
+  defp compiled({:error, %{reason: :script} = failure} = failed, code) do
+    case Lua.parse_chunk(code) do
+      {:ok, _chunk} ->
+        failed
+
+      {:error, error} ->
+        line = error |> Exception.message() |> first_line()
+
+        {:error,
+         %{
+           failure
+           | reason: :compile,
+             message: gettext("The script does not compile: %{message}", message: line)
+         }}
+    end
+  end
+
+  defp compiled(answer, _code), do: answer
 
   defp words(mb), do: div(mb * 1_048_576, :erlang.system_info(:wordsize))
 

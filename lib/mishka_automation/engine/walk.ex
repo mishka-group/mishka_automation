@@ -54,7 +54,8 @@ defmodule MishkaAutomation.Engine.Walk do
       step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
       the cursor with the rule's why.
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
-      edge, or the cursor fails with the step's error.
+      edge, or the cursor fails with the step's error. A step that said another try would fail
+      the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
       `exhausted_to`, or fails the cursor when it has none.
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
@@ -530,7 +531,8 @@ defmodule MishkaAutomation.Engine.Walk do
     state |> state.owner.asked() |> wait()
   end
 
-  defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
+  defp answered({kind, message}, step_run, piece, state)
+       when kind in [:failed, :final, :uncertain] do
     step_run =
       settle!(state, step_run, %{state: :failed, error: message, ran_ms: ran_ms(piece)})
 
@@ -538,16 +540,13 @@ defmodule MishkaAutomation.Engine.Walk do
     retry = piece.step["retry"]
 
     again(
-      piece.attempt < retry["max_attempts"] and not answered_error?(piece),
+      kind != :final and piece.attempt < retry["max_attempts"],
       retry,
       message,
       piece,
       Map.put(state, :failed, step_run)
     )
   end
-
-  defp answered_error?(%{sandbox: true, stand_in: %{"outcome" => "error"}}), do: true
-  defp answered_error?(_piece), do: false
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
     settled =

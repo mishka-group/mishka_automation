@@ -42,6 +42,21 @@ defmodule MishkaAutomation.ScriptTest do
     end
   end
 
+  test "code that does not compile is told apart from an error the script raised", ctx do
+    ref = watch_telemetry([@failed])
+    site_id = ctx.site.id
+
+    assert {:error, %{reason: :compile, message: message} = failure} =
+             Script.run("return (1 +", site_id: site_id)
+
+    assert message =~ "The script does not compile"
+    refute Script.retry?(failure)
+    assert_received {@failed, ^ref, _measures, %{site_id: ^site_id, reason: :compile}}
+
+    assert {:error, %{reason: :script} = raised} = Script.run("error('x')", site_id: site_id)
+    assert Script.retry?(raised)
+  end
+
   test "a script past its time limit is stopped by the clock", ctx do
     ref = watch_telemetry([@failed, @stop])
     site_id = ctx.site.id
