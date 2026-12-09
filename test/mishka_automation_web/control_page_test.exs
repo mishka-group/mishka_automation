@@ -916,6 +916,22 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     end
   end
 
+  test "the log search keeps what was typed, tags too, in the box, the address and the search",
+       ctx do
+    view = open(ctx.admin)
+    render_async(view)
+    typed = "<script>alert(1)</script>"
+
+    view |> element("#control-log-filters form") |> render_change(%{"q" => typed})
+    to = assert_patch(view)
+    assert to |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query() |> Map.get("q") == typed
+
+    html = render_async(view)
+    assert all(view, "#control-log-filters input[name=q]", "value") == [typed]
+    assert text(view, "[data-testid=control-log-empty]") =~ typed
+    refute html =~ typed
+  end
+
   describe "Alerts on the log" do
     setup ctx do
       run = ran!(ctx, workflow!(ctx, "Restock shelves"))

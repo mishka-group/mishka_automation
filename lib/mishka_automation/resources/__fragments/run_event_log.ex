@@ -118,6 +118,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
         end
       end
 
+      events do
+        sanitization MishkaAutomationWeb.Control.SearchText
+      end
+
       presentation do
         template MishkaAutomationWeb.Templates.EventLog
         ui_adapter MishkaAutomationWeb.UIAdapter
