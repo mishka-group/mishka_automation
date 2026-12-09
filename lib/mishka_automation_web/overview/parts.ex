@@ -21,12 +21,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias Phoenix.LiveView.JS
-  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"

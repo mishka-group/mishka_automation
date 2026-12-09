@@ -70,9 +70,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   require Logger
 
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
