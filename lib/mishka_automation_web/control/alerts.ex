@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   alias MishkaGervaz.Toast
 
   @kept [:name, :source, :level, :contains, :more_than, :within, :people, :quiet]
+  @quiet [:muted, :snoozed_until]
 
   @window "control-alert-window"
   @drawer "control-alert-drawer"
@@ -111,7 +112,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
           socket
           |> Windows.close(@drawer)
           |> Toast.push(:warn, gettext(~s(The alert "%{name}" is deleted.), name: alert.name),
-            undo: {:alert_back, Map.take(alert, @kept), alert.site_id}
+            undo: {:alert_back, Map.take(alert, @kept ++ @quiet), alert.site_id}
           )
 
         {:ok, new_socket}
@@ -139,22 +140,31 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   end
 
   @doc """
-  Makes again, for `user`, the alert a toast's Undo carries (`{:alert_back, attrs, site_id}`).
+  Makes again, for `user`, the alert a toast's Undo carries (`{:alert_back, attrs, site_id}`), as
+  it was: muted or snoozed when it was deleted so (`attrs`' `muted` and `snoozed_until`).
   """
   @spec restore(Phoenix.LiveView.Socket.t(), map(), String.t()) ::
           {:ok | :same, Phoenix.LiveView.Socket.t()}
   def restore(socket, attrs, site_id) do
     user = socket.assigns.current_user
+    {quiet, made} = Map.split(attrs, @quiet)
 
-    case Scope.create(Alert, :create, attrs, user, site_id) do
-      {:ok, alert} ->
-        {:ok,
-         Toast.push(socket, :ok, gettext(~s(The alert "%{name}" is back.), name: alert.name))}
-
+    with {:ok, alert} <- Scope.create(Alert, :create, made, user, site_id),
+         {:ok, alert} <- quiet_again(alert, quiet, user) do
+      {:ok, Toast.push(socket, :ok, gettext(~s(The alert "%{name}" is back.), name: alert.name))}
+    else
       {:error, _refused} ->
         {:same, Toast.push(socket, :error, gettext("The alert could not be made again."))}
     end
   end
+
+  defp quiet_again(alert, %{muted: true} = quiet, user),
+    do: Scope.update(alert, :set, quiet, user)
+
+  defp quiet_again(alert, %{snoozed_until: %DateTime{}} = quiet, user),
+    do: Scope.update(alert, :set, quiet, user)
+
+  defp quiet_again(alert, _quiet, _user), do: {:ok, alert}
 
   @doc "Whether the alert is muted or snoozed at `now`: it tells nobody until it wakes."
   @spec quiet?(map(), DateTime.t()) :: boolean()

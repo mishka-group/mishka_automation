@@ -1007,6 +1007,26 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       end
     end
 
+    test "Undo after Delete makes the alert again as it was, muted and snoozed", ctx do
+      until = DateTime.add(DateTime.utc_now(), 1, :hour)
+      alert = Ash.Seed.update!(alert!(ctx), %{muted: true, snoozed_until: until})
+      view = open(ctx.admin)
+      ref = watch_telemetry([Index.read_event()])
+
+      view |> element(chip(view, alert)) |> render_click()
+      view |> element("[data-testid=control-alert-delete]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      await_alerts(ref, ctx, 0)
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      await_alerts(ref, ctx, 1)
+
+      assert [back] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert back.muted
+      assert DateTime.compare(back.snoozed_until, DateTime.truncate(until, :second)) != :lt
+      assert text(view, chip(view, back) <> " [data-role=count]") == "muted"
+    end
+
     test "a chip counts its matching lines and turns red over its line", ctx do
       over = alert!(ctx, %{contains: "401"})
       under = alert!(ctx, %{name: "Timeouts", contains: "timeout", more_than: 5})
