@@ -126,6 +126,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     form = "#run-again-form-1-form"
     assert has_element?(view, ~s(#{form} input[value="pricing"]))
     assert has_element?(view, ~s(#{form} input[value="5"]))
+    refute has_element?(view, ~s(#{form} [data-key="input"]))
     assert has_element?(view, ~s(#{form} input[type=checkbox][name$="[sandbox]"][checked]))
 
     view |> form(form, %{"form" => %{"input" => %{"topic" => "refunds"}}}) |> render_submit()

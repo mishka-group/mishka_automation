@@ -210,7 +210,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @spec run_defaults(Workflow.t(), boolean(), map()) :: map()
   def run_defaults(workflow, sandbox? \\ false, input \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
-    rows = MishkaAutomation.Schema.input_rows((definition || %{})["inputs"])
+    rows = input_rows((definition || %{})["inputs"], input)
     named = MapSet.new(rows, & &1.name)
     more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
@@ -222,6 +222,14 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       input: Map.new(input, fn {name, value} -> {name, boxed(value)} end)
     }
   end
+
+  defp input_rows(%{"fields" => [_ | _]} = shape, _input),
+    do: MishkaAutomation.Schema.input_rows(shape)
+
+  defp input_rows(shape, input) when map_size(input) == 0,
+    do: MishkaAutomation.Schema.input_rows(shape)
+
+  defp input_rows(_shape, _input), do: []
 
   defp boxed(value) when is_binary(value), do: value
   defp boxed(value), do: JSON.encode!(value)
