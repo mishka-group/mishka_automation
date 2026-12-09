@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   of every site. A master sees each card's site, and narrows the deck by site (on All sites only)
   and by workflow (`MishkaAutomation.Decisions.DeckForm`, `?site=&workflow=`); someone who reads
   more than the cards that name them switches between "Everything I can see" and "Assigned to me"
-  (`?mine=1`), and the tab counts follow it (#124).
+  (`?mine=1`), and the tab counts follow it (#124). A deck so narrowed to nothing says what
+  narrowed it ("Nothing assigned to you", "No card matches this site and workflow"), never that
+  nothing waits, and "See every card" opens the same tab with no pick.
 
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
@@ -710,9 +712,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp pick_event(%{state: :answered, answered_by_id: me}, me), do: "pick"
   defp pick_event(_card, _me), do: "open_card"
 
+  # A deck the picks narrowed (Assigned to me, a site, a workflow) says what narrowed it, never
+  # that nothing waits anywhere: cards outside the picks may well wait.
+  defp narrowed?(picks), do: map_size(picks) > 0
+
+  defp narrowed_title(%{"mine" => "1"}), do: gettext("Nothing assigned to you")
+
+  defp narrowed_title(%{"site" => _site, "workflow" => _workflow}),
+    do: gettext("No card matches this site and workflow")
+
+  defp narrowed_title(%{"workflow" => _workflow}), do: gettext("No card matches this workflow")
+  defp narrowed_title(_picks), do: gettext("No card matches this site")
+
+  defp narrowed_text, do: gettext("Only the cards that match what you picked show here.")
+
+  # The deck's address on the same tab with no pick: every card the person may see.
+  defp everything_address(tab), do: address(%{"tab" => tab && tab.key})
+
+  defp empty_list_title(tab, picks) do
+    case narrowed?(picks) do
+      true -> narrowed_title(picks)
+      false -> empty_list_title(tab)
+    end
+  end
+
   defp empty_list_title(%{key: "answered"}), do: gettext("You answered nothing yet today")
   defp empty_list_title(%{key: "expired"}), do: gettext("No card ended without an answer")
   defp empty_list_title(_tab), do: gettext("Nothing waits for you")
+
+  defp empty_list_text(tab, picks) do
+    case narrowed?(picks) do
+      true -> narrowed_text()
+      false -> empty_list_text(tab)
+    end
+  end
 
   defp empty_list_text(%{key: "answered"}),
     do: gettext("Cards you answer show here with what happened next.")
@@ -722,6 +755,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp empty_list_text(_tab),
     do: gettext("Every card is answered. New ones show here the moment a run asks.")
+
+  defp none_narrowed?(deck, picks), do: deck.cards == [] and narrowed?(picks)
+
+  defp none_title(tab, deck, picks) do
+    case none_narrowed?(deck, picks) do
+      true -> narrowed_title(picks)
+      false -> none_title(tab, deck)
+    end
+  end
+
+  defp none_text(tab, deck, picks) do
+    case none_narrowed?(deck, picks) do
+      true -> narrowed_text()
+      false -> none_text(tab, deck)
+    end
+  end
+
+  defp lately_empty_title(picks) do
+    case narrowed?(picks) do
+      true -> narrowed_title(picks)
+      false -> gettext("Nothing was answered yet")
+    end
+  end
+
+  defp lately_empty_text(picks) do
+    case narrowed?(picks) do
+      true -> narrowed_text()
+      false -> gettext("Cards show here with what happened next once they are answered.")
+    end
+  end
 
   defp none_title(%{key: "expired"}, deck),
     do:

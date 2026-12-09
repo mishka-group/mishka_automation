@@ -175,8 +175,20 @@ SPDX-License-Identifier: Apache-2.0
               <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#edf7f1] text-[#177a53]">
                 <Components.glyph name="check" size={18} stroke="2.2" />
               </span>
-              <div class="text-[13.5px] font-bold text-[#17161a]">{empty_list_title(@tab)}</div>
-              <div class="text-[12px] font-medium text-[#6f6d68]">{empty_list_text(@tab)}</div>
+              <div class="text-[13.5px] font-bold text-[#17161a]">
+                {empty_list_title(@tab, @picks)}
+              </div>
+              <div class="text-[12px] font-medium text-[#6f6d68]">
+                {empty_list_text(@tab, @picks)}
+              </div>
+              <.link
+                :if={@picks != %{}}
+                patch={everything_address(@tab)}
+                class="mt-1 text-[12px] font-bold text-[#4f4bcc]"
+                data-testid="deck-empty-everything"
+              >
+                {gettext("See every card")}
+              </.link>
             </div>
             <div
               :if={@tab && @tab.key == "answered" && deck.cards != []}
@@ -248,11 +260,19 @@ SPDX-License-Identifier: Apache-2.0
                 "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
                 Components.space_font()
               ]}>
-                {none_title(@tab, deck)}
+                {none_title(@tab, deck, @picks)}
               </div>
               <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
-                {none_text(@tab, deck)}
+                {none_text(@tab, deck, @picks)}
               </div>
+              <Components.action_button
+                :if={deck.cards == [] and @picks != %{}}
+                class="mt-2"
+                patch={everything_address(@tab)}
+                data-testid="card-none-everything"
+              >
+                {gettext("See every card")}
+              </Components.action_button>
               <Components.action_button
                 :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
                 class="mt-2"
@@ -400,9 +420,19 @@ SPDX-License-Identifier: Apache-2.0
         <Components.list_state
           :if={deck.lately == []}
           status={:empty}
-          title={gettext("Nothing was answered yet")}
-          text={gettext("Cards show here with what happened next once they are answered.")}
-        />
+          title={lately_empty_title(@picks)}
+          text={lately_empty_text(@picks)}
+          testid="lately-empty"
+        >
+          <:action :if={@picks != %{}}>
+            <Components.action_button
+              patch={everything_address(@tab)}
+              data-testid="lately-empty-everything"
+            >
+              {gettext("See every card")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
       </div>
     </Panel.panel>
   </section>

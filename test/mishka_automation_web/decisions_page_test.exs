@@ -790,6 +790,51 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
     end
 
+    test "a deck narrowed to nothing says what it was narrowed by and leads back to every card",
+         ctx do
+      full = person!(ctx.site.id, ["admin:dashboard:*"])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+      conn = log_in(build_conn_for_host(), full)
+
+      view = open(conn, Index.address(%{"mine" => "1"}))
+      html = render(view)
+
+      assert has_element?(view, "[data-testid=deck-empty]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=card-none]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=lately-empty]", "Nothing assigned to you")
+
+      for unsaid <- ["Nothing waits for you", "Every card is answered", "No run is waiting"],
+          do: refute(html =~ unsaid)
+
+      view |> element("[data-testid=deck-empty-everything]") |> render_click()
+      assert_patch(view, Index.address(%{"tab" => "waiting"}))
+      render_async(view)
+      assert titles(view) == ["For the publishers"]
+
+      master =
+        create_admin("n#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      other = other_site!(ctx)
+      there = run!(other, "There", [ask("ask", "Approve there")])
+      picks = %{"site" => ctx.site.id, "workflow" => there.workflow_id}
+      view = open(log_in(build_conn_for_host(), master), Index.address(picks))
+
+      assert has_element?(
+               view,
+               "[data-testid=deck-empty]",
+               "No card matches this site and workflow"
+             )
+
+      refute render(view) =~ "Nothing waits for you"
+
+      view |> element("[data-testid=card-none-everything]") |> render_click()
+      assert_patch(view, Index.address(%{"tab" => "waiting"}))
+      render_async(view)
+      assert titles(view) == ["Approve there", "For the publishers"]
+    end
+
     test "the picks and Assigned to me add no query to the deck", ctx do
       master =
         create_admin("q#{System.unique_integer([:positive])}@example.com", nil, [
