@@ -265,6 +265,15 @@ defmodule MishkaAutomation.StepType do
       tell.
       """
 
+    callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
+      optional: true,
+      doc: """
+      For a step that asks a person: the outcome it ends with when nobody answered in time
+      (`%{"timeout" => true}`), or `:error` when it then fails. Its card reads it when it opens,
+      so the Decisions page says what follows an ended card (`MishkaAutomation.Decisions.Card`).
+      Without it, `"rejected"`.
+      """
+
     callback :seed, [], map(),
       optional: true,
       doc: """

@@ -751,7 +751,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: gettext("Cards you answer show here with what happened next.")
 
   defp empty_list_text(%{key: "expired"}),
-    do: gettext("A card that ends with no answer shows here. It is never approved.")
+    do: gettext("A card that ends with no answer shows here, with what followed.")
 
   defp empty_list_text(_tab),
     do: gettext("Every card is answered. New ones show here the moment a run asks.")
@@ -808,7 +808,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp none_text(%{key: "expired"}, _deck),
     do:
       gettext(
-        "Press one on the left to see what happened. An ended card is never approved, and its run was stopped."
+        "Press one on the left to see what followed: each step says what it does when nobody answers."
       )
 
   defp none_text(%{key: "answered"}, %{summary: %{kinds: kinds, half: half}}) do
@@ -882,12 +882,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
-  defp lately_then(%{state: :expired, decision: decision}) do
-    case Card.on_reject(decision) do
-      {"group", _to, _rule} -> gettext("Counted by the group. An expired card is never approved")
-      _stop -> gettext("Stopped. An expired card is never approved")
-    end
-  end
+  defp lately_then(%{state: :expired, decision: decision}), do: Card.expired_text(decision)
 
   defp lately_then(card), do: card.then_text
 
@@ -985,11 +980,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
-          {gettext(
-            "Nobody answered in time: it ended %{ago}, after %{waited}. The run was stopped. An ended card is never approved, so nothing it asked for was done.",
+          {gettext("Nobody answered in time: it ended %{ago}, after %{waited}.",
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
+          <span data-testid="drawer-expired-then">{Card.expired_text(@card.decision)}.</span>
         </p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Who was asked")}>

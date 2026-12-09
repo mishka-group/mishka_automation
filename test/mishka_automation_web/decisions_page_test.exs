@@ -449,6 +449,40 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=drawer-answer]", "Counted by the group")
   end
 
+  test "an ended card of a step set to approve says the run went on, in its row and its drawer",
+       ctx do
+    step = put_in(ask("ask", "Approve the late post"), ["settings", "on_timeout"], "approve")
+
+    run =
+      run!(ctx, "Late", [step, check("then")], [
+        %{"from" => "ask", "to" => "then", "on" => "approved"}
+      ])
+
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(run_id == ^run.id and state == :open)
+    |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+    |> Ash.Changeset.for_update(:expire, %{},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    drain()
+    assert reload_run(ctx, run).state == :succeeded
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=lately-row]", "The run went on")
+    refute has_element?(view, "[data-testid=lately-row]", "Stopped")
+
+    view |> element("[data-testid=lately-row]") |> render_click()
+    assert has_element?(view, "[data-testid=drawer-expired-then]", "The run went on")
+    refute has_element?(view, "[data-testid=drawer-expired]", "stopped")
+  end
+
   test "a question with its own fields is answered through its gervaz form", ctx do
     run = run!(ctx, "Briefs", [brief("brief")])
     {:ok, view, _html} = live(ctx.conn, @path)

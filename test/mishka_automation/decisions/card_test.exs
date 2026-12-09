@@ -359,4 +359,116 @@ defmodule MishkaAutomation.Decisions.CardTest do
       refute done.then_text =~ "Stopped"
     end
   end
+
+  describe "what an expired card does" do
+    defp expire!(ctx, wait) do
+      expired =
+        wait
+        |> Ash.Changeset.for_update(:expire, %{},
+          tenant: ctx.site.id,
+          context: %{private: %{ash_oban?: true}},
+          authorize?: false
+        )
+        |> Ash.update!()
+
+      drain()
+      {expired, MishkaAutomation.get_run!(wait.run_id, opts(ctx))}
+    end
+
+    test "with no pipe for it, the run stops", ctx do
+      wait = card!(ctx, [ask("ask")], [])
+
+      assert wait.decision["on_expire"] == "stop"
+      assert Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :cancelled
+    end
+
+    test "an approval set to approve when nobody answers goes on, never says it stopped", ctx do
+      wait =
+        card!(ctx, [ask("ask", "approval", %{"on_timeout" => "approve"}), check("then")], [
+          %{"from" => "ask", "to" => "then", "on" => "approved"}
+        ])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert wait.decision["on_expire"] == "approve"
+      assert Card.expired_text(wait.decision) =~ "went on"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "then")
+    end
+
+    test "an approval with a pipe for a rejection takes it when nobody answers", ctx do
+      wait =
+        card!(ctx, [ask("ask"), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "rejected"}
+        ])
+
+      assert wait.decision["on_expire"] == "path"
+      assert wait.decision["expire_to"] == "Check other"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "a question takes its pipe for no answer, while a rejection of it stops the run", ctx do
+      form = %{"fields" => [%{"name" => "tag", "type" => "string", "label" => "Tag"}]}
+
+      wait =
+        card!(ctx, [ask("ask", "question", %{"form" => form}), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "timed_out"}
+        ])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert wait.decision["on_expire"] == "path"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "an approval set to fail takes its failure path once its tries are used up",
+         ctx do
+      wait =
+        card!(
+          ctx,
+          [
+            "ask"
+            |> ask("approval", %{"on_timeout" => "fail"})
+            |> Map.put("retry", %{"max_attempts" => 1}),
+            check("other")
+          ],
+          [%{"from" => "ask", "to" => "other", "on" => "error"}]
+        )
+
+      assert wait.decision["on_expire"] == "fail"
+      assert wait.decision["expire_to"] == "Check other"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "in a group, only its branch ends and the group counts it as refused", ctx do
+      {run, [one | _rest]} = teams!(ctx)
+
+      assert one.decision["on_expire"] == "group"
+      assert one.decision["expire_rule"] == "approvals"
+      assert Card.expired_text(one.decision) =~ "group"
+      refute Card.expired_text(one.decision) =~ "Stopped"
+
+      {_expired, after_expiry} = expire!(ctx, one)
+      assert after_expiry.id == run.id
+      assert after_expiry.state == :waiting
+    end
+  end
 end
