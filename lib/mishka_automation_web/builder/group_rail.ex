@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
@@ -99,6 +100,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       %{
         token: session.token,
         actor: user,
+        script_writer?: ScriptWriter.writer?(user),
         workflow_id: session.resource_id,
         subject: group.id,
         mark: Typed.mark(group.data),

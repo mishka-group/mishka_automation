@@ -47,6 +47,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
@@ -118,6 +119,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     base = %{
       token: session.token,
       actor: user,
+      script_writer?: ScriptWriter.writer?(user),
       looked: Snapshot.looked(session),
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,

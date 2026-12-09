@@ -45,6 +45,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       bar and a column of checkboxes.
     * `multi_select/1` when read-only: the picks as plain chips; the stock picker keeps its search
       box and its remove buttons even when it is disabled.
+    * `textarea/1` of code when read-only (a Lua script for a person without the script
+      permission): the code as text in the code box, with no editor; the stock code box starts an
+      editor that still takes typing.
     * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
@@ -371,8 +374,23 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @doc """
   A text area in the design's field: on white, padded 10px 13px, with the 5px under it that the
-  design's inline text area leaves.
+  design's inline text area leaves. A read-only code field is its code as text in the code box,
+  posted unchanged with the form.
   """
+  def textarea(%{extra: %{code: language}, readonly: true} = assigns) when is_binary(language) do
+    ~H"""
+    <div
+      id={"gvz-code-#{@id || @name}"}
+      data-readonly="true"
+      data-language={@extra.code}
+      class="overflow-auto rounded-[10px] border border-[#ecebe6] bg-[#17161a] px-3 py-2 [[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)]"
+    >
+      <pre class="m-0 whitespace-pre-wrap break-words font-['Space_Grotesk'] text-[12.5px] leading-[1.7] text-[#c9c7d1]">{@value}</pre>
+      <textarea id={@id} name={@name} readonly hidden>{@value}</textarea>
+    </div>
+    """
+  end
+
   def textarea(%{extra: %{} = extra} = assigns) when map_size(extra) > 0, do: super(assigns)
 
   def textarea(assigns) do

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   `counted: true`, such as "A number of them" or "Enough approvals"), so a join left in the form by
   an in-order group never shows it. "Done when this Lua expression is true" shows only for the
   `script` join rule (`MishkaAutomation.JoinRule.Script`) and is kept as the rule's
-  `join_options.expression`.
+  `join_options.expression`. For a person without the script permission the expression is
+  read-only and Done when offers no Lua expression (`join_choices/1`).
 
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
@@ -113,18 +114,12 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :join, :select do
-          options fn -> GroupSetup.choices(:join_rules) end
+          options &GroupSetup.join_choices/1
           visible fn state -> FormState.value(state, :mode, "in_order") != "in_order" end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Done when") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "When the group counts as done: once every branch has finished (a refused one too), once a number of them succeeded (1 is any one; a refused one never counts), or once a number of them were approved (too many refused fails the group)."
-              )
-            end
+            description &GroupSetup.join_words/1
           end
         end
 
@@ -140,6 +135,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :join_expression, :textarea do
+          readonly &Typed.lua_read_only?/1
+
           visible fn state ->
             FormState.value(state, :mode, "in_order") != "in_order" and
               FormState.value(state, :join, "all") == "script"
@@ -216,6 +213,45 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   @doc "The choices of one kind of group rule, `{label, key}`, from its plugins."
   @spec choices(Plugins.kind()) :: [{String.t(), String.t()}]
   def choices(kind), do: Enum.map(Plugins.infos(kind), &{&1.label, &1.key})
+
+  @doc """
+  Done when's choices, `{label, key}`. A person who may not write Lua
+  (`MishkaAutomation.Builder.Typed.lua_read_only?/1`) is not offered "A Lua expression"
+  (`MishkaAutomation.JoinRule.Script`), unless the group already ends by one, so the form still
+  shows what the group holds.
+  """
+  @spec join_choices(map()) :: [{String.t(), String.t()}]
+  def join_choices(state) do
+    script = Plugins.key(MishkaAutomation.JoinRule.Script)
+
+    case Typed.lua_read_only?(state) and state.defaults[:join] != script do
+      true -> Enum.reject(choices(:join_rules), &(elem(&1, 1) == script))
+      false -> choices(:join_rules)
+    end
+  end
+
+  @doc "Done when's note, which tells a person who may not write Lua why it offers none."
+  @spec join_words(map()) :: String.t()
+  def join_words(state) do
+    words =
+      dgettext(
+        "mishka_gervaz",
+        "When the group counts as done: once every branch has finished (a refused one too), once a number of them succeeded (1 is any one; a refused one never counts), or once a number of them were approved (too many refused fails the group)."
+      )
+
+    case Typed.lua_read_only?(state) do
+      true ->
+        words <>
+          " " <>
+          dgettext(
+            "mishka_gervaz",
+            "A Lua expression needs the script permission (admin:dashboard:automation:script)."
+          )
+
+      false ->
+        words
+    end
+  end
 
   @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."
   @spec counted?(String.t() | nil) :: boolean()

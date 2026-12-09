@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Builder.Typed do
   }
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
   alias MishkaGervaz.Form.Types.Field.KeyMap
 
@@ -40,7 +41,9 @@ defmodule MishkaAutomation.Builder.Typed do
   params unchanged, so gervaz still checks what was typed. A form opened on a snapshot the
   builder only shows (`defaults`, `looked`, `MishkaAutomationWeb.Builder.Snapshot.looked/1`)
   makes nothing: the draft is not what is on the canvas then. Nor does a form on a page that may
-  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview.
+  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview. A
+  change the session refuses (the kind's `check/3`, such as Lua typed by a person without the
+  script permission) is said as an error toast on the builder page, in the refusal's sentence.
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
@@ -79,10 +82,25 @@ defmodule MishkaAutomation.Builder.Typed do
         workflow_id: defaults[:workflow_id],
         outcome: if(match?({:ok, _}, outcome), do: :made, else: :refused)
       })
+
+      said(outcome)
     end
 
     params
   end
+
+  defp said({:error, sentence}) when is_binary(sentence), do: KindHost.flash(:error, sentence)
+  defp said(_made), do: :ok
+
+  @doc """
+  Whether a form is drawn for a person who may not write Lua: its rail said so in `defaults`
+  (`script_writer?`, read once when the part was chosen,
+  `MishkaAutomation.Resources.Validations.ScriptWriter.writer?/2`). A script's code and a group's
+  Lua expression are then read-only, and Done when offers no Lua expression.
+  """
+  @spec lua_read_only?(map()) :: boolean()
+  def lua_read_only?(%{defaults: %{script_writer?: false}}), do: true
+  def lua_read_only?(_state), do: false
 
   @doc "The History's words for a change these forms make, one undo step each."
   @spec label() :: String.t()

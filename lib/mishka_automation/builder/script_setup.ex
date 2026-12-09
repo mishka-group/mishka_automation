@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Builder.ScriptSetup do
   Automation actions labelled for scripts (`MishkaAutomation.Script.manifest/0`).
 
   Saving a change of the code needs `admin:dashboard:automation:script`; the workflow's save
-  refuses it otherwise (`MishkaAutomation.Resources.Validations.ScriptWriter`).
+  refuses it otherwise (`MishkaAutomation.Resources.Validations.ScriptWriter`). For a person
+  without it the code is read-only, and the time and memory limits stay theirs to change.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -52,6 +53,7 @@ defmodule MishkaAutomation.Builder.ScriptSetup do
       fields do
         field :code, :textarea do
           required true
+          readonly &Typed.lua_read_only?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Code") end
@@ -90,20 +92,36 @@ defmodule MishkaAutomation.Builder.ScriptSetup do
 
   @doc """
   What a script may call, in words, under the code: Automation's own functions and the actions
-  of the script surface by their Lua names.
+  of the script surface by their Lua names, after `read_only_words/0` for a person who may not
+  change it (`MishkaAutomation.Builder.Typed.lua_read_only?/1`).
   """
   @spec api_words(map()) :: String.t()
-  def api_words(_state) do
+  def api_words(state) do
     actions =
       MishkaAutomation.Script.manifest().entrypoints
       |> Enum.map_join(", ", &AshLua.Surface.path_string/1)
 
-    dgettext(
-      "mishka_gervaz",
-      "Read the run with input() and the step's settings with settings(), write a line with log(text), and call: %{actions}. Return the result the next step reads.",
-      actions: actions
-    )
+    words =
+      dgettext(
+        "mishka_gervaz",
+        "Read the run with input() and the step's settings with settings(), write a line with log(text), and call: %{actions}. Return the result the next step reads.",
+        actions: actions
+      )
+
+    case Typed.lua_read_only?(state) do
+      true -> read_only_words() <> " " <> words
+      false -> words
+    end
   end
+
+  @doc "The line over a script a person without the script permission reads but may not change."
+  @spec read_only_words() :: String.t()
+  def read_only_words,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "You can read this script; changing it needs the script permission (admin:dashboard:automation:script)."
+      )
 
   actions do
     defaults [:read]
