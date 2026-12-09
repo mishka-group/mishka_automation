@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+  | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
   | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
@@ -56,6 +57,13 @@ defmodule MishkaAutomation.Topics do
   @doc "Every line the runs of a site write in their journals and logs: the Control room's log."
   @spec log(String.t()) :: [String.t()]
   def log(site_id), do: ["automation:run_event:#{site_id}:created"]
+
+  @doc """
+  The events topic of a site (#76): each agent receipt saved or saved again with a late stage
+  (`MishkaAutomation.Receipt`), the receipt as the notification's data.
+  """
+  @spec events(String.t()) :: [String.t()]
+  def events(site_id), do: ["automation:#{site_id}:events"]
 
   @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."
   @spec workflows(String.t() | nil) :: [String.t()]

@@ -202,6 +202,13 @@ defmodule MishkaAutomation do
       define :record_connection_call, action: :record
     end
 
+    resource MishkaAutomation.Receipt do
+      define :get_receipt, action: :get_by_receipt_id, args: [:receipt_id]
+      define :recent_receipts, action: :recent
+      define :master_recent_receipts, action: :master_recent
+      define :purge_receipts, action: :purge
+    end
+
     resource MishkaAutomation.ConnectionChange
 
     resource MishkaAutomation.BlockRule do

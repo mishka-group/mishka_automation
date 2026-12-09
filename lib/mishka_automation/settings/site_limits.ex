@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
+  | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
   | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | the MCP hub, still to come |
@@ -73,14 +74,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @saved [:mishka_cms, :automation_settings, :saved]
   @journal_days "automation.journal.days"
   @journal_shipped 90
-  # TODO: the AI plugin stops an agent step after this many rounds once it exists
+  @receipt_days "automation.receipts.days"
+  @receipt_shipped 7
+  # Not obeyed yet (TODO.md, Settings): the AI plugin stops an agent step after this many rounds
   @agent_rounds "automation.ai.max_rounds"
-  # TODO: the checks plugin hands a failed check to a person after this many fix rounds once it exists
+  # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
+  # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
-  # TODO: the checks plugin trims its eval results and removed cases after these once it exists
+  # Not obeyed yet (TODO.md, Settings): the checks plugin trims its eval results and removed cases
+  # after these
   @eval_days "automation.evals.keep_days"
   @case_days "automation.evals.case_keep_days"
-  # TODO: the MCP hub refuses a caller over this many calls a minute once it exists
+  # Not obeyed yet (TODO.md, Settings): the MCP hub refuses a caller over this many calls a minute
   @hub_calls "automation.hub.calls_per_minute"
 
   defmodule Row do
@@ -136,6 +141,19 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@journal_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @journal_shipped
+    end
+  end
+
+  @doc "The settings key of how many days agent receipts are kept."
+  @spec receipt_key() :: String.t()
+  def receipt_key, do: @receipt_days
+
+  @doc "How many days `site_id` keeps its saved agent receipts (`MishkaAutomation.Receipt`)."
+  @spec receipt_days(String.t() | nil) :: pos_integer()
+  def receipt_days(site_id) do
+    case Settings.get(@receipt_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @receipt_shipped
     end
   end
 
@@ -267,6 +285,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 730,
         default: @journal_shipped,
         order: 70
+      },
+      %Row{
+        name: "receipt_days",
+        key: @receipt_days,
+        type: :integer,
+        label: gettext_noop("Keep agent receipts for"),
+        note: gettext_noop("what the CMS verified of an operation; at most 50,000 a site"),
+        unit: gettext_noop("days"),
+        min: 1,
+        max: 90,
+        default: @receipt_shipped,
+        order: 75
       },
       %Row{
         name: "eval_days",

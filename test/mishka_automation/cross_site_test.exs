@@ -55,7 +55,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     WorkflowDraft
   }
 
-  @all ["admin:dashboard:automation:*"]
+  @all ["admin:dashboard:automation:*", "admin:dashboard:agent:receipts"]
   @engine %{private: %{ash_oban?: true}}
 
   # A file a person asked for is read by that person only, a master included.
@@ -193,6 +193,17 @@ defmodule MishkaAutomation.CrossSiteTest do
       opts
     )
 
+    MishkaAutomation.Test.Receipts.install!(site.id)
+
+    {:ok, _site_id, receipt} =
+      site.id |> MishkaAutomation.Test.Receipts.public() |> MishkaAutomation.Receipts.input()
+
+    Ash.create!(MishkaAutomation.Receipt, receipt,
+      action: :save,
+      tenant: site.id,
+      context: @engine
+    )
+
     MishkaAutomation.make_run_export!(%{range: :today}, opts)
     MishkaAutomation.make_ledger_export!(%{}, opts)
     MishkaAutomation.make_log_export!(%{}, opts)
@@ -235,7 +246,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       connection_id: hd(rows[MishkaAutomation.Connection]).id,
       slug: hd(rows[MishkaAutomation.Connection]).slug,
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
-      version_id: hd(rows[MishkaAutomation.Version]).id
+      version_id: hd(rows[MishkaAutomation.Version]).id,
+      receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -680,7 +692,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Signal, :store},
     {Signal, :refused},
     {LogExport, :build},
-    {LogExport, :fail}
+    {LogExport, :fail},
+    {MishkaAutomation.Receipt, :save}
   ]
 
   defp fresh(world, resource, id),
