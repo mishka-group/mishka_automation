@@ -575,6 +575,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute has_element?(view, "[data-testid=control-stages]")
 
       assert zoom(view) == {"fit", "Fit"}
+      assert has_element?(view, "#control-map-view[data-zoom-fit=true]")
+      assert text(view, "[data-testid=control-map-zoom-hint]") == "Pinch or press + to zoom in"
       assert has_element?(view, "[data-testid=control-map-zoom-out][disabled]")
       assert has_element?(view, "[data-testid=control-map-zoom-fit][disabled]")
       assert drawing_zoom(view) =~ "--pz-zoom: var(--pz-fit, 1)"
@@ -590,6 +592,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       press.("in")
       assert zoom(view) == {"0.52", "52%"}
+      assert has_element?(view, "#control-map-view[data-zoom-fit=false]")
+      assert text(view, "[data-testid=control-map-zoom-hint]") == "Drag to move, pinch to zoom"
       assert drawing_zoom(view) =~ "--pz-zoom: 0.52"
 
       for _ <- 1..2, do: press.("in")
@@ -636,6 +640,13 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       render_click(view, "map_zoom", %{"to" => "fit"})
       assert zoom(view) == {"fit", "Fit"}
     end
+  end
+
+  test "the page's styles open a box's sheet where there is no hover or the pointer is coarse" do
+    html = Phoenix.LiveViewTest.render_component(&Parts.styles/1, %{nonce: nil, trace: nil})
+
+    assert html =~ "@media (hover:none),(pointer:coarse){"
+    assert html =~ ".cr-node .cr-sheet{display:block}"
   end
 
   defp zoom(view) do

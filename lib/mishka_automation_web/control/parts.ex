@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       .cr-flow{animation:mk-flow .9s linear infinite}
       .cr-held .cr-flow{animation-play-state:paused}
       .cr-span{transition:background .15s}.cr-span:hover{background:#f2f1fc!important}
-      @media (hover:none){.cr-node .cr-tip{display:none!important}}
+      @media (hover:none),(pointer:coarse){.cr-node .cr-tip{display:none!important}.cr-node .cr-sheet{display:block}}
     </style>
     <style :if={@trace} nonce={@nonce} data-testid="control-trace-style">
       {".cr-line[data-run=\"#{@trace}\"]{background:#fbfaff}.cr-line[data-run=\"#{@trace}\"] .cr-tr{background:#5b57d6;border-color:#5b57d6;color:#fff}"}
@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   `map_width/0` wide inside a box that scrolls by touch, drags with a mouse and zooms (the core's
   `PanZoom` hook, which measures the fit and reads a pinch, since `Phoenix.LiveView.JS` cannot), at
   `zoom` (`MishkaAutomationWeb.Control.MapZoom`), with "-", "+" and "Fit" over it. On a touch
-  screen a box opens its sheet (`box_sheet/1`) where a mouse shows its tip.
+  screen (no hover, or a coarse pointer) a box opens its sheet (`box_sheet/1`) where a mouse shows its tip.
   """
   attr(:map, :map, required: true)
   attr(:cols, :list, required: true)
@@ -307,8 +307,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
         data-testid="control-map-zoom"
         data-zoom={@zoom}
       >
-        <span class="min-w-0 flex-auto text-[11px] font-semibold text-[#6f6d68] max-[640px]:basis-full">
-          {gettext("Drag to move, pinch to zoom")}
+        <span
+          class="min-w-0 flex-auto text-[11px] font-semibold text-[#6f6d68] max-[640px]:basis-full"
+          data-testid="control-map-zoom-hint"
+        >
+          {if @zoom == "fit",
+            do: gettext("Pinch or press + to zoom in"),
+            else: gettext("Drag to move, pinch to zoom")}
         </span>
         <button
           type="button"
@@ -356,6 +361,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         phx-hook="PanZoom"
         phx-mounted={JS.ignore_attributes(["style", "data-pinching"])}
         data-zoom-width={@width}
+        data-zoom-fit={to_string(@zoom == "fit")}
         data-zoom-event="map_zoom"
         data-zoom-max={MapZoom.max()}
         class="mt-4 max-[1420px]:mt-2 max-[1420px]:max-h-[min(70vh,760px)] max-[1420px]:touch-pan-x max-[1420px]:touch-pan-y max-[1420px]:cursor-grab max-[1420px]:overflow-auto max-[1420px]:overscroll-contain max-[1420px]:rounded-xl max-[1420px]:border max-[1420px]:border-[#f0efea] max-[1420px]:bg-[#fcfcfa] max-[1420px]:select-none"
@@ -760,7 +766,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         phx-value-box={@node.id}
         aria-label={"#{@node.kind}: #{@node.name}"}
         aria-haspopup="dialog"
-        class="absolute top-0 left-0 hidden w-full cursor-pointer border-0 bg-transparent p-0 [@media(hover:none)]:block"
+        class="cr-sheet absolute top-0 left-0 hidden w-full cursor-pointer border-0 bg-transparent p-0"
         style={"height: #{@node.box}px"}
         data-testid="control-node-sheet"
       ></button>
