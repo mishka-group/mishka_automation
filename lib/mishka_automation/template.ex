@@ -162,7 +162,13 @@ defmodule MishkaAutomation.Template do
       optional: true
 
     callback :setup_keys, [context :: map()], [keyword()],
-      doc: "The keys of its questions form, given `%{site_id:, actor:}`.",
+      doc:
+        "The keys of its questions form, given `%{site_id:, actor:}`; a key with `more: true` sits under \"More options\".",
+      optional: true
+
+    callback :describe, [answers :: struct()], String.t(),
+      doc:
+        "What it does with these answers, in one sentence (\"Every hour it checks ...\"); its `summary` when left out.",
       optional: true
   end
 
@@ -383,6 +389,23 @@ defmodule MishkaAutomation.Template do
     end
   end
 
+  @doc """
+  What `entry` does with the answers so far (`params`, as a form posts them), in one sentence:
+  its module's `describe/1` of the built answers, else its description. Answers that do not build
+  yet keep the description.
+  """
+  @spec describe(Entry.t(), map()) :: String.t()
+  def describe(%Entry{origin: {:module, module}} = entry, params) do
+    with true <- function_exported?(module, :describe, 1),
+         {:ok, %{} = built} <- answers(entry, params) do
+      module.describe(built)
+    else
+      _no -> entry.description
+    end
+  end
+
+  def describe(entry, _params), do: entry.description
+
   @doc "The draft `entry` makes with the built `answers`."
   @spec draft(Entry.t(), struct() | nil) :: map()
   def draft(%Entry{origin: {:module, module}}, answers), do: module.draft(answers)
@@ -409,7 +432,8 @@ defmodule MishkaAutomation.Template do
   @doc """
   What `entry` needs, with no database read: its `needs`, or for a saved template that asks which
   connection to use and has an answer for it, the connection named by that answer on every step
-  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`).
+  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`). A template module whose
+  questions name a `connection` needs the connection answered in place of the one it names.
   """
   @spec wanted(Entry.t(), map() | nil) :: [map()]
   def wanted(%Entry{origin: {:saved, row}, asks: asks, needs: needs}, %{} = answers)
@@ -417,6 +441,19 @@ defmodule MishkaAutomation.Template do
     case :connection in asks and answered(answers, :connection) do
       name when is_binary(name) and name != "" ->
         row.draft |> Questions.put_connection(name) |> Questions.connections()
+
+      _unanswered ->
+        needs
+    end
+  end
+
+  def wanted(%Entry{origin: {:module, _module}, needs: needs}, %{} = answers) do
+    case answered(answers, :connection) do
+      name when is_binary(name) and name != "" ->
+        Enum.map(needs, fn
+          %{kind: :connection} = need -> %{need | name: name}
+          need -> need
+        end)
 
       _unanswered ->
         needs

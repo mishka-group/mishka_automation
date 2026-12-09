@@ -11,10 +11,17 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   the template (`MishkaAutomation.Template.answers/2`) and keeps nothing, so a refused answer is
   shown under the questions with the page's sentence ("This is needed.").
 
-  The page opens it with `template` (the key), `site_id`, `actor` and the answers so far
-  (`answers`) in its `defaults`. Each change is handed to the page as
-  `{:template_answers, form_id, answers}` (`changed/2`), so the answers stay when the person goes
-  back a step and returns.
+  The questions a template marks `more: true` are a second field, "More options", in a group
+  that starts closed, so the few questions every person answers stay on top and every other
+  setting of its steps is one press away. Above them sit the workflow's Name (the template's
+  name filled in) and its Project (the projects the person may add a workflow to, the one the
+  template would pick first), so two workflows from one template need not share a name.
+
+  The page opens it with `template` (the key), `site_id`, `actor`, the answers so far (`answers`),
+  `name`, `project_id` and `projects` (`{name, id}` pairs the page read once) in its `defaults`.
+  Each change is handed to the page as `{:template_answers, form_id, answers}` and
+  `{:template_meta, form_id, %{name:, project_id:}}` (`changed/2`), so the answers stay when the
+  person goes back a step and returns.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -38,16 +45,76 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
         access :update, false
       end
 
+      groups do
+        group :main do
+          fields [:template, :site_id, :name, :project_id, :answers]
+        end
+
+        group :more do
+          fields [:more]
+          collapsible true
+          collapsed true
+
+          visible fn state ->
+            MishkaAutomation.Template.Page.AnswersForm.more_keys(state.defaults) != []
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "More options") end
+          end
+        end
+      end
+
       fields do
         field :template, :hidden
         field :site_id, :hidden
 
+        field :name, :text do
+          required true
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name") end
+          end
+        end
+
+        field :project_id, :select do
+          required true
+          mode :search
+          options fn state -> state.defaults[:projects] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Project") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "The project decides who may see, run and change it.")
+            end
+          end
+        end
+
         field :answers, :key_map do
           live_errors true
+
+          visible fn state ->
+            MishkaAutomation.Template.Page.AnswersForm.keys(state.defaults) != []
+          end
+
           options fn state -> MishkaAutomation.Template.Page.AnswersForm.keys(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A few questions") end
+          end
+        end
+
+        field :more, :key_map do
+          live_errors true
+
+          options fn state ->
+            MishkaAutomation.Template.Page.AnswersForm.more_keys(state.defaults)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The rest of its settings") end
           end
         end
       end
@@ -74,7 +141,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
     create :check do
       description "Checks the answers to a template's questions; nothing is saved."
-      accept [:template, :site_id, :answers]
+      accept [:template, :site_id, :name, :project_id, :answers, :more]
 
       validate MishkaAutomation.Template.Page.AnswersForm.Answers
       manual MishkaAutomation.Template.Page.AnswersForm.Checked
@@ -85,7 +152,10 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     uuid_primary_key :id
     attribute :template, :string, allow_nil?: false, public?: true
     attribute :site_id, :uuid, public?: true
+    attribute :name, :string, public?: true, constraints: [allow_empty?: true]
+    attribute :project_id, :uuid, public?: true
     attribute :answers, :map, public?: true, default: %{}
+    attribute :more, :map, public?: true, default: %{}
   end
 
   @doc """
@@ -93,7 +163,16 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   `defaults` (`site_id`, `actor`).
   """
   @spec keys(map()) :: [keyword()]
-  def keys(defaults) do
+  def keys(defaults), do: defaults |> all_keys() |> Enum.reject(& &1[:more]) |> Enum.map(&plain/1)
+
+  @doc "The keys of the form's template its developer put under \"More options\" (`more: true`)."
+  @spec more_keys(map()) :: [keyword()]
+  def more_keys(defaults),
+    do: defaults |> all_keys() |> Enum.filter(& &1[:more]) |> Enum.map(&plain/1)
+
+  defp plain(key), do: Keyword.delete(key, :more)
+
+  defp all_keys(defaults) do
     case Template.fetch(defaults[:template], Map.take(defaults, [:site_id, :actor])) do
       {:ok, %{questions: nil}} ->
         []
@@ -113,24 +192,41 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     end
   end
 
-  @doc "The form's `on_validate` hook: hands the answers typed so far to the page."
+  @doc """
+  The form's `on_validate` hook: hands the answers typed so far (both fields as one map) and the
+  name and project to the page.
+  """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: defaults} = state) do
     values = Map.get(params, "form", params)
 
-    case values["answers"] do
-      %{} = typed ->
-        answers = KeyMap.parse_params(typed, %{keys: keys(defaults)})
-        send(self(), {:template_answers, state.static.id, answers})
+    answers =
+      Map.merge(
+        typed(values["answers"], keys(defaults)),
+        typed(values["more"], more_keys(defaults))
+      )
 
-      _none ->
-        :ok
-    end
+    if answers != %{}, do: send(self(), {:template_answers, state.static.id, answers})
+
+    meta =
+      for key <- ["name", "project_id"],
+          Map.has_key?(values, key),
+          into: %{},
+          do: {key, values[key]}
+
+    if meta != %{}, do: send(self(), {:template_meta, state.static.id, meta})
 
     params
   end
 
   def changed(params, _state), do: params
+
+  defp typed(%{} = given, keys), do: KeyMap.parse_params(given, %{keys: keys})
+  defp typed(_none, _keys), do: %{}
+
+  @doc "The answers the form sent: its two fields, the questions and \"More options\", as one map."
+  @spec merged(map() | nil, map() | nil) :: map()
+  def merged(answers, more), do: Map.merge(answers || %{}, more || %{})
 
   defmodule Checked do
     @moduledoc "The create of the questions form: the checked answers, kept nowhere."
@@ -154,7 +250,13 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     @impl true
     def validate(changeset, _opts, context) do
       key = Ash.Changeset.get_attribute(changeset, :template)
-      answers = Ash.Changeset.get_attribute(changeset, :answers) || %{}
+
+      answers =
+        MishkaAutomation.Template.Page.AnswersForm.merged(
+          Ash.Changeset.get_attribute(changeset, :answers),
+          Ash.Changeset.get_attribute(changeset, :more)
+        )
+
       site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
       with {:ok, entry} <- Template.fetch(key, %{actor: context.actor, site_id: site_id}),
@@ -165,11 +267,25 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           {:error, field: :template, message: gettext("There is no such template.")}
 
         {:error, [_one] = refused} ->
-          {:error, Enum.map(refused, &[field: :answers, message: &1.message])}
+          more = more_names(key, site_id, context.actor)
+          {:error, Enum.map(refused, &[field: field(&1, more), message: &1.message])}
 
         {:error, refused} ->
-          {:error, Enum.map(refused, &[field: :answers, message: named(&1)])}
+          more = more_names(key, site_id, context.actor)
+          {:error, Enum.map(refused, &[field: field(&1, more), message: named(&1)])}
       end
+    end
+
+    # A refused answer of "More options" is drawn under that field, any other under the questions.
+    defp field(%{field: field}, more) when is_atom(field) and not is_nil(field),
+      do: if(field in more, do: :more, else: :answers)
+
+    defp field(_refused, _more), do: :answers
+
+    defp more_names(key, site_id, actor) do
+      %{template: key, site_id: site_id, actor: actor}
+      |> MishkaAutomation.Template.Page.AnswersForm.more_keys()
+      |> Enum.map(& &1[:name])
     end
 
     defp named(%{field: nil, message: message}), do: message

@@ -100,9 +100,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
           />
         </form>
         <div class="mb-3">
-          <Parts.usual_cost cost={
-            @entry.usual_cost || MishkaAutomationWeb.Workflow.Sample.usual_cost(@entry.steps)
-          } />
+          <Parts.usual_cost cost={Parts.cost_of(@entry)} />
         </div>
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p

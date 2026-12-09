@@ -18,7 +18,13 @@ defmodule MishkaAutomation.Template.Page.Try do
   `steps/3` reads what the run did, one query for its step runs, as the words of the panel: each
   of the template's steps is `:waits`, `:running`, `:done`, `:written` (an outside action written
   down, not done), `:answered` (a person's step answered by the sandbox), `:failed` (with its
-  error) or `:skipped` (the run ended without it).
+  error) or `:skipped` (the run ended without it). Its `detail` says what the step found or would
+  have done, from what the run kept: a check's status and how long it took, the text of a card
+  and who it would ask, the method and address of a call written down.
+
+  `start/4` takes `:name` and `:project_id` in the answers' meta; changed answers after a try
+  never keep the old try (the panel drops it, `drop/2`), and a try left behind is removed by
+  `MishkaAutomation.Workflow`'s AshOban sweep after a day.
 
   ## Telemetry
 
@@ -45,27 +51,35 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @doc """
   Starts one sandbox run of `entry` with `answers` (as a form posts them), as `opts`' actor on its
-  tenant. `workflow` is the try made before, or nil; its draft is saved again with the answers. A
+  tenant, the new try named and placed as `opts`' `:meta` says (`%{name:, project_id:}`, each
+  optional). `workflow` is the try made before, or nil; its draft is saved again with the answers. A
   run that cannot start (a draft that does not build yet) still leaves the try, so the person
   can create the draft and fix it in the builder: `{:error, workflow, error}`.
   """
   @spec start(Entry.t(), map(), Workflow.t() | nil, keyword()) ::
           {:ok, Workflow.t(), Run.t()} | {:error, Workflow.t() | nil, term()}
   def start(entry, answers, workflow, opts) do
-    case tried(entry, answers, workflow, opts) do
+    {meta, opts} = Keyword.pop(opts, :meta, %{})
+
+    case tried(entry, answers, workflow, meta, opts) do
       {:ok, workflow} -> run(entry, workflow, opts)
       {:error, error} -> {:error, workflow, error}
     end
   end
 
-  defp run(entry, workflow, opts) do
-    case Scope.create(
-           Run,
-           :start,
-           %{workflow_id: workflow.id, sandbox: true, input: entry.sample_input},
-           opts[:actor],
-           workflow.site_id
-         ) do
+  @doc """
+  Starts one more sandbox run of the try `workflow` with `extra` run arguments (such as
+  `stand_ins`, so a step answers what the person wants to see), the template's sample input.
+  """
+  @spec again(Entry.t(), Workflow.t(), map(), keyword()) ::
+          {:ok, Workflow.t(), Run.t()} | {:error, Workflow.t(), term()}
+  def again(entry, workflow, extra, opts), do: run(entry, workflow, opts, extra)
+
+  defp run(entry, workflow, opts, extra \\ %{}) do
+    params =
+      Map.merge(%{workflow_id: workflow.id, sandbox: true, input: entry.sample_input}, extra)
+
+    case Scope.create(Run, :start, params, opts[:actor], workflow.site_id) do
       {:ok, run} ->
         :telemetry.execute(@tried, %{}, %{
           template: entry.key,
@@ -80,8 +94,13 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
-  defp tried(entry, answers, nil, opts) do
-    input = %{answers: answers, try: true}
+  defp tried(entry, answers, nil, meta, opts) do
+    input =
+      meta
+      |> Map.take([:name, :project_id])
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
+      |> Map.merge(%{answers: answers, try: true})
 
     case Keyword.fetch!(opts, :actor) do
       %{site_id: nil} = actor ->
@@ -93,7 +112,7 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
-  defp tried(entry, answers, %Workflow{} = workflow, opts) do
+  defp tried(entry, answers, %Workflow{} = workflow, _meta, opts) do
     with {:ok, built} <- Template.answers(entry, answers) do
       draft = entry |> Template.draft(built) |> Map.put("meta", workflow.draft["meta"])
 
@@ -142,12 +161,71 @@ defmodule MishkaAutomation.Template.Page.Try do
       |> Enum.group_by(& &1.step_id)
 
     ended? = run.state in [:succeeded, :failed, :cancelled]
+    settings = Map.new((run.definition || %{})["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
     Enum.map(entry.steps, fn step ->
       latest = runs |> Map.get(step.id, []) |> List.last()
-      Map.merge(step, status(latest, step, ended?))
+      found = status(latest, step, ended?)
+
+      step
+      |> Map.merge(found)
+      |> Map.put(:detail, detail(found.status, latest, Map.get(settings, step.id, %{})))
     end)
   end
+
+  defp detail(:answered, _step_run, %{"prompt" => prompt} = settings) do
+    gettext("The card: \"%{prompt}\" It would ask %{who}.",
+      prompt: prompt,
+      who: Enum.join(settings["answered_by"] || [], ", ")
+    )
+  end
+
+  defp detail(:written, %{output: %{"would" => %{"method" => method, "url" => url}}}, _settings),
+    do: gettext("It would send %{method} %{url}.", method: method, url: url)
+
+  defp detail(_status, %{output: %{"latency_ms" => ms} = output}, _settings)
+       when is_integer(ms) do
+    case output do
+      %{"status" => code, "reason" => reason} when is_binary(reason) and reason != "" ->
+        gettext("Status %{code} in %{ms} ms: %{reason}",
+          code: code || "none",
+          ms: ms,
+          reason: reason
+        )
+
+      %{"status" => code} when is_integer(code) ->
+        gettext("Status %{code} in %{ms} ms.", code: code, ms: ms)
+
+      _no_status ->
+        gettext("No answer after %{ms} ms.", ms: ms)
+    end
+  end
+
+  defp detail(_status, _step_run, _settings), do: nil
+
+  @doc """
+  When the try's draft starts next on its own: the next time of its schedule trigger in its time
+  zone, as `{DateTime, zone}`, or nil when it starts by hand or another way.
+  """
+  @spec next_start(Workflow.t() | nil, DateTime.t()) :: {DateTime.t(), String.t()} | nil
+  def next_start(workflow, now \\ DateTime.utc_now())
+
+  def next_start(%Workflow{draft: %{"triggers" => triggers}}, now) when is_list(triggers) do
+    with %{"settings" => %{"cron" => cron} = settings} <-
+           Enum.find(triggers, &(&1["type"] == "schedule")),
+         zone = settings["timezone"] || "Etc/UTC",
+         {:ok, expression} <- Crontab.CronExpression.Parser.parse(cron),
+         {:ok, local} <- DateTime.shift_zone(now, zone),
+         {:ok, naive} <-
+           Crontab.Scheduler.get_next_run_date(expression, DateTime.to_naive(local)),
+         {:ok, next} <- DateTime.from_naive(naive, zone) do
+      {next, zone}
+    else
+      _none -> nil
+    end
+  end
+
+  def next_start(_workflow, _now), do: nil
 
   defp status(nil, _step, true), do: %{status: :skipped, error: nil}
   defp status(nil, _step, false), do: %{status: :waits, error: nil}

@@ -145,6 +145,7 @@ defmodule MishkaAutomation.Workflow do
         constraints min: 1, max: 20
       end
 
+      filter expr(template_try == false)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
@@ -160,6 +161,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      filter expr(template_try == false)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
     end
@@ -561,7 +563,10 @@ defmodule MishkaAutomation.Workflow do
   end
 
   policies do
-    bypass [action([:engine_read, :drop_level]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :drop_level, :sweep_template_try]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 

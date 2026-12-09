@@ -114,7 +114,9 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     end)
 
     workflow = make(ctx, "check_addresses")
-    assert MishkaAutomation.Template.CheckAddresses.info().settings == nil
+
+    assert MishkaAutomation.Template.CheckAddresses.info().settings ==
+             MishkaAutomation.Template.CheckAddresses.Asks
 
     {run, _steps} =
       try!(ctx, workflow, %{"addresses" => [%{"address" => @public}, %{"address" => @other}]})
@@ -129,5 +131,217 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       |> Enum.sort()
 
     assert outcomes == ["healthy", "unhealthy"]
+  end
+
+  describe "every option of a template reaches its draft" do
+    test "watching a site: its schedule, its check and its card", ctx do
+      workflow =
+        make(ctx, "watch_site", %{
+          "address" => @public,
+          "approver" => "role:publisher",
+          "how_often" => "cron",
+          "cron" => "0 9 * * 1",
+          "timezone" => "Europe/Berlin",
+          "missed" => "skip",
+          "expect_status" => "200, 204",
+          "max_latency_ms" => "500",
+          "contains" => "ok",
+          "prompt" => "Look at the shop",
+          "timeout_hours" => "4",
+          "on_timeout" => "fail"
+        })
+
+      assert [
+               %{
+                 "settings" => %{
+                   "cron" => "0 9 * * 1",
+                   "timezone" => "Europe/Berlin",
+                   "missed" => "skip"
+                 }
+               }
+             ] =
+               workflow.draft["triggers"]
+
+      [check, tell] = workflow.draft["steps"]
+
+      assert check["settings"] == %{
+               "url" => @public,
+               "expect_status" => [200, 204],
+               "max_latency_ms" => 500,
+               "contains" => "ok"
+             }
+
+      assert tell["settings"] == %{
+               "prompt" => "Look at the shop",
+               "answered_by" => ["role:publisher"],
+               "timeout_hours" => 4,
+               "on_timeout" => "fail"
+             }
+
+      assert workflow.draft["meta"]["description"] =~ "On the cron line 0 9 * * 1"
+      assert workflow.draft_problems == []
+    end
+
+    test "watching a site: a picked choice makes its cron line, the card keeps its own text",
+         ctx do
+      workflow = make(ctx, "watch_site", %{"address" => @public, "how_often" => "hour"})
+
+      assert [%{"settings" => %{"cron" => "0 * * * *", "timezone" => "Etc/UTC"}}] =
+               workflow.draft["triggers"]
+
+      assert [_check, %{"settings" => %{"prompt" => prompt} = card}] = workflow.draft["steps"]
+      assert prompt =~ @public
+      refute Map.has_key?(card, "timeout_hours")
+    end
+
+    test "watching a site refuses a cron line, a time zone or status codes it cannot use", ctx do
+      for {answers, field} <- [
+            {%{"how_often" => "cron"}, "cron"},
+            {%{"how_often" => "cron", "cron" => "every day"}, "cron"},
+            {%{"timezone" => "Mars/Base"}, "timezone"},
+            {%{"expect_status" => "two hundred"}, "expect_status"}
+          ] do
+        entry =
+          MishkaAutomation.Template.Page.Entry.of_module(MishkaAutomation.Template.WatchSite)
+
+        assert {:error, [%{field: ^field} | _rest]} =
+                 MishkaAutomation.Template.answers(entry, Map.put(answers, "address", @public))
+                 |> then(fn
+                   {:error, refused} ->
+                     {:error, Enum.map(refused, &%{&1 | field: to_string(&1.field)})}
+
+                   other ->
+                     other
+                 end)
+      end
+    end
+
+    test "calling a service: the connection picked is the one it calls with and needs", ctx do
+      workflow =
+        make(ctx, "call_after_approval", %{
+          "path" => "/hooks/in",
+          "connection" => "Billing",
+          "method" => "PUT",
+          "body" => ~s({"a": 1}),
+          "on_timeout" => "approve"
+        })
+
+      call = Enum.find(workflow.draft["steps"], &(&1["id"] == "call"))
+
+      assert call["settings"] == %{
+               "method" => "PUT",
+               "connection" => "Billing",
+               "url" => "/hooks/in",
+               "body" => ~s({"a": 1})
+             }
+
+      approve = Enum.find(workflow.draft["steps"], &(&1["id"] == "approve"))
+      assert approve["settings"]["on_timeout"] == "approve"
+
+      entry =
+        MishkaAutomation.Template.Page.Entry.of_module(
+          MishkaAutomation.Template.CallAfterApproval
+        )
+
+      assert [%{name: "Billing"}] =
+               MishkaAutomation.Template.wanted(entry, %{"connection" => "Billing"})
+
+      assert [%{name: "The service"}] = MishkaAutomation.Template.wanted(entry, %{})
+    end
+
+    test "checking a list: what counts as well and whether one failure stops the rest", ctx do
+      workflow =
+        make(ctx, "check_addresses", %{
+          "expect_status" => "200",
+          "max_latency_ms" => "800",
+          "on_failure" => "stop"
+        })
+
+      assert [%{"rules" => %{"on_failure" => "stop"}}] = workflow.draft["groups"]
+
+      assert [
+               %{
+                 "settings" => %{
+                   "url_from" => "item.address",
+                   "expect_status" => [200],
+                   "max_latency_ms" => 800
+                 }
+               }
+             ] =
+               workflow.draft["steps"]
+    end
+
+    test "a name and a project given win over the template's", ctx do
+      other = create_project!(%{name: "Other"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      workflow =
+        MishkaAutomation.create_from_template!(
+          "watch_site",
+          %{answers: %{}, try: true, name: "Shop watch", project_id: other.id},
+          ctx.opts
+        )
+
+      assert workflow.name == "Shop watch"
+      assert workflow.project_id == other.id
+
+      assert {[{"Monitoring", _first}, {"Other", _other}], first} =
+               MishkaAutomation.Resources.Changes.FromTemplate.projects(
+                 ctx.site.id,
+                 "Monitoring",
+                 ctx.admin
+               )
+
+      assert first != other.id
+    end
+  end
+
+  describe "tries nobody kept" do
+    test "a try older than a day is removed with its runs; a newer try and a kept one stay",
+         ctx do
+      old = make(ctx, "check_addresses")
+      newer = make(ctx, "check_addresses")
+      kept = make(ctx, "check_addresses") |> MishkaAutomation.keep_template!(ctx.opts)
+      Ash.Seed.update!(old, %{inserted_at: DateTime.add(DateTime.utc_now(), -2, :day)})
+      Ash.Seed.update!(kept, %{inserted_at: DateTime.add(DateTime.utc_now(), -2, :day)})
+
+      run =
+        start_run!(%{workflow_id: old.id, sandbox: true, input: %{"addresses" => []}}, ctx.opts)
+
+      AshOban.Test.schedule_and_run_triggers(
+        {MishkaAutomation.Workflow, :sweep_template_tries},
+        with_recursion: true
+      )
+
+      left =
+        MishkaAutomation.Workflow
+        |> Ash.read!(Keyword.put(ctx.opts, :action, :read_any))
+        |> Enum.map(& &1.id)
+
+      assert Enum.sort(left) == Enum.sort([newer.id, kept.id])
+      assert {:error, _gone} = Ash.get(Run, run.id, ctx.opts)
+    end
+
+    test "the Workflows list never shows a try", ctx do
+      _try = make(ctx, "check_addresses")
+      kept = make(ctx, "check_addresses") |> MishkaAutomation.keep_template!(ctx.opts)
+
+      listed = MishkaAutomation.Workflow |> Ash.Query.for_read(:lanes) |> Ash.read!(ctx.opts)
+      assert Enum.map(listed, & &1.id) == [kept.id]
+    end
+  end
+
+  test "a try's next start follows its schedule in its time zone", ctx do
+    workflow =
+      make(ctx, "watch_site", %{
+        "address" => @public,
+        "how_often" => "day",
+        "timezone" => "Asia/Tokyo"
+      })
+
+    now = ~U[2026-12-09 10:00:00Z]
+
+    assert {next, "Asia/Tokyo"} = MishkaAutomation.Template.Page.Try.next_start(workflow, now)
+    assert DateTime.to_naive(next) == ~N[2026-12-10 02:00:00]
+    assert MishkaAutomation.Template.Page.Try.next_start(make(ctx, "check_addresses"), now) == nil
   end
 end

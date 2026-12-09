@@ -139,20 +139,40 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   end
 
   defp first_project(site_id, group, actor) do
+    case projects(site_id, group, actor) do
+      {[_ | _], first} ->
+        {:ok, first}
+
+      {[], nil} ->
+        {:error,
+         field: :project_id, message: gettext("Make a project first: a workflow belongs to one.")}
+    end
+  end
+
+  @doc """
+  The projects of `site_id` `actor` may add a workflow to, by name (one read), as `{name, id}`
+  pairs, and the one a template of `group` goes to when none is picked: the project named like
+  the group, else the first. `{[], nil}` when there is none, or no site.
+  """
+  @spec projects(String.t() | nil, String.t() | nil, map()) ::
+          {[{String.t(), String.t()}], String.t() | nil}
+  def projects(site_id, group, actor) when is_binary(site_id) do
     MishkaAutomation.Project
     |> Ash.Query.sort(name: :asc)
+    |> Ash.Query.select([:id, :name])
     |> editable(actor)
     |> Ash.read(tenant: site_id, actor: actor)
     |> case do
       {:ok, [_ | _] = projects} ->
         named = Enum.find(projects, &same_name?(&1.name, group)) || hd(projects)
-        {:ok, named.id}
+        {Enum.map(projects, &{to_string(&1.name), &1.id}), named.id}
 
       _none ->
-        {:error,
-         field: :project_id, message: gettext("Make a project first: a workflow belongs to one.")}
+        {[], nil}
     end
   end
+
+  def projects(_site_id, _group, _actor), do: {[], nil}
 
   defp editable(query, actor) do
     case AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all) do

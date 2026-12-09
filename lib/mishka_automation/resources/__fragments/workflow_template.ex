@@ -17,9 +17,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       its try is a sandbox run of it (so "Try it once in the sandbox" is already done), and
       "Create the workflow" keeps it (`:keep_template`). A try the person leaves for another
       template is dropped with its runs (`:drop_template_try`); only the person who made it may.
+    * A try left behind (the tab closed, the page left) is never kept: the AshOban trigger
+      `:sweep_template_tries` removes every try older than a day, with its runs, each hour
+      (`:sweep_template_try`), and the Workflows list never shows one.
   """
 
-  use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [AshOban],
+    authorizers: [Ash.Policy.Authorizer]
+
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
@@ -43,7 +50,31 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     end
   end
 
+  oban do
+    triggers do
+      trigger :sweep_template_tries do
+        action :sweep_template_try
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(template_try == true and state == :draft and inserted_at < ago(1, :day))
+        queue(:automation)
+        scheduler_cron("41 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.SweepTemplateTries)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.SweepTemplateTries)
+      end
+    end
+  end
+
   actions do
+    destroy :sweep_template_try do
+      description "Removes a try of a template nobody kept, a day after it was made, with its runs."
+      require_atomic? false
+      validate attribute_equals(:template_try, true)
+      validate attribute_equals(:state, :draft)
+    end
+
     create :create_from_template do
       description "Makes a draft at level 1 on the person's own site from a template and the answers to its questions."
       accept [:project_id]
