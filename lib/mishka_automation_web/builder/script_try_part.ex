@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
   a toast. The script is the step's code as the draft holds it now, typed and not saved.
 
   For a person who may not write Lua the button is disabled and the reason is said under it.
-  After a run the form opens again on the sample input it ran with.
+  After a run the form opens again on the sample input it ran with, and the answer takes the focus,
+  so the rail scrolls it into view and a screen reader reads it.
 
   Attributes: `id`, `step` (the chosen node), `session`, `current_user`.
   """
@@ -18,6 +19,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias Phoenix.LiveView.JS
 
   @sample %{"input" => %{}, "steps" => %{}, "trigger" => %{}}
 
@@ -84,9 +86,12 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
 
       <div
         :if={@tried}
+        id={"#{@id}-result-#{@round}"}
         data-testid="script-try-result"
         data-outcome={@tried.outcome}
         role="status"
+        tabindex="-1"
+        phx-mounted={JS.focus()}
         class={[
           "mt-3 rounded-[10px] border p-2.5",
           (@tried.outcome == "ok" && "border-(--pb-border) bg-(--pb-float)") ||
