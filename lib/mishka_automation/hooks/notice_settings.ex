@@ -1,0 +1,106 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.NoticeSettings do
+  @moduledoc """
+  Registers a switch for every notice Automation sends with the CMS's Settings page through the
+  `settings:register` mishka_installer hook, as `MishkaCmsCore.Notify` asks of every extension:
+
+    * `automation:run:failed` and `automation:run:held`, what a workflow's owner hears about its
+      runs (`MishkaAutomation.Resources.Notifiers.TellOwner`);
+    * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
+      people who may answer a card hear (`MishkaAutomation.Decisions.Notices`).
+
+  Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
+  keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
+  site may change for itself. The core's delivery reads it before it puts a notice in anyone's
+  bell, and Automation's emails read the same key, so a switch turned off stops both. Writing it
+  takes Automation's settings area, and the card ones the decision area too, as the card settings
+  do (`MishkaAutomation.Hooks.CardSettings`). Next to each, a person's own switch under
+  Preferences (`MishkaCmsCore.Notify.user_pref_definition/2`) turns their copy off. Registered in
+  `MishkaAutomation.Application`.
+  """
+
+  use MishkaInstaller.Event.Hook, event: "settings:register", initial: %{priority: 47}
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.{Notify, Settings}
+
+  @runs ["admin:dashboard:automation:settings"]
+  @cards ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
+
+  @notices [
+    %{
+      type: "automation:run:failed",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when a run fails"),
+      description:
+        gettext_noop(
+          "The owner gets a notice in the bell, and an email when the workflow says so."
+        ),
+      own: gettext_noop("Runs of my workflows that failed")
+    },
+    %{
+      type: "automation:run:held",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when its runs wait their turn"),
+      description:
+        gettext_noop(
+          "Once when the workflow's runs start waiting for a free slot, not for every run that waits."
+        ),
+      own: gettext_noop("Runs of my workflows that wait their turn")
+    },
+    %{
+      type: "automation:card:new",
+      permission: @cards,
+      label: gettext_noop("Tell people when a decision waits for them"),
+      description:
+        gettext_noop(
+          "Everyone a new card names hears about it, by email too when cards go there."
+        ),
+      own: gettext_noop("Decisions that wait for me")
+    },
+    %{
+      type: "automation:card:reminder",
+      permission: @cards,
+      label: gettext_noop("Remind people of a decision that still waits"),
+      description:
+        gettext_noop("Sent each time a card waits longer than the site's reminder time."),
+      own: gettext_noop("Reminders of decisions that still wait")
+    },
+    %{
+      type: "automation:card:given",
+      permission: @cards,
+      label: gettext_noop("Tell a person when a card is given to them"),
+      description: gettext_noop("When someone hands a card on, the person it goes to hears."),
+      own: gettext_noop("Cards given to me")
+    }
+  ]
+
+  @impl true
+  def call(%{definitions: definitions} = data),
+    do: {:reply, %{data | definitions: definitions ++ definitions()}}
+
+  def call(data), do: {:reply, data}
+
+  @doc "The switches' definitions: one for the site and one for each person, per notice."
+  @spec definitions() :: [map()]
+  def definitions do
+    Enum.flat_map(@notices, fn notice ->
+      [
+        Settings.define(Notify.setting_key(notice.type), :boolean,
+          default: true,
+          category: "automation",
+          group: gettext_noop("Notifications"),
+          scope: :both,
+          source: :plugin,
+          permission: notice.permission,
+          label: notice.label,
+          description: notice.description
+        ),
+        Notify.user_pref_definition(notice.type, notice.own)
+      ]
+    end)
+  end
+end

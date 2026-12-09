@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Decisions.Notices do
       (`role:`);
     * `automation:card:reminder` to the same people when it waited too long.
 
-  Each links to the card on the Decisions page. The audience is read with no actor: who may
+  Each is a switch on the CMS's Settings page, for the site and for each person
+  (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
   answer is the card's own rule, not the reader's.
 
   ## By email

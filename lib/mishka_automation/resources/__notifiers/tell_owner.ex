@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
   the owner (`MishkaCmsCore.Mail.deliver/2`, through the site's own provider, purpose
   `automation_run_failed` or `automation_run_held`, about the run), `:chat` the bell until chat
   channels come. The email follows the core's own choice, as the bell's does: none when the site
-  turned the type off (`MishkaCmsCore.Notify.setting_key/1`) or the owner turned it off for
+  turned the type off (`MishkaCmsCore.Notify.setting_key/1`, a switch on the Settings page,
+  `MishkaAutomation.Hooks.NoticeSettings`) or the owner turned it off for
   themselves (`MishkaCmsCore.Notify.user_setting_key/1`).
 
   Every other change of a run (its progress after each step, a wake, a release) reads nothing here:

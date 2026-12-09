@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Application do
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]
 
-  # The gate of every Automation setting (`settings:register`).
-  @settings [MishkaAutomation.Hooks.AutomationSettings]
+  # The gate of every Automation setting, and a switch for each notice it sends
+  # (`settings:register`).
+  @settings [MishkaAutomation.Hooks.AutomationSettings, MishkaAutomation.Hooks.NoticeSettings]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
   # page's own tabs (`dashboard:page_parts`).
