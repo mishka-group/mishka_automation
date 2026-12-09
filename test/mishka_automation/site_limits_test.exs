@@ -290,6 +290,56 @@ defmodule MishkaAutomation.SiteLimitsTest do
     end
   end
 
+  describe "a site's limit caps a workflow's own" do
+    defp seconds_left(ctx, own) do
+      workflow = ctx |> published!() |> Ash.Seed.update!(%{max_run_seconds: own})
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      DateTime.diff(run.deadline_at, DateTime.utc_now(), :second)
+    end
+
+    test "run time (lower is stricter, 0 is no limit): the shorter one holds, and no limit on one side takes the other" do
+      limit = fn own, site -> Defaults.run_limit(own, %{runs: %{max_seconds: site}}) end
+
+      assert limit.(nil, 3600) == 3600
+      assert limit.(600, 3600) == 600
+      assert limit.(86_400, 3600) == 3600
+      assert limit.(0, 3600) == 3600
+      assert limit.(600, 0) == 600
+      assert limit.(nil, 0) == nil
+      assert limit.(0, 0) == nil
+    end
+
+    test "a run of a workflow whose own limit is longer, or none, ends by its site's", ctx do
+      rows = SiteLimits.rows(ctx.site.id)
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"longest_run" => 1})
+
+      assert seconds_left(ctx, 86_400) in 3590..3600
+      assert seconds_left(ctx, 0) in 3590..3600
+      assert seconds_left(ctx, 600) in 590..600
+    end
+
+    test "items in one loop (lower is stricter): a group's own longer list is held to its site's",
+         ctx do
+      group = %{
+        "key" => "each",
+        "name" => "Each",
+        "mode" => "for_each",
+        "rules" => %{"items" => "input.items", "max_items" => 50}
+      }
+
+      workflow = published!(ctx, draft([group]))
+      rows = SiteLimits.rows(ctx.site.id)
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"loop_items" => 3})
+
+      run = start_run!(%{workflow_id: workflow.id, input: %{"items" => [1, 2, 3, 4]}}, opts(ctx))
+      drain()
+      run = MishkaAutomation.get_run!(run.id, opts(ctx))
+
+      assert run.state == :failed
+      assert run.error =~ "4 items, more than the limit of 3"
+    end
+  end
+
   test "a published draft keeps only the limits a person typed, so the site's run limit holds",
        ctx do
     workflow = published!(ctx)

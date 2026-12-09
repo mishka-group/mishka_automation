@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Engine.RunLimitTest do
   @moduledoc """
-  How long a run may take: the workflow's own limit, else the site's Automation setting, else the
-  app config, else one day; `0` is no limit. Time waiting for a person counts only when the site
+  How long a run may take: the shorter of the workflow's own limit and the site's Automation
+  setting (else the app config, else one day), so a workflow may only lower its site's; `0` is no
+  limit on its side, and the other side holds. Time waiting for a person counts only when the site
   says so: otherwise a card keeps its own expiry and the run's limit moves by the time it waited.
   """
   # The settings cache and the app config are every test's.
@@ -93,14 +94,18 @@ defmodule MishkaAutomation.Engine.RunLimitTest do
       assert seconds_left(start!(ctx, %{})) in 1790..1800
     end
 
-    test "the workflow's own over the site's, and 0 is no limit at every level", ctx do
+    test "the workflow's own only lowers the site's, and 0 is no limit only when both say so",
+         ctx do
       Settings.put(@keys.max_seconds, 1800, site_id: ctx.site.id)
 
       assert seconds_left(start!(ctx, %{"max_run_seconds" => 600})) in 590..600
-      assert start!(ctx, %{"max_run_seconds" => 0}).deadline_at == nil
+      assert seconds_left(start!(ctx, %{"max_run_seconds" => 7200})) in 1790..1800
+      assert seconds_left(start!(ctx, %{"max_run_seconds" => 0})) in 1790..1800
 
       Settings.put(@keys.max_seconds, 0, site_id: ctx.site.id)
       assert start!(ctx, %{}).deadline_at == nil
+      assert start!(ctx, %{"max_run_seconds" => 0}).deadline_at == nil
+      assert seconds_left(start!(ctx, %{"max_run_seconds" => 600})) in 590..600
       assert Defaults.run_limit(nil, Defaults.get(ctx.site.id)) == nil
     end
   end

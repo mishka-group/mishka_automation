@@ -245,7 +245,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert kept.max_run_seconds == 0
     end
 
-    test "a run takes the workflow's own limit, 0 for none, and the site's when it has none",
+    test "a run takes the workflow's own limit when it is shorter, and the site's when it sets none",
          ctx do
       {:ok, workflow} =
         MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.publisher))
@@ -271,7 +271,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
         )
 
       run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
-      assert run.deadline_at == nil
+      assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 86_400, 5
     end
   end
 

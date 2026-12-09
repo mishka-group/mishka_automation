@@ -35,9 +35,16 @@ defmodule MishkaAutomation.Settings.Defaults do
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
   published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
-  workflow may have; `max_starts/1` never answers above its ceiling). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
-  Settings tab or beside its trigger in the builder) wins over them all (`run_limit/2`); `0` is no
-  limit.
+  workflow may have; `max_starts/1` never answers above its ceiling).
+
+  A site's limit caps a workflow's own, never the other way: where a lower value is stricter, the
+  lower of the two holds. A workflow's own run limit (`MishkaAutomation.Workflow`'s
+  `max_run_seconds`, set on its Settings tab or beside its trigger in the builder) may only make
+  its runs shorter than the site's (`run_limit/2`; `0` is no limit, so it takes the site's); a
+  group's own items in one loop are held to the site's when its run opens the group
+  (`MishkaAutomation.Engine.Branches`); a script step's time and memory are held to the site's
+  (`script_limits/1`). The site's runs at once, starts in one workflow and whether waiting counts
+  have no workflow value to cap.
 
   `scripts.max_ms` and `scripts.max_mb` are how long a Lua script may run and how much memory it
   may use (`MishkaAutomation.Script`): 1 s and 16 MB, which a site sets on the Settings page
@@ -218,14 +225,15 @@ defmodule MishkaAutomation.Settings.Defaults do
   def at_once(site_id), do: max(get(site_id).runs.at_once, 1)
 
   @doc """
-  How long a run may take, in seconds, `nil` for no limit: the workflow's own `max_run_seconds`
-  when it set one, else `runs.max_seconds` of `defaults`; `0` is no limit.
+  How long a run may take, in seconds, `nil` for no limit: the shorter of the workflow's own
+  `max_run_seconds` and the site's `runs.max_seconds` of `defaults`, so a workflow may only lower
+  its site's limit. `0` or empty on one side is no limit there, and the other side holds.
   """
   @spec run_limit(integer() | nil, t()) :: pos_integer() | nil
   def run_limit(own, %{runs: %{max_seconds: site}}) do
-    case own || site do
-      seconds when is_integer(seconds) and seconds > 0 -> seconds
-      _none -> nil
+    case Enum.filter([own, site], &(is_integer(&1) and &1 > 0)) do
+      [] -> nil
+      limits -> Enum.min(limits)
     end
   end
 
