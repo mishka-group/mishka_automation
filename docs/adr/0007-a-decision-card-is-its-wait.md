@@ -22,7 +22,8 @@ need to be kept in step with it in every one of those moves.
    decision it returns.
 3. **Card classes are plugins** (`MishkaAutomation.CardClass`, event `automation:card_classes`).
    The core's are `ask`, `risk`, `out` and `pub`, picked from the effect of the steps after the
-   card; an extension's classes are asked first, and a step type may name its card's class.
+   card, `approval` for a card none of them claims, and `level` for a request to go up; an
+   extension's classes are asked first, and a step type may name its card's class.
 4. **The end time is the step's, else the workflow's, else the site's** (owner, 2026-12-02):
    `timeout_hours` on the step, `limits.card_hours` on the workflow, `automation.cards.ends_after`
    in the site's settings, 24 hours unless set.

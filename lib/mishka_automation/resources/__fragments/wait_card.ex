@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   column of its own; the rest is the `decision` map (`MishkaAutomation.Decisions.Card`).
 
     * `card_class`: the kind of card, a key of a `MishkaAutomation.CardClass` (`pub`, `out`,
-      `risk`, `ask`, or an extension's);
+      `risk`, `ask`, `approval`, `level`, or an extension's);
     * `risk_class`: the key of the `MishkaAutomation.RiskClass` of a step it covers, when one
       does, which the Trust page counts its asks by;
     * `title`: the card's title;

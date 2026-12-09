@@ -13,12 +13,13 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   the site's `automation.cards.ends_after` (`MishkaAutomation.Decisions.Settings`), never later
   than the limit the engine already put on the wait. A timer is left as it is, and so is a level
   card, whose request makes its own card (`MishkaAutomation.Resources.Changes.AskLevel`). When the run or its
-  definition cannot be read, the card keeps the step's words and is an Outside action, so a
-  decision never fails to open.
+  definition cannot be read, the card keeps the step's words and is an Approval
+  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
   """
 
   use Ash.Resource.Change
 
+  alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomation.Engine.Advance
   alias MishkaAutomation.Helpers.Value
@@ -51,7 +52,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
            {:ok, card, class} <- Card.build(decision, definition, step_id, run) do
         {card, class, definition.limits.card_hours, run.site_id}
       else
-        _unread -> {plain(decision), "out", nil, changeset.tenant}
+        _unread -> {plain(decision), CardClass.fallback(), nil, changeset.tenant}
       end
 
     defaults = Settings.get(site_id)
