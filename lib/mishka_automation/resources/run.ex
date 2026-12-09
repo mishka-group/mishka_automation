@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Run do
 
     custom_indexes do
       index [:site_id, :state]
-      index [:started_by_id]
+      index [:started_by_id, :inserted_at]
 
       # the runs of a range (the tiles' counts, `MishkaAutomation.Run.List.run_counts/3`), and
       # those that started or ended in the Control room's last two minutes
