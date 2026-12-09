@@ -10,7 +10,11 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
     * A run that fails (the engine's `:advance` ended it failed, or its job failed for good,
       `:fail`) puts `automation:run:failed` in the owner's bell.
     * A run made `held` (its workflow or its site has no free slot, `held_for`) puts
-      `automation:run:held` there.
+      `automation:run:held` there, once per held spell of its workflow: only the run that is
+      held while none of the workflow's runs waits tells (`held_spell: :first` in its create's
+      context, `MishkaAutomation.Resources.Actions.Fire.hold/1`); the runs held behind it tell
+      nothing, until every one was released and a run is held again. No read is added for it:
+      `Fire.hold/1` already asks whether older runs of the workflow wait.
 
   Each links to the run's page (`MishkaAutomationWeb.Routes.run_path/1`) and names the run's number
   and its workflow, through the core's `MishkaCmsCore.Notify.deliver/2`. A run is told once: only
@@ -77,8 +81,12 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
       when name in @fails and before != :failed,
       do: tell(run, :failed)
 
-  def notify(%Ash.Notifier.Notification{action: %{type: :create}, data: %{state: :held} = run}),
-    do: tell(run, :held)
+  def notify(%Ash.Notifier.Notification{
+        action: %{type: :create},
+        data: %{state: :held} = run,
+        changeset: %{context: %{held_spell: :first}}
+      }),
+      do: tell(run, :held)
 
   def notify(_notification), do: :ok
 

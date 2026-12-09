@@ -75,8 +75,8 @@ defmodule MishkaAutomation.Run do
     * A run a person stops says so in its journal
       (`MishkaAutomation.Resources.Changes.JournalCancelled`); the engine writes every other line
       (`MishkaAutomation.Engine.Lines`).
-    * A run that fails, or is made `held`, tells its workflow's owner, in the bell and by email when
-      the workflow says so (`MishkaAutomation.Resources.Notifiers.TellOwner`); its start and its end
+    * A run that fails, or the first run made `held` while none of its workflow's runs waits,
+      tells its workflow's owner, in the bell and by email when the workflow says so (`MishkaAutomation.Resources.Notifiers.TellOwner`); its start and its end
       are entries of the core's activity log (`MishkaAutomation.Activity`).
   """
 

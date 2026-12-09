@@ -14,6 +14,7 @@ defmodule MishkaAutomation.TellOwnerTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Run
   alias MishkaAutomation.Resources.Notifiers.TellOwner
   alias MishkaCmsCore.Mail.Delivery
   alias MishkaCmsCore.Notify.Notification
@@ -55,6 +56,8 @@ defmodule MishkaAutomation.TellOwnerTest do
     |> Ash.Query.filter(user_id == ^ctx.admin.id and type == ^type)
     |> Ash.read!(authorize?: false, tenant: ctx.site.id)
   end
+
+  defp run_path(id), do: MishkaAutomationWeb.Routes.run_path(id)
 
   defp emails(ctx) do
     Delivery
@@ -121,6 +124,54 @@ defmodule MishkaAutomation.TellOwnerTest do
     assert notice.link == MishkaAutomationWeb.Routes.run_path(held.id)
     assert notice.severity == :warn
     assert told(ctx, "automation:run:failed") == []
+  end
+
+  test "runs held one after another tell their owner once, and again after the queue cleared",
+       ctx do
+    workflow = ctx |> workflow!() |> Ash.Seed.update!(%{max_parallel_runs: 1})
+    by_hand = fn -> start_run!(%{workflow_id: workflow.id}, opts(ctx)) end
+
+    going = by_hand.()
+    [first_held | _later] = held = [by_hand.(), by_hand.(), by_hand.()]
+    assert Enum.map(held, & &1.state) == [:held, :held, :held]
+
+    assert [notice] = told(ctx, "automation:run:held")
+    assert notice.link == run_path(first_held.id)
+
+    roomy = Ash.Seed.update!(workflow, %{max_parallel_runs: 10})
+    MishkaAutomation.cancel_run!(going, opts(ctx))
+    drain()
+
+    assert Run
+           |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)
+           |> Ash.exists?(tenant: ctx.site.id, authorize?: false) == false
+
+    Ash.Seed.update!(roomy, %{max_parallel_runs: 1})
+    _going_again = by_hand.()
+    held_again = by_hand.()
+    assert held_again.state == :held
+
+    links = ctx |> told("automation:run:held") |> Enum.map(& &1.link) |> Enum.sort()
+    assert links == Enum.sort(Enum.map([first_held, held_again], &run_path(&1.id)))
+  end
+
+  test "fires held one after another tell their owner once", ctx do
+    workflow = ctx |> workflow!() |> Ash.Seed.update!(%{max_parallel_runs: 1})
+    [row] = MishkaAutomation.list_triggers!(workflow.id, opts(ctx))
+
+    fired =
+      for id <- ~w(a b c d) do
+        {:ok, signal} =
+          MishkaAutomation.fire_trigger(row, %{event_id: id},
+            tenant: ctx.site.id,
+            context: %{private: %{ash_oban?: true}}
+          )
+
+        signal.outcome
+      end
+
+    assert fired == [:started, :queued, :queued, :queued]
+    assert [_once] = told(ctx, "automation:run:held")
   end
 
   test "a run that ended well, one a person stopped and a sandbox run tell nobody", ctx do

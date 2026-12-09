@@ -33,7 +33,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
   turn (`held`, with `held_for` saying which limit, `Fire.hold/1`) when older runs of the workflow
   wait, or the workflow or the site has no free slot, as a trigger's fire does, emitting
-  `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same lock by
+  `Fire.held_event/0` with `trigger_id: nil`, and keeps its place in the workflow's held spell
+  in the changeset's `held_spell` context (`:first` or `:behind`), for
+  `MishkaAutomation.Resources.Notifiers.TellOwner`. A trigger's run was counted under the same lock by
   its fire.
   """
 
@@ -96,8 +98,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     :ok = Fire.lock!(workflow)
 
     case Fire.hold(workflow) do
-      nil -> changeset
-      why -> Changeset.force_change_attributes(changeset, %{state: :held, held_for: why})
+      nil ->
+        changeset
+
+      {why, spell} ->
+        changeset
+        |> Changeset.force_change_attributes(%{state: :held, held_for: why})
+        |> Changeset.set_context(%{held_spell: spell})
     end
   end
 
