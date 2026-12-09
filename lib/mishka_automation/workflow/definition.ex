@@ -69,6 +69,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   use GuardedStruct
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
@@ -329,12 +330,6 @@ defmodule MishkaAutomation.Workflow.Definition do
       )
 
   defp entry_error(_trigger, _n, _by_id), do: nil
-
-  defp found({:error, errors}), do: errors
-  defp found(_ok), do: []
-
-  defp checked([], parts), do: {:ok, parts}
-  defp checked(errors, _parts), do: {:error, errors}
 
   @doc """
   Builds one part of a shape with its own module: the built part as it is, or a map (or nothing,
@@ -786,11 +781,6 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp tag({:error, errors}, where) do
     tagged = Enum.map(errors, &Map.merge(&1, Map.new(where)))
     {:error, tagged}
-  end
-
-  defp error(field, message, where \\ []) do
-    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
-    {:error, [found]}
   end
 
   @doc "What the Builder shows about a built step's type: its label, kind, outcomes and so on."

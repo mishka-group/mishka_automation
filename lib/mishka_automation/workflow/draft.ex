@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Settings.Defaults
@@ -288,9 +289,6 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp checked([], built), do: {:ok, built}
-  defp checked(errors, _built), do: {:error, errors}
-
   # Groups, steps and pipes are built side by side, so a bad item of each is said at once; the
   # rules that compare them only run once all three built.
   defp build_parts(attrs) do
@@ -361,9 +359,6 @@ defmodule MishkaAutomation.Workflow.Draft do
         rule_errors(group) ++ ceiling_errors(group, ceilings)
     end)
   end
-
-  defp found({:error, errors}), do: errors
-  defp found(_none), do: []
 
   # A group inside a group names a parent that exists, never comes back to itself, sits no
   # deeper than `max_depth`, and has no pipes of its own: its result goes back to its parent.
@@ -1618,9 +1613,4 @@ defmodule MishkaAutomation.Workflow.Draft do
     do: found |> Map.delete(:edge) |> Map.put(:group, group)
 
   defp origin(_compiled, found, _key), do: found
-
-  defp error(field, message, where \\ []) do
-    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
-    {:error, [found]}
-  end
 end
