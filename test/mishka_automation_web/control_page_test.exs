@@ -561,6 +561,29 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     refute has_element?(view, "[data-testid=control-box-sheet]")
   end
 
+  test "on a phone All runs, New alert and Export the log come first, over the vital signs",
+       ctx do
+    view = open(ctx.admin)
+    render_async(view)
+    html = render(view)
+
+    assert has_element?(view, "[data-testid=control-phone-actions].max-\\[640px\\]\\:flex")
+
+    for {testid, words} <- [
+          {"control-phone-all-runs", "All runs"},
+          {"control-phone-new-alert", "New alert"},
+          {"control-phone-export", "Export the log"}
+        ] do
+      assert text(view, "[data-testid=control-phone-actions] [data-testid=#{testid}]") == words
+    end
+
+    [before_vitals, _after] = String.split(html, ~s(data-testid="control-vitals"), parts: 2)
+    assert before_vitals =~ ~s(data-testid="control-phone-actions")
+
+    view |> element("[data-testid=control-phone-new-alert]") |> render_click()
+    assert has_element?(view, "#control-alert-form-1-form")
+  end
+
   test "the thumb bar marks Overview, counts the waiting cards and its More opens the section's sheet",
        ctx do
     MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 3, :attention, ctx.site.id)

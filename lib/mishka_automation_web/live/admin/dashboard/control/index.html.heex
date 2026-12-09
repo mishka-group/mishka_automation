@@ -67,6 +67,38 @@ SPDX-License-Identifier: Apache-2.0
     </Components.page_head>
   </div>
 
+  <div class="hidden gap-2 max-[640px]:flex" data-testid="control-phone-actions">
+    <Components.action_button
+      navigate={Routes.runs_path()}
+      icon="play"
+      icon_size={14}
+      class="h-10 flex-1 justify-center !px-2 text-xs"
+      data-testid="control-phone-all-runs"
+    >
+      {gettext("All runs")}
+    </Components.action_button>
+    <Components.action_button
+      phx-click="new_alert"
+      icon="bell"
+      icon_size={14}
+      class="h-10 flex-1 justify-center !px-2 text-xs"
+      data-testid="control-phone-new-alert"
+    >
+      {gettext("New alert")}
+    </Components.action_button>
+    <Components.action_button
+      phx-click="export"
+      icon="download"
+      icon_size={14}
+      variant={:primary}
+      disabled={is_nil(@log)}
+      class="h-10 flex-[1.3] justify-center !px-2 text-xs"
+      data-testid="control-phone-export"
+    >
+      {gettext("Export the log")}
+    </Components.action_button>
+  </div>
+
   <%= if @view do %>
     <Parts.vitals tiles={@view.vitals} />
     <Parts.phone_focus
@@ -178,30 +210,6 @@ SPDX-License-Identifier: Apache-2.0
     />
     <div :if={@data} class="px-5 pb-3.5 max-[640px]:px-0">
       <Alerts.foot alerts={@data.alerts} />
-    </div>
-    <div
-      class="hidden flex-wrap gap-2 pb-3.5 max-[640px]:flex"
-      data-testid="control-phone-actions"
-    >
-      <Components.action_button
-        navigate={Routes.runs_path()}
-        icon="play"
-        icon_size={15}
-        class="h-10 text-xs"
-        data-testid="control-phone-all-runs"
-      >
-        {gettext("All runs")}
-      </Components.action_button>
-      <Components.action_button
-        phx-click="export"
-        icon="download"
-        icon_size={14}
-        disabled={is_nil(@log)}
-        class="h-10 text-xs"
-        data-testid="control-phone-export"
-      >
-        {gettext("Export the log")}
-      </Components.action_button>
     </div>
   </section>
 
