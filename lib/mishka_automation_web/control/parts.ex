@@ -1430,7 +1430,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             aria-label={gettext("Open or close trace %{id}", id: @line.trace)}
             title={gettext("Open this run as a trace")}
             class={[
-              "cr-tr cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] leading-[13px] font-semibold text-[#4f4bcc]",
+              "cr-tr cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] !leading-[13px] font-semibold text-[#4f4bcc]",
               Components.mono_font()
             ]}
             data-testid="control-line-trace"
