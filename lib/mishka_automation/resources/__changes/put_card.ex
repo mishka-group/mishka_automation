@@ -9,9 +9,11 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   and counts on (`card_class`, `risk_class`, `title`, `asked`), the card's own map
   (`MishkaAutomation.Decisions.Card`), its end time and its first reminder.
 
-  The end time is the step's own when it set one; else the workflow's `limits.card_hours`, else
-  the site's `automation.cards.ends_after` (`MishkaAutomation.Decisions.Settings`), never later
-  than the limit the engine already put on the wait. A timer is left as it is, and so is a level
+  The end time is the step's own when it set one; else the workflow's `card_wait_hours`, else the
+  site's `automation.cards.ends_after`, never later than the limit the engine already put on the
+  wait. The first reminder comes after the workflow's `remind_after_minutes`, else the site's
+  `automation.cards.remind_after`, and never when it is `0`
+  (`MishkaAutomation.Decisions.Settings.get/2`). A timer is left as it is, and so is a level
   card, whose request makes its own card (`MishkaAutomation.Resources.Changes.AskLevel`). When the run or its
   definition cannot be read, the card keeps the step's words and is an Approval
   (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     opts = [tenant: changeset.tenant, authorize?: false]
     now = DateTime.utc_now()
 
-    {card, class, card_hours, site_id} =
+    {card, class, workflow, site_id} =
       with {:ok, run} <-
              Ash.get(
                MishkaAutomation.Run,
@@ -50,13 +52,13 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
            {:ok, definition} <- Advance.definition(run, opts),
            step_id = Ash.Changeset.get_attribute(changeset, :step_id),
            {:ok, card, class} <- Card.build(decision, definition, step_id, run) do
-        {card, class, definition.limits.card_hours, run.site_id}
+        {card, class, run.workflow, run.site_id}
       else
         _unread -> {plain(decision), CardClass.fallback(), nil, changeset.tenant}
       end
 
-    defaults = Settings.get(site_id)
-    until = until(changeset, card, card_hours, defaults, now)
+    defaults = Settings.get(site_id, workflow)
+    until = until(changeset, card, defaults, now)
 
     Ash.Changeset.force_change_attributes(changeset, %{
       decision: Map.put(card, "expires_at", until),
@@ -76,13 +78,12 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
 
   # A step that set its own time keeps the end the engine put; otherwise the workflow's or the
   # site's, held to that end.
-  defp until(changeset, card, card_hours, defaults, now) do
+  defp until(changeset, card, defaults, now) do
     given = Ash.Changeset.get_attribute(changeset, :until)
 
     case card["expires_at"] do
       nil ->
-        hours = Settings.card_hours(nil, card_hours, defaults)
-        Helpers.earliest(DateTime.add(now, hours * 3600, :second), given)
+        Helpers.earliest(DateTime.add(now, defaults.ends_after * 3600, :second), given)
 
       _own ->
         given

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.{Card, Settings}
 
   defmodule Payment do
     use MishkaAutomation.CardClass,
@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     %{runner: runner}
   end
 
-  defp card!(ctx, steps, paths, limits \\ %{}, input \\ %{}) do
+  defp card!(ctx, steps, paths, limits \\ %{}, input \\ %{}, settings \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Cards"},
       "triggers" => [%{"type" => "manual"}],
@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
       |> published_workflow!(opts(ctx, ctx.admin))
+      |> settings!(ctx, settings)
 
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx, ctx.runner))
     drain()
@@ -62,6 +63,11 @@ defmodule MishkaAutomation.Decisions.CardTest do
     MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
     |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
   end
+
+  defp settings!(workflow, _ctx, settings) when map_size(settings) == 0, do: workflow
+
+  defp settings!(workflow, ctx, settings),
+    do: MishkaAutomation.update_workflow_settings!(workflow, settings, opts(ctx, ctx.admin))
 
   defp ask(id, type \\ "approval", settings \\ %{}),
     do: %{
@@ -216,17 +222,28 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert {wait.card_class, hd(wait.decision["next"])["effect"]} == {"out", "outside"}
   end
 
-  test "a card ends after the site's hours unless the workflow or the step says", ctx do
-    site_card = card!(ctx, [ask("ask")], [])
-    workflow_card = card!(ctx, [ask("ask")], [], %{"card_hours" => 2})
+  test "a card waits as long as its workflow says: the step's own first, the site's last", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().ends_after, 4, site_id: ctx.site.id)
+    hour = %{card_wait_hours: 1}
 
-    step_card =
-      card!(ctx, [ask("ask", "approval", %{"timeout_hours" => 5})], [], %{"card_hours" => 2})
+    workflow_card = card!(ctx, [ask("ask")], [], %{}, %{}, hour)
+    step_card = card!(ctx, [ask("ask", "approval", %{"timeout_hours" => 5})], [], %{}, %{}, hour)
 
-    assert_in_delta DateTime.diff(site_card.until, DateTime.utc_now()), 24 * 3600, 60
-    assert_in_delta DateTime.diff(workflow_card.until, DateTime.utc_now()), 2 * 3600, 60
+    assert_in_delta DateTime.diff(workflow_card.until, DateTime.utc_now()), 3600, 60
     assert_in_delta DateTime.diff(step_card.until, DateTime.utc_now()), 5 * 3600, 60
-    assert site_card.decision["expires_at"] == DateTime.to_iso8601(site_card.until)
+    assert workflow_card.decision["expires_at"] == DateTime.to_iso8601(workflow_card.until)
+  end
+
+  test "a card is first reminded when its workflow says, never, or when its site says", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_after, 120, site_id: ctx.site.id)
+
+    quarter = card!(ctx, [ask("ask")], [], %{}, %{}, %{remind_after_minutes: 15})
+    never = card!(ctx, [ask("ask")], [], %{}, %{}, %{remind_after_minutes: 0})
+    site = card!(ctx, [ask("ask")], [])
+
+    assert_in_delta DateTime.diff(quarter.remind_at, DateTime.utc_now()), 15 * 60, 60
+    assert is_nil(never.remind_at)
+    assert_in_delta DateTime.diff(site.remind_at, DateTime.utc_now()), 120 * 60, 60
   end
 
   test "a question's card is a Question", ctx do

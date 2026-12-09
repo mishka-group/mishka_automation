@@ -28,8 +28,9 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
     * `owner`: the workflow's owner, who is added to the people who may answer it.
 
   It gets a new end time as long as the one it had (held to the run's time limit when waiting
-  counts), the person is told (`MishkaAutomation.Decisions.Notices.given/2`), and the journal says
-  so. With nobody left (the list ran out, the owner had it already, no owner, no time left), it
+  counts) and a first reminder after the workflow's `remind_after_minutes`, else the site's
+  (`MishkaAutomation.Decisions.Settings.get/2`); the person is told
+  (`MishkaAutomation.Decisions.Notices.given/2`), and the journal says so. With nobody left (the list ran out, the owner had it already, no owner, no time left), it
   ends and the run stops.
 
   ## Telemetry
@@ -104,7 +105,7 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
          {:ok, person} <- person(rule, wait, run),
          {:ok, until} <- until(wait, run) do
       changeset
-      |> Ash.Changeset.force_change_attributes(given(wait, rule, person, until))
+      |> Ash.Changeset.force_change_attributes(given(wait, run, rule, person, until))
       |> Ash.Changeset.after_action(fn _changeset, passed ->
         passed_on(passed, rule, person)
         {:ok, passed}
@@ -161,16 +162,16 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
   defp limit(%{waiting_counts: true, deadline_at: deadline}), do: deadline
   defp limit(_run), do: nil
 
-  defp given(wait, rule, person, until) do
+  defp given(wait, run, rule, person, until) do
     answered_by = answered_by(rule, wait.decision["answered_by"] || [], person)
-    remind_after = Settings.get(wait.site_id).remind_after
+    now = DateTime.utc_now()
 
     %{
       state: :open,
       until: until,
       given_to_id: person.id,
       given_by_id: nil,
-      given_at: DateTime.utc_now(),
+      given_at: now,
       given_note: gettext("Nobody answered in time."),
       asked: answered_by,
       decision:
@@ -178,15 +179,12 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
           "answered_by" => answered_by,
           "expires_at" => DateTime.to_iso8601(until)
         }),
-      remind_at: remind_at(remind_after)
+      remind_at: Helpers.remind_at(now, Settings.get(wait.site_id, run.workflow))
     }
   end
 
   defp answered_by("owner", named, person), do: Enum.uniq(named ++ ["user:#{person.id}"])
   defp answered_by(_next, named, _person), do: named
-
-  defp remind_at(0), do: nil
-  defp remind_at(minutes), do: DateTime.add(DateTime.utc_now(), minutes * 60, :second)
 
   defp passed_on(wait, rule, person) do
     Notices.given(wait, nil)

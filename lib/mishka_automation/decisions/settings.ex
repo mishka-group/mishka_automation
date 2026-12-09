@@ -20,9 +20,11 @@ defmodule MishkaAutomation.Decisions.Settings do
   | `automation.cards.channels` | where cards and reminders go: `admin`, `email` | `["admin"]` |
   | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 (UTC); the end keeps counting | `true` |
 
-  A step's own `timeout_hours` wins over the workflow's `limits.card_hours`, which wins over
-  `ends_after` (`card_hours/3`). `MishkaAutomation.Hooks.CardSettings` registers the keys with
-  the Settings page; the Decisions page writes them with the person as the actor.
+  A workflow's own settings win over its site's for its cards (`get/2`): `card_wait_hours` over
+  `ends_after`, and `remind_after_minutes` over `remind_after` when it is set. A step's own
+  `timeout_hours` wins over both ends (`MishkaAutomation.Resources.Changes.PutCard`).
+  `MishkaAutomation.Hooks.CardSettings` registers the keys with the Settings page; the Decisions
+  page writes them with the person as the actor.
   """
 
   alias MishkaCmsCore.Settings
@@ -99,11 +101,17 @@ defmodule MishkaAutomation.Decisions.Settings do
   defp valid(_unset, _name, default), do: default
 
   @doc """
-  How long a card waits, in hours: the step's own, else the workflow's `card_hours`, else the
-  site's `ends_after`.
+  The card defaults of a workflow's cards: its site's, with the workflow's own wait
+  (`card_wait_hours`) and reminder (`remind_after_minutes`, empty for the site's, `0` never)
+  where it set them. With no workflow, the site's.
   """
-  @spec card_hours(pos_integer() | nil, pos_integer() | nil, t()) :: pos_integer()
-  def card_hours(step, workflow, defaults), do: step || workflow || defaults.ends_after
+  @spec get(String.t() | nil, map() | nil) :: t()
+  def get(site_id, %{card_wait_hours: hours, remind_after_minutes: minutes}) do
+    site = get(site_id)
+    %{site | ends_after: hours || site.ends_after, remind_after: minutes || site.remind_after}
+  end
+
+  def get(site_id, _no_workflow), do: get(site_id)
 
   @doc "Whether `at` falls in the quiet hours (22:00 to 07:00, UTC) of `defaults`."
   @spec quiet?(DateTime.t(), t()) :: boolean()
