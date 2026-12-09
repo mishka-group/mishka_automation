@@ -112,6 +112,11 @@ defmodule MishkaAutomation.Workflow.Step do
     field :sandbox, map(),
       doc: "What a sandbox run does with it; built with `MishkaAutomation.Workflow.Step.Sandbox`."
 
+    field :fallback, String.t(),
+      derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
+      doc:
+        "\"If it still fails\": the key of a fallback (`MishkaAutomation.Fallback`) its failure takes once its tries are used up; empty, its group decides. Read in a group that runs in order (`MishkaAutomation.Workflow.Draft`)."
+
     field :group, String.t(),
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",

@@ -255,7 +255,8 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
-      put(id, ["retry", "max_attempts"], number(values["attempts"]))
+      put(id, ["retry", "max_attempts"], number(values["attempts"])) ++
+      fallback(id, values)
   end
 
   def ops(MishkaAutomation.Builder.StepSandbox, id, values, _defaults) do
@@ -586,6 +587,13 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp nest(_id, _values, _defaults), do: []
+
+  # A step's "If it still fails": its fallback's key, or none (its group decides), as the form
+  # holds it, the way the Sandbox's mode is written.
+  defp fallback(id, %{"fallback" => typed}),
+    do: [%{"kind" => "set_data", "id" => id, "path" => ["fallback"], "value" => blank(typed)}]
+
+  defp fallback(_id, _values), do: []
 
   defp put(_id, _path, nil), do: []
 

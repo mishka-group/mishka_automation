@@ -62,6 +62,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
   leads the last member's failure.
 
+  A step of an in-order group may name its own "If it still fails" (`fallback`, a
+  `MishkaAutomation.Fallback` key): once its tries are used up its failure takes that fallback,
+  made for the step as a group's is made for the group ("again" is the step itself, "carry on" the
+  next member, or where the group's pipes go after the last), and not its group's retry, fallback
+  or carrying on. On the last step of a group that does not catch, an "If it fails" pipe out of
+  the group leads first. An unknown key is refused on the step.
+
   ## An empty group
 
   A group holds a step when one sits in it or in a group inside it, at any depth (`filled/2`). A
@@ -503,6 +510,9 @@ defmodule MishkaAutomation.Workflow.Draft do
           )
 
         error(:steps, message, step: id)
+
+      step.fallback not in [nil, ""] and Plugins.fetch(:fallbacks, step.fallback) == :error ->
+        error(:steps, gettext("There is no rule %{key}.", key: step.fallback), step: id)
 
       true ->
         nil
@@ -1256,6 +1266,13 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.reject(&MapSet.member?(caught, &1.key))
       |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
 
+    own =
+      Enum.flat_map(draft.groups, &own_fallbacks(&1, by_key[&1.key], draft.pipes, by_key, caught))
+
+    owned = MapSet.new(own, & &1.step)
+    catches = Enum.map(catches, &%{&1 | edges: unowned(&1.edges, owned)})
+    carried = unowned(carried, owned)
+
     {pipe_steps, pipe_edges} =
       piped
       |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
@@ -1265,7 +1282,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     steps =
       Enum.flat_map(parts, & &1.steps) ++
-        List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps)
+        List.flatten(pipe_steps) ++
+        Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps)
 
     entries =
       Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
@@ -1281,7 +1299,8 @@ defmodule MishkaAutomation.Workflow.Draft do
       "steps" => opened(steps, entries[1]),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
-          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
+          List.flatten(pipe_edges) ++
+          Enum.flat_map(catches, & &1.edges) ++ carried ++ Enum.flat_map(own, & &1.edges)
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
@@ -1383,6 +1402,63 @@ defmodule MishkaAutomation.Workflow.Draft do
       edges: failures(group, part, rules, step.id) ++ back ++ fall.edges
     }
   end
+
+  # A step's own "If it still fails" (`fallback`), in a group that runs in order: its failure
+  # enters the fallback, made for the step as a group's is for the group (`again` the step itself,
+  # `carry_on` the next member or where the group's pipes go, `error_pipe` the group's "If it
+  # fails" pipe), and leaves its group's catch and carry-on edges (`unowned/2`). On the last step
+  # of a group whose "If it fails" pipe it already takes (a group that does not catch), the pipe
+  # leads and the step's choice is not made.
+  defp own_fallbacks(_group, %{entry: nil}, _pipes, _by_key, _caught), do: []
+
+  defp own_fallbacks(%{mode: "in_order"} = group, part, pipes, by_key, caught) do
+    targets = pipe_targets(group, part, pipes, by_key)
+    members = part.members
+    last = length(members) - 1
+
+    for {%Step{fallback: key} = step, at} <- Enum.with_index(members),
+        key not in [nil, ""],
+        not (at == last and is_binary(targets.error_pipe) and
+               not MapSet.member?(caught, group.key)),
+        do:
+          own_fallback(group, {step, at}, key, next_entry(members, at, targets.carry_on), targets)
+  end
+
+  defp own_fallbacks(_group, _part, _pipes, _by_key, _caught), do: []
+
+  defp next_entry(members, at, carry_on) do
+    case Enum.at(members, at + 1) do
+      nil -> carry_on
+      next -> Parts.link(next).entry
+    end
+  end
+
+  defp own_fallback(group, {step, at}, key, next, targets) do
+    {:ok, fallback} = Plugins.fetch(:fallbacks, key)
+    name = gettext("%{group}: %{step}", group: group.name, step: step.name)
+    own = %{group | key: "#{group.key}#{@made}s#{at + 1}", name: name}
+
+    fall =
+      fallback.compile(own, %{
+        again: step.id,
+        carry_on: next,
+        error_pipe: targets.error_pipe,
+        name: name
+      })
+
+    %{
+      step: step.id,
+      steps: Enum.map(fall.steps, &Map.put(&1, :group, group.key)),
+      edges:
+        Enum.map(
+          [Parts.edge(step.id, fall.entry, "error", group: group.key) | fall.edges],
+          &Map.put(&1, :group, group.key)
+        )
+    }
+  end
+
+  defp unowned(edges, owned),
+    do: Enum.reject(edges, &(&1.on == "error" and MapSet.member?(owned, &1.from)))
 
   # An in-order group whose failure rule carries on (`chain: :skip`): a member that failed for good
   # goes on to the next member, the last one to where the group's pipes go; its output is

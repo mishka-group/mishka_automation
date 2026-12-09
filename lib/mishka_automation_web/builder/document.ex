@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   | Draft | Graph | Kept in `data` |
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`, `parent`, `place`) | `mode`, `rules` |
-  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox` |
+  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox`, `fallback` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
@@ -114,9 +114,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Helpers
@@ -438,7 +438,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "timeout_seconds" => step["timeout_seconds"],
         "retry" => step["retry"] || %{},
         "note" => step["note"],
-        "sandbox" => step["sandbox"]
+        "sandbox" => step["sandbox"],
+        "fallback" => step["fallback"]
       }
     }
   end
@@ -991,7 +992,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "timeout_seconds" => data["timeout_seconds"],
       "retry" => data["retry"] || %{},
       "note" => data["note"],
-      "sandbox" => data["sandbox"]
+      "sandbox" => data["sandbox"],
+      "fallback" => data["fallback"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end

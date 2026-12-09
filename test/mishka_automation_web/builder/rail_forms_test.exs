@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomationWeb.Builder.Code
+  alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -119,6 +119,32 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
     assert data["timeout_seconds"] == 60
     refute get_in(data, ["retry", "max_attempts"])
+  end
+
+  test "a step's If it still fails is saved in the draft, and set back to its group's rules",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-guard") |> render_click()
+
+    assert has_element?(
+             view,
+             "[id^=step-guard-wait] select[name='form[fallback]'] option[value=ask]"
+           )
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"fallback" => "carry_on"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    assert Enum.find(session.document.nodes, &(&1.id == "wait")).data["fallback"] == "carry_on"
+    assert [%{"fallback" => "carry_on"}] = Document.to_draft(session.document)["steps"]
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"fallback" => ""}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["fallback"]
   end
 
   test "a step's Sandbox says what the sandbox does with it and keeps the answer typed",

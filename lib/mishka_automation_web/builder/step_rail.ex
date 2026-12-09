@@ -15,8 +15,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepSetup`), saved as you type; a Run a Lua script step adds
       the help of what a script may call (`MishkaAutomationWeb.Builder.ScriptHelp`) and its Test
       run (`MishkaAutomationWeb.Builder.ScriptTryPart`);
-    * **Guard**: what the workflow's level means for this step, its timeout and its tries
-      (`MishkaAutomation.Builder.StepGuard`), saved as you type;
+    * **Guard**: what the workflow's level means for this step, its timeout, its tries and, in a
+      group that runs in order, "If it still fails" (`MishkaAutomation.Builder.StepGuard`), saved
+      as you type;
     * **Sandbox**: what a sandbox run does with the step (`MishkaAutomation.Builder.StepSandbox`),
       saved as you type, under what to set up before a try
       (`MishkaAutomation.Engine.Sandbox.Ready`);
@@ -146,10 +147,20 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
           attempts: get_in(data, ["retry", "max_attempts"]),
+          fallback: data["fallback"],
+          in_order?: in_order?(session.document, step),
           round: round
         }),
       sandbox: base |> Map.merge(sandbox(info(step.type), data)) |> Map.put(:round, round)
     })
+  end
+
+  # Whether the step's group runs its steps in order, where its own "If it still fails" is read.
+  defp in_order?(graph, step) do
+    case Graph.get(graph, step.container) do
+      %Graph.Container{data: data} -> (data || %{})["mode"] in [nil, "in_order"]
+      _none -> false
+    end
   end
 
   defp sandbox(nil, _data), do: %{modes: [], outcomes: [], mode: "record"}
