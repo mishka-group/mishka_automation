@@ -57,6 +57,13 @@ defmodule MishkaAutomation.Workflow do
   every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
   `automation:workflow:<id>` for one workflow's page.
 
+  ## The menu count
+
+  The number beside "Workflows" in the admin menu is the site's workflows that are not archived,
+  counted after a workflow is made, archived, brought back or deleted
+  (`MishkaAutomation.Resources.Notifiers.CountWorkflows`); when a node starts,
+  `:count_workflows` (`@reboot`) counts every site's once.
+
   Another extension reacts to a workflow through mishka_installer: every action fires
   `MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook.event_name(MishkaAutomation.Workflow, action)`,
   such as the one after `:publish`.
@@ -68,7 +75,11 @@ defmodule MishkaAutomation.Workflow do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    notifiers: [
+      Ash.Notifier.PubSub,
+      MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
+      MishkaAutomation.Resources.Notifiers.CountWorkflows
+    ],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowAdmin,
       # Track G
@@ -133,8 +144,28 @@ defmodule MishkaAutomation.Workflow do
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
   end
 
+  oban do
+    scheduled_actions do
+      schedule :count_workflows, "@reboot" do
+        action :count_workflows
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.CountWorkflows)
+      end
+    end
+  end
+
   actions do
     defaults [:read]
+
+    action :count_workflows do
+      description "Puts every site's number of workflows beside the menu entry, once a node starts (`MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all/0`)."
+
+      run fn _input, _context ->
+        MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all()
+        :ok
+      end
+    end
 
     read :lanes do
       description "Reads the workflows of one site, a page at a time: the Workflows list."
@@ -574,7 +605,7 @@ defmodule MishkaAutomation.Workflow do
 
   policies do
     bypass [
-      action([:engine_read, :drop_level, :sweep_template_try]),
+      action([:engine_read, :drop_level, :sweep_template_try, :count_workflows]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -584,7 +615,7 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action(:hand_over) do
+    policy action([:hand_over, :count_workflows]) do
       forbid_if always()
     end
 
