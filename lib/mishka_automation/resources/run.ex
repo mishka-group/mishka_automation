@@ -518,6 +518,15 @@ defmodule MishkaAutomation.Run do
 
     attribute :input, :map, allow_nil?: false, default: %{}, public?: true
 
+    attribute :signal_depth, :integer do
+      allow_nil? false
+      default 0
+      public? true
+      constraints min: 0
+
+      description "How many signals of workflows led to this run: 0 when no \"Send a signal\" step started it, one more than the sending run's when one did (`MishkaAutomation.StepType.Signal`)."
+    end
+
     attribute :stand_ins, :map do
       allow_nil? false
       default %{}

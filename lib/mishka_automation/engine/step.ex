@@ -36,8 +36,10 @@ defmodule MishkaAutomation.Engine.Step do
   defp run_step(context, %{type: type} = params) do
     with {:ok, module} <- step_type(Plugins.fetch(:step_types, type), type),
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
-      case Sandbox.instead(module, settings, context) do
-        :run -> module.run(%{settings: settings, input: Map.get(params, :data) || %{}}, context)
+      input = Map.get(params, :data) || %{}
+
+      case Sandbox.instead(module, settings, Map.put(context, :data, input)) do
+        :run -> module.run(%{settings: settings, input: input}, context)
         recorded -> recorded
       end
     end

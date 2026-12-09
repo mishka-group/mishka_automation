@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   @doc """
   What a step of `module` answers in place of running, given its built `settings` and the
-  piece's context; `:run` when it runs for real (not a sandbox run, or a step with no effect).
+  piece's context (with the step's run data as `:data`, for a preview that fills from it); `:run`
+  when it runs for real (not a sandbox run, or a step with no effect).
   """
   @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()}
   def instead(

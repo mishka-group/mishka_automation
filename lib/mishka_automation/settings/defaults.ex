@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Settings.Defaults do
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
-        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20]
+        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Settings.Defaults do
   workflow may have; `max_starts/1` never answers above its ceiling). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
   Settings tab or beside its trigger in the builder) wins over them all (`run_limit/2`); `0` is no
   limit.
+
+  `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
+  signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
+  two workflows that signal each other stop. Change it per site on the event.
 
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
@@ -65,7 +69,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_starts: 20
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
-  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20}
+  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",

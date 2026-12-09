@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   "a person", and before the checks before a start, which then treat it as a trigger's start. A
   fire over the workflow's `max_parallel_runs` or the site's runs at once (`hold: :workflow` or
   `hold: :site`, `MishkaAutomation.Resources.Actions.Fire.hold/1`) makes the run `held`, keeping
-  which limit held it in `held_for`.
+  which limit held it in `held_for`. A run a "Send a signal" step started keeps its place in that
+  chain of signals (`signal_depth`, `MishkaAutomation.StepType.Signal`).
   """
 
   use Ash.Resource.Change
@@ -27,7 +28,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           started_by_label: label && String.slice(label, 0, 120),
           start_key: given[:start_key] || MishkaAutomation.Workflow.Trigger.main_key(),
           state: state(given),
-          held_for: given[:hold]
+          held_for: given[:hold],
+          signal_depth: given[:signal_depth] || 0
         })
 
       _by_hand ->

@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.ForEach,
         StepType.Join,
         StepType.Caught,
-        StepType.Recover
+        StepType.Recover,
+        StepType.Signal
       ]
     },
     group_modes: %{

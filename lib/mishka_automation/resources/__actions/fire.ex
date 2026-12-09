@@ -326,7 +326,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
           started_by: started_by(module, given),
           label: trigger.title,
           start_key: trigger.start_key,
-          hold: given[:hold]
+          hold: given[:hold],
+          signal_depth: given[:depth]
         }
       }
     )
