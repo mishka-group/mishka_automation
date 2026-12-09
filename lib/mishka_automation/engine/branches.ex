@@ -525,10 +525,12 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp failed_sentence(nil, %{branches_refused: refused} = gate) when refused > 0,
     do:
-      gettext("Too few were approved: %{refused} of %{total} were refused, %{needed} needed.",
-        refused: refused,
+      gettext(
+        "Too few were approved: %{approved} of %{total} approved, %{needed} needed (%{refused} refused).",
+        approved: gate.branches_ok - refused,
         total: gate.branches_total,
-        needed: gate.branches_needed
+        needed: gate.branches_needed,
+        refused: refused
       )
 
   defp failed_sentence(nil, _gate), do: gettext("Too few branches succeeded.")

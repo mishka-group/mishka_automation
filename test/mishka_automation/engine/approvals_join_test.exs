@@ -123,14 +123,31 @@ defmodule MishkaAutomation.Engine.ApprovalsJoinTest do
     assert ctx |> cards(run) |> Enum.count(&(&1.state == :open)) == 0
   end
 
-  test "with no failure path the run fails and says how many were refused", ctx do
+  test "with no failure path the run fails and says how many were approved, needed and refused",
+       ctx do
     run = run!(ctx, %{"join" => "approvals", "count" => 5})
     [card | _rest] = cards(ctx, run)
 
     answer!(ctx, card, "rejected")
     run = reload(ctx, run)
     assert run.state == :failed
-    assert run.error =~ "1 of 5 were refused, 5 needed"
+    assert run.error == "Too few were approved: 0 of 5 approved, 5 needed (1 refused)."
+  end
+
+  test "an approval among refusals: the failure counts the approved ones, then the refused",
+       ctx do
+    run = run!(ctx, %{"join" => "approvals", "count" => 4})
+    [one, two, three | _open] = cards(ctx, run)
+
+    answer!(ctx, one, "approved")
+    answer!(ctx, two, "rejected")
+    assert reload(ctx, run).state == :waiting
+
+    answer!(ctx, three, "rejected")
+
+    run = reload(ctx, run)
+    assert run.state == :failed
+    assert run.error == "Too few were approved: 1 of 5 approved, 4 needed (2 refused)."
   end
 
   test "\"A number of them\" never counts a rejected card as one that succeeded", ctx do
