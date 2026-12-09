@@ -52,7 +52,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   Live: it follows the site's runs, workflows and cards (`MishkaAutomation.Topics`); a burst of
   changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the process
   (`start_async/3`). The Live pill of the pulse holds the page and lets it go
-  (`LivePage.hold/1`).
+  (`LivePage.hold/1`). The time left of the cards waiting and of the band's soonest one counts
+  down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`), with no clock here.
 
   ## Telemetry
 
@@ -71,7 +72,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -391,6 +391,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         label: gettext("Waiting for you"),
         value: Parts.number(waiting.count),
         note: waiting_note(waiting),
+        until: waiting.count > 0 && waiting.soonest_until,
         fg: "text-[#f0b453]",
         dot: "bg-[#f0b453]",
         blink: waiting.count > 0,
@@ -435,8 +436,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 
-  defp waiting_note(%{soonest_until: %DateTime{} = until}),
-    do: gettext("Soonest: %{time} left", time: DecisionParts.left(until))
+  defp waiting_note(%{soonest_until: %DateTime{}}),
+    do: gettext("Soonest: %{time} left", time: "%{left}")
 
   defp waiting_note(_waiting), do: gettext("No end time")
 

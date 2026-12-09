@@ -21,8 +21,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.{Components, Design, Routes}
-  alias MishkaAutomationWeb.Helpers
+  alias MishkaAutomationWeb.{Components, Design, Helpers, Routes}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -184,7 +184,15 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         ]}>
           <span class={["h-1.5 w-1.5 flex-none rounded-full", tile.dot, tile[:blink] && "mk-blink"]}></span>
           <span class={["min-w-0", tile[:phone_note] && "max-[640px]:hidden"]} data-role="note">
-            {tile.note}
+            <DecisionParts.time_left
+              :if={tile[:until]}
+              id={"overview-band-#{tile.key}-left"}
+              until={tile.until}
+              text={tile.note}
+            />
+            <%= if !tile[:until] do %>
+              {tile.note}
+            <% end %>
           </span>
           <span :if={tile[:phone_note]} class="hidden min-w-0 max-[640px]:inline">
             {tile.phone_note}
@@ -785,18 +793,17 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               {card.from}
             </span>
           </span>
-          <span
-            :if={card.left}
+          <DecisionParts.time_left
+            :if={card.until}
+            id={"overview-left-" <> card.id}
+            until={card.until}
+            warn={DecisionParts.warn()}
             class={[
-              "flex-none rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-semibold whitespace-nowrap max-[640px]:px-2 max-[640px]:py-0.5 max-[640px]:text-[10px]",
-              Components.mono_font(),
-              card.hot? && "bg-[#fdf3dc] text-[#8a5a00]",
-              !card.hot? && "bg-[#f2f1ec] text-[#3a382f]"
+              "flex-none rounded-[20px] bg-[#f2f1ec] px-[9px] py-[3px] text-[10.5px] font-semibold whitespace-nowrap text-[#3a382f] data-[warning]:bg-[#fdf3dc] data-[warning]:text-[#8a5a00] max-[640px]:px-2 max-[640px]:py-0.5 max-[640px]:text-[10px]",
+              Components.mono_font()
             ]}
             data-role="left"
-          >
-            {card.left}
-          </span>
+          />
         </.link>
 
         <div

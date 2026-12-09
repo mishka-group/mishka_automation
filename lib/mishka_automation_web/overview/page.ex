@@ -47,7 +47,6 @@ defmodule MishkaAutomationWeb.Overview.Page do
   alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Page.Lanes
-  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -96,7 +95,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     end
   end
 
-  def fetch(:waiting, user, _pulse, now), do: waiting(user, now)
+  def fetch(:waiting, user, _pulse, _now), do: waiting(user)
 
   def fetch(:lanes, user, _pulse, _now) do
     with {:ok, lanes} <- lanes(user),
@@ -325,12 +324,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
   The first three cards of the reader's deck on Decisions, the oldest first, how many wait in all
   and the soonest end of the ones that have one, of every card waiting and not only the three
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
-  `%{count:, soonest_until:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
+  `%{count:, soonest_until:, cards: [%{id:, title:, from:, until:}]}`. Two queries.
   """
-  @spec waiting(map(), DateTime.t()) ::
+  @spec waiting(map()) ::
           {:ok, %{count: non_neg_integer(), soonest_until: DateTime.t() | nil, cards: [map()]}}
           | {:error, term()}
-  def waiting(user, now \\ DateTime.utc_now()) do
+  def waiting(user) do
     opts = Reads.reader(user)
     %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, nil, :deck_waiting)
 
@@ -339,23 +338,21 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.read(opts ++ [page: [limit: @waiting]])
     |> case do
       {:ok, %{results: cards}} ->
-        {:ok,
-         %{count: count, soonest_until: soonest_until, cards: Enum.map(cards, &card(&1, now))}}
+        {:ok, %{count: count, soonest_until: soonest_until, cards: Enum.map(cards, &card/1)}}
 
       {:error, error} ->
         {:error, error}
     end
   end
 
-  defp card(card, now) do
+  defp card(card) do
     decision = card.decision || %{}
 
     %{
       id: card.id,
       title: card.title || gettext("A decision"),
       from: from(decision),
-      left: card.until && DecisionParts.left(card.until, now),
-      hot?: DecisionParts.hot?(card, now)
+      until: card.until
     }
   end
 
