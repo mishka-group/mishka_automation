@@ -129,6 +129,8 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      {:lua, "~> 1.0"},
+      {:ash_lua, "~> 0.2.3"},
       # Jido asks whether OpenTelemetry is there at every Durable checkpoint; with no module the
       # code server searches every code path each time (87 times per run). The API alone, with no
       # SDK, answers at once and records nothing (ADR 0005).
