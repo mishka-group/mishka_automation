@@ -27,3 +27,9 @@ One-time per clone: `git config core.hooksPath .githooks`.
 ## Project checks
 
 Rules no general tool knows become tests here. A `FRICTION.md` row seen twice becomes one.
+
+| Check | Test | What it catches |
+|---|---|---|
+| One site never sees another | `test/mishka_automation/cross_site_test.exs` | For every tenant resource of the domain (read from `Ash.Domain.Info.resources/1`): a read, a count or a get from another site, or an empty site, that answers a row of this site; a create, update or action that names another site's project, workflow, run, card, connection, person or other id; an engine-only write a site admin or a master may call; a master read that sees less than the site's own. A new resource, or a new action that takes an id, fails it until it is covered. |
+| Card notices reach the right people | `test/mishka_automation/decisions/card_notices_test.exs` | A new card, its reminder or a given card whose bell notice misses one of the people it asks (by name, role or permission), reaches someone it does not ask or someone of another site, or ignores a site's or a person's notice setting being off. |
+| Every plugin point is probed | `test/mishka_automation/plugin_points_test.exs` | An event of `MishkaAutomation.Events` with no probe test that installs a hook and sees Automation use its answer, a probe file that no longer installs its hook, or an event with no row in `docs/testing-plugins.md`. |
