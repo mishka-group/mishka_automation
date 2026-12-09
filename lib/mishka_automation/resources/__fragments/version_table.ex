@@ -13,6 +13,10 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
   `:in_builder` reads one workflow's versions a page at a time, and `:master_for_workflow` the same
   in any site, for a master on All sites.
 
+  A row names who published it as `published_by_text` does in a site; a master reads across sites
+  with no tenant, where the calculation's own load would read the versions again without one, so
+  it loads `published_by` and the row names that person (`WorkflowParts.published_by_name/1`).
+
   The table is live (`realtime`): a version published or restored in another tab comes in at the
   top, and the Live chip moves when the workflow's live version changes
   (`also MishkaAutomation.Workflow`, `live_versions/1`), reading only the two rows it moves between.
@@ -65,7 +69,9 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
         end
 
         preload do
-          always [:live?, :published_by_text]
+          always [:live?]
+          master [:published_by]
+          tenant [:published_by_text]
         end
       end
 
