@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
     new_socket =
       socket
-      |> assign(workflow: workflow, lane: lane, context: assigns.context)
+      |> assign(workflow: workflow, lane: lane, runs: Page.lane_runs(workflow))
+      |> assign(:context, assigns.context)
       |> assign(
         uses: Sample.uses(workflow, lane),
         budget: Sample.budget(workflow, lane),
@@ -92,6 +93,49 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   def read(socket, _unknown), do: socket
 
+  # Which run the lane shows, when there is more than one to show: the newest and each run that has
+  # not ended, one press away, and the way to the rest of those on the Runs page.
+  attr(:runs, :map, required: true)
+  attr(:workflow, :map, required: true)
+
+  defp lane_runs(assigns) do
+    ~H"""
+    <div
+      :if={length(@runs.choices) > 1 or @runs.more > 0}
+      class="mt-3 flex flex-wrap items-center gap-1.5"
+      data-testid="lane-runs"
+    >
+      <span class="mr-1 text-[11.5px] font-semibold text-[#6f6d68]">{gettext("Showing")}</span>
+      <.link
+        :for={run <- @runs.choices}
+        patch={Routes.workflow_path(@workflow.id, "overview") <> "&run=" <> run.id}
+        replace
+        aria-current={run.shown? && "true"}
+        class={[
+          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-[3px] text-[11.5px] font-bold no-underline",
+          run.shown? && "border-[#4f4bcc] bg-[#efeefc] text-[#3f3bb8]",
+          !run.shown? && "border-[#e6e4de] bg-white text-[#3a382f]"
+        ]}
+        data-testid={"lane-run-#{run.id}"}
+      >
+        <span class={["h-1.5 w-1.5 rounded-full", Design.run_state(run.state).dot]}></span>
+        {run.number}
+        <span class="font-medium text-[#6f6d68]">
+          {(run.newest? && gettext("newest")) || Words.state(run.state)}
+        </span>
+      </.link>
+      <.link
+        :if={@runs.more > 0}
+        navigate={Routes.runs_path(workflow: @workflow.id, state: "running")}
+        class="text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
+        data-testid="lane-runs-more"
+      >
+        {ngettext("%{count} more not ended", "%{count} more not ended", @runs.more)}
+      </.link>
+    </div>
+    """
+  end
+
   defp answer(key, {:ok, value}), do: {:ok, %{key => value}}
   defp answer(_key, {:error, reason}), do: {:error, reason}
 
@@ -125,6 +169,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               {gettext("Open in the builder")}
             </.link>
           </div>
+          <.lane_runs runs={@runs} workflow={@workflow} />
           <div class="mt-4" data-testid="workflow-lane">
             <button
               :for={{step, index} <- Enum.with_index(@lane)}

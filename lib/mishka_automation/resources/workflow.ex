@@ -730,6 +730,16 @@ defmodule MishkaAutomation.Workflow do
       description "Its newest run, the one the Workflows list draws."
     end
 
+    has_many :open_runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      filter expr(state in [:held, :queued, :running, :waiting])
+      sort inserted_at: :desc
+      limit 5
+
+      description "Its newest 5 runs that have not ended, newest first: the runs One workflow's lane may show."
+    end
+
     has_many :recent_runs, MishkaAutomation.Run do
       public? true
       read_action :read_any
@@ -773,17 +783,16 @@ defmodule MishkaAutomation.Workflow do
                   state == :draft -> :draft
                   state == :paused -> :paused
                   state == :archived -> :archived
-                  latest_run_state in [:held, :queued, :running] -> :running
-                  latest_run_state == :waiting and asks_now -> :waiting
-                  latest_run_state == :waiting -> :running
                   latest_run_state == :failed -> :failing
+                  asks_now -> :waiting
+                  latest_run_state in [:held, :queued, :running, :waiting] -> :running
                   true -> :healthy
                 end
               ) do
       public? true
       constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
 
-      description "The state the pages show (#75): its own state, and for one that runs, its newest run's."
+      description "The state the pages show (#75): its own state; for one that runs, its newest run's, except that a card any of its runs waits on shows it waiting."
     end
 
     calculate :urgency,
@@ -901,6 +910,14 @@ defmodule MishkaAutomation.Workflow do
       public? true
       multitenancy :bypass
       authorize? false
+    end
+
+    count :open_run_count, :runs do
+      public? true
+      filter expr(state in [:held, :queued, :running, :waiting])
+      multitenancy :bypass
+      authorize? false
+      description "How many of its runs have not ended: held, queued, running or waiting."
     end
 
     count :finished_run_count, :runs do

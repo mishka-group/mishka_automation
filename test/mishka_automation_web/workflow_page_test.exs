@@ -352,6 +352,97 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
   end
 
+  describe "several runs at once" do
+    defp older!(ctx, workflow, set, minutes),
+      do:
+        run!(
+          ctx,
+          workflow,
+          Map.put(set, :inserted_at, DateTime.add(DateTime.utc_now(), -minutes, :minute))
+        )
+
+    test "a card on an older run shows the workflow waiting while a newer run runs", ctx do
+      workflow = live!(ctx)
+      older = older!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1}, 5)
+
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: older.id,
+        site_id: ctx.site.id,
+        step_id: "ask",
+        kind: :decision
+      })
+
+      newer = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-banner]",
+               "A run waits for a person at \"Ask\""
+             )
+
+      assert has_element?(view, "[data-testid=workflow-answer-card]")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=lane-run-#{newer.id}][aria-current=true]),
+               "newest"
+             )
+
+      assert has_element?(view, "[data-testid=lane-run-#{older.id}]", "Waits for a person")
+    end
+
+    test "a run that waits on no person leaves the newer run's state", ctx do
+      workflow = live!(ctx)
+      older!(ctx, workflow, %{state: "succeeded"}, 5)
+      run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Running")
+      refute has_element?(view, "[data-testid=lane-runs]")
+    end
+
+    test "pressing a run shows its lane; the banner keeps speaking of the newest", ctx do
+      workflow = live!(ctx)
+      older = older!(ctx, workflow, %{state: "running", current_step_id: "fetch"}, 5)
+      newer = run!(ctx, workflow, %{state: "running", current_step_id: "ask", steps_done: 1})
+      view = open(ctx.conn, workflow)
+
+      view |> element("[data-testid=lane-run-#{older.id}]") |> render_click()
+
+      assert_patch(view, "#{@root}/#{workflow.id}?tab=overview&run=#{older.id}")
+      assert has_element?(view, ~s([data-testid=lane-run-#{older.id}][aria-current=true]))
+      assert has_element?(view, "[data-testid=lane-run-#{newer.id}]", "newest")
+      assert has_element?(view, "[data-testid=workflow-banner]", "Run #2 is at step 2 of 2: Ask")
+    end
+
+    test "a run of another workflow in the address is not shown", ctx do
+      workflow = live!(ctx)
+      other = live!(ctx)
+      theirs = run!(ctx, other, %{state: "running"})
+      run!(ctx, workflow, %{state: "running"})
+      view = open(ctx.conn, workflow, "?run=#{theirs.id}")
+
+      refute has_element?(view, "[data-testid=lane-run-#{theirs.id}]")
+    end
+
+    test "past five runs that have not ended, the rest is one link to the Runs page", ctx do
+      workflow = live!(ctx)
+      for minutes <- 1..6, do: older!(ctx, workflow, %{state: "running"}, minutes)
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=lane-runs] a[data-testid^=lane-run-]", "newest")
+      assert view |> element("[data-testid=lane-runs]") |> render() =~ "1 more not ended"
+
+      assert has_element?(
+               view,
+               ~s([data-testid=lane-runs-more][href="/admin/dashboard/automation/runs?workflow=#{workflow.id}&state=running"])
+             )
+    end
+  end
+
   describe "the Overview tab" do
     test "a workflow that never ran: the lane not tried, No run yet and Try it in the sandbox",
          ctx do
