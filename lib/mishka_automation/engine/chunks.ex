@@ -33,6 +33,12 @@ defmodule MishkaAutomation.Engine.Chunks do
   `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list. The journal
   gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`).
 
+  ## Who the items act as
+
+  Every item is handed its run's site and the person who started the run, read once for the
+  chunk's job (`MishkaAutomation.Engine.Walk.with_actor/1`) and lent to the map's items
+  (`MishkaAutomation.Engine.Actor.lend/3`): no item reads a row to find them.
+
   ## Telemetry
 
   `[:mishka_cms, :automation_chunk, :step]` after each step of a chunk, with `:run_id`,
@@ -151,7 +157,7 @@ defmodule MishkaAutomation.Engine.Chunks do
         }
       end)
 
-    walk(cursors, state, check)
+    walk(cursors, Walk.with_actor(state), check)
   end
 
   defp walk(cursors, state, check) do
@@ -197,6 +203,8 @@ defmodule MishkaAutomation.Engine.Chunks do
           },
           context: %{
             run_id: state.run.id,
+            site_id: state.run.site_id,
+            actor_id: state.run.started_by_id,
             step_id: id,
             visit: 1,
             key: key,
@@ -232,7 +240,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
   end
 
-  defp durable!(_state, durable_id, items) do
+  defp durable!(state, durable_id, items) do
     :ok = Engine.ensure_started()
 
     signal =
@@ -242,10 +250,12 @@ defmodule MishkaAutomation.Engine.Chunks do
       )
 
     {:ok, _status} =
-      Jido.Durable.start(Engine.instance(), @flow, signal,
-        id: durable_id,
-        exec_opts: [max_attempts: 1, max_concurrency: 10]
-      )
+      Engine.Actor.lend(state.run.id, state.run_actor, fn ->
+        Jido.Durable.start(Engine.instance(), @flow, signal,
+          id: durable_id,
+          exec_opts: [max_attempts: 1, max_concurrency: 10]
+        )
+      end)
 
     {:ok, ref} = Jido.Durable.ref(Engine.instance(), durable_id)
     {:ok, %{items: results}} = Jido.Durable.result(Engine.instance(), ref)

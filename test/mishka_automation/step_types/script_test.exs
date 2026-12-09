@@ -55,6 +55,34 @@ defmodule MishkaAutomation.StepTypes.ScriptTest do
   defp output(run, step), do: run.data["steps"][step]
 
   describe "a script step in a run" do
+    test "reads its own site's rows as the person who started the run, never another site's",
+         ctx do
+      other = automation_site(%{})
+      steps = [script("s", "g", "return 1")]
+
+      theirs =
+        published_workflow!(
+          %{project_id: other.project.id, draft: draft([%{"key" => "g", "name" => "g"}], steps)},
+          opts(other)
+        )
+
+      their_run = start_run!(%{workflow_id: theirs.id}, opts(other))
+
+      code = """
+      local runs = assert(automation.runs.list({ fields = { "id" } }))
+      local ids = {}
+      for _, run in ipairs(runs) do ids[#ids + 1] = run.id end
+      return ids
+      """
+
+      run = run!(ctx, draft([%{"key" => "g", "name" => "g"}], [script("list", "g", code)]))
+
+      assert run.state == :succeeded
+      ids = output(run, "list")["output"]["result"]
+      assert run.id in ids
+      refute their_run.id in ids
+    end
+
     test "hands what it returns to the next step, which reads it as input", ctx do
       run =
         run!(

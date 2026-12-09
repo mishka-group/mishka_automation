@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Application do
   @moduledoc """
   Mishka Automation's OTP application. It supervises the mishka_installer hooks the extension
   ships, each of which registers on its event when it starts, the dynamic supervisor the
-  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), the task
+  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), the
+  registry a job lends the person a run's steps act as through (`MishkaAutomation.Engine.Actor`), the task
   supervisor every Lua script runs under (`MishkaAutomation.Script`), and the bridges that turn listed telemetry events and PubSub messages into signals
   (`MishkaAutomation.Triggers.Bridges`).
   """
@@ -105,6 +106,7 @@ defmodule MishkaAutomation.Application do
     children =
       [
         {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one},
+        {Registry, keys: :duplicate, name: MishkaAutomation.Engine.Actor.registry()},
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()}
       ] ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()

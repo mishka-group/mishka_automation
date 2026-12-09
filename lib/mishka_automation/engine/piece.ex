@@ -12,6 +12,12 @@ defmodule MishkaAutomation.Engine.Piece do
   A retry is a new attempt, with its own id, that the host schedules with the step's backoff;
   Jido makes one attempt per execution.
 
+  The piece names its run's site (`:site_id`) and the person who started the run (`:actor_id`),
+  which the Durable record keeps, and carries that person loaded (`:actor`), which it lends to the
+  step for the length of the execution (`MishkaAutomation.Engine.Actor.lend/3`), so the user
+  never goes into the record and the step reads no row to find them
+  (`MishkaAutomation.Engine.Step`).
+
   ## What it answers
 
     * `{:done, %{outcome:, output:, recorded:}}`: the step finished; `recorded` when the sandbox
@@ -80,6 +86,9 @@ defmodule MishkaAutomation.Engine.Piece do
   @type piece :: %{
           required(:run_id) => String.t(),
           optional(:scope) => String.t(),
+          optional(:site_id) => String.t(),
+          optional(:actor_id) => String.t() | nil,
+          optional(:actor) => struct() | nil,
           required(:step) => map(),
           required(:visit) => pos_integer(),
           required(:attempt) => pos_integer(),
@@ -142,7 +151,7 @@ defmodule MishkaAutomation.Engine.Piece do
     }
 
     :telemetry.span([:mishka_cms, :automation_piece], metadata, fn ->
-      answer = execute(piece)
+      answer = Engine.Actor.lend(piece.run_id, Map.get(piece, :actor), fn -> execute(piece) end)
       {answer, Map.put(metadata, :answer, elem(answer, 0))}
     end)
   end
@@ -168,6 +177,8 @@ defmodule MishkaAutomation.Engine.Piece do
         data: data,
         context: %{
           run_id: run_id,
+          site_id: Map.get(piece, :site_id),
+          actor_id: Map.get(piece, :actor_id),
           step_id: step_id,
           visit: visit,
           key: key(scope(piece), step_id, visit),

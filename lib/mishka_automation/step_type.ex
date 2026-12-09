@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType do
           settings: MyExtension.StepType.Ping.Settings
 
         @impl Jido.Action
-        def run(%{settings: settings}, context), do: …
+        def run(%{settings: settings}, %{site_id: site_id, actor: actor} = context), do: …
       end
 
   The `use` line also makes the module a `Jido.Action` (named `automation_<key>`) and brings
@@ -119,8 +119,20 @@ defmodule MishkaAutomation.StepType do
   ## Running
 
   The engine runs the Action as one step of a piece, a `Jido.Flow` started with
-  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context that carries `:run_id`, `:step_id`, `:visit` and `:key`, the stable
-  `run:step:visit` key a step with an outside effect sends so a repeat does nothing. It returns:
+  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context
+  (`MishkaAutomation.Engine.Step.given/2`) that carries:
+
+    * `:run_id`, `:step_id`, `:visit`, and `:key`, the stable `run:step:visit` key a step with an
+      outside effect sends so a repeat does nothing;
+    * `:site_id`, the run's site: the tenant of every read and write the step makes;
+    * `:actor`, the person who started the run, with their permissions, or nil for a run nobody
+      started. A step acts as them, never as more: pass `tenant: context.site_id, actor:
+      context.actor` to every Ash call, so the CMS's policies hold for the step as they hold for
+      the person. Both are there for every step, with no query of the step's own; a run whose
+      person is gone fails its step instead of handing it no actor;
+    * `:resume` after a wait, and `:sandbox` in a sandbox run.
+
+  It returns:
 
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.

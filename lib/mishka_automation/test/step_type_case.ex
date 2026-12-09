@@ -17,7 +17,13 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   that the One step type page can list its form (`MishkaAutomation.StepType.Page.Fields`). When the
   type says what it hands on (`output/0`), its output shape must be a guarded_struct that names
   every value it holds, and the `output:` example, an output as a run of it gives one, must build
-  with that shape.
+  with that shape. It checks that the context the engine hands its `run/2` names the run's site
+  and the person who started it (`:site_id`, `:actor`).
+
+  A test that calls the step type's `run/2` itself hands it `context/1`, the context the engine
+  hands it, so the step reads and writes as it does in a run:
+
+      Ping.run(%{settings: nil, input: %{}}, StepTypeCase.context(site_id: site.id, actor: admin))
   """
 
   use ExUnit.CaseTemplate
@@ -36,6 +42,10 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
       test "#{inspect(@step_type)} says what it hands on, in a shape its output builds with" do
         MishkaAutomation.Test.StepTypeCase.check_output!(@step_type, @example)
+      end
+
+      test "#{inspect(@step_type)} is handed its run's site and the person who started it" do
+        MishkaAutomation.Test.StepTypeCase.check_context!(@step_type)
       end
     end
   end
@@ -80,6 +90,39 @@ defmodule MishkaAutomation.Test.StepTypeCase do
         assert is_binary(Output.code(module))
         example!(shape, example)
     end
+  end
+
+  @context_keys [:run_id, :step_id, :visit, :key, :site_id, :actor]
+
+  @doc """
+  The context the engine hands a step type's `run/2` (`MishkaAutomation.Engine.Step.given/2`),
+  for a test that calls `run/2` itself. `opts` sets `:site_id` and `:actor` (nil when not given),
+  and any other key of the context (`:run_id`, `:step_id`, `:visit`, `:key`, `:resume`,
+  `:sandbox`).
+  """
+  @spec context(keyword()) :: map()
+  def context(opts \\ []) do
+    run_id = Keyword.get(opts, :run_id, Ecto.UUID.generate())
+    step_id = Keyword.get(opts, :step_id, "step")
+    visit = Keyword.get(opts, :visit, 1)
+
+    %{run_id: run_id, step_id: step_id, visit: visit, key: "#{run_id}:#{step_id}:#{visit}"}
+    |> Map.merge(opts |> Keyword.drop([:actor]) |> Map.new())
+    |> MishkaAutomation.Engine.Step.given(Keyword.get(opts, :actor))
+  end
+
+  @doc false
+  def check_context!(module) do
+    assert Code.ensure_loaded?(module) and function_exported?(module, :run, 2),
+           "#{inspect(module)} has run/2"
+
+    given = context(site_id: Ecto.UUID.generate())
+
+    for key <- @context_keys do
+      assert Map.has_key?(given, key), "the context of #{inspect(module)}'s run/2 names #{key}"
+    end
+
+    refute Map.has_key?(given, :actor_id), "the context hands the person, not only their id"
   end
 
   defp example!(_shape, nil), do: :ok

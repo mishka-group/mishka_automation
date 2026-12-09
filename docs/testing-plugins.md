@@ -78,6 +78,22 @@ defmodule MyExtension.PingContractTest do
 end
 ```
 
+The contract also checks what the engine hands the step's `run/2`: besides `:run_id`, `:step_id`,
+`:visit` and `:key`, the run's site (`:site_id`) and the person who started the run (`:actor`,
+with their permissions; nil for a run nobody started). A step reads and writes with
+`tenant: context.site_id, actor: context.actor`, so it reaches only its own site, with only what
+that person may do. A test that calls `run/2` by itself hands it the same context with
+`StepTypeCase.context/1`:
+
+```elixir
+test "ping reads as the person, on their site", ctx do
+  context = MishkaAutomation.Test.StepTypeCase.context(site_id: ctx.site.id, actor: ctx.admin)
+
+  assert {:ok, %{outcome: "ok"}} =
+           MyExtension.StepType.Ping.run(%{settings: nil, input: %{}}, context)
+end
+```
+
 Then a run of it, end to end. `setup :automation_site` gives each test a site, its Automation
 admin and a project; `plug_in/2` registers the hook for the length of the test (the event is the
 node's, so the module is `async: false`); `published_workflow!/2` makes and publishes a workflow,

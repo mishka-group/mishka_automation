@@ -53,6 +53,8 @@ defmodule MishkaAutomation.Engine.Walk do
       read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
       step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
       the cursor with the rule's why.
+    * Every step is handed its run's site and acts as the person who started the run
+      (`with_actor/1`, read once per job; `MishkaAutomation.Engine.Step`).
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error. A step that said another try would fail
       the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
@@ -97,6 +99,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Trust.Gate
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @refused ["rejected", "timed_out"]
 
@@ -217,12 +220,15 @@ defmodule MishkaAutomation.Engine.Walk do
     place = owner.place(state)
     {answer, resume} = gate_answer(resume(data["resume"], id, visit))
     facts = Gate.of(step)
-    state = with_blocks(state)
+    state = state |> with_blocks() |> with_actor()
     way = way(state, step, facts, answer, visit)
 
     piece = %{
       run_id: state.run.id,
       scope: place.scope,
+      site_id: state.run.site_id,
+      actor_id: state.run.started_by_id,
+      actor: state.run_actor,
       step: step,
       visit: visit,
       attempt: attempt,
@@ -294,6 +300,28 @@ defmodule MishkaAutomation.Engine.Walk do
       |> Ash.Query.select([:pattern, :why])
       |> Ash.read!()
     end)
+  end
+
+  @doc """
+  The cursor's state with the person its run's steps act as under `:run_actor`: the one who
+  started the run, with their permissions, or nil for a run nobody started. Read once for the job
+  and kept as it goes on: the job's own actor when it is that person (no query), else one read
+  (`MishkaAutomation.Engine.Actor.lookup/1`). A person who is gone is nil here, and their run's
+  steps fail rather than act as nobody (`MishkaAutomation.Engine.Step`).
+  """
+  @spec with_actor(state()) :: state()
+  def with_actor(%{run: %{started_by_id: nil}} = state), do: Map.put_new(state, :run_actor, nil)
+
+  def with_actor(%{run: %{started_by_id: id}} = state),
+    do: Map.put_new_lazy(state, :run_actor, fn -> run_actor(state.opts[:actor], id) end)
+
+  defp run_actor(%{id: id} = actor, id), do: AccessPermissions.with_permissions(actor)
+
+  defp run_actor(_job_actor, id) do
+    case MishkaAutomation.Engine.Actor.lookup(%{"id" => id}) do
+      {:ok, actor} -> actor
+      {:error, _gone} -> nil
+    end
   end
 
   defp way(%{run: %{sandbox: true}}, _step, _facts, _answer, _visit), do: nil

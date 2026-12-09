@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.StepType.Script do
   @moduledoc """
   "Run a Lua script" (#94): runs the step's Lua code in a sandbox (`MishkaAutomation.Script`) with
-  a time and a memory limit, as the run's actor on the run's site, and hands on what the script
+  a time and a memory limit, as the run's actor on the run's site (the `:actor` and `:site_id`
+  the engine hands every step, `MishkaAutomation.Engine.Step`), and hands on what the script
   returns as `result`, with the lines it logged as `log`.
 
       local data = input()
@@ -45,7 +46,6 @@ defmodule MishkaAutomation.StepType.Script do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Script.Settings
 
-  alias MishkaAutomation.Engine.Actor
   alias MishkaAutomation.Script
 
   defmodule Settings do
@@ -123,47 +123,29 @@ defmodule MishkaAutomation.StepType.Script do
   def sandbox_warnings(_settings, _context), do: []
 
   @impl Jido.Action
-  def run(%{settings: settings, input: input}, context) do
-    with {:ok, run} <- run_of(context[:run_id]),
-         {:ok, actor} <- actor(run) do
-      settings.code
-      |> Script.run(
-        site_id: run.site_id,
-        actor: actor,
-        input: input,
-        settings: given(settings),
-        time_ms: settings.time_limit_ms,
-        memory_mb: settings.memory_mb,
-        run_id: run.id,
-        step_id: context[:step_id]
-      )
-      |> answered()
-    end
+  def run(%{settings: settings, input: input}, %{run_id: run_id, site_id: site_id} = context)
+      when is_binary(run_id) and is_binary(site_id) do
+    settings.code
+    |> Script.run(
+      site_id: site_id,
+      actor: context.actor,
+      input: input,
+      settings: given(settings),
+      time_ms: settings.time_limit_ms,
+      memory_mb: settings.memory_mb,
+      run_id: run_id,
+      step_id: context[:step_id]
+    )
+    |> answered()
   end
+
+  def run(_params, _context), do: {:error, gettext("A script runs only in a run.")}
 
   defp answered({:ok, done}),
     do: {:ok, %{outcome: "ok", output: %{"result" => done.result, "log" => done.log}}}
 
   defp answered({:error, failure}),
     do: {:error, %{message: failure.message, retryable: Script.retry?(failure)}}
-
-  defp run_of(id) when is_binary(id) do
-    case Ash.get(MishkaAutomation.Run, id, action: :read_any, authorize?: false) do
-      {:ok, run} -> {:ok, run}
-      {:error, _gone} -> {:error, gettext("The run of this step is gone.")}
-    end
-  end
-
-  defp run_of(_id), do: {:error, gettext("A script runs only in a run.")}
-
-  defp actor(%{started_by_id: nil}), do: {:ok, nil}
-
-  defp actor(%{started_by_id: id}) do
-    case Actor.lookup(%{"id" => id}) do
-      {:ok, actor} -> {:ok, actor}
-      {:error, _gone} -> {:error, gettext("The person who started this run is gone.")}
-    end
-  end
 
   defp given(settings),
     do: %{"time_limit_ms" => settings.time_limit_ms, "memory_mb" => settings.memory_mb}
