@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
@@ -59,8 +60,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:grid, @grid)
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
-      |> assign(:q, filter(state, :q))
-      |> assign(:look, filter(state, :look) || "all")
+      |> assign(:q, Helpers.filter_value(state, :q))
+      |> assign(:look, Helpers.filter_value(state, :look) || "all")
       |> assign(:counts, Map.get(state.filter_counts || %{}, :look) || %{})
       |> assign(:segments, @segments)
 
@@ -325,13 +326,6 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       <.skeleton_row :for={width <- @skeleton} grid={@grid} width={width} />
     </div>
     """
-  end
-
-  defp filter(state, name) do
-    case state.filter_values do
-      %{^name => value} when is_binary(value) and value != "" -> value
-      _none -> nil
-    end
   end
 
   defp filtered?(q, look), do: not is_nil(q) or look != "all"

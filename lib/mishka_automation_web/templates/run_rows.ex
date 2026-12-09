@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias MishkaCmsCoreWeb.TableTemplate
@@ -287,8 +288,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       |> assign(:more_failed?, state.loading == :error and state.has_initial_data?)
       |> assign(:skeleton, @skeleton)
       |> assign(:counts, Shared.table_counts(state))
-      |> assign(:q, filter(state, :q))
-      |> assign(:filtered?, Enum.any?(@filters, &filter(state, &1)))
+      |> assign(:q, Helpers.filter_value(state, :q))
+      |> assign(:filtered?, Enum.any?(@filters, &Helpers.filter_value(state, &1)))
 
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="runs-table">
@@ -639,13 +640,6 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
     IO.iodata_to_binary([own, extra, actions])
   end
 
-  defp filter(state, name) do
-    case state.filter_values do
-      %{^name => value} when is_binary(value) and value != "" -> value
-      _none -> nil
-    end
-  end
-
   @doc false
   def empty_text(nil),
     do: gettext("No run has this mix of state, project and starter in this time range.")
@@ -665,12 +659,12 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   defp foot(%{shown: shown, total: total}, state) do
     total = total || shown
 
-    case Enum.any?(@filters, &filter(state, &1)) do
+    case Enum.any?(@filters, &Helpers.filter_value(state, &1)) do
       true ->
         gettext("Showing the newest %{shown} of %{total} that match.", shown: shown, total: total)
 
       false ->
-        foot_in_range(filter(state, :range), shown, total)
+        foot_in_range(Helpers.filter_value(state, :range), shown, total)
     end <> " " <> gettext("Run records are kept for 90 days.")
   end
 
