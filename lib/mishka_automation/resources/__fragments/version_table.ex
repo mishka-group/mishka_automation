@@ -13,9 +13,10 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
   `:in_builder` reads one workflow's versions a page at a time, and `:master_for_workflow` the same
   in any site, for a master on All sites.
 
-  A row names who published it as `published_by_text` does in a site; a master reads across sites
-  with no tenant, where the calculation's own load would read the versions again without one, so
-  it loads `published_by` and the row names that person (`WorkflowParts.published_by_name/1`).
+  A row names who published it by `published_by_text`. A master reads across sites with no tenant,
+  where the calculation's own load would read the versions again without one, so the read fills
+  the text itself with one query for the page (`Preparations.PublisherText`), a master's name
+  included.
 
   The table is live (`realtime`): a version published or restored in another tab comes in at the
   top, and the Live chip moves when the workflow's live version changes
@@ -44,6 +45,14 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       filter expr(workflow_id == ^arg(:workflow_id))
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare build(sort: [number: :desc])
+      prepare MishkaAutomation.Resources.Preparations.PublisherText
+    end
+
+    read :master_get do
+      description "One version in any site: a master on All sites, as a live row is read again."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.PublisherText
     end
   end
 
@@ -65,12 +74,11 @@ defmodule MishkaAutomation.Resources.Fragments.VersionTable do
       source do
         actions do
           read {:master_for_workflow, :in_builder}
-          get {:read_any, :read}
+          get {:master_get, :read}
         end
 
         preload do
           always [:live?]
-          master [:published_by]
           tenant [:published_by_text]
         end
       end
