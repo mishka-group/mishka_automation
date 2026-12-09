@@ -97,7 +97,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   end
 
   @tag :capture_log
-  test "a retried step has two step runs, its second says round 2, and its error ends in one period", ctx do
+  test "a retried step has two step runs, its second says round 2, and its error ends in one period",
+       ctx do
     calls = :counters.new(1, [])
 
     stub_net(fn conn ->
