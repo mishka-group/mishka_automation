@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
   its mode, the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
-  take. Saved as you type (`MishkaAutomation.Builder.Typed`).
+  take, and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
+  group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
   succeed" needs a together or for-each group whose Done when takes a count (a join rule with
@@ -68,6 +69,10 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           ui do
             columns 2
           end
+        end
+
+        group :about do
+          fields [:note]
         end
       end
 
@@ -198,6 +203,25 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             end
           end
         end
+
+        field :note, :textarea do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Note") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Checks fail: redo the draft, at most 2 times")
+            end
+
+            rows 2
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Shown on the group in the canvas. At most 200 characters."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -278,7 +302,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :retry_then,
         :max_parallel,
         :max_items,
-        :time_limit_seconds
+        :time_limit_seconds,
+        :note
       ]
 
       manual Typed.Kept
@@ -303,5 +328,6 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :max_parallel, :integer, public?: true
     attribute :max_items, :integer, public?: true
     attribute :time_limit_seconds, :integer, public?: true
+    attribute :note, :string, public?: true, constraints: [max_length: 200]
   end
 end

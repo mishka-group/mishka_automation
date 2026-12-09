@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   | Draft | Graph | Kept in `data` |
   |---|---|---|
-  | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`, `parent`, `place`) | `mode`, `rules` |
+  | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `parent`, `place`) | `mode`, `rules`, `note` (the canvas draws it, `MishkaAutomationWeb.Builder.Nodes.group/1`) |
   | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox`, `fallback` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
@@ -414,13 +414,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
       place: parent && shifted(group["place"], leads[parent] || 0),
       label: group["name"] || group["key"],
       badge: mode_label(mode),
-      note: group["note"],
       x: x,
       y: y,
-      data: %{
-        "mode" => mode,
-        "rules" => group["rules"] || %{}
-      }
+      data:
+        Map.reject(
+          %{"mode" => mode, "rules" => group["rules"] || %{}, "note" => group["note"]},
+          fn {_key, value} -> is_nil(value) end
+        )
     }
   end
 
@@ -972,7 +972,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "mode" => data["mode"] || "in_order",
       "x" => Helpers.field(container, :x),
       "y" => Helpers.field(container, :y),
-      "note" => Helpers.field(container, :note),
+      "note" => data["note"],
       "parent" => parent,
       "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{}

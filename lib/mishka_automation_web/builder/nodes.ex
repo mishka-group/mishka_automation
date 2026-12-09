@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       the same, in the Triggers colour, with what it starts on as its line. A line is read from the
       node's data each time it is drawn (`MishkaAutomationWeb.Builder.Library.line/1`), so it follows
       what the Step tab saves;
-    * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name and the badge of its mode;
+    * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name, the badge of its mode with its rules in words, and its dashed note;
     * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
       kind's badge, which the builder's router and layout also read to make room for the pill,
       `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none.
@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
 
@@ -131,14 +131,25 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   @doc """
   A group's header: the grip, the name, the badge of its mode and, on a group with no steps yet
   that another line enters, where the lines meet. The badge's title and accessible name say
-  what the mode does (its `summary`) and, for a group inside another, that it runs as one step
-  of that group.
+  what the mode does (its `summary`), for a group inside another that it runs as one step
+  of that group, and the rules it sets (`MishkaAutomationWeb.Builder.GroupRail.rule_words/1`).
+  A group's free note (the draft's group `note`, set in the Group tab) is drawn as the dashed
+  note at the foot of the card, over the canvas's "Drop a step here", read from the group's data
+  each time it is drawn so it follows what is typed; it takes no pointer, so a drop still lands.
   """
   def group(assigns) do
-    mode = Map.get(assigns.container.data || %{}, "mode", "in_order")
+    data = assigns.container.data || %{}
+    mode = Map.get(data, "mode", "in_order")
     badge = Document.mode_label(mode)
-    hint = mode_hint(mode, assigns.inside)
-    assigns = assign(assigns, badge: badge, hint: hint, named: badge_name(badge, hint))
+    hint = mode_hint(mode, assigns.inside, GroupRail.rule_words(data["rules"]))
+
+    assigns =
+      assign(assigns,
+        badge: badge,
+        hint: hint,
+        named: badge_name(badge, hint),
+        note: data["note"]
+      )
 
     ~H"""
     <span class="flex min-w-0 flex-1 items-center gap-2" data-testid="automation-group">
@@ -165,20 +176,32 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       >
         {@badge}
       </span>
+      <span
+        :if={@note}
+        data-testid="group-note"
+        title={@note}
+        class="pointer-events-none absolute inset-x-[10px] bottom-[10px] grid h-[38px] place-items-center truncate rounded-[10px] border border-dashed border-(--pb-border-dashed) bg-(--pb-float) px-2 text-[11px] font-medium text-(--pb-text-3)"
+      >
+        {@note}
+      </span>
     </span>
     """
   end
 
   # What the mode does, and for a group inside another, whose step it is.
-  defp mode_hint(mode, inside) do
+  defp mode_hint(mode, inside, rules) do
     summary =
       case Plugins.fetch(:group_modes, mode) do
         {:ok, module} -> module.info().summary
         :error -> nil
       end
 
-    [summary, inside && gettext("Runs as one step of %{group}.", group: inside)]
-    |> Enum.reject(&is_nil/1)
+    [
+      summary,
+      inside && gettext("Runs as one step of %{group}.", group: inside),
+      rules != "" && gettext("Its rules: %{rules}.", rules: rules)
+    ]
+    |> Enum.reject(&(&1 in [nil, false]))
     |> Enum.join(" ")
   end
 

@@ -322,7 +322,7 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["mode"], mode) ++
       Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
-      end) ++ dropped ++ nest(id, values, defaults)
+      end) ++ dropped ++ nest(id, values, defaults) ++ group_note(id, values)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -587,6 +587,14 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp nest(_id, _values, _defaults), do: []
+
+  # A group's free note, kept in its data as the draft's group `note`, at most 200 characters.
+  defp group_note(id, %{"note" => typed}) when is_binary(typed) do
+    note = typed |> String.trim() |> String.slice(0, 200) |> blank()
+    [%{"kind" => "set_data", "id" => id, "path" => ["note"], "value" => note}]
+  end
+
+  defp group_note(_id, _values), do: []
 
   # A step's "If it still fails": its fallback's key, or none (its group decides), as the form
   # holds it, the way the Sandbox's mode is written.

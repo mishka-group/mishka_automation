@@ -663,7 +663,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp ops({:container, key}, data, current) do
     data_ops =
-      for field <- ~w(mode rules place),
+      for field <- ~w(mode rules place note),
           Map.get(data, field) != Map.get(current, field),
           do: %{
             "kind" => "set_data",

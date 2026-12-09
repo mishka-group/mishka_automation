@@ -121,6 +121,46 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute get_in(data, ["retry", "max_attempts"])
   end
 
+  test "a group's note is saved in the draft as it is typed and shows on the group in the canvas",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{"form" => %{"note" => "  Checks fail: redo  "}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    assert [%{"note" => "Checks fail: redo"}] = Document.to_draft(session.document)["groups"]
+
+    assert view |> element("#pb-graph-container-main [data-testid=group-note]") |> render() =~
+             "Checks fail: redo"
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{"form" => %{"note" => ""}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Map.has_key?(hd(Document.to_draft(session.document)["groups"]), "note")
+    refute has_element?(view, "[data-testid=group-note]")
+  end
+
+  test "a group's rules show in words in its tab and on its badge as they are chosen",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+    refute has_element?(view, "[data-testid=group-own-rules]")
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{
+      "form" => %{"retry_times" => "2", "retry_then" => "ask"}
+    })
+    |> render_change()
+
+    own = view |> element("[data-testid=group-own-rules]") |> render()
+    assert own =~ "retry 2"
+    assert own =~ "then ask a person"
+    assert has_element?(view, "[data-testid=group-mode][title*='retry 2']")
+  end
+
   test "a step's If it still fails is saved in the draft, and set back to its group's rules",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
