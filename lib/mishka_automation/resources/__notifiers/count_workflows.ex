@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
   @moduledoc """
   Keeps the number beside "Workflows" in the admin menu (#75: all the workflows of the site): after
-  a workflow is made, archived, brought back or deleted, its site's workflows that are not
-  archived are counted once, after the commit, and put in the core's `MishkaCmsCore.Sidebar.Counts`
+  a workflow is made (by hand or from a template), kept from a template try, archived, brought
+  back or deleted, its site's workflows that are not archived and not a template try are counted
+  once, after the commit, and put in the core's `MishkaCmsCore.Sidebar.Counts`
   (`automation.workflows`), as `MishkaAutomation.Resources.Notifiers.CountCards` does for
   decisions. The number is the Overview's "Workflows" tile; a master on All sites reads the sum of
   every site's.
@@ -34,7 +35,8 @@ defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
 
   @key "automation.workflows"
   @counted [:create, :master_create, :archive, :master_archive, :unarchive, :master_unarchive] ++
-             [:destroy, :master_destroy]
+             [:destroy, :master_destroy, :create_from_template, :master_create_from_template] ++
+             [:keep_template, :master_keep_template]
 
   @impl true
   def notify(%Notification{action: %{name: name}, data: %{site_id: site_id}})
@@ -59,7 +61,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
     numbers =
       MishkaAutomation.Workflow
       |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
-      |> Ash.Query.filter(state != :archived)
+      |> Ash.Query.filter(state != :archived and template_try == false)
       |> Ash.Query.select([:site_id])
       |> Ash.read!(authorize?: false)
       |> Enum.frequencies_by(& &1.site_id)
@@ -74,7 +76,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
     workflows =
       MishkaAutomation.Workflow
       |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
-      |> Ash.Query.filter(state != :archived)
+      |> Ash.Query.filter(state != :archived and template_try == false)
       |> Ash.count!(tenant: site_id, authorize?: false)
 
     put(site_id, workflows)

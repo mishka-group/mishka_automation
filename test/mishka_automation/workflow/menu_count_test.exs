@@ -45,6 +45,21 @@ defmodule MishkaAutomation.Workflow.MenuCountTest do
     assert shown(site_id) == {1, :plain}
   end
 
+  test "a template's workflow counts, its try counts only once it is kept", ctx do
+    :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
+    site_id = ctx.site.id
+
+    {:ok, _made} = MishkaAutomation.create_from_template("test_ext.ping", %{}, opts(ctx))
+    assert shown(site_id) == {1, :plain}
+
+    {:ok, try} = MishkaAutomation.create_from_template("test_ext.ping", %{try: true}, opts(ctx))
+    assert shown(site_id) == {1, :plain}
+    assert CountWorkflows.count_all()[site_id] == 1
+
+    {:ok, _kept} = MishkaAutomation.keep_template(try, opts(ctx))
+    assert shown(site_id) == {2, :plain}
+  end
+
   test "saving a draft counts nothing, and another site keeps its own number", ctx do
     workflow = workflow!(ctx, "Weekly digest")
     other = create_site!()
