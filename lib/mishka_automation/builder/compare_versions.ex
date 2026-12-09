@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Builder.CompareVersions do
 
       groups do
         group :pick do
-          fields [:workflow_id, :older, :newer]
+          fields [:older, :newer, :workflow_id]
 
           ui do
             columns 2
