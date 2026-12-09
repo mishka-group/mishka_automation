@@ -12,8 +12,11 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   through the wildcard, so they answer any card of their own site. A level card (a request to raise a workflow's
   level) only a person who may raise the workflow that far answers
   (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
-  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. The membership is read as the actor, through
-  `MishkaAutomation.ProjectMember`'s own policies.
+  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. A
+  role is the actor's own membership row in the card's project, on the card's site, read whatever
+  else they may read: a member who holds only the Decisions page answers the cards their role is
+  asked, as the deck (`MishkaAutomation.Resources.Preparations.MayAnswer`) and the people who may
+  answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them.
   """
 
   use Ash.Resource.Validation
@@ -97,7 +100,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
       user_id == ^actor.id and role in ^roles and may_answer == true and
         exists(project.workflows, exists(runs, id == ^run_id))
     )
-    |> Ash.exists?(actor: actor, tenant: changeset.tenant)
+    |> Ash.exists?(tenant: changeset.tenant, authorize?: false)
   end
 
   defp names?(_name, _actor, _changeset, _members), do: false

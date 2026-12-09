@@ -56,6 +56,22 @@ defmodule MishkaAutomation.Decisions.AnswerTest do
     %{people: people, run: run, card: card}
   end
 
+  test "a member whose role is asked answers with no permission beyond the Decisions page", ctx do
+    member =
+      create_user_with_permissions!(["admin:dashboard:automation:decision"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: member.id, role: :publisher},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    assert {:ok, %{answer_kind: :approved, answered_by_id: answered_by}} =
+             MishkaAutomation.answer_wait(ctx.card, %{"answer" => "approved"}, opts(ctx, member))
+
+    assert answered_by == member.id
+  end
+
   test "a refusal without words is refused with the page's sentence", ctx do
     assert {:error, error} =
              MishkaAutomation.answer_wait(
